@@ -15,11 +15,12 @@ from ..constants import (
     FILE_TRANSFER_JOBS,
     INBOX_DIR,
     LOCATION_DIR,
+    SKILLS_DIR,
 )
 from ..enumeration import component_type_name
 from .file_path import RemePath, workspace_relative
 
-_FILE_DIRS = ("project_dir", "resource_dir", "auto_memory_dir", "global_dir")
+_FILE_DIRS = ("project_dir", "resource_dir", "session_dir", "global_dir", "plugin_dir")
 
 
 def _default_timezone() -> str:
@@ -147,7 +148,8 @@ class ApplicationConfig(BaseModel):
     storage_dir: str = "storage"
     index_dir: str = "indexes"
     project_dir: str = "project"
-    auto_memory_dir: str = "auto_memory"
+    session_dir: str = "session"
+    plugin_dir: str = "plugin"
     global_dir: str = "global"
     enable_logo: bool = Field(default=True, description="Show ASCII logo on startup")
     timezone: str | None = Field(
@@ -169,13 +171,12 @@ class ApplicationConfig(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def reject_retired_directories(cls, values):
-        """Do not silently switch an existing workspace to different note roots."""
+    def validate_directory_names(cls, values):
+        """Reject unknown directory settings instead of silently using default roots."""
         if isinstance(values, dict):
-            if "dream_global_dir" in values:
-                raise ValueError("Rename dream_global_dir to global_dir to continue using your global notes")
-            if "daily_dir" in values or "digest_dir" in values:
-                raise ValueError("Remove daily_dir and digest_dir and copy the notes to keep under project_dir")
+            for name in values:
+                if isinstance(name, str) and name.endswith("_dir") and name not in cls.model_fields:
+                    raise ValueError(f"Unknown workspace directory setting: {name}")
         return values
 
     @model_validator(mode="after")
@@ -211,6 +212,11 @@ class ApplicationConfig(BaseModel):
             return self
         reserved = (self.agent_dir, self.storage_dir, self.index_dir, INBOX_DIR, LOCATION_DIR)
         private = [RemePath.from_relative(path.casefold()) for path in reserved]
+        if self.components.get("skill_catalog"):
+            skills = RemePath((SKILLS_DIR,))
+            if any(skills.is_within(p) or p.is_within(skills) for p in private):
+                raise ValueError("Skill directory overlaps a private workspace directory")
+            private.append(skills)
         for key in _FILE_DIRS:
             root = RemePath.from_relative(getattr(self, key).casefold())
             for other in private:

@@ -17,6 +17,13 @@ IMAGES = [
 ]
 
 
+def immediate_inboxes():
+    return {
+        "connector": {"local_codex": {"start_at": "beginning"}},
+        "inbox": {"auto-project": {"min_items": 1}, "auto-dream": {"min_items": 1}},
+    }
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("job", ["run_auto_memory", "run_auto_dream", "run_auto_project"])
 async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, job):
@@ -28,9 +35,8 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
         done = dict(type="task_complete", turn_id=turn_id, last_agent_message="done")
         events.extend({"type": "event_msg", "payload": payload} for payload in (user, done))
     source.write_text("".join(json.dumps(event) + "\n" for event in events))
-    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
     expected = [{"path": f"remefs://resource/images/{sha256(base64.b64decode(raw)).hexdigest()}.png"} for raw in IMAGES]
-    async with make_app("default", components=config) as app:
+    async with make_app("default", components=immediate_inboxes()) as app:
         if job == "run_auto_project":
             assert (
                 await app.run_job("manage_agent", action="bind", project_name="mailer", paths=["/work/mailer"])
@@ -44,7 +50,7 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
 
         async def reply(query, **kwargs):
             if job == "run_auto_project":
-                assert query == "Review remefs://project/mailer/OVERVIEW.md."
+                assert query == "Review remefs://project/mailer/SUMMARY.md."
             injected = kwargs["injected_job_kwargs"]
             agent = app.context.components["context_agent"][injected["_context_agent"]]
             note_image = agent.active.path.parent.child("note.png")
@@ -99,8 +105,7 @@ def write_session(tmp_path, key, *, cwd=None):
 @pytest.mark.parametrize("damage", ["edit", "delete", "missing_meta", "invalid_meta", "generation", "turn"])
 async def test_stale_turn_does_not_block_next_session(make_app, tmp_path, agent_name, damage):
     write_session(tmp_path, "first")
-    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
-    async with make_app("default", components=config) as app:
+    async with make_app("default", components=immediate_inboxes()) as app:
         agent = app.context.components["context_agent"][agent_name]
         assert (await app.run_job("watch_codex")).success
         write_session(tmp_path, "next")
@@ -122,7 +127,7 @@ async def test_stale_turn_does_not_block_next_session(make_app, tmp_path, agent_
             meta = root / "first.session.json"
             meta.write_text(json.dumps({**json.loads(meta.read_text()), "generation": "new"}))
         else:
-            await inbox.update_state(lambda state: state["ready"][0].update(turn_id="old"))
+            await inbox.update_state(lambda state: state["ready"][0]["item"].update(turn_id="old"))
 
         async def reply(query, **kwargs):
             result = await app.run_job("read_inbox", **kwargs["injected_job_kwargs"])
@@ -135,14 +140,13 @@ async def test_stale_turn_does_not_block_next_session(make_app, tmp_path, agent_
         assert await agent.run() == "completed"
         agent.agent_wrapper.reply.assert_awaited_once()
         assert not await inbox.has_pending()
-        assert (await inbox.state())["acked"] == {inbox._key(second): second["ranges"]}
+        assert (await inbox.state())["acked"] == {inbox._key(second["item"]): second["item"]["ranges"]}
 
 
 @pytest.mark.asyncio
 async def test_transient_read_retries_and_all_expired_skip(make_app, tmp_path, monkeypatch):
     write_session(tmp_path, "first")
-    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
-    async with make_app("default", components=config) as app:
+    async with make_app("default", components=immediate_inboxes()) as app:
         agent = app.context.components["context_agent"]["auto_memory"]
         agent.agent_wrapper.reply = AsyncMock()
         assert (await app.run_job("watch_codex")).success
@@ -160,21 +164,20 @@ async def test_transient_read_retries_and_all_expired_skip(make_app, tmp_path, m
             with pytest.raises(FileSystemError, match="concurrent change"):
                 await agent.run()
         assert await inbox.state() == before
-        assert await inbox.take() == before["ready"]
+        assert list((await inbox.snapshot(agent.memory_dir)).values()) == [before["ready"]]
         (tmp_path / "workspace/resource/codex/first.jsonl").unlink()
         assert await agent.run() == "skipped"
         agent.agent_wrapper.reply.assert_not_awaited()
         assert not await inbox.has_pending()
         assert not (await inbox.state()).get("acked")
-    async with make_app("default", components=config) as app:
+    async with make_app("default", components=immediate_inboxes()) as app:
         assert not await app.context.components["inbox"]["auto_memory"].has_pending()
 
 
 @pytest.mark.asyncio
 async def test_take_waits_for_watcher_commit(make_app, tmp_path, monkeypatch):
     write_session(tmp_path, "first")
-    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
-    async with make_app("default", components=config) as app:
+    async with make_app("default", components=immediate_inboxes()) as app:
         assert (await app.run_job("watch_codex")).success
         inbox = app.context.components["inbox"]["auto_memory"]
         before = await inbox.state()
@@ -190,13 +193,13 @@ async def test_take_waits_for_watcher_commit(make_app, tmp_path, monkeypatch):
 
         monkeypatch.setattr(app.context, "job_guard", signal)
         async with asyncio.timeout(5):
-            task = asyncio.create_task(inbox.take())
+            task = asyncio.create_task(anext(inbox.deliveries(before["ready"])))
             async with guard("context.resources"):
                 path.write_text("{}")
                 await waiting.wait()
                 assert not task.done()
                 path.write_bytes(metadata)
-            assert await task == before["ready"]
+            assert (await task).ref == before["ready"][0]
         assert await inbox.state() == before
 
 
@@ -204,8 +207,7 @@ async def test_take_waits_for_watcher_commit(make_app, tmp_path, monkeypatch):
 @pytest.mark.parametrize("name", ["auto_memory", "auto-dream", "auto-project"])
 async def test_unread_batch_fails_after_three_attempts_and_survives_restart(make_app, tmp_path, name):
     write_session(tmp_path, "unread", cwd="/work/mail")
-    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
-    async with make_app("default", components=config) as app:
+    async with make_app("default", components=immediate_inboxes()) as app:
         if name == "auto-project":
             result = await app.run_job("manage_agent", action="bind", project_name="mail", paths=["/work/mail"])
             assert result.success
@@ -219,6 +221,41 @@ async def test_unread_batch_fails_after_three_attempts_and_survives_restart(make
         assert agent.agent_wrapper.reply.await_count == 3
         assert (await agent.inbox.state()) == before
 
-    async with make_app("default", components=config) as app:
+    async with make_app("default", components=immediate_inboxes()) as app:
         agent = app.context.components["context_agent"][name]
         assert await agent.inbox.has_pending()
+
+
+@pytest.mark.asyncio
+async def test_trigger_counts_are_per_destination(make_app, tmp_path):
+    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
+    async with make_app("default", components=config) as app:
+        for name, paths in (("mail", ["/a", "/b"]), ("other", ["/c"])):
+            assert (await app.run_job("manage_agent", action="bind", project_name=name, paths=paths)).success
+        agents = app.context.components["context_agent"]
+        calls = []
+
+        async def reply(query, *, injected_job_kwargs):
+            agent = agents[injected_job_kwargs["_context_agent"]]
+            result = await app.run_job("read_inbox", **injected_job_kwargs)
+            assert result.success, result.answer
+            calls.append((agent.active.path.parent.relative, {it["session_id"] for it in result.answer["items"]}))
+            return {"status": "completed"}
+
+        agents["auto_memory"].agent_wrapper.reply = reply
+        for i, cwd in enumerate(["/a", "/b", "/b", "/c", "/c"]):
+            write_session(tmp_path, f"s{i}", cwd=cwd)
+        assert (await app.run_job("watch_codex")).success
+        assert await agents["auto-project"].run() == "skipped"
+        assert await agents["auto-dream"].run() == "completed"
+        assert calls.pop() == ("global", {f"s{i}" for i in range(5)})
+        assert await agents["auto_memory"].run() == "completed"
+        assert sorted(calls) == [(f"session/codex/s{i}", {f"s{i}"}) for i in range(5)]
+        calls.clear()
+        write_session(tmp_path, "s5", cwd="/b/work")
+        write_session(tmp_path, "s6", cwd="/a")
+        assert (await app.run_job("watch_codex")).success
+        assert await agents["auto-project"].run() == "completed"
+        assert calls == [("project/mail", {"s0", "s1", "s2", "s5", "s6"})]
+        assert await agents["auto-project"].inbox.pending_sessions() == {"codex/s3", "codex/s4"}
+        assert await agents["auto-dream"].run() == "skipped"

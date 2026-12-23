@@ -4,7 +4,6 @@ import asyncio
 import base64
 import json
 from copy import deepcopy
-from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 from time import time
@@ -41,14 +40,6 @@ def excerpt(row, limit):
 
     # Replays must still detect changes in the discarded middle of a message.
     return {**row, "content": parts, "omitted_chars": omitted, "message_sha256": sha256(encode(row)).hexdigest()}
-
-
-def timestamp(value):
-    try:
-        parsed = datetime.fromisoformat(value)
-        return parsed.timestamp() if parsed.tzinfo else None
-    except (ValueError, TypeError, OverflowError):
-        return None
 
 
 async def store_image(files, root, part):
@@ -220,9 +211,6 @@ class Journal:
                 elif row and row.get("phase") == "final_answer":
                     # Another turn is still open at the initial end-of-log boundary.
                     messages = [m for m in messages if m["turn_id"] != row["turn_id"]]
-                continue
-            if not state.get("ignore") and (row or record.get("type") in {"event_msg", "progress"}):
-                meta["activity"] = max(meta.get("activity", 0), timestamp(record.get("timestamp")) or 0)
         meta.update(root=self.root, path=relative, parser=state, before=before, offset=offset, baseline=boundary)
         if offset < boundary:
             # A historical turn can straddle native poll boundaries.
@@ -274,13 +262,7 @@ class Journal:
         elif raw:
             meta["version"] = raw.version
         meta.update(size=len(data), digest=sha256(data).hexdigest())
-        source = Transcript(session, path, meta, rows)
-        directories = (t["working_directory"] for t in source.turns_by_start.values())
-        meta.update(
-            directories=list(dict.fromkeys(d for d in directories if d)),
-            last_message=max((timestamp(r.get("timestamp")) or 0 for r in rows), default=0),
-        )
-        return source
+        return Transcript(session, path, meta, rows)
 
     async def _deliver(self, source, messages):
         completed = {r["turn_id"] for r in messages if r.get("phase") == "final_answer"}
@@ -313,8 +295,6 @@ class Journal:
             if cursor and not chunk.reset and cursor["cursor"]["offset"] != chunk.start:
                 raise ValueError("Session cursor moved")
             messages = await self._parse(session, chunk, meta)
-            # Heartbeats update activity without rereading the entire transcript.
-            meta.setdefault("directories", [])
             if messages:
                 source = await self._append(files, session, meta, messages)
             await save(files, meta_path, meta, old)

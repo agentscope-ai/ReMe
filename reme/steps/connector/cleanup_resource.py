@@ -66,7 +66,7 @@ class CleanupResourceStep(FileSystemStep):
             cursor = await existing(files, session.path(self.root, ".cursor.json"))
             if not cursor or json.loads(cursor.data)["cursor"]["offset"] != meta["offset"]:
                 return
-            meta.update(version=None, retired_version=version, directories=[])
+            meta.update(version=None, retired_version=version)
             await save(files, meta_path, meta, blob)
             await files.unlink(path, version=raw.version)
             self.deleted.append(str(path))

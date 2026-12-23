@@ -11,38 +11,34 @@ from reme.core.job_scope import service_tool_scope
 
 
 @pytest.mark.asyncio
-async def test_session_calls_reject_prompt_and_tool_overrides(make_app):
-    async with make_app("default") as app:
-        agents = (
-            app.context.components["agent_wrapper"]["default"],
-            CcAgentWrapper(app_context=app.context),
-            CodexAgentWrapper(app_context=app.context),
-        )
-        for agent in agents:
-            for key in (
-                "base_system_prompt",
-                "system_prompt",
-                "skills",
-                "base_instructions",
-                "job_tools",
-                "native_tools",
-                "mcp_servers",
-                "tools",
-                "config",
-            ):
-                with pytest.raises(TypeError, match=key):
-                    await agent.reply("test", resume="existing", **{key: None})
-                with pytest.raises(TypeError, match=key):
-                    await agent.create_session(resume="existing", fork_session=True, **{key: None})
-            with pytest.raises(TypeError, match="job_tools"):
-                await agent.reply("test", job_tools=[])
+@pytest.mark.parametrize("preset", ["default", "default_as", "default_cc"])
+async def test_session_calls_reject_prompt_and_tool_overrides(make_app, preset):
+    async with make_app(preset) as app:
+        agent = app.context.components["agent_wrapper"]["default"]
+        for key in (
+            "base_system_prompt",
+            "system_prompt",
+            "skills",
+            "base_instructions",
+            "job_tools",
+            "native_tools",
+            "mcp_servers",
+            "tools",
+            "config",
+        ):
+            with pytest.raises(TypeError, match=key):
+                await agent.reply("test", resume="existing", **{key: None})
+            with pytest.raises(TypeError, match=key):
+                await agent.create_session(resume="existing", fork_session=True, **{key: None})
+        with pytest.raises(TypeError, match="job_tools"):
+            await agent.reply("test", job_tools=[])
 
 
 @pytest.mark.asyncio
 async def test_agentscope_resume_uses_current_wrapper_settings(make_app):
     def configured(prompt, job):
         wrapper = {"base_system_prompt": prompt, "job_tools": [job]}
-        return make_app("default", components={"agent_wrapper": {"default": wrapper}})
+        return make_app("default_as", components={"agent_wrapper": {"default": wrapper}})
 
     async with configured("Initial prompt", "version") as app:
         session = await app.context.components["agent_wrapper"]["default"].create_session()

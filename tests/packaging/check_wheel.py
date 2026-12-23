@@ -27,10 +27,15 @@ def check_wheel(version: str) -> None:
 
     builtin = files("reme").joinpath("builtin")
     assert builtin == package.locate_file("reme/builtin")
-    for name in ("reme", "record-skill", "index-skill"):
+    skills = ("reme-cli", "reme-fs-mcp", "reme-record")
+    assert {entry.name for entry in builtin.joinpath("skills").iterdir() if entry.is_dir()} == {
+        name + suffix for name in skills for suffix in ("", "_zh")
+    }
+    for name in skills:
         for suffix in ("", "_zh"):
             skill = builtin.joinpath("skills", name + suffix, "SKILL.md")
-            assert skill.read_text(encoding="utf-8").strip(), skill
+            header = yaml.safe_load(skill.read_text(encoding="utf-8").split("---", 2)[1])
+            assert header["name"] == name and header["description"], skill
     assert files("reme.components.index.keyword").joinpath("stopwords.txt").read_text(encoding="utf-8").strip()
     for package, resource, key in (
         ("reme.components.client", "transfer.yaml", "grant"),
@@ -39,18 +44,21 @@ def check_wheel(version: str) -> None:
         prompts = yaml.safe_load(files(package).joinpath(resource).read_text(encoding="utf-8"))
         assert prompts[key] and prompts[f"{key}_zh"]
     agents = files("reme.components.context_agent")
-    for backend in ("memory", "project", "dream", "topic"):
+    role = yaml.safe_load(agents.joinpath("base.yaml").read_text(encoding="utf-8"))
+    for key in ("system_prompt", "system_prompt_zh"):
+        assert "reme_read_inbox()" in role[key]
+    for backend in ("memory", "project", "dream", "plugin"):
         task = yaml.safe_load(agents.joinpath(f"{backend}.yaml").read_text(encoding="utf-8"))
         for key in ("task", "task_zh"):
-            assert "{path}" in task[key] and "reme_read_inbox()" in task[key]
+            assert "{memory_dir}" in task[key] and "reme_read_inbox()" not in task[key]
     wrapper = files("reme.components.agent.agent_wrapper")
     prompts = yaml.safe_load(wrapper.joinpath("base.yaml").read_text(encoding="utf-8"))
     assert prompts["base_system_prompt"] and prompts["base_system_prompt_zh"]
 
-    for name in ("file_system", "default", "connector"):
+    for name in ("file_system", "default", "default_as", "default_cc", "connector"):
         jobs = resolve_app_config(config=name, log_config=False)["jobs"]
         assert "shell" in jobs and "restart_service" not in jobs, name
-        if name == "default":
+        if name in {"default", "default_as", "default_cc"}:
             assert "run_auto_memory" in jobs
         if name == "connector":
             assert jobs["capture_screen"]["enabled"] is False

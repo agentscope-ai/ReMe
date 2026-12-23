@@ -68,14 +68,16 @@ class Operations:
     async def apply_patch(self, request, call):
         from reme_engine import parse_patch
 
-        files = ScopedFileOps(call)
+        # Direct and nested calls share the same source and destination checks.
+        files = ScopedFileOps(call, patch=True)
         if len(request.patch.encode()) > call.limits.max_total_write_bytes:
             raise FileSystemError("limit_exceeded", "patch exceeds write budget")
         try:
             edits = await self.fs.engine.step(parse_patch, request.patch)
         except OSError as exc:
             raise FileSystemError("invalid_patch", str(exc)) from exc
-        body_only = call.scope.patch_body_only
+        summary = call.scope.summary
+        body_only = summary is not None
         if body_only:
             from ...index.markdown import split_patch_body, starts_frontmatter
 
@@ -89,8 +91,9 @@ class Operations:
                     name = path.name.casefold()
                     if not name.endswith(".md"):
                         raise FileSystemError("invalid_patch", "Only Markdown notes are editable")
-                    if name == "overview.md" and (edit.kind != "update" or edit.destination):
-                        raise FileSystemError("invalid_patch", "Only the body of OVERVIEW.md can be updated")
+                    if path.parent == summary.parent and name == summary.name.casefold():
+                        if path != summary or edit.kind != "update" or edit.destination:
+                            raise FileSystemError("invalid_patch", "Only the body of SUMMARY.md can be updated")
             plan.append((edit, source, target))
 
         for edit, source, target in plan:
@@ -111,7 +114,7 @@ class Operations:
                 source_condition = version_condition(blob.version)
                 if target == source:
                     condition = source_condition
-                if body_only:
+                if body_only and source != summary:
                     prefix, original = split_patch_body(original)
             try:
                 text = await self.fs.engine.step(edit.render, original)
@@ -124,6 +127,8 @@ class Operations:
                     ) from exc
                 raise FileSystemError("invalid_patch", f"{source}: {exc}") from exc
             if body_only and starts_frontmatter(text):
+                if target == summary:
+                    raise FileSystemError("invalid_patch", "SUMMARY.md only accepts Markdown without frontmatter")
                 raise FileSystemError(
                     "invalid_patch", "Omit the YAML header. Use reme_update_frontmatter for metadata."
                 )

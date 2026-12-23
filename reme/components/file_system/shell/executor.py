@@ -220,7 +220,7 @@ class Executor:
         call.consume("max_commands")
         command, plan = await self.validate_argv(argv, call)
         if command.help_requested:
-            await emit(help_text(command.name, writable=bool(call.scope.write_paths)).encode())
+            await emit(help_text(command.name).encode())
             return 0
         for index in command.path_positions(plan):
             if argv[index] != "-" or not self.allows_stdin(command, plan):

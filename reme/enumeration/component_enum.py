@@ -31,6 +31,7 @@ class ComponentEnum(str, Enum):
     AGENT_WRAPPER = "agent_wrapper"
     CONTEXT_INDEX = "context_index"
     INBOX = "inbox"
+    SKILL_CATALOG = "skill_catalog"
     CONTEXT_AGENT = "context_agent"
 
     CODEX_APP_SERVER = "codex_app_server"

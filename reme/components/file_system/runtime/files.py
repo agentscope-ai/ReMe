@@ -2,7 +2,7 @@
 
 from contextlib import aclosing, asynccontextmanager
 
-from ....schema.storage import MUTATION_KINDS
+from ....schema.storage import BackendFileInfo, MUTATION_KINDS
 from ....schema.file_path import BackendPath, RemePath
 from ....schema.file_system import FileInfo, FileSystemError, MutationReceipt, WriteCondition
 
@@ -10,9 +10,70 @@ SMALL_FILE_COUNT = 32
 SMALL_FILE_BYTES = 65536
 
 
+class ReadOnlyTree:
+    """Serve a pinned subtree alongside ordinary storage, behind the same scope and limits."""
+
+    def __init__(self, storage, root, blobs):
+        self.storage = storage
+        self.root = BackendPath(root.parts)
+        self.entries = {}
+        self.contents = {}
+        for path, blob in blobs.items():
+            if not path.is_within(root) or path == root:
+                raise ValueError(f"Invalid snapshot path: {path}")
+            key = BackendPath(path.parts)
+            self.contents[key] = blob.data
+            self.entries[key] = BackendFileInfo(key, "file", len(blob.data), blob.mtime, blob.version)
+            for depth in range(len(root.parts), len(key.parts)):
+                parent = BackendPath(key.parts[:depth])
+                self.entries[parent] = BackendFileInfo(parent, "directory", None, None, None)
+
+    def _contains(self, path):
+        return path.parts[: len(self.root.parts)] == self.root.parts
+
+    async def stat(self, path):
+        if not self._contains(path):
+            return await self.storage.stat(path)
+        if path not in self.entries:
+            raise FileSystemError("not_found", "Missing snapshot entry")
+        return self.entries[path]
+
+    async def iterdir(self, path):
+        if not self._contains(path):
+            async with aclosing(self.storage.iterdir(path)) as children:
+                async for child in children:
+                    if child.path != self.root:
+                        yield child
+        elif (await self.stat(path)).kind != "directory":
+            raise FileSystemError("not_directory", "Expected a directory")
+        for key, info in self.entries.items():
+            if key.parts[:-1] == path.parts:
+                yield info
+
+    async def read_bytes(self, path):
+        if not self._contains(path):
+            async with aclosing(self.storage.read_bytes(path)) as chunks:
+                async for chunk in chunks:
+                    yield chunk
+        elif (await self.stat(path)).kind == "file":
+            yield self.contents[path]
+        else:
+            raise FileSystemError("is_directory", "Expected a file")
+
+    async def read_small_files(self, paths, **limits):
+        # Mixed groups use the regular streaming path so no read bypasses the snapshot.
+        if any(self._contains(path) for path in paths):
+            return []
+        return await self.storage.read_small_files(paths, **limits)
+
+
 class ScopedFileOps:
-    def __init__(self, call):
+    def __init__(self, call, *, patch=False):
         self.call, self.fs, self.scope = call, call.fs, call.scope
+        self.summary = None if patch else self.scope.summary
+        if self.scope.snapshot and self.scope.snapshot.storage is not self.fs.storage:
+            raise FileSystemError("invalid_scope", "snapshot belongs to a different storage")
+        self.reader = self.scope.snapshot or self.fs.storage
 
     @asynccontextmanager
     async def _stream(self, stream):
@@ -31,6 +92,13 @@ class ScopedFileOps:
         path = self.scope.require(raw, write=write, navigation=navigation)
         if write and self.fs.read_only:
             raise FileSystemError("permission_denied", f"filesystem is read-only: {path}")
+        if (
+            write
+            and self.summary
+            and path.parent == self.summary.parent
+            and path.name.casefold() == self.summary.name.casefold()
+        ):
+            raise FileSystemError("permission_denied", "Use apply_patch to edit SUMMARY.md in place")
         return path, BackendPath(path.parts)
 
     def capabilities(self, path):
@@ -63,7 +131,7 @@ class ScopedFileOps:
     async def stat(self, raw, *, navigation=False):
         path, relative = self.resolve(raw, navigation=navigation)
         try:
-            info = await self.fs.storage.stat(relative)
+            info = await self.reader.stat(relative)
         except FileSystemError as exc:
             raise self._error(exc, path) from None
         if info.path != relative:
@@ -81,7 +149,7 @@ class ScopedFileOps:
     async def iterdir(self, raw, *, hidden=True, hidden_files=False, maintenance=False):
         path, relative = self.resolve(raw, navigation=True)
         try:
-            async with self._stream(self.fs.storage.iterdir(relative)) as entries:
+            async with self._stream(self.reader.iterdir(relative)) as entries:
                 async for info in entries:
                     if maintenance:
                         self.call.check()
@@ -132,7 +200,7 @@ class ScopedFileOps:
         self.call.consume("max_visited_files")
         size = 0
         try:
-            async with self._stream(self.fs.storage.read_bytes(relative)) as source:
+            async with self._stream(self.reader.read_bytes(relative)) as source:
                 async for chunk in source:
                     self.call.check()
                     size += len(chunk)
@@ -161,7 +229,7 @@ class ScopedFileOps:
         limit = min(SMALL_FILE_BYTES, call.limits.max_file_bytes)
         remaining = min(SMALL_FILE_BYTES, remaining)
         try:
-            results = await self.fs.storage.read_small_files(relative, file_limit=limit, byte_limit=remaining)
+            results = await self.reader.read_small_files(relative, file_limit=limit, byte_limit=remaining)
         except FileSystemError as exc:
             raise self._error(exc, paths[0]) from None
         if len(results) > len(relative):
@@ -244,7 +312,7 @@ class ScopedFileOps:
 
     async def mkdir(self, raw, *, parents=False):
         path = self.resolve(raw, write=True)[0]
-        self.protect_root(path)
+        self.protect_root(path, creating=True)
         targets = [RemePath(path.parts[:i]) for i in range(1, len(path.parts) + 1)] if parents else [path]
         changed = []
         for target in targets:
@@ -277,10 +345,11 @@ class ScopedFileOps:
         self.protect_root(path)
         return await self.mutate(path, "rmdir")
 
-    @staticmethod
-    def protect_root(path):
+    def protect_root(self, path, *, creating=False):
         if path.is_root:
             raise FileSystemError("permission_denied", "cannot mutate a file-system root")
+        if self.summary and not creating and path == self.summary.parent:
+            raise FileSystemError("permission_denied", "Cannot remove or move the assigned directory")
 
     async def rename(self, raw_source, raw_target, *, overwrite=False):
         source, _ = self.resolve(raw_source, write=True)
@@ -298,8 +367,8 @@ class ScopedFileOps:
                 for root in (source, target):
                     if not any(grant.recursive and grant.covers(root) for grant in self.scope.write_paths):
                         raise FileSystemError("permission_denied", f"directory move requires subtree access: {root}")
-            self.scope.require(info.path, write=True)
-            self.scope.require(target.join(info.path.relative_to(source)), write=True)
+            self.resolve(info.path, write=True)
+            self.resolve(target.join(info.path.relative_to(source)), write=True)
         return await self.mutate(source, "rename", target_relative, overwrite=overwrite, subtree=directory)
 
     async def set_times(self, raw, **kwargs):

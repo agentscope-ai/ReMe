@@ -12,6 +12,7 @@ from finance_mcp.components.news.catalog import SOURCES
 from finance_mcp.components.news.rss import article as rss_article
 
 from reme import Application
+from reme.components.agent.codex_app_server.tool_config import dynamic_tools
 from reme.components.connector import BaseConnector
 from reme.config import resolve_app_config
 from reme.core.job_scope import visible_jobs
@@ -19,7 +20,7 @@ from reme_auto_finance import agent, connector
 
 pytestmark = pytest.mark.asyncio
 START = datetime(2026, 6, 1, 12, 30, tzinfo=connector.SHANGHAI)
-TARGET = "remefs://global/finance/OVERVIEW.md"
+TARGET = "remefs://plugin/auto-finance/SUMMARY.md"
 
 
 @pytest.fixture
@@ -95,19 +96,14 @@ def reviewer(app, *, review=None, status="completed"):
 
     async def reply(query, **kwargs):
         opts = await wrapper._session_options(kwargs)
-        assert set(opts["job_tools"]) == {
-            "read_inbox",
-            "shell",
-            "apply_patch",
-            "list_notes",
-            "update_frontmatter",
-            "manage_reminder",
-        }
+        basic = app.context.components["context_agent"]["auto_memory"]
+        assert set(opts["job_tools"]) == {*basic.job_tools, "manage_reminder"}
         assert "output_schema" not in kwargs
         assert 'item["reme_shell"]' not in query and "reme_view_image" not in query
-        record = wrapper.prompt.load_skill("record-skill")
-        assert wrapper.system_prompt == f"{wrapper.base_system_prompt}\n\n{record}"
-        assert record not in query
+        record = "remefs://skills/builtin/reme-record/SKILL.md"
+        assert record in wrapper.system_prompt and wrapper.system_prompt.count("SKILL.md") == 2
+        assert record not in query and "已载入" not in query
+        assert "# 更新上下文" not in wrapper.system_prompt
         args = opts["injected_job_kwargs"]
         items = (await call(app, "read_inbox", **args))["items"]
         assert items == (await call(app, "read_inbox", **args))["items"]
@@ -126,20 +122,27 @@ async def test_finance_tools_match_the_message_batch(tmp_path, clock, feeds):
 
         async def review(query, args):
             assert "Python" not in query and "mark_read" not in query
-            assert wrapper.prompt.load_skill("reme") not in wrapper.system_prompt
+            inherited = app.context.components["context_agent"]["auto_memory"].system_prompt
+            assert wrapper.system_prompt.startswith(inherited + "\n\n")
+            assert "reme_read_inbox()" in inherited and "reme_read_inbox()" not in query
+            assert "reme-cli" not in wrapper.system_prompt
+            assert "remefs://skills/builtin/reme-fs-mcp/SKILL.md" in wrapper.system_prompt
+            cmd = "cat remefs://skills/builtin/reme-record/SKILL.md"
+            assert "SUMMARY.md" in await call(app, "shell", cmd=cmd, **args)
             agent = app.context.components["context_agent"]["auto-finance"]
             options = dict(job_tools=agent.job_tools, injected_job_kwargs=args)
-            tools = {tool.name: tool for tool in wrapper._job_tools(options)}
-            assert "reme_shell" not in tools["reme_read_inbox"].description
-            assert TARGET in query and START.isoformat() in query
+            tools = {tool["name"]: tool for tool in dynamic_tools(wrapper._bound_tools(options), args)}
+            assert "reme_shell" not in tools["reme_read_inbox"]["description"]
+            assert TARGET.rsplit("/", 1)[0] in query and START.isoformat() not in query
+            assert "age_seconds" in tools["reme_read_inbox"]["description"]
             assert "{current_time}" not in query and "{path}" not in query
-            assert all("remefs://global/finance" not in tool.description for tool in tools.values())
-            assert "只读" in tools["reme_shell"].description
-            assert tools["reme_apply_patch"].description == app.context.jobs["apply_patch"].description
-            assert "OVERVIEW.md" not in tools["reme_apply_patch"].description
-            assert "mark_read" not in tools["reme_manage_reminder"].description
-            assert "expected_generation" not in tools["reme_shell"].input_schema["properties"]
-            actions = tools["reme_manage_reminder"].input_schema["properties"]["action"]["enum"]
+            assert all("remefs://plugin/auto-finance" not in tool["description"] for tool in tools.values())
+            assert "tee --create-only" in tools["reme_shell"]["description"]
+            assert tools["reme_apply_patch"]["description"] == app.context.jobs["apply_patch"].description
+            assert "SUMMARY.md" not in tools["reme_apply_patch"]["description"]
+            assert "mark_read" not in tools["reme_manage_reminder"]["description"]
+            assert "expected_generation" not in tools["reme_shell"]["inputSchema"]["properties"]
+            actions = tools["reme_manage_reminder"]["inputSchema"]["properties"]["action"]["enum"]
             assert actions == ["list", "add", "cancel"]
             assert not (await app.run_job("shell", cmd=f"echo bad > {TARGET}", **args)).success
             outside = "*** Begin Patch\n*** Add File: remefs://global/other.md\n+bad\n*** End Patch"
@@ -154,6 +157,9 @@ async def test_plugin_agents_follow_the_application(tmp_path, clock):
     async with application(tmp_path) as app:
         agents = await call(app, "manage_agent", action="list")
         assert {row["agent_name"] for row in agents} == builtins | {"auto-finance"}
+        inbox = app.context.components["inbox"]["auto-finance"]
+        assert str(inbox.root) == "remefs://agents/plugin/auto-finance"
+        assert not (tmp_path / "agents/auto-finance").exists()
         for name in ("local_codex", "local_claude"):
             connector = app.context.components["connector"][name]
             assert {inbox.name for inbox in connector.recipients} == builtins
@@ -215,22 +221,24 @@ async def test_backlog_same_second_retries_fresh_quote_and_restart(tmp_path, clo
     async with application(tmp_path) as app:
         first = reviewer(app, status="waiting")
         assert (await call(app, "run_auto_finance"))["status"] == "waiting"
-        assert len(first[0]) == 21
+        assert len(first[0]) == 5
         assert await app.context.components["inbox"]["auto-finance"].has_pending()
     clock.return_value += timedelta(days=1)
     btc.return_value = candle("94", day=clock.return_value)
     async with application(tmp_path) as app:
         batches = reviewer(app)
         await call(app, "run_auto_finance")
-        assert news.await_count == 1
-        assert [r["news_id"] for r in batches[0][:-1]] == [r["news_id"] for r in first[0][:-1]]
+        assert news.await_count == 2
+        assert [r["news_id"] for r in batches[0]] == [r["news_id"] for r in first[0]]
         assert first[0][0]["age_seconds"] == 60 and batches[0][0]["age_seconds"] == 86460
-        assert batches[0][-1]["change_pct"] == "-6" and batches[0][-1]["day"] == "2026-06-02"
-        clock.return_value += timedelta(minutes=5)
-        await call(app, "run_auto_finance")
+        assert list(map(len, batches)) == [5, 5, 5, 5, 3]
+        latest = batches[-1][-1]
+        assert latest["change_pct"] == "-6" and latest["day"] == "2026-06-02"
         assert news.call_args.kwargs["start"] <= START - timedelta(minutes=1)
-        assert list(map(len, batches)) == [21, 3]
-        assert [row["news_id"] for batch in batches for row in batch[:-1]] == list(map(str, range(22)))
+        assert [row["news_id"] for batch in batches for row in batch if row["kind"] == "news"] == list(
+            map(str, range(22))
+        )
+        assert btc.await_count == 2
         assert not await app.context.components["inbox"]["auto-finance"].has_pending()
 
 
@@ -254,10 +262,10 @@ async def test_one_failed_feed_does_not_block_the_other(tmp_path, clock, feeds):
 async def test_task_controls_both_tools_and_retry_dedup(tmp_path, clock, feeds, monkeypatch):
     news, _ = feeds
     news.return_value = [article(1, title="BTC 上涨")]
-    note = tmp_path / "global/finance/OVERVIEW.md"
+    note = tmp_path / "plugin/auto-finance/SUMMARY.md"
     note.parent.mkdir(parents=True)
-    note.write_text("---\ntopic_name: finance\ndescription: 观察\n---\n旧报价\n用户备注\n")
-    task = tmp_path / "agents/auto-finance/TASK.md"
+    note.write_text("旧报价\n用户备注\n")
+    task = tmp_path / "agents/plugin/auto-finance/TASK.md"
     seen = []
 
     async def review(query, args):
@@ -266,7 +274,9 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, clock, feeds, 
         if not seen[-1]:
             patch = f"*** Begin Patch\n*** Update File: {TARGET}\n@@\n-旧报价\n+最新决议\n*** End Patch"
             await call(app, "apply_patch", patch=patch, **args)
-            await call(app, "update_frontmatter", path=TARGET, key="description", value="金融观察", **args)
+            assert not (
+                await app.run_job("update_frontmatter", path=TARGET, key="description", value="金融观察", **args)
+            ).success
         await call(
             app,
             "manage_reminder",
@@ -278,15 +288,15 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, clock, feeds, 
 
     async with application(tmp_path) as app:
         default = await call(app, "manage_agent", action="get_task", agent_name="auto-finance")
-        assert "金融和 AI 观察" in default["task"] and not task.exists()
-        assert "{path}" in default["task"] and "{current_time}" in default["task"]
+        assert "金融和 AI" in default["task"] and not task.exists()
+        assert "{memory_dir}" in default["task"] and "{current_time}" not in default["task"]
         await call(app, "manage_agent", action="update_task", agent_name="auto-finance", task="涨幅超过 1% 时提醒我。")
         reviewer(app, review=review)
         inbox = app.context.components["inbox"]["auto-finance"]
         monkeypatch.setattr(inbox, "ack", AsyncMock(side_effect=OSError("interrupted")))
         assert not (await app.run_job("run_auto_finance")).success
         assert await inbox.has_pending()
-        assert "最新决议\n用户备注" in note.read_text() and "金融观察" in note.read_text()
+        assert "最新决议\n用户备注" == note.read_text().strip()
         assert not seen[0]
     async with application(tmp_path) as app:
         assert task.read_text() == "涨幅超过 1% 时提醒我。"
@@ -361,7 +371,7 @@ async def test_late_page_does_not_reopen_consumed_history(tmp_path, clock, feeds
         for _ in range(2):
             clock.return_value += timedelta(minutes=5)
             await call(app, "run_auto_finance")
-        assert [r["news_id"] for batch in batches for r in batch[:-1]] == list(map(str, range(22)))
+        assert [r["news_id"] for batch in batches for r in batch if r["kind"] == "news"] == list(map(str, range(22)))
 
 
 async def test_provider_responses_reach_the_same_inbox(tmp_path, clock, monkeypatch):
@@ -424,7 +434,10 @@ def bulletin(source, i=1, stamp=START):
 async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, monkeypatch, sqlite):
     monkeypatch.chdir(tmp_path)
     alerts, btc = feeds
-    alerts.return_value = [article(1)]
+    # Match the provider's query range when a story leaves the overlap window.
+    story = article(1)
+    published = datetime.fromisoformat(story["published_at"])
+    alerts.side_effect = lambda *, start, end: [story] if start <= published < end else []
     polls = AsyncMock(side_effect=lambda source: [bulletin(source)])
     monkeypatch.setattr(rolling, "download", polls)
     minute_counts = []
@@ -454,9 +467,10 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
     provider = AsyncMock(side_effect=gold)
     monkeypatch.setattr(commodities, "request", provider)
     async with application(tmp_path, sqlite=sqlite) as app:
-        batch = reviewer(app, status="waiting")
+        batch = reviewer(app)
         await call(app, "run_auto_finance")
-        first = batch[0]
+        assert list(map(len, batch)) == [5, 5, 5, 2]
+        first = [row for group in batch for row in group]
         events = [i for i in first if i["kind"] in ("news", "schedule")]
         assert {i["source"] for i in events} == set(SOURCES)
         assert len(events) == 9
@@ -478,23 +492,23 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
         assert len(state["market"]["minutes"]["closes"]) == 1441
     assert not (tmp_path / ".finance-mcp").exists()
     assert not (tmp_path / "resource/market").exists()
-    assert (tmp_path / "agents/auto-finance/inbox.json").is_file() is not sqlite
-    assert (tmp_path / "global/finance/OVERVIEW.md").is_file() is not sqlite
+    assert (tmp_path / "agents/plugin/auto-finance/inbox.json").is_file() is not sqlite
+    assert (tmp_path / "plugin/auto-finance/SUMMARY.md").is_file() is not sqlite
     clock.return_value += timedelta(minutes=5)
     btc.return_value = candle(107)
     async with application(tmp_path, sqlite=sqlite) as app:
         resumed = reviewer(app)
         await call(app, "run_auto_finance")
-        assert [it["source"] for it in resumed[0] if "source" in it] == [it["source"] for it in events]
-        assert resumed[0][-1]["change_pct"] == "7"
-        assert polls.await_count == 8
+        assert all(it["kind"] in ("market", "btc") for group in resumed for it in group)
+        assert resumed[-1][-1]["change_pct"] == "7"
+        assert [c.args[0] for c in polls.await_args_list[8:]] == ["nbs"]
         assert minute_counts == [1441, 10]
         assert history.await_count == 3
         assert oil.await_count == 1 and provider.await_count == 6
         clock.return_value += timedelta(minutes=5)
         await call(app, "run_auto_finance")
-        assert all(it["kind"] in ("market", "btc") for it in resumed[1])
-        assert [c.args[0] for c in polls.await_args_list[8:]] == ["nbs", "fed", "chinanews"]
+        assert all(it["kind"] in ("market", "btc") for group in resumed for it in group)
+        assert [c.args[0] for c in polls.await_args_list[9:]] == ["nbs", "fed", "chinanews"]
         assert not await app.context.components["inbox"]["auto-finance"].has_pending()
         assert not await call(app, "manage_reminder", action="list")
 
@@ -519,7 +533,7 @@ async def test_news_overflow_age_revision_and_independent_errors(tmp_path, clock
     async with application(tmp_path, sqlite=True) as app:
         batches = reviewer(app)
         await call(app, "run_auto_finance")
-        assert len(batches[0]) == 21
+        assert list(map(len, batches)) == [5, 5, 5, 5, 1]
     fail = False
     clock.return_value += timedelta(minutes=5)
     async with application(tmp_path, sqlite=True) as app:

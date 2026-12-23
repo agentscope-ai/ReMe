@@ -1,0 +1,48 @@
+manage_agent_parameters:
+  type: object
+  additionalProperties: false
+  properties:
+    action:
+      type: string
+      enum: [list, enable, disable, get_task, update_task, reset_task, list_projects, bind, replace, unbind]
+      default: list
+      description: Defaults to agent status. Use list_projects to inspect directory bindings.
+      description_zh: 默认查询 Agent 状态。查看项目目录绑定用 list_projects。
+    agent_name:
+      type: string
+      pattern: '\S'
+      description: Name from list. Optional for status, required for enable and disable. For project tasks use project_name alone.
+      description_zh: 使用 list 返回的 Agent 名。查状态时可省略，启停时必填。操作项目任务时只传 project_name。
+    project_name:
+      type: string
+      pattern: '\S'
+      description: Exact project name. Use one Windows-compatible directory name and preserve its spelling. Optional for list_projects. Selects auto-project automatically. Never combine with agent_name.
+      description_zh: 项目名须为 Windows 也支持的单个目录名，保持原始大小写。自动选择 auto-project，不能与 agent_name 同传。查询全部绑定时可省略。
+    task:
+      type: string
+      pattern: '\S'
+      description: Complete task template for update_task. Use {memory_dir} for the assigned directory and {path} for its SUMMARY.md.
+      description_zh: 仅 update_task 使用。传入完整任务模板，可用 {memory_dir} 引用目录，用 {path} 引用 SUMMARY.md。
+    paths:
+      type: array
+      minItems: 1
+      items: {type: string, pattern: '\S'}
+      description: Nonempty array of absolute POSIX or Windows directories. Add with bind, replace all with replace, remove with unbind. The entire change succeeds or fails together.
+      description_zh: 非空数组，填写 POSIX 或 Windows 绝对目录。bind 追加，replace 全量替换，unbind 移除。任一目录无效时整次变更不生效。
+  allOf:
+    - if: {properties: {action: {enum: [list, enable, disable]}}}
+      then: {not: {required: [project_name]}}
+    - if: {required: [action], properties: {action: {enum: [enable, disable]}}}
+      then: {required: [agent_name]}
+    - if: {required: [action], properties: {action: {enum: [get_task, update_task, reset_task]}}}
+      then:
+        oneOf: [{required: [agent_name]}, {required: [project_name]}]
+        properties: {agent_name: {not: {const: auto-project}}}
+    - if: {required: [action], properties: {action: {const: update_task}}}
+      then: {required: [task]}
+      else: {not: {required: [task]}}
+    - if: {required: [action], properties: {action: {enum: [list_projects, bind, replace, unbind]}}}
+      then: {not: {required: [agent_name]}}
+    - if: {required: [action], properties: {action: {enum: [bind, replace, unbind]}}}
+      then: {required: [project_name, paths]}
+      else: {not: {required: [paths]}}

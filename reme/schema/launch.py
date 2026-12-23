@@ -7,8 +7,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 
 LAUNCH_ENV_FIELDS = {
     "LLM_API_KEY": "secret",
+    "CC_LLM_API_KEY": "secret",
     "DASHSCOPE_API_KEY": "secret",
     "LLM_BASE_URL": "url",
+    "CC_LLM_BASE_URL": "url",
     "LLM_MODEL_NAME": "text",
     "REME_MODEL_EFFORT": "text",
 }

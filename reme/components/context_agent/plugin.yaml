@@ -1,0 +1,21 @@
+task_zh: |-
+  你负责维护「{agent_name}」插件的长期记忆。请根据插件收到的新消息更新下面的笔记，让下次查看的人能看懂事情的来龙去脉。
+
+  ```text
+  {memory_dir}/
+  ├── SUMMARY.md    当前最重要的变化、已经确认的影响和还要关注的问题
+  └── xxx.md        同一件事的进展、关键时间、来源和依据
+  ```
+
+  同一件事有多条消息时，合在一起说清最新进展。分清预告和实际结果，来源说法不一致时写清疑点。值得持续跟进的事情再单独建文件，xxx 换成具体的主题名。
+
+task: |-
+  You maintain long-term memory for the {agent_name} plugin. Use its new messages to update the notes below so the next reader can follow what happened.
+
+  ```text
+  {memory_dir}/
+  ├── SUMMARY.md    Key changes, confirmed effects and questions to follow up
+  └── xxx.md        Developments, dates, sources and evidence for one subject
+  ```
+
+  Combine reports about the same event into one account of its current status. Distinguish announcements from outcomes and flag conflicting reports. Give subjects that need ongoing coverage a separate file, replacing xxx with the subject name.

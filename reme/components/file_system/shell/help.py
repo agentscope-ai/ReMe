@@ -68,16 +68,13 @@ _NOTES = {
 }
 
 
-def command_help(name, spec, *, writable=True):
+def command_help(name, spec):
     arguments, example = USAGE[name]
     prefix = "-" if name == "find" else "--"
     options = [*(f"-{k}" for k in spec.flags), *(f"-{k} VALUE" for k in spec.values)]
     options.extend(prefix + k for k in spec.long_flags)
     options.extend(prefix + k + (" NAME VALUE" if name == "jq" else " VALUE") for k in spec.long_values)
     note = _NOTES.get(name)
-    if name == "sed" and not writable:
-        options = [option for option in options if option not in ("-i", "--in-place")]
-        note = "Use -n for selected lines. This Shell is read-only."
     if name == "find":
         options.extend(["!", "-o"])
     if name in ("head", "tail"):

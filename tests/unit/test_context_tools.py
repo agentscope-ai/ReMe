@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -11,26 +10,36 @@ from jsonschema import Draft202012Validator
 
 from reme.components.agent.agent_wrapper import CcAgentWrapper, CodexAgentWrapper
 from reme.components.connector import Page
+from reme.components.context_agent import ContextAgent
+from reme.components.index.markdown import editable_frontmatter
 from reme.core.job_scope import agent_tool_definition, agent_tools
+from reme.schema.file_system import FileSystemError
+from reme.utils.prompt import PromptHandler
 
 pytestmark = pytest.mark.asyncio
-ROOT = "remefs://global/review"
-OVERVIEW = f"{ROOT}/OVERVIEW.md"
-TOOLS = ["read_inbox", "shell", "python", "apply_patch", "list_notes", "update_frontmatter", "manage_reminder"]
+ROOT = "remefs://plugin/review"
+SUMMARY = f"{ROOT}/SUMMARY.md"
+TOOLS = ["read_inbox", "shell", "python", "apply_patch", "list_frontmatter", "update_frontmatter", "manage_reminder"]
+RECORD = "remefs://skills/builtin/reme-record/SKILL.md"
+CUSTOM = "remefs://skills/custom/review/SKILL.md"
 
 
-def application(make_app, tools=TOOLS, **kwargs):
+def application(make_app, tools=TOOLS, *, preset="default", skills=("reme-record",), storage="local", **kwargs):
     agent = dict(
-        backend="topic",
+        backend="plugin",
         agent_wrapper="default",
         personal_agent_id="remy",
-        topic_name="review",
         job_tools=tools,
-        skills=["record-skill"],
+        skills=list(skills),
     )
     return make_app(
-        "default",
-        components={"inbox": {"review": {"backend": "message"}}, "context_agent": {"review": agent}},
+        preset,
+        components={
+            "inbox": {"review": {"backend": "message", "min_items": 1}},
+            "context_agent": {"review": agent},
+            "storage": {storage: {"backend": storage}},
+            "file_system": {"default": {"storage": storage}},
+        },
         **kwargs,
     )
 
@@ -62,6 +71,45 @@ async def batch(app, review, *, cursor=1):
     assert await agent.run() == "completed"
 
 
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_plugin_and_regular_inboxes_are_independent(make_app, storage):
+    from reme.schema.file_path import RemePath
+
+    components = {
+        "inbox": {"review": {"backend": "message", "min_items": 1}},
+        "storage": {storage: {"backend": storage}},
+        "file_system": {"default": {"storage": storage}},
+    }
+    async with make_app("default", components=components) as app:
+        inbox = app.context.components["inbox"]["review"]
+        assert str(inbox.root) == "remefs://agents/review"
+        await inbox.control.switch(False)
+
+    root = RemePath.parse("remefs://agents/plugin/review")
+    async with application(make_app, storage=storage) as app:
+        agent = await pending_agent(app)
+        assert agent.inbox.control.enabled
+        assert agent.inbox.root == root
+        assert agent.inbox.control.path == root.child("agent.json")
+        assert agent.inbox.state_path == root.child("inbox.json")
+        assert agent.task_path() == root.child("TASK.md")
+        await agent.manage_task("update_task", task="Review pending events.")
+        assert not (await app.run_job("shell", cmd=f"cat {root}/TASK.md")).success
+        assert str(app.context.components["inbox"]["auto-project"].root) == "remefs://agents/auto-project"
+        assert str(app.context.components["inbox"]["remy"].root) == "remefs://agents/remy"
+
+    async with make_app("default", components=components) as app:
+        inbox = app.context.components["inbox"]["review"]
+        assert not inbox.control.enabled
+        assert not await inbox.has_pending()
+
+    async with application(make_app, storage=storage) as app:
+        agent = app.context.components["context_agent"]["review"]
+        assert agent.inbox.control.enabled
+        assert await agent.inbox.has_pending()
+        assert await agent.manage_task("get_task") == {"source": "workspace", "task": "Review pending events."}
+
+
 async def test_delayed_tool_calls_cannot_open_another_batch(make_app):
     async with application(make_app) as app:
         previous = {}
@@ -81,22 +129,105 @@ async def test_delayed_tool_calls_cannot_open_another_batch(make_app):
         await batch(app, second, cursor=2)
 
 
-@pytest.mark.parametrize("with_patch", [False, True])
-async def test_read_tools_never_gain_writes(make_app, with_patch):
-    tools = TOOLS if with_patch else [name for name in TOOLS if name != "apply_patch"]
-    async with application(make_app, tools) as app:
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_prepare_creates_empty_summary_once(make_app, storage):
+    async with application(make_app, storage=storage) as app:
+        assert await app.context.components["context_agent"]["review"].run() == "skipped"
+        assert not (await app.run_job("shell", cmd=f"cat {SUMMARY}")).success
 
         async def review(call, query, options):
-            await call("shell", cmd="python -c 'print(1)'", ok=False)
             await call("read_inbox")
-            assert "topic_name: review" in await call("python", code=f"print(reme.cat('{OVERVIEW}').text)")
-            assert "-i" not in await call("shell", cmd="sed --help")
-            for cmd in ["tee --help", f"echo bad >> {OVERVIEW}", f"sed -i 's/review/bad/' {OVERVIEW}"]:
+            assert (await call("list_frontmatter", path=ROOT))["items"] == [
+                {"filename": "SUMMARY.md", "path": SUMMARY, "frontmatter": {}}
+            ]
+            patch = f"*** Begin Patch\n*** Add File: {SUMMARY}/note.md\n+bad\n*** End Patch"
+            await call("apply_patch", patch=patch, ok=False)
+
+        async def summaries():
+            assert (await app.run_job("reconcile_indexes")).success
+            result = await app.run_job("list_context", type="plugin", agent_name="review")
+            assert result.success, result.answer
+            return result.answer["plugin"]["items"]
+
+        await batch(app, review)
+        info = await app.run_job("shell", cmd=f"stat {SUMMARY}")
+        assert info.success and json.loads(info.answer)["size"] == 0
+        assert await summaries() == []
+
+        async def record(call, query, options):
+            await call("read_inbox")
+            patch = f"*** Begin Patch\n*** Update File: {SUMMARY}\n@@\n+Reuse the request ID.\n*** End Patch"
+            await call("apply_patch", patch=patch)
+
+        await batch(app, record, cursor=2)
+
+        async def reread(call, query, options):
+            await call("read_inbox")
+            assert await call("shell", cmd=f"cat {SUMMARY}") == "Reuse the request ID.\n"
+
+        await batch(app, reread, cursor=3)
+        assert await summaries() == [{"agent_name": "review", "path": ROOT, "summary": "Reuse the request ID."}]
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_summary_directory_conflict_keeps_batch_pending(make_app, storage):
+    async with application(make_app, storage=storage) as app:
+        assert (await app.run_job("shell", cmd=f"mkdir -p {SUMMARY}")).success
+        agent = await pending_agent(app)
+        with pytest.raises(FileSystemError, match="Expected a summary file"):
+            await agent.run()
+        assert await agent.inbox.has_pending()
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_batch_file_writes_and_managed_summary(make_app, storage):
+    async with application(make_app, storage=storage) as app:
+
+        async def review(call, query, options):
+            note = f"{ROOT}/retry.md"
+            await call("shell", cmd=f"echo early > {note}", ok=False)
+            await call("python", code=f"reme.touch('{note}')", ok=False)
+            await call("read_inbox")
+            assert not (await call("shell", cmd=f"cat {SUMMARY}")).strip()
+            await call("shell", cmd=f"mkdir -p {ROOT}")
+            await call("python", code=f"reme.mkdir('{ROOT}', parents=True)")
+            await call("shell", cmd=f"echo first > {note}")
+            await call("python", code=f"reme.tee('{note}', stdin='second', append=True)")
+            assert await call("shell", cmd=f"cat {note}") == "first\nsecond"
+            script = f"print(reme.stat('{note}').size)"
+            assert (await call("shell", cmd=f'python -c "{script}"')).strip() == "12"
+
+            for cmd in [
+                f"echo bad > {SUMMARY}",
+                f"sed -i 's/review/bad/' {SUMMARY}",
+                f"mv --overwrite {note} {SUMMARY}",
+                f"rm -r {ROOT}",
+                "echo bad > remefs://global/other.md",
+            ]:
                 await call("shell", cmd=cmd, ok=False)
-            patch = f"*** Begin Patch\n*** Delete File: {OVERVIEW}\n*** End Patch"
-            for code in [f"reme.tee('{OVERVIEW}', stdin='bad')", f"reme.apply_patch({patch!r})"]:
+            for code in [
+                f"reme.write_bytes('{SUMMARY}', b'bad', mode='replace')",
+                f"reme.rm('{SUMMARY}')",
+                f"reme.mv('{SUMMARY}', '{ROOT}/moved.md')",
+                "reme.touch('remefs://global/other.md')",
+            ]:
                 await call("python", code=code, ok=False)
-            assert "topic_name: review" in await call("shell", cmd=f"cat {OVERVIEW}")
+            patch = f"*** Begin Patch\n*** Update File: {SUMMARY}\n@@\n+verified\n*** End Patch"
+            await call("python", code=f"reme.apply_patch({patch!r})")
+            content = await call("shell", cmd=f"cat {SUMMARY}")
+            assert content == "verified\n"
+            await call("shell", cmd=f"rm {note}")
+
+        await batch(app, review)
+
+
+async def test_shell_respects_python_tool_selection(make_app):
+    async with application(make_app, tools=["read_inbox", "shell"]) as app:
+
+        async def review(call, query, options):
+            await call("read_inbox")
+            await call("shell", cmd=f"echo written > {ROOT}/note.md")
+            await call("shell", cmd="python -c 'print(1)'", ok=False)
 
         await batch(app, review)
 
@@ -108,7 +239,7 @@ async def test_note_patch_prompt_example(make_app, language):
         async def review(call, query, options):
             description, _ = agent_tool_definition(app.context.jobs["apply_patch"], {})
             assert description == app.context.jobs["apply_patch"].description
-            assert "OVERVIEW.md" not in description and "update_frontmatter" not in description
+            assert "SUMMARY.md" not in description and "update_frontmatter" not in description
             sample = description.split("```text\n")[1].split("\n```")[0]
             patch = sample.replace("remefs://project/mailer", ROOT)
             await call("read_inbox")
@@ -139,25 +270,32 @@ async def test_note_lifecycle_and_protected_metadata(make_app):
             await patch(add)
             await call("update_frontmatter", path=old, key="description", value="keep")
             await call("update_frontmatter", path=old, key="memory_tags", value=["keep"])
-            notes = (await call("list_notes", path=ROOT))["items"]
-            assert [note["path"] for note in notes] == [OVERVIEW, old]
-            assert notes[1] == {"path": old, "name": "old.md", "description": "keep"}
-            await call("list_notes", path="remefs://project", ok=False)
-            await call("update_frontmatter", path=OVERVIEW, key="custom", value={"x": [1, True]})
-            await call("update_frontmatter", path=OVERVIEW, key="topic_name", value="bad", ok=False)
-            await call("update_frontmatter", path=OVERVIEW, key="description", value=2, ok=False)
-            await patch(f"*** Update File: {OVERVIEW}\n@@\n+index")
+            notes = (await call("list_frontmatter", path=ROOT))["items"]
+            assert [note["path"] for note in notes] == [SUMMARY, old]
+            assert notes[1] == {
+                "filename": "old.md",
+                "path": old,
+                "frontmatter": {"description": "keep", "memory_tags": ["keep"]},
+            }
+            assert (await call("list_frontmatter", path=old))["items"] == [notes[1]]
+            await call("list_frontmatter", path="remefs://project", ok=False)
+            await call("list_frontmatter", path="remefs://project/other.md", ok=False)
+            await call("update_frontmatter", path=SUMMARY, key="custom", value={"x": [1, True]}, ok=False)
+            await call("update_frontmatter", path=SUMMARY, key="title", value="bad", ok=False)
+            await call("update_frontmatter", path=SUMMARY, key="description", value=2, ok=False)
+            await patch(f"*** Update File: {SUMMARY}\n@@\n+index")
             for edit in [
                 add,
-                f"*** Add File: {OVERVIEW}\n+overwrite",
-                f"*** Delete File: {OVERVIEW}",
-                f"*** Update File: {OVERVIEW}\n*** Move to: {new}\n@@\n index",
-                f"*** Update File: {old}\n@@\n-old\n+---\n+topic_name: bad\n+---",
+                f"*** Add File: {SUMMARY}\n+overwrite",
+                f"*** Delete File: {SUMMARY}",
+                f"*** Update File: {SUMMARY}\n@@\n-index\n+---\n+description: invalid\n+---",
+                f"*** Update File: {SUMMARY}\n*** Move to: {new}\n@@\n index",
+                f"*** Update File: {old}\n@@\n-old\n+---\n+title: bad\n+---",
                 f"*** Add File: {ROOT}/other.txt\n+bad",
                 "*** Add File: remefs://global/other.md\n+outside",
             ]:
                 await patch(edit, ok=False)
-            for destination in [OVERVIEW, f"{ROOT}/OVERVIEW.MD", f"{ROOT}/invalid.txt", "remefs://resource/a.md"]:
+            for destination in [SUMMARY, f"{ROOT}/SUMMARY.MD", f"{ROOT}/invalid.txt", "remefs://resource/a.md"]:
                 await patch(f"*** Update File: {old}\n*** Move to: {destination}\n@@\n old", ok=False)
             await patch(f"*** Update File: {old}\n*** Move to: {new}\n@@\n-old\n+new")
             await call("shell", cmd=f"cat {old}", ok=False)
@@ -168,11 +306,11 @@ async def test_note_lifecycle_and_protected_metadata(make_app):
             assert note == await call("shell", cmd=f"cat {new}")
             await patch(f"*** Delete File: {old}\n*** Delete File: {new}")
             await call("shell", cmd=f"cat {new}", ok=False)
-            overview = await call("shell", cmd=f"cat {OVERVIEW}")
-            assert "topic_name: review" in overview and overview.endswith("index\n")
+            summary = await call("shell", cmd=f"cat {SUMMARY}")
+            assert summary == "index\n"
 
         await batch(app, review)
-        external = await app.run_job("update_frontmatter", path=OVERVIEW, key="topic_name", value="bad")
+        external = await app.run_job("update_frontmatter", path=SUMMARY, key="title", value="bad")
         assert not external.success
 
 
@@ -180,7 +318,7 @@ async def test_note_lifecycle_and_protected_metadata(make_app):
 @pytest.mark.parametrize("language", ["en", "zh"])
 async def test_agent_prompt_override_replaces_the_localized_default(make_app, monkeypatch, language, job_tools):
     config = {"base_system_prompt": "Test prompt", "job_tools": job_tools}
-    async with make_app("default", language=language, components={"agent_wrapper": {"default": config}}) as app:
+    async with make_app("default_as", language=language, components={"agent_wrapper": {"default": config}}) as app:
         wrapper = app.context.components["agent_wrapper"]["default"]
         wrapper.as_llm.model = AsyncMock(model="test", context_size=200000)
         monkeypatch.setattr(wrapper, "_create_agent", lambda **kwargs: kwargs)
@@ -195,42 +333,69 @@ async def test_agent_prompt_override_replaces_the_localized_default(make_app, mo
 
 @pytest.mark.parametrize("language", ["en", "zh"])
 async def test_sdk_descriptions_and_sender_schema_are_batch_local(make_app, monkeypatch, language):
-    async with application(make_app, language=language) as app:
+    async with application(make_app, preset="default_as", language=language) as app:
         wrapper = app.context.components["agent_wrapper"]["default"]
-        claude = CcAgentWrapper(app_context=app.context)
-        codex = CodexAgentWrapper(app_context=app.context)
+        monkeypatch.setattr(wrapper, "native_tools", True)
+        claude = CcAgentWrapper(
+            app_context=app.context,
+            native_tools=True,
+            tools=["Bash"],
+            allowed_tools=["Bash"],
+            extra_args={"tools": "Bash"},
+            mcp_servers={"external": {"command": "unused"}},
+        )
+        codex = CodexAgentWrapper(app_context=app.context, native_tools=True)
         wrapper.as_llm.model = AsyncMock(model="test", context_size=200000)
         monkeypatch.setattr(wrapper, "_create_agent", lambda **kwargs: kwargs)
         captured = []
         monkeypatch.setattr("claude_agent_sdk.create_sdk_mcp_server", lambda **kw: captured.extend(kw["tools"]) or {})
 
         async def review(call, query, options):
+            injected = {"injected_job_kwargs": options["injected_job_kwargs"]}
+            claude_options = await claude._session_options(injected)
+            codex_options = await codex._session_options(injected)
+            for config in (options, claude_options, codex_options):
+                assert config["native_tools"] is False and config["job_tools"] == TOOLS
             agent, _ = await wrapper._build_agent(query, **options)
-            sdk = claude._build_options(query, **options)
-            base = wrapper.prompt.get_prompt("base_system_prompt")
-            record = wrapper.prompt.load_skill("record-skill")
-            expected = f"{base}\n\n{record}"
+            sdk = claude._build_options(query, **claude_options)
+            base = PromptHandler.for_class(ContextAgent, language).get_prompt("system_prompt")
+            assert "reme_read_inbox()" in base and "reme_read_inbox()" not in query
+            assert wrapper.base_system_prompt not in base
+            record = wrapper.prompt.load_skill("reme-record").decode()
+            fields, body = editable_frontmatter(record)
+            intro = wrapper.prompt.get_prompt("skill_instructions")
+            assert intro.startswith("## 可用的 ReMe 技能" if language == "zh" else "## Available ReMe skills")
+            assert "ReMe Shell" in intro and "cat <path>" in intro
+            assert "reme_shell" not in intro and "mcp__reme__shell" not in intro
+            expected = (
+                f"{base}\n\n{intro}\n\n- name: reme-record\n  description: {fields['description']}\n  path: {RECORD}"
+            )
             assert agent["system_prompt"] == sdk.system_prompt["prompt"] == expected
-            assert codex._thread_options(options)["base_instructions"] == expected
-            assert {f"mcp__reme__{name}" for name in TOOLS} <= set(sdk.allowed_tools)
-            assert record not in query and OVERVIEW in query
-            assert OVERVIEW not in expected
+            assert codex._thread_options(codex_options)["base_instructions"] == expected
+            assert sdk.tools == sdk.skills == sdk.plugins == [] and not sdk.extra_args
+            assert sdk.strict_mcp_config and set(sdk.mcp_servers) == {"reme"}
+            assert sdk.env["ENABLE_TOOL_SEARCH"] == "false"
+            assert {f"mcp__reme__{name}" for name in TOOLS} == set(sdk.allowed_tools)
+            assert body.strip() not in query and ROOT in query
+            assert body.strip() not in expected and ROOT not in expected
+            assert record.strip() in await call("shell", cmd=f"cat {RECORD}")
             tools = {tool.name.removeprefix("reme_"): tool for tool in agent["toolkit"].tool_groups[0].tools}
             assert set(tools) == {tool.name for tool in captured} == set(TOOLS)
+            assert "ReMe Shell" in tools["shell"].description
             for tool in captured:
                 assert tool.description == tools[tool.name].description
                 assert tool.input_schema == tools[tool.name].input_schema
                 Draft202012Validator.check_schema(tool.input_schema)
             inbox = tools["read_inbox"].description
             assert "published_at" in inbox and "reme_shell" not in inbox and "reme_view_image" not in inbox
+            assert "omitted_chars" not in inbox and "turn_id" not in inbox
             assert "omitted_chars" not in query and "published_at" not in query
             assert "expected_generation" not in tools["shell"].input_schema["properties"]
-            for name in ["shell", "python"]:
-                assert ("只读" if language == "zh" else "read-only") in tools[name].description.lower()
+            assert "tee --create-only" in tools["shell"].description
             assert all(ROOT not in tool.description for tool in tools.values())
-            assert "reme.tee" not in tools["python"].description
+            assert "reme.tee" in tools["python"].description
             assert tools["apply_patch"].description == app.context.jobs["apply_patch"].description
-            assert all(term in record for term in ("OVERVIEW.md", "reme_list_notes", "reme_update_frontmatter"))
+            assert all(term in record for term in ("SUMMARY.md", "list_frontmatter", "update_frontmatter"))
             keys = tools["update_frontmatter"].input_schema["properties"]["key"]
             assert keys["type"] == "string" and "enum" not in keys
             schema = tools["manage_reminder"].input_schema
@@ -281,56 +446,235 @@ async def test_sdk_descriptions_and_sender_schema_are_batch_local(make_app, monk
             assert await call("manage_reminder", **add) == cancelled
 
         await batch(app, review)
+        for backend in (wrapper, claude, codex):
+            assert (await backend._session_options({}))["native_tools"] is True
         assert wrapper.system_prompt == wrapper.prompt.get_prompt("base_system_prompt")
         assert "mark_read" in app.context.jobs["manage_reminder"].parameters["properties"]["action"]["enum"]
         assert "expected_generation" in app.context.jobs["shell"].parameters["properties"]
 
 
-async def test_skills_are_local_to_each_concurrent_batch(make_app):
+async def test_role_and_skills_are_local_to_each_concurrent_batch(make_app, monkeypatch):
+    loads = []
+    load = PromptHandler.load_skill
+
+    def track(self, name):
+        loads.append(name)
+        return load(self, name)
+
+    monkeypatch.setattr(PromptHandler, "load_skill", track)
     async with application(make_app) as app:
         agents = app.context.components["context_agent"]
         wrapper = app.context.components["agent_wrapper"]["default"]
         first, second = agents["review"], agents["auto-project"]
         assert first.agent_wrapper is second.agent_wrapper is wrapper
         assert first.skills != second.skills
+        first.prompt.load_prompt_dict({"system_prompt": "Review this topic."})
+        assert second.system_prompt != first.system_prompt
+        assert all(a.skill_catalog is app.context.components["skill_catalog"]["default"] for a in agents.values())
 
         async def render(agent):
+            agent.active = SimpleNamespace(skills=await agent.skill_catalog.select(agent.skills))
             token = agent_tools.set(agent)
             try:
                 await asyncio.sleep(0)
                 return wrapper.system_prompt
             finally:
                 agent_tools.reset(token)
+                agent.active = None
 
-        prompts = await asyncio.gather(render(first), render(second))
-        assert prompts == ["\n\n".join((wrapper.base_system_prompt, *agent.skills)) for agent in (first, second)]
+        review, project, dream = await asyncio.gather(render(first), render(second), render(agents["auto-dream"]))
+        assert RECORD in review and "reme-fs-mcp" not in review
+        assert review.startswith("Review this topic.\n\n") and second.system_prompt not in review
+        assert project.startswith(second.system_prompt) and "Review this topic." not in project
+        assert RECORD in project and dream == project
+        assert set(first.job_tools) == set(TOOLS)
+        assert set(agents["auto-dream"].job_tools) == {*second.job_tools, "manage_reminder"}
+        assert len(second.job_tools) == 10
+        assert "remefs://skills/builtin/reme-fs-mcp/SKILL.md" in project
+        assert "reme-cli" not in dream
+        assert sorted(loads) == ["reme-fs-mcp", "reme-record"]
         assert wrapper.system_prompt == wrapper.base_system_prompt
 
 
+async def test_replacing_catalog_rebinds_agents_and_refreshes_builtins(make_app, monkeypatch):
+    async with application(make_app) as app:
+        first = app.context.components["context_agent"]["review"]
+        previous = await first.skill_catalog.select(first.skills)
+        original = PromptHandler.load_skill
+
+        def updated(self, name):
+            return original(self, name) + b"\nNew version"
+
+        monkeypatch.setattr(PromptHandler, "load_skill", updated)
+        assert (await first.skill_catalog.select(first.skills))[0] is previous[0]
+        catalog = await app.replace_component("skill_catalog", "default", config={"backend": "local"})
+        agents = app.context.components["context_agent"]
+        assert all(agent.skill_catalog is catalog for agent in agents.values())
+        assert not first.skill_catalog.is_started
+        assert (await catalog.select(agents["review"].skills))[0].blob.data.endswith(b"New version")
+        assert not previous[0].blob.data.endswith(b"New version")
+
+
+async def test_custom_skill_invalid_header_and_removal_keep_batch_pending(make_app, tmp_path):
+    path = tmp_path / "workspace/skills/custom/review/SKILL.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("---\nname: wrong\ndescription: Header\n---\nBody")
+    async with application(make_app, skills=["custom/review"]) as app:
+        agent = await pending_agent(app)
+        with pytest.raises(ValueError, match="Expected name"):
+            await agent.run()
+        path.write_text("---\nname: review\ndescription: Repaired\n---\nBody")
+        first, second = await asyncio.gather(*(agent.skill_catalog.select(agent.skills) for _ in range(2)))
+        assert first[0] is second[0] and first[0].description == "Repaired"
+        path.unlink()
+        with pytest.raises(FileSystemError, match="not found"):
+            await agent.run()
+        assert await agent.inbox.has_pending()
+
+
+async def test_disabled_skill_roots_do_not_publish_unreadable_skills(make_app):
+    step = {"backend": "fs_shell_step", "read_paths": ["global_dir"], "skill_roots": []}
+    async with application(make_app, jobs={"shell": {"steps": [step]}}) as app:
+        agent = await pending_agent(app)
+        with pytest.raises(FileSystemError, match="not authorized"):
+            await agent.run()
+        assert await agent.inbox.has_pending()
+
+
+async def test_empty_skills_still_bind_catalog(make_app):
+    async with application(make_app, skills=[]) as app:
+        agent = app.context.components["context_agent"]["review"]
+        assert agent.skill_catalog is app.context.components["skill_catalog"]["default"]
+
+        async def review(call, query, options):
+            assert agent.agent_wrapper.system_prompt == agent.system_prompt
+            assert agent.system_prompt != agent.agent_wrapper.base_system_prompt
+            await call("shell", cmd=f"cat {RECORD}", ok=False)
+            await call("read_inbox")
+
+        await batch(app, review)
+
+
+async def test_skill_scope_is_read_only_and_exact(make_app):
+    async with application(make_app) as app:
+        assert not (await app.run_job("shell", cmd=f"cat {RECORD}")).success
+
+        async def review(call, query, options):
+            await call("read_inbox")
+            assert (await call("shell", cmd="ls remefs://skills/builtin")).strip() == "reme-record/"
+            assert RECORD in await call("shell", cmd=f"stat {RECORD}")
+            await call("shell", cmd=f"cat {RECORD.replace('reme-record', 'reme-cli')}", ok=False)
+            await call("shell", cmd=f"cat {RECORD}/child", ok=False)
+            await call("shell", cmd=f"echo bad > {RECORD}", ok=False)
+            await call("apply_patch", patch=f"*** Begin Patch\n*** Delete File: {RECORD}\n*** End Patch", ok=False)
+            await call("python", code=f"print(reme.cat('{RECORD}').text)", ok=False)
+            assert "name: reme-record" in await call("shell", cmd=f"cat {RECORD} {SUMMARY}")
+
+        await batch(app, review)
+        agent = await pending_agent(app, 2)
+        with pytest.raises(FileSystemError, match="not authorized"):
+            await agent.run(allowed=["plugin"])
+        assert await agent.inbox.has_pending()
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_custom_skill_changes_between_batches_only(make_app, storage):
+    from reme.components.file_system.records import writable
+    from reme.schema.file_path import RemePath
+
+    async with application(make_app, skills=["custom/review", "custom/review"], storage=storage) as app:
+        agent = app.context.components["context_agent"]["review"]
+        path = RemePath.parse(CUSTOM)
+
+        async def write(version):
+            text = f"---\nname: review\ndescription: Description {version}\n---\nBody {version}"
+            async with agent.file_system.files(scope=writable(path)) as files:
+                await files.mkdir(path.parent, parents=True)
+                await files.write_bytes(path, text.encode())
+
+        await write(1)
+        attempts = []
+
+        async def review(call, query, options):
+            await call("read_inbox")
+            version = 1 if len(attempts) < 2 else 2
+            prompt = agent.agent_wrapper.system_prompt
+            assert prompt.count(CUSTOM) == 1 and f"Description {version}" in prompt
+            assert "Body " not in prompt and "Body " not in query
+            if not attempts:
+                await write(2)
+                await agent.skill_catalog.select(agent.skills)
+            assert f"Body {version}" in await call("shell", cmd=f"cat {CUSTOM}")
+            await call("shell", cmd=f"echo bad > {CUSTOM}", ok=False)
+            attempts.append(version)
+            if len(attempts) == 1:
+                raise RuntimeError("retry")
+
+        await batch(app, review)
+        await batch(app, review, cursor=2)
+        assert attempts == [1, 1, 2]
+
+
+@pytest.mark.parametrize("skills", [["custom/../outside"], ["reme-record", "custom/reme-record"], ["/tmp/x"]])
+async def test_bad_skill_references_are_rejected(make_app, skills):
+    with pytest.raises(ValueError):
+        application(make_app, skills=skills)
+
+
 @pytest.mark.parametrize("language", ["zh-CN", "en", "fr"])
-async def test_each_agent_loads_its_own_complete_task(make_app, language):
+async def test_each_agent_inherits_the_role_and_loads_its_own_task(make_app, language):
     async with application(make_app, language=language) as app:
         agents = app.context.components["context_agent"]
+        role = PromptHandler.for_class(ContextAgent, language).get_prompt("system_prompt")
+        assert ("后台" if language == "zh-CN" else "background") in role
+        assert "reme_read_inbox()" in role
+        for detail in ("Context Agent", "SUMMARY.md", "reme-record", "reme-fs-mcp", "{path}", "{current_time}"):
+            assert detail not in role
         for name, backend, english, chinese in (
-            ("auto_memory", "memory", "Session handoff", "会话交接"),
-            ("auto-dream", "dream", "Long-term preferences", "长期偏好"),
-            ("auto-project", "project", "Project conventions", "项目约定"),
-            ("review", "topic", "topic overview", "主题记忆"),
+            ("auto_memory", "memory", "session", "会话"),
+            ("auto-dream", "dream", "global memory", "全局记忆"),
+            ("auto-project", "project", "project", "项目"),
+            ("review", "plugin", "plugin", "插件"),
         ):
             agent = agents[name]
             assert agent.backend == backend
             assert type(agent).__module__.endswith("." + backend)
             task = agent.prompt.get_prompt("task")
             assert (chinese if language == "zh-CN" else english) in task
-            assert "{path}" in task and "reme_read_inbox()" in task
+            assert agent.system_prompt == role
+            assert "{memory_dir}/" in task and "SUMMARY.md" in task and "xxx.md" in task
+            assert "reme_read_inbox()" not in task and "{current_time}" not in task
+
+
+@pytest.mark.parametrize("language,expected", [("zh-CN", "本地角色"), ("en", "Local role")])
+async def test_subclass_yaml_can_replace_the_inherited_role(make_app, monkeypatch, language, expected):
+    parse = PromptHandler._parse_prompt_file
+
+    def with_role(path):
+        data = parse(path)
+        if path.name == "plugin.yaml":
+            return {**data, "system_prompt": "Local role", "system_prompt_zh": "本地角色"}
+        return data
+
+    monkeypatch.setattr(PromptHandler, "_parse_prompt_file", staticmethod(with_role))
+    async with application(make_app, language=language) as app:
+        agent = app.context.components["context_agent"]["review"]
+
+        async def review(call, query, options):
+            assert agent.agent_wrapper.system_prompt.startswith(expected + "\n\n")
+            assert RECORD in agent.agent_wrapper.system_prompt and ROOT in query
+            assert "reme_read_inbox()" not in agent.agent_wrapper.system_prompt
+            await call("read_inbox")
+
+        await batch(app, review)
 
 
 async def test_task_override_is_the_entire_query_and_renders_only_known_variables(make_app):
-    template = '[sample] {"json": true} {unknown} {path.name} {path} {path} {current_time}'
+    template = '[sample] {"json": true} {unknown} {path.name} {path} {memory_dir} {agent_name}'
     args = {"agent_name": "review"}
     async with application(make_app, timezone="Asia/Kathmandu") as app:
         initial = (await app.run_job("manage_agent", action="get_task", **args)).answer
-        assert initial["source"] == "default" and "{path}" in initial["task"]
+        assert initial["source"] == "default" and "{memory_dir}" in initial["task"]
         result = await app.run_job("manage_agent", action="update_task", task=template, **args)
         assert result.success and result.answer["task"] == template
 
@@ -339,9 +683,12 @@ async def test_task_override_is_the_entire_query_and_renders_only_known_variable
         assert saved["source"] == "workspace" and saved["task"] == template
 
         async def review(call, query, options):
-            content, timestamp = query.rsplit(" ", 1)
-            assert content == template.removesuffix(" {current_time}").replace("{path}", OVERVIEW)
-            assert datetime.fromisoformat(timestamp).utcoffset() == timedelta(hours=5, minutes=45)
+            agent = app.context.components["context_agent"]["review"]
+            assert agent.agent_wrapper.system_prompt.startswith(agent.system_prompt)
+            assert "reme_read_inbox()" in agent.system_prompt and "[sample]" not in agent.system_prompt
+            assert query == template.replace("{path}", SUMMARY).replace("{memory_dir}", ROOT).replace(
+                "{agent_name}", "review"
+            )
             await call("read_inbox")
 
         await batch(app, review)
@@ -364,7 +711,7 @@ async def test_retries_share_one_budget_but_never_share_read_access(make_app):
                 await call("read_inbox")
                 raise TimeoutError("provider timeout")
             if len(attempts) == 2:
-                assert query == f"Review {OVERVIEW}"
+                assert query == f"Review {SUMMARY}"
                 await agent.active.read()
                 await call("manage_reminder", action="add", priority="P1", content="premature", ok=False)
                 return

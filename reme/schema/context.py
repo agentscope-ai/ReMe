@@ -53,12 +53,33 @@ class Reference(BaseModel):
         return self
 
 
+SUMMARY = "SUMMARY.md"
+CONTEXT_TYPES = ("global", "session", "project", "plugin")
+
+
+def summary_identity(config, path: RemePath) -> tuple[str, dict[str, str]] | None:
+    """Only a canonical entry at the configured depth identifies a memory."""
+    if path.name != SUMMARY:
+        return None
+    folder = path.parent
+    if folder == config.workspace_path("global_dir"):
+        return "global", {}
+    if folder.parent == config.workspace_path("project_dir"):
+        return "project", {"project_name": folder.name}
+    if folder.parent == config.workspace_path("plugin_dir"):
+        return "plugin", {"agent_name": folder.name}
+    if folder.parent.parent == config.workspace_path("session_dir"):
+        return "session", {"harness": folder.parent.name, "session_id": folder.name}
+    return None
+
+
 class ContextQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_min_length=1)
-    type: Literal["session", "global", "project"] | None = None
+    type: Literal["global", "session", "project", "plugin"] | None = None
     harness: str | None = None
     session_id: str | None = None
     project_name: str | None = None
+    agent_name: str | None = None
     group_by: Literal["harness"] | None = None
     page: int = Field(default=1, ge=1)
     limit: int = Field(default=20, ge=1, le=20)
@@ -69,8 +90,8 @@ class ContextQuery(BaseModel):
             if self.type not in (None, "session"):
                 raise ValueError("Expected a session query")
             self.type = "session"
-        if self.project_name:
-            if self.type == "global":
-                raise ValueError("Unexpected project_name")
-            self.type = self.type or "session"
+        if self.project_name and self.type != "project":
+            raise ValueError("project_name requires type=project")
+        if self.agent_name and self.type != "plugin":
+            raise ValueError("agent_name requires type=plugin")
         return self

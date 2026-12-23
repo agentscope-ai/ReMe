@@ -19,7 +19,7 @@ def test_offline_smoke_uses_file_system_without_model_loops():
     config = resolve_app_config(config="file_system", log_config=False)
     jobs = {key: job for key, job in config["jobs"].items() if job.get("enabled", True)}
     assert "service_info" not in config["jobs"]
-    assert {"health_check", "version", "search", "shell", "apply_patch"} <= jobs.keys()
+    assert {"health_check", "version", "search", "shell", "apply_patch", "list_context"} <= jobs.keys()
     scheduled = {name for name, job in jobs.items() if job.get("backend") in {"background", "cron"}}
     assert scheduled == {"refresh_indexes", "reconcile_indexes"}
 

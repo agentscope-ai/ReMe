@@ -1,0 +1,34 @@
+extends: default
+
+components:
+  codex_app_server: null
+
+  as_llm:
+    default:
+      backend: ${LLM_BACKEND:-openai}
+      model: ${LLM_MODEL_NAME:-qwen4-35b-a3b}
+      stream: true
+      context_size: 983616
+      max_retries: 3
+      credential:
+        api_key: ${LLM_API_KEY:-}
+        base_url: ${LLM_BASE_URL:-}
+      parameters:
+        max_tokens: 65536
+        thinking_enable: true
+        reasoning_effort: &effort ${REME_MODEL_EFFORT:-xhigh}
+
+  agent_wrapper:
+    default:
+      backend: agentscope
+      as_llm: default
+      effort: *effort
+      permission_mode: bypass
+      react_config:
+        max_iters: 30
+      context_config:
+        trigger_ratio: 0.6
+        reserve_ratio: 0.1
+        tool_result_limit: 50000
+      model_config:
+        max_retries: 1

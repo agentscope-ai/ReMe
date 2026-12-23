@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager, contextmanager, nullcontext
 from ..core.component import BaseComponent
 from ..core.context import ApplicationContext, RuntimeContext, _current_job_execution
 from ..core.registry import R
+from ..config.loader import deep_merge_config
 from ..config.prepare import copy_options, prepare_step
 from ..enumeration import ComponentEnum
 from ..schema import ComponentConfig, JobExecutionStatus, Response
@@ -79,7 +80,8 @@ class BaseJob(BaseComponent):
         self.result_kind = result_kind
         self.steps = self._prepare(steps)
         self.single_step = self.steps[0] if len(self.steps) == 1 else None
-        self.parameters = localized_schema(parameters or {}, self.language)
+        defaults = self.single_step.implementation.get_default_parameters() if self.single_step else {}
+        self.parameters = localized_schema(deep_merge_config(defaults, parameters or {}), self.language)
         self._validator = None
         if self.parameters.get("additionalProperties") is False:
             from jsonschema import Draft202012Validator

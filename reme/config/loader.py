@@ -26,13 +26,13 @@ def _is_public_config(path: Path) -> bool:
 
 
 def _discover_configs() -> dict[str, Path]:
-    """Pre-scan config directory: maps file stem (name without ext) -> Path."""
+    """Register built-in presets by file stem, including backend presets."""
     discovered: dict[str, Path] = {}
     if _CONFIG_DIR.is_dir():
         # Sort by ext priority so registration order is deterministic across filesystems
         files = sorted(
-            (p for p in _CONFIG_DIR.iterdir() if _is_public_config(p)),
-            key=lambda p: (_SUPPORTED_EXTS.index(p.suffix), p.name),
+            (p for p in _CONFIG_DIR.rglob("*") if _is_public_config(p)),
+            key=lambda p: (_SUPPORTED_EXTS.index(p.suffix), p),
         )
         for p in files:
             discovered.setdefault(p.stem, p)
@@ -156,6 +156,10 @@ def deep_merge_config(base: Mapping[str, Any], update: Mapping[str, Any], _path=
     """Recursively merge configuration mappings without mutating either input."""
     result = dict(base)
     for k, v in update.items():
+        if _path == ("components",) and v is None:
+            # A preset can drop a component group inherited from its parent.
+            result.pop(k, None)
+            continue
         if k in result and isinstance(result[k], Mapping) and isinstance(v, Mapping):
             path = (*_path, k)
             previous = result[k]

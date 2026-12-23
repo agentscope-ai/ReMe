@@ -1,4 +1,4 @@
-"""Session activity and Markdown overview indexes."""
+"""Markdown summary indexes."""
 
 from .base import BaseContextIndex
 from .local import LocalContextIndex

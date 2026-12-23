@@ -1,6 +1,5 @@
 """Bind source working directories to projects in the current workspace."""
 
-from collections.abc import Iterable
 from pathlib import PurePath
 
 from pydantic import TypeAdapter
@@ -21,7 +20,6 @@ class ProjectContextAgent(ContextAgent):
     async def _start(self):
         await super()._start()
         self._roots = self._parse_roots(self.inbox.control.settings)
-        self.projects_version = object()
 
     def task_path(self, project_name: str | None = None) -> RemePath:
         if project_name is None:
@@ -113,20 +111,12 @@ class ProjectContextAgent(ContextAgent):
 
         control = self.inbox.control
         async with control.lock:
-            roots = await control.update_locked(change)
-            # Only membership changes invalidate the index. Keep the requested path order too.
-            if roots != self._roots:
-                self.projects_version = object()
-            self._roots = roots
+            self._roots = await control.update_locked(change)
         return {"project_name": project_name, "paths": self.projects.get(project_name, [])}
 
-    def target(self, items):
-        projects = {self.match_project(item["working_directory"]) for item in items}
-        if len(projects) != 1 or None in projects:
-            raise ValueError("Project binding changed")
-        project = projects.pop()
-        root = self._project_dir(project)
-        return root.child("OVERVIEW.md"), {"project_name": project}
+    def memory_dir(self, item):
+        name = self.match_project(item["working_directory"])
+        return self._project_dir(name) if name else None
 
     @property
     def projects(self) -> dict[str, list[str]]:
@@ -145,8 +135,3 @@ class ProjectContextAgent(ContextAgent):
             if root in self._roots:
                 return self._roots[root]
         return None
-
-    def project_names(self, working_directories: Iterable[str | None]) -> list[str]:
-        """Keep each matching project once in order of first occurrence."""
-        matches = (self.match_project(path) for path in working_directories)
-        return list(dict.fromkeys(name for name in matches if name is not None))

@@ -204,7 +204,15 @@ class BaseIndex(BaseComponent):
         if not (self._pending or self._needs_reconcile or self._needs_rebuild):
             return
         scan = self._needs_reconcile or self._needs_rebuild
-        key = (self.source_reader, self.source_reader.generation, self.source_scope, tuple(self.excluded_dirs), scan)
+        # An inventory is only reusable by indexes with the same source filter.
+        key = (
+            self.source_reader,
+            self.source_reader.generation,
+            self.source_scope,
+            tuple(self.excluded_dirs),
+            type(self).accepts,
+            scan,
+        )
         self._batch = SourceBatch() if batches is None else batches.setdefault(key, SourceBatch(shared=scan))
         try:
             await self._apply_batch()

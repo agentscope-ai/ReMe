@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 from .....constants import REME_IPV4_LOOPBACK_HOST
-from .....core.job_scope import agent_tool_definition, invoke_tool
+from .....core.job_scope import agent_tool_definition, agent_tools, invoke_tool
 from .....core.registry import R
 from .....enumeration import ChunkEnum
 from .....schema import (
@@ -364,10 +364,15 @@ class CcAgentWrapper(BaseAgentWrapper):
             self._make_tool(job, kwargs.get("tool_context_id"), kwargs.get("injected_job_kwargs"), names)
             for job in jobs
         ]
-        if not kwargs.get("native_tools", self.native_tools):
+        native_tools = kwargs.get("native_tools", self.native_tools)
+        if not native_tools:
             option_kwargs.update(
                 tools=[], skills=[], mcp_servers={}, strict_mcp_config=True, plugins=[], setting_sources=[]
             )
+        if agent_tools.get() is not None:
+            # The SDK appends extra CLI flags after --tools. A shared wrapper must
+            # not re-enable native tools or bring its own agents into this batch.
+            option_kwargs.update(allowed_tools=[], agents=None, extra_args={})
         if kwargs.get("sandbox") == "workspace-write":
             network_access = kwargs.get("sandbox_network_access")
             network = {"strictAllowlist": True, "allowedDomains": ["*"] if network_access else []}
@@ -395,6 +400,9 @@ class CcAgentWrapper(BaseAgentWrapper):
 
         opts.env = dict(opts.env)
         opts.env.update(self.subprocess_environment)
+        if not native_tools:
+            # Tool search can inject DeferredToolPlaceholder even with an explicit empty tool list.
+            opts.env["ENABLE_TOOL_SEARCH"] = "false"
         api_key = kwargs.get("api_key")
         base_url = kwargs.get("base_url")
         if not base_url and self.anthropic_relay is not None:

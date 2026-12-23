@@ -7,7 +7,7 @@ from zipfile import ZipFile
 import pytest
 
 from reme.components.connector.snapshot import ScreenCaptureConnector
-from reme.components.context_agent import TopicContextAgent
+from reme.components.context_agent import PluginContextAgent
 from reme.components.file_system.runtime.files import ScopedFileOps
 from reme.components.file_system.transfer import entries
 from reme.components.index.snapshot import SnapshotStore
@@ -72,11 +72,14 @@ def test_managed_components_validate_paths(make_app):
     with pytest.raises(ValueError):
         SnapshotStore(None, "tag", "bad:name", {})
     with pytest.raises(ValueError):
-        TopicContextAgent(app_context=make_app().context, agent_wrapper="default", topic_name="LPT1")
+        PluginContextAgent(app_context=make_app().context, agent_wrapper="default", name="LPT1")
     with pytest.raises(ValueError):
         Session("codex", "id*")
     with pytest.raises(ValueError):
         Session("con", "abc")
+
+    with pytest.raises(ValueError, match="Reserved inbox name"):
+        HarnessInbox(name="Plugin")
 
 
 @pytest.mark.parametrize("names", [("a?b",), ("a*/ok",), ("dir/aux.txt",), ("CAFÉ/one", "cafe\u0301/two")])

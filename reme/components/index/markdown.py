@@ -7,13 +7,14 @@ from threading import Lock
 import yaml
 from mistletoe import Document, block_token, span_token
 from mistletoe.html_renderer import HTMLRenderer
+from pydantic_core import to_jsonable_python
 
 from ...schema.file_front_matter import FileFrontMatter
 from ...schema.file_link import FileLink
 from .resolver import document_target
 
 # Fingerprint the parser rules used by each index. A mismatch triggers a source rebuild.
-FRONTMATTER_PARSER = 1
+FRONTMATTER_PARSER = 2
 LINK_PARSER = 1
 
 # Mistletoe keeps the active document and token extensions in process-wide state.
@@ -23,7 +24,37 @@ _HEADER_START = re.compile(r"^\s*---[ \t]*(?:\r?\n|$)")
 logger = logging.getLogger(__name__)
 
 
-class _FrontMatterLoader(yaml.SafeLoader):
+class _MarkdownLoader(yaml.SafeLoader):
+    """Use YAML 1.2 core scalar types in notes without changing application YAML."""
+
+    yaml_implicit_resolvers = {}
+
+    def construct_int(self, node):
+        value = self.construct_scalar(node)
+        # A leading zero is decimal. Only explicit 0o and 0x prefixes change the base.
+        return int(value, 0 if value.startswith(("0o", "0x")) else 10)
+
+
+_MarkdownLoader.add_constructor("tag:yaml.org,2002:int", _MarkdownLoader.construct_int)
+for _tag, _pattern, _first in (
+    ("null", r"(?:~|null|Null|NULL)?", ("~", "n", "N", "")),
+    ("bool", r"true|True|TRUE|false|False|FALSE", "tTfF"),
+    ("int", r"[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+", "-+0123456789"),
+    (
+        "float",
+        r"[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)",
+        "-+.0123456789",
+    ),
+):
+    _MarkdownLoader.add_implicit_resolver(f"tag:yaml.org,2002:{_tag}", re.compile(rf"(?:{_pattern})\Z"), _first)
+
+
+class _MarkdownDumper(yaml.SafeDumper):
+    # Quote strings that the reader would otherwise interpret as numbers, booleans or null.
+    yaml_implicit_resolvers = _MarkdownLoader.yaml_implicit_resolvers
+
+
+class _ReadLoader(_MarkdownLoader):
     """Keep malformed scalar values out of the UTF-8 index without losing sibling fields."""
 
     def construct_object(self, node, deep=False):
@@ -47,7 +78,7 @@ def split_frontmatter(text: str) -> tuple[str | None, str]:
     return None, text
 
 
-async def read_frontmatter(chunks, *, path=None):
+async def _read_header(chunks):
     """Read UTF-8 chunks only through the closing delimiter, including split CRLF lines."""
     data = bytearray()
     start = 0
@@ -61,31 +92,47 @@ async def read_frontmatter(chunks, *, path=None):
                 if not line:
                     continue
                 if line != b"---":
-                    return FileFrontMatter()
+                    return None
                 opened = True
             elif line == b"---":
-                return frontmatter(data[:start].decode(), path=path)[0]
+                return split_frontmatter(data[:start].decode())[0]
         # A headerless note can start with a single, arbitrarily long line.
         if not opened and not b"---".startswith(data[start:].rstrip(b" \t\r")):
-            return FileFrontMatter()
-    return frontmatter(data.decode(), path=path)[0]
+            return None
+    return split_frontmatter(data.decode())[0]
+
+
+def _load_frontmatter(header, path):
+    if header is None:
+        return {}
+    try:
+        fields = yaml.load(header, Loader=_ReadLoader)
+    except (ValueError, yaml.YAMLError, RecursionError) as exc:
+        logger.warning("Invalid YAML in %s (%s)", path, type(exc).__name__)
+        return {}
+    if not isinstance(fields, dict):
+        if fields is not None:
+            logger.warning("Expected a YAML mapping in %s", path)
+        return {}
+    return fields
+
+
+async def read_frontmatter(chunks, *, path=None):
+    """Return all header fields as JSON, without applying index defaults or type filters."""
+    fields = _load_frontmatter(await _read_header(chunks), path)
+    try:
+        return to_jsonable_python(fields, bytes_mode="base64", inf_nan_mode="null")
+    except ValueError as exc:
+        # Recursive YAML aliases cannot be represented in JSON.
+        logger.warning("Invalid frontmatter in %s (%s)", path, type(exc).__name__)
+        return {}
 
 
 def frontmatter(text, *, parts=None, path=None):
     header, body = parts if parts is not None else split_frontmatter(text)
-    if header is None:
-        return FileFrontMatter(), body
-    try:
-        fields = yaml.load(header, Loader=_FrontMatterLoader)
-    except (ValueError, yaml.YAMLError, RecursionError) as exc:
-        logger.warning("Invalid YAML in %s (%s)", path, type(exc).__name__)
-        return FileFrontMatter(), body
-    if not isinstance(fields, dict):
-        if fields is not None:
-            logger.warning("Expected a YAML mapping in %s", path)
-        return FileFrontMatter(), body
+    fields = _load_frontmatter(header, path)
 
-    # A scalar such as an unquoted date must not invalidate unrelated fields.
+    # Invalid name or description types must not discard unrelated fields.
     valid = {}
     for key, value in fields.items():
         if not isinstance(key, str) or (key in FileFrontMatter.model_fields and not isinstance(value, str)):
@@ -143,7 +190,7 @@ def file_links(body: str, path: str, *, short_links: list[FileLink] | None = Non
     return list(links.values())
 
 
-class _UniqueLoader(yaml.SafeLoader):
+class _UniqueLoader(_MarkdownLoader):
     """Edits must never silently discard duplicate or ambiguous fields."""
 
     def construct_mapping(self, node, deep=False):
@@ -166,7 +213,7 @@ def editable_frontmatter(text):
 
 
 def render_markdown(fields, body):
-    header = yaml.safe_dump(fields, sort_keys=False, allow_unicode=True)
+    header = yaml.dump(fields, Dumper=_MarkdownDumper, sort_keys=False, allow_unicode=True)
     return f"---\n{header}---{body}".encode()
 
 

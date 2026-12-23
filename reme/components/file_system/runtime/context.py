@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from ....schema.file_path import PathGrant, RemePath
 from ....schema.file_system import FileSystemError, MutationReceipt
 from ....schema.storage import FileChange
+from .files import ReadOnlyTree
 
 
 def grants(values):
@@ -38,13 +39,18 @@ class CallScope:
     nested_python: "CallScope | None" = None
 
     python_enabled: bool = True
-    patch_body_only: bool = False
+    summary: RemePath | None = None
+    snapshot: ReadOnlyTree | None = None
 
     def __post_init__(self):
         if self.stop_event is not None and not isinstance(self.stop_event, asyncio.Event):
             raise FileSystemError("invalid_scope", "stop_event must be an asyncio.Event")
         object.__setattr__(self, "read_paths", grants(self.read_paths))
         object.__setattr__(self, "write_paths", grants(self.write_paths))
+        if self.snapshot:
+            pinned = PathGrant(RemePath(self.snapshot.root.parts))
+            if any(pinned.intersection(grant) for grant in self.write_paths):
+                raise FileSystemError("invalid_scope", "write paths overlap a read-only snapshot")
         for name in ("commands", "ops"):
             value = getattr(self, name)
             if value is not None:
@@ -82,7 +88,8 @@ class CallScope:
             ops=_common_names(self.ops, other.ops),
             stop_event=self.stop_event,
             python_enabled=self.python_enabled and other.python_enabled,
-            patch_body_only=self.patch_body_only or other.patch_body_only,
+            summary=self.summary or other.summary,
+            snapshot=self.snapshot or other.snapshot,
             nested_python=(
                 self.nested_python.intersect(other.nested_python)
                 if self.nested_python is not None and other.nested_python is not None

@@ -1,5 +1,6 @@
 # Optional local screen sampling. Explicitly enable only with capture permission.
 extends: file_system
+
 components:
   connector:
     screenshots: {backend: screen_capture}

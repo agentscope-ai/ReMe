@@ -1,5 +1,9 @@
 """Manage the Context Agents loaded by this application."""
 
+from importlib.resources import files
+
+import yaml
+
 from ...components.context_agent import ContextAgent, ContextRun, ProjectContextAgent
 from ...components.file_system import CallScope
 from ...core.registry import R
@@ -20,6 +24,11 @@ async def _status(agent: ContextAgent) -> dict:
 
 @R.register("manage_agent_step")
 class ManageAgentStep(ScopedStep):
+    @classmethod
+    def get_default_parameters(cls):
+        definition = yaml.safe_load(files(__package__).joinpath("manage.yaml").read_text(encoding="utf-8"))
+        return definition["manage_agent_parameters"]
+
     def _agents(self):
         agents = self.app_context.components.get(ComponentEnum.CONTEXT_AGENT, {})
         if "agent_names" in self.kwargs:

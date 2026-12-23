@@ -250,10 +250,10 @@ def parse_command(name, argv):
     return SPECS[name].parse(name, argv, positions)
 
 
-def help_text(name, *, writable=True):
+def help_text(name):
     from .help import command_help
 
-    return command_help(name, SPECS[name], writable=writable)
+    return command_help(name, SPECS[name])
 
 
 class CommandRegistry:

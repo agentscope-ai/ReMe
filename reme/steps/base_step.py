@@ -37,6 +37,11 @@ class BaseStep(ComponentMixin, ABC):
         """Render before execution, when no request context exists."""
         return ""
 
+    @classmethod
+    def get_default_parameters(cls) -> dict:
+        """Supply the request schema for a Job containing this single Step."""
+        return {}
+
     @staticmethod
     def get_parameters(parameters, scope):
         """Narrow the model-facing schema for the caller without changing Job validation."""

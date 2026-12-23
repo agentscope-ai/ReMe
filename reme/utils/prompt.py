@@ -96,15 +96,15 @@ class PromptHandler:
             handler.load_prompt_by_class(base)
         return handler
 
-    def load_skill(self, name: str) -> str:
-        """Read the localized Markdown body of a built-in skill."""
-        if name not in ("reme", "record-skill", "index-skill"):
+    def load_skill(self, name: str) -> bytes:
+        """Read the localized built-in SKILL.md, including its YAML header."""
+        if name not in ("reme-cli", "reme-fs-mcp", "reme-record"):
             raise ValueError(f"Unknown built-in skill: {name}")
         root = files("reme").joinpath("builtin", "skills")
         for directory in _candidate_keys(name, self.language):
             path = root.joinpath(directory, "SKILL.md")
             if path.is_file():
-                return path.read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
+                return path.read_bytes()
         raise FileNotFoundError(f"Missing built-in skill: {name}")
 
     def load_prompt_by_file(

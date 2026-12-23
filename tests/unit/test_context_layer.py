@@ -58,90 +58,110 @@ async def test_manage_agent_requires_full_workspace_and_a_context_agent(make_app
 
 
 @pytest.mark.parametrize("options, directory", [({}, "global"), ({"global_dir": "shared"}, "shared")])
-async def test_global_overview_uses_configured_directory(make_app, tmp_path, options, directory):
-    note = tmp_path / "workspace" / directory / "OVERVIEW.md"
+async def test_global_summary_uses_configured_directory(make_app, tmp_path, options, directory):
+    note = tmp_path / "workspace" / directory / "SUMMARY.md"
     note.parent.mkdir(parents=True)
-    note.write_text("---\ntopic_name: global\ndescription: Language\n---\nUse Chinese.\n", encoding="utf-8")
+    note.write_text("  Use Chinese.\n\nKeep the API terms in English.\n")
     async with make_app("default", **options) as app:
-        components = app.context.components
-        target, _ = components["context_agent"]["auto-dream"].target([])
-        assert str(target) == f"remefs://{directory}/OVERVIEW.md"
-        await components["context_index"]["default"].reconcile()
+        agent = app.context.components["context_agent"]["auto-dream"]
+        assert str(agent.memory_dir([])) == f"remefs://{directory}"
         result = await app.run_job("list_context", type="global")
-        assert result.success
-        assert [item["origin_path"] for item in result.answer["global"]["items"]] == [str(target)]
-        assert "Use Chinese" in (await app.run_job("shell", cmd=f"cat {target}")).answer
-        assert (await app.run_job("shell", cmd=f"echo changed >> {target}")).success
-        assert note.read_text().endswith("changed\n")
+        assert result.success, result.answer
+        assert result.answer["global"]["items"] == [
+            {"path": f"remefs://{directory}", "summary": note.read_text().strip()}
+        ]
+        assert not (
+            await app.run_job(
+                "update_frontmatter", path=f"remefs://{directory}/SUMMARY.md", key="description", value="ignored"
+            )
+        ).success
 
 
-async def test_project_recall_with_shared_preferences(make_app, tmp_path):
-    for directory, identity, rule in (
-        ("global", "topic_name: global", "Reply in Chinese"),
-        ("project/mailer", "project_name: mailer", "Build with pnpm"),
-        ("project/admin", "project_name: admin", "Build with npm"),
-    ):
-        note = tmp_path / "workspace" / directory / "OVERVIEW.md"
-        note.parent.mkdir(parents=True)
-        note.write_text(f"---\n{identity}\ndescription: {rule}\n---\nGuideline: {rule}\n", encoding="utf-8")
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("preset", ["file_system", "default"])
+async def test_four_summary_roots_and_isolated_filters(make_app, storage, preset):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    notes = {
+        "global": "Shared guideline",
+        "project/mailer": "Mailer guideline",
+        "project/admin": "Admin guideline",
+        "plugin/weather": "Forecast",
+        "session/codex/s1": "First",
+        "session/claude_code/s1": "Second",
+        "session/codex/s2": "   ",
+        "session/codex/s3": "---\ndescription: invalid\n---\nnot plain",
+        "plugin/weather/extra": "Too deep",
+        "session/only": "Too shallow",
+    }
+    async with make_app(preset, components=components) as app:
+        for folder, content in notes.items():
+            command = f"mkdir -p remefs://{folder} && echo '{content}' > remefs://{folder}/SUMMARY.md"
+            saved = await app.run_job("shell", cmd=command)
+            assert saved.success, saved.answer
+        assert (await app.run_job("shell", cmd="echo guideline > remefs://project/mailer/detail.md")).success
+        assert (await app.run_job("reconcile_indexes")).success
+        page = (await app.run_job("list_context")).answer
+        assert {k: v["total"] for k, v in page.items()} == {"global": 1, "session": 2, "project": 2, "plugin": 1}
+        assert page["plugin"]["items"] == [
+            {"agent_name": "weather", "path": "remefs://plugin/weather", "summary": "Forecast"}
+        ]
+        assert (await app.run_job("list_context", type="plugin", agent_name="other")).answer["plugin"]["total"] == 0
+        by_project = await app.run_job("list_context", type="project", project_name="mailer")
+        assert by_project.answer["project"]["items"] == [
+            {"project_name": "mailer", "path": "remefs://project/mailer", "summary": "Mailer guideline"}
+        ]
+        # An embedded caller can edit its page without changing the index or another response.
+        by_project.answer["project"]["items"][0]["summary"] = "edited by caller"
+        fresh = await app.run_job("list_context", type="project", project_name="mailer")
+        assert fresh.answer["project"]["items"][0]["summary"] == "Mailer guideline"
+        for args in [
+            {"project_name": "mailer"},
+            {"type": "session", "project_name": "mailer"},
+            {"agent_name": "weather"},
+            {"type": "global", "agent_name": "weather"},
+            {"type": "plugin", "harness": "codex"},
+        ]:
+            assert not (await app.run_job("list_context", **args)).success
+        # Native workspace path grants are only meaningful for local storage.
+        allowed = ["project/mailer", "global"]
+        results = (await app.run_job("list_context", _allowed_paths=allowed)).answer
+        visible = 1 if storage == "local" else 0
+        assert {k: v["total"] for k, v in results.items()} == {
+            "global": visible,
+            "session": 0,
+            "project": visible,
+            "plugin": 0,
+        }
+        hits = await app.run_job("search", query="guideline", _allowed_paths=allowed)
+        expected = {
+            "remefs://global/SUMMARY.md",
+            "remefs://project/mailer/SUMMARY.md",
+            "remefs://project/mailer/detail.md",
+        }
+        assert {hit["path"] for hit in hits.metadata["results"]} == (expected if visible else set())
+        index = app.context.components["context_index"]["default"]
+        assert len(index.sources) == 8
+        await index.rebuild()
+        assert (await app.run_job("list_context")).answer == page
+    async with make_app(preset, components=components) as app:
+        assert (await app.run_job("list_context")).answer == page
 
-    async with make_app("default") as app:
-        shared = await app.run_job("list_context", type="global")
-        assert shared.success
-        assert [item["description"] for item in shared.answer["global"]["items"]] == ["Reply in Chinese"]
 
-        for project, command in (("mailer", "pnpm"), ("admin", "npm")):
-            overview = f"remefs://project/{project}/OVERVIEW.md"
-            result = await app.run_job("list_context", type="project", project_name=project, limit=1)
-            assert result.success
-            page = result.answer["project"]
-            assert page["total"] == 1
-            assert page["items"][0]["origin_path"] == overview
-            assert page["items"][0]["description"] == f"Build with {command}"
-
-            # A host can grant search access to one project alongside shared preferences.
-            allowed = ["global", f"project/{project}"]
-            hits = await app.run_job("search", query="guideline", _allowed_paths=allowed)
-            assert hits.success
-            assert {hit["path"] for hit in hits.metadata["results"]} == {"remefs://global/OVERVIEW.md", overview}
-
-
-async def test_project_sessions_follow_the_deepest_configured_root(make_app, tmp_path):
+async def test_project_routing_is_independent_of_session_visibility(make_app, tmp_path):
     root = tmp_path / "workspace/resource/codex"
     root.mkdir(parents=True)
-    for session, directory in (
-        ("parent", "/work/mailer/src"),
-        ("nested", "/work/mailer/admin/src"),
-        ("unrelated", "/work/mailer-archive"),
-    ):
-        record = {"version": 1, "directories": [directory]}
-        (root / f"{session}.session.json").write_text(json.dumps(record), encoding="utf-8")
-
+    (root / "unwritten.session.json").write_text('{"version":"v"}')
     async with make_app("default") as app:
-        result = await app.run_job("list_context", project_name="mailer")
-        assert result.answer["session"]["total"] == 0
         for name, path in (("mailer", "/work/mailer"), ("admin", "/work/mailer/admin")):
             bound = await app.run_job("manage_agent", action="bind", project_name=name, paths=[path])
             assert bound.success, bound.answer
         agent = app.context.components["context_agent"]["auto-project"]
-        target, _ = agent.target([{"working_directory": "/work/mailer/admin/src"}])
-        assert str(target) == "remefs://project/admin/OVERVIEW.md"
-
-        for project, session in (("mailer", "parent"), ("admin", "nested")):
-            result = await app.run_job("list_context", type="session", project_name=project, harness="codex")
-            assert result.success
-            assert [item["session_id"] for item in result.answer["session"]["items"]] == [session]
-
+        folder = agent.memory_dir({"working_directory": "/work/mailer/admin/src"})
+        assert str(folder) == "remefs://project/admin"
+        assert agent.match_project("/work/mailer-archive") is None
+        assert (await app.run_job("list_context", type="session")).answer["session"]["total"] == 0
         result = await app.run_job("manage_agent", action="unbind", project_name="admin", paths=["/work/mailer/admin"])
-        assert result.success and result.answer["paths"] == []
-        result = await app.run_job("list_context", project_name="mailer")
-        assert {row["session_id"] for row in result.answer["session"]["items"]} == {"parent", "nested"}
-        updated = await app.run_job(
-            "manage_agent", action="replace", project_name="mailer", paths=["/work/mailer-archive"]
-        )
-        assert updated.success
-        result = await app.run_job("list_context", project_name="mailer")
-        assert [row["session_id"] for row in result.answer["session"]["items"]] == ["unrelated"]
+        assert result.success and agent.match_project("/work/mailer/admin/src") == "mailer"
 
 
 async def test_agent_project_bindings_and_tasks(make_app, tmp_path):
@@ -225,9 +245,7 @@ async def test_project_switch_and_bindings_share_settings(make_app, tmp_path, sq
     async with make_app("default", components=components) as app:
         agent = app.context.components["context_agent"]["auto-project"]
         assert not agent.inbox.control.enabled and agent.match_project("/work/mail/src") == "mailer"
-        version = agent.projects_version
         assert (await app.run_job("manage_agent", action="enable", agent_name="auto-project")).success
-        assert agent.projects_version is version
 
     async with make_app("default", components=components) as app:
         agent = app.context.components["context_agent"]["auto-project"]
@@ -240,41 +258,59 @@ async def test_project_settings_publish_after_successful_write(make_app, tmp_pat
     settings.write_text(json.dumps({"enabled": True, "projects": {"mailer": ["/a", "/b"]}}))
     async with make_app("default") as app:
         agent = app.context.components["context_agent"]["auto-project"]
-        version = agent.projects_version
         result = await app.run_job("manage_agent", action="replace", project_name="mailer", paths=["/b", "/a"])
         assert result.success and result.answer["paths"] == ["/b", "/a"]
-        assert agent.projects_version is version
 
         with monkeypatch.context() as patch:
             patch.setattr(agent.file_system, "read_only", True)
             assert not (await app.run_job("manage_agent", action="disable", agent_name="auto-project")).success
             assert not (await app.run_job("manage_agent", action="bind", project_name="mailer", paths=["/c"])).success
         assert agent.inbox.control.enabled and agent.projects == {"mailer": ["/b", "/a"]}
-        assert agent.projects_version is version
         assert json.loads(settings.read_text()) == {"enabled": True, "projects": agent.projects}
 
 
-async def test_list_context_omits_only_empty_session_lists(make_app, tmp_path):
-    root = tmp_path / "workspace/resource/codex"
-    root.mkdir(parents=True)
-    for session, dirs in (("unknown", []), ("unmapped", ["/other"]), ("mapped", ["/work/app"])):
-        record = {"version": 1, "directories": dirs}
-        (root / f"{session}.session.json").write_text(json.dumps(record), encoding="utf-8")
+async def test_summary_read_budget_requires_smaller_pages(make_app, tmp_path):
+    root = tmp_path / "workspace/project"
+    for name in ("one", "two"):
+        (root / name).mkdir(parents=True)
+        (root / name / "SUMMARY.md").write_text("x" * 9000)
+    config = {"file_system": {"default": {"limits": {"max_total_read_bytes": 16000}}}}
+    async with make_app("default", components=config) as app:
+        large = await app.run_job("list_context", type="project")
+        assert not large.success and "Reduce limit" in large.answer
+        page = await app.run_job("list_context", type="project", limit=1)
+        assert page.success and page.answer["project"]["items"][0]["summary"] == "x" * 9000
 
+
+async def test_session_summaries_survive_source_cleanup_and_page_by_mtime(make_app, tmp_path):
+    import os
+
+    root = tmp_path / "workspace/session"
+    for i, name in enumerate(("codex/a", "codex/b", "claude_code/a"), 1):
+        folder = root / name
+        folder.mkdir(parents=True)
+        note = folder / "SUMMARY.md"
+        note.write_text(f"Status {i}\n")
+        os.utime(note, (100 + i, 100 + i))
     async with make_app("default") as app:
-        assert (await app.run_job("manage_agent", action="bind", project_name="mailer", paths=["/work"])).success
-        projects = await app.run_job("manage_agent", action="list_projects")
-        assert projects.success and projects.answer == [{"project_name": "mailer", "path": "/work"}]
-        await app.context.components["context_index"]["default"].reconcile()
-        result = await app.run_job("list_context", type="session")
-        assert result.success
-        items = {item["session_id"]: item for item in result.answer["session"]["items"]}
-        assert "working_directories" not in items["unknown"]
-        assert "project_names" not in items["unknown"]
-        assert items["unmapped"]["working_directories"] == ["/other"]
-        assert "project_names" not in items["unmapped"]
-        assert items["mapped"]["working_directories"] == ["/work/app"]
-        assert items["mapped"]["project_names"] == ["mailer"]
+
+        async def sessions(**kwargs):
+            result = await app.run_job("list_context", **kwargs)
+            assert result.success, result.answer
+            return result.answer["session"]
+
+        page = await sessions(type="session", limit=1, page=2)
+        assert page["total"] == 3 and page["range"] == [2, 2]
+        assert page["items"] == [
+            {"harness": "codex", "session_id": "b", "path": "remefs://session/codex/b", "summary": "Status 2"}
+        ]
+        assert (await sessions(session_id="a"))["total"] == 2
+        assert (await sessions(harness="codex", session_id="a"))["total"] == 1
+        grouped = await sessions(group_by="harness", _allowed_paths=["session/codex"])
+        assert grouped["items"] == [{"harness": "codex", "session_count": 2}]
+        (root / "codex/b/SUMMARY.md").unlink()
+        (root / "codex/a/SUMMARY.md").write_text("  ")
+        assert (await sessions(harness="codex"))["total"] == 0
 
 
 async def test_connector_does_not_replay_a_session_after_restart(make_app, tmp_path):
@@ -307,32 +343,35 @@ async def test_connector_does_not_replay_a_session_after_restart(make_app, tmp_p
 
 
 async def test_unacknowledged_messages_survive_restart(make_app, tmp_path):
-    config = {"inbox": {"news": {"backend": "message"}}}
+    config = {"inbox": {"news": {"backend": "message", "min_items": 1}}}
     page = Page(items=[{"headline": "news"}], next_cursor={"id": 42})
     feed = SimpleNamespace(name="feed", fetch=AsyncMock(return_value=page))
     async with make_app("default", components=config) as app:
         box = app.context.components["inbox"]["news"]
         assert await box.collect(feed) == 1
-        refs = await box.take()
+        feed.fetch.assert_awaited_once_with(FetchRequest(None, 20))
+        refs = (await box.snapshot(lambda item: "news"))["news"]
         assert not (tmp_path / "workspace/agents/news/inbox").exists()
 
     async with make_app("default", components=config) as app:
         box = app.context.components["inbox"]["news"]
-        assert await box.collect(feed) == 0
-        feed.fetch.assert_awaited_once_with(FetchRequest(None, 20))
-        assert await box.take_batch() == (refs, page.items)
+        feed.fetch.return_value = Page(items=page.items, next_cursor={"id": 43})
+        assert await box.collect(feed) == 1
+        feed.fetch.assert_awaited_with(FetchRequest(page.next_cursor, 20))
+        assert await box.read(refs) == page.items
         await box.ack(refs)
-        assert not await box.take()
         with pytest.raises(ValueError, match="already been released"):
             await box.read(refs)
 
     async with make_app("default", components=config) as app:
         box = app.context.components["inbox"]["news"]
-        assert not await box.take()
-        assert await box.state() == {"cursors": {"feed": page.next_cursor}, "pages": {}, "ready": []}
+        pending = (await box.snapshot(lambda item: "news"))["news"]
+        assert pending != refs and await box.read(pending) == page.items
+        await box.ack(pending)
+        assert await box.state() == {"cursors": {"feed": {"id": 43}}, "ready": []}
         feed.fetch.return_value = None
         assert await box.collect(feed) == 0
-        feed.fetch.assert_awaited_with(FetchRequest(page.next_cursor, 20))
+        feed.fetch.assert_awaited_with(FetchRequest({"id": 43}, 20))
 
 
 async def test_external_session_edits_invalidate_citations_and_pending_inbox(make_app, tmp_path):
@@ -348,7 +387,7 @@ async def test_external_session_edits_invalidate_citations_and_pending_inbox(mak
     async with make_app("default", components={"connector": connector}) as app:
         assert (await app.run_job("watch_codex")).success
         inbox = app.context.components["inbox"]["auto_memory"]
-        refs = await inbox.take()
+        (refs,) = (await inbox.snapshot(app.context.components["context_agent"]["auto_memory"].memory_dir)).values()
         item = (await inbox.read(refs))[0]
         path = item["resource_path"]
         citation = dict(**item["reme_shell"], expected_generation=item["generation"])

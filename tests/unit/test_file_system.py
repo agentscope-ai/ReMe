@@ -18,13 +18,9 @@ from reme.components.file_system.transfer import FILE, run_transfer
 from reme.services import create_service
 
 
-@pytest.mark.parametrize(
-    "option, replacement",
-    [("daily_dir", "project_dir"), ("digest_dir", "project_dir"), ("dream_global_dir", "global_dir")],
-)
-def test_retired_note_roots_do_not_silently_change(make_app, option, replacement):
-    with pytest.raises(ValueError, match=rf"{option}.*{replacement}"):
-        make_app("default", **{option: "old_notes"})
+def test_unknown_workspace_directory_is_rejected(make_app):
+    with pytest.raises(ValueError, match="Unknown workspace directory setting: sesion_dir"):
+        make_app("default", sesion_dir="notes")
 
 
 def test_cli_patch_from_stdin(tmp_path):
@@ -53,33 +49,66 @@ def test_cli_patch_from_stdin(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_list_notes_reads_visible_markdown_without_an_index(make_app, tmp_path):
+async def test_list_frontmatter_reads_visible_markdown_without_an_index(make_app, tmp_path):
     directory = tmp_path / "workspace/resource/mailer"
     (directory / "nested").mkdir(parents=True)
     (directory / "nested/other.md").write_text("hidden by depth")
     (directory / "skip.txt").write_text("not Markdown")
     (directory / "readme.MD").write_text("# No header")
     (directory / "broken.md").write_text("---\nname: [\n---\n")
-    (directory / "a b.md").write_text("---\nname: Mail\ndescription: Retry\nextra: private\n---\nBody")
+    (directory / "a b.md").write_text(
+        "---\nname: Mail\ndescription: Retry\npath: custom\nfilename: alias\ndate: 2026-01-02\n"
+        "tags: [mail, retry]\nstatus: {count: 2, done: false, owner: null}\n---\nBody"
+    )
     root = "remefs://resource/mailer"
-    first = {"path": f"{root}/a%20b.md", "name": "Mail", "description": "Retry"}
+    first = {
+        "filename": "a b.md",
+        "path": f"{root}/a%20b.md",
+        "frontmatter": {
+            "name": "Mail",
+            "description": "Retry",
+            "path": "custom",
+            "filename": "alias",
+            "date": "2026-01-02",
+            "tags": ["mail", "retry"],
+            "status": {"count": 2, "done": False, "owner": None},
+        },
+    }
     async with make_app(components={"file_system": {"default": {"read_only": True}}}) as app:
-        result = await app.run_job("list_notes", path=root)
+        result = await app.run_job("list_frontmatter", path=root)
         assert result.success
         assert result.answer["items"] == [
             first,
-            {"path": f"{root}/broken.md", "name": "broken.md", "description": ""},
-            {"path": f"{root}/readme.MD", "name": "readme.MD", "description": ""},
+            {"filename": "broken.md", "path": f"{root}/broken.md", "frontmatter": {}},
+            {"filename": "readme.MD", "path": f"{root}/readme.MD", "frontmatter": {}},
         ]
-        limited = await app.run_job("list_notes", path=root, _allowed_paths=["resource/mailer/a b.md"])
+        limited = await app.run_job("list_frontmatter", path=root, _allowed_paths=["resource/mailer/a b.md"])
         assert limited.answer == {"items": [first]}
-        assert (await app.run_job("list_notes", path="remefs://resource")).answer == {"items": []}
-        assert not (await app.run_job("list_notes", path=first["path"])).success
-        assert not (await app.run_job("list_notes", path=root, _allowed_paths=["project"])).success
+        assert (await app.run_job("list_frontmatter", path="remefs://resource")).answer == {"items": []}
+        assert (await app.run_job("list_frontmatter", path=first["path"])).answer == {"items": [first]}
+        for path in (root, first["path"]):
+            assert not (await app.run_job("list_frontmatter", path=path, _allowed_paths=["project"])).success
+        for name in ("skip.txt", "missing.md"):
+            assert not (await app.run_job("list_frontmatter", path=f"{root}/{name}")).success
 
 
 @pytest.mark.asyncio
-async def test_list_notes_stops_at_the_header(make_app, tmp_path):
+async def test_list_frontmatter_single_file_skips_directory_scan(make_app, tmp_path):
+    directory = tmp_path / "workspace/resource/mail"
+    directory.mkdir(parents=True)
+    (directory / "other.md").write_text("# Other")
+    (directory / "one.MD").write_text("---\nactive: true\n---")
+    root = "remefs://resource/mail"
+    path = f"{root}/one.MD"
+    async with make_app(components={"file_system": {"default": {"limits": {"max_entries": 1}}}}) as app:
+        directory_result = await app.run_job("list_frontmatter", path=root)
+        assert directory_result.metadata["file_system"]["error"]["code"] == "limit_exceeded"
+        result = await app.run_job("list_frontmatter", path=path)
+        assert result.answer == {"items": [{"filename": "one.MD", "path": path, "frontmatter": {"active": True}}]}
+
+
+@pytest.mark.asyncio
+async def test_list_frontmatter_stops_at_the_header(make_app, tmp_path):
     directory = tmp_path / "workspace/resource/mail"
     directory.mkdir(parents=True)
     # Split the closing delimiter across the first two storage chunks.
@@ -90,12 +119,52 @@ async def test_list_notes_stops_at_the_header(make_app, tmp_path):
     (directory / "b.md").write_bytes(body)
     limits = {"max_total_read_bytes": 400 * 1024}
     async with make_app(components={"file_system": {"default": {"limits": limits}}}) as app:
-        result = await app.run_job("list_notes", path="remefs://resource/mail")
+        result = await app.run_job("list_frontmatter", path="remefs://resource/mail")
         assert result.success, result.answer
-        assert [(item["name"], item["description"]) for item in result.answer["items"]] == [
-            ("Mail", "Retry"),
-            ("b.md", ""),
+        assert [item["frontmatter"] for item in result.answer["items"]] == [
+            {"name": "Mail", "description": "Retry"},
+            {},
         ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_frontmatter_scalar_types_survive_list_edit_and_index(make_app, storage):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    path = "remefs://project/meeting.md"
+    header = (
+        "name: on\ndescription: 12:30\nmemory_tags: [yes, off, 12:30]\n"
+        "schedule: {on: 09:30, off: 17:00, day: 2026-01-02}\n"
+        'values: [true, false, null, 010, 0o10, 0x10, 1e3, -2.5, "1e3"]'
+    )
+    expected = {
+        "name": "on",
+        "description": "12:30",
+        "memory_tags": ["yes", "off", "12:30"],
+        "schedule": {"on": "09:30", "off": "17:00", "day": "2026-01-02"},
+        "values": [True, False, None, 10, 8, 16, 1000.0, -2.5, "1e3"],
+    }
+    async with make_app(components=components) as app:
+        note = f"---\n{header}\n---\nMeeting\n"
+        assert (await app.run_job("shell", cmd=f"printf '%s' '{note}' > {path}")).success
+
+        async def check_fields():
+            result = await app.run_job("list_frontmatter", path=path)
+            assert result.success, result.answer
+            assert result.answer["items"][0]["frontmatter"] == expected
+            assert (await app.run_job("reconcile_indexes")).success
+            graph = app.context.components["file_graph"]["default"]
+            (node,) = await graph.get_nodes(["project/meeting.md"])
+            assert node.front_matter.model_dump() == expected
+            tags = app.context.components["tag_index"]["default"]
+            assert await tags.tags_for_path("project/meeting.md") == expected["memory_tags"]
+
+        await check_fields()
+        expected["labels"] = ["true", "null", "08", "0o10", "1e3"]
+        update = await app.run_job("update_frontmatter", path=path, key="labels", value=expected["labels"])
+        assert update.success, update.answer
+        await check_fields()
+        assert (await app.run_job("shell", cmd=f"cat {path}")).answer.endswith("---\nMeeting\n")
 
 
 @pytest.mark.asyncio
@@ -124,6 +193,11 @@ async def test_frontmatter_writes_custom_json_values(make_app):
         assert fields["my.key"]["items"][0] is True and "extra" not in fields["my.key"]
         assert fields["other"] == '["text"]'
         assert fields["memory_tags"] == ["Keep Case", "Keep Case"]
+        await write("name", 42)
+        await write("description", None)
+        result = await app.run_job("list_frontmatter", path=path)
+        assert result.answer["items"][0]["frontmatter"] == {**fields, "name": 42, "description": None}
+        assert not (await app.run_job("update_frontmatter", path="remefs://project", key="name", value=0)).success
         assert not (await app.run_job("update_frontmatter", path=path, key=" ", value=0)).success
 
 
@@ -248,14 +322,12 @@ async def test_python_reads_shell_output_without_a_model(make_app):
 async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset):
     workspace = tmp_path / "workspace"
     async with make_app(preset, project_dir="notes") as app:
-        roots = {"notes"}
-        if preset == "default":
-            roots.update({"auto_memory", "global"})
+        roots = {"notes", "session", "global", "plugin"}
         for root in roots | {"resource"}:
             assert (workspace / root).is_dir()
         for root in ("daily", "digest", "project"):
             assert not (workspace / root).exists()
-        for name in ("keyword_index", "tag_index", "file_graph"):
+        for name in ("keyword_index", "tag_index", "file_graph", "context_index"):
             index = app.context.components[name]["default"]
             assert {path.relative for path in index.source_dirs} == roots
         for root in roots | {"resource"}:
@@ -267,7 +339,7 @@ async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset
             assert (await app.run_job("apply_patch", patch=patch)).success
             assert (await app.run_job("update_frontmatter", path=path, key="description", value="ok")).success
             assert "verified" in (workspace / root / "note.md").read_text()
-        for root in {"auto_memory", "global", "project", "daily", "digest", "indexes", "reme_agents"} - roots:
+        for root in {"session", "plugin", "global", "project", "daily", "digest", "indexes", "reme_agents"} - roots:
             result = await app.run_job("shell", cmd=f"echo forbidden > remefs://{root}/note.md")
             assert not result.success
             assert not (workspace / root / "note.md").exists()
@@ -281,7 +353,7 @@ async def test_resource_transfer_and_preview_follow_configured_roots(make_app, p
     )
     async with make_app(preset, resource_dir="assets") as app:
         jobs = app.context.jobs
-        for root in ["assets", "project"] + (["global", "auto_memory"] if preset == "default" else []):
+        for root in ["assets", "project", "global", "session", "plugin"]:
             path = f"remefs://{root}/image.png"
             channel = {"data": BytesIO(png), "media": FILE}
             assert (await run_transfer(jobs["upload"], channel, remefs_path=path)).success
@@ -412,6 +484,10 @@ async def test_http_and_mcp_share_workspace(make_app):
         async with Client(service.mcp_server) as mcp:
             result = await mcp.call_tool("reme_shell", {"cmd": "cat remefs://project/a.md"})
             assert result.content[0].text == "hello\n"
+            result = await mcp.call_tool("reme_list_frontmatter", {"path": "remefs://project/a.md"})
+            assert json.loads(result.content[0].text) == {
+                "items": [{"filename": "a.md", "path": "remefs://project/a.md", "frontmatter": {}}]
+            }
 
 
 @pytest.mark.asyncio
@@ -433,20 +509,24 @@ async def test_service_and_job_permissions_intersect(make_app, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_failed_index_does_not_skip_other_targets_or_allow_cleanup(make_app, monkeypatch):
+async def test_index_reconciliation_and_resource_cleanup_are_independent(make_app, monkeypatch):
     from reme.steps.connector.cleanup_resource import CleanupResourceStep
 
     async with make_app("default") as app:
         groups = app.context.components
         monkeypatch.setattr(groups["tag_index"]["default"], "reconcile", AsyncMock(side_effect=ValueError("bad tag")))
         graph = AsyncMock()
-        cleanup = AsyncMock()
+        cleanup = AsyncMock(return_value=[])
         monkeypatch.setattr(groups["file_graph"]["default"], "reconcile", graph)
         monkeypatch.setattr(CleanupResourceStep, "_entries", cleanup)
         result = await app.run_job("reconcile_indexes")
         assert not result.success and "bad tag" in str(result.answer)
         graph.assert_awaited_once()
         cleanup.assert_not_awaited()
+        result = await app.run_job("cleanup_resources")
+        assert result.success, result.answer
+        assert result.answer == {"deleted": []}
+        assert cleanup.await_count == 3
 
 
 @pytest.mark.asyncio

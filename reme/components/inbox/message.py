@@ -1,11 +1,10 @@
-"""Persist one pending page and cursor per connector."""
+"""Advance the source cursor and append individual messages in one transaction."""
 
 import asyncio
-from uuid import uuid4
 
 from ...core.registry import R
 from ..connector import FetchRequest
-from .batch import BatchInbox
+from .batch import BatchInbox, Delivery
 
 
 @R.register("message")
@@ -18,7 +17,7 @@ class MessageInbox(BatchInbox):
         if type(page_size) is not int or page_size < 1:
             raise ValueError("Invalid batch size")
         state = await self.state()
-        if not self.control.enabled or source in state.get("pages", {}):
+        if not self.control.enabled:
             return 0
         cursor = state.get("cursors", {}).get(source)
         async with asyncio.timeout(60):
@@ -30,16 +29,14 @@ class MessageInbox(BatchInbox):
         messages = page.items
         if not all(isinstance(item, dict) for item in messages):
             raise ValueError("Expected messages")
-        ref = {"source": source, "id": uuid4().hex}
 
         def commit(state):
             cursors = state.setdefault("cursors", {})
             if cursors.get(source) != cursor:
                 return False
             cursors[source] = page.next_cursor
-            if messages:
-                state.setdefault("pages", {})[source] = messages
-                state.setdefault("ready", []).append(ref)
+            for message in messages:
+                self.enqueue(state, message)
             return True
 
         async with self.control.lock:
@@ -49,17 +46,14 @@ class MessageInbox(BatchInbox):
             self.wake()
         return len(messages)
 
-    def record_ack(self, state, item):
-        del state["pages"][item["source"]]
+    async def deliveries(self, refs):
+        for ref in refs:
+            yield Delivery(ref, [ref["item"]])
 
-    def select(self, state, match_project):
-        return state.get("ready", [])[:1]
-
-    async def read_items(self, refs):
+    async def read(self, refs):
         if not refs:
             return []
-        (ref,) = refs
-        state = await self.state()
-        if ref not in state["ready"]:
-            raise ValueError("Message page has already been released")
-        return state["pages"][ref["source"]]
+        ready = {r["id"]: r for r in (await self.state())["ready"]}
+        if any(ready.get(r["id"]) != r for r in refs):
+            raise ValueError("Message has changed or already been released")
+        return [ref["item"] for ref in refs]

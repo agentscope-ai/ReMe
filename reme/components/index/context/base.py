@@ -1,4 +1,4 @@
-"""Contract for a rebuildable overview and session activity index."""
+"""Contract for a rebuildable summary index."""
 
 from abc import abstractmethod
 
@@ -12,4 +12,4 @@ class BaseContextIndex(RecordIndex):
 
     @abstractmethod
     async def query(self, request, scope):
-        """Return independently paginated, visible overview categories."""
+        """Return independently paginated, visible summary categories."""

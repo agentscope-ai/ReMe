@@ -26,7 +26,7 @@ async def test_agentscope_uses_one_local_time_hint_on_reply_and_resume(make_app,
     model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=100))
     model.return_value = ChatResponse(content=[TextBlock(text="ok")], is_last=True)
     async with make_app(
-        "default",
+        "default_as",
         timezone="Asia/Shanghai",
         language=language,
         components={"agent_wrapper": {"default": {"job_tools": []}}},

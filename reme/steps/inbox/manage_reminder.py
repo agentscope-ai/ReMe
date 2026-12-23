@@ -51,6 +51,6 @@ class ManageReminderStep(BaseStep):
             raise PermissionError("No recipient bound")
         args = self.context.arguments
         if run and args.get("action") == "add":
-            args = {**args, "batch": run.refs or run.run_id}
+            args = {**args, "batch": [ref["id"] for ref in run.refs] or run.run_id}
         self.context.response.answer = await inbox.manage(source=source, **args)
         return self.context.response

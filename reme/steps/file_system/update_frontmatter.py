@@ -2,10 +2,10 @@
 
 from pydantic import JsonValue, TypeAdapter
 
-from ...components.context_agent import ContextRun, overviews
 from ...components.file_system.records import save
 from ...components.index.markdown import editable_frontmatter, render_markdown
 from ...core.registry import R
+from ...schema.context import SUMMARY, summary_identity
 from ...schema.file_path import RemePath
 from ...schema.file_system import FileSystemError
 from ._base import FileSystemStep
@@ -34,8 +34,14 @@ class UpdateFrontmatterStep(FileSystemStep):
             raise ValueError("Expected a Markdown file")
         key = self.context["key"]
         value = _JSON_VALUE.validate_python(self.context["value"], strict=True)
-        run = ContextRun.current(self)
         scope.require(path, write=True)
+        config = self.app_context.app_config
+        if (
+            config.components.get("context_agent")
+            and path.name.casefold() == SUMMARY.casefold()
+            and summary_identity(config, path.parent.child(SUMMARY))
+        ):
+            raise ValueError("SUMMARY.md has no frontmatter. Edit the Markdown body with apply_patch.")
         async with self.file_system.files(scope=scope) as files:
             blob = await files.read_blob(path)
             version = self.context.get("expected_version")
@@ -47,8 +53,6 @@ class UpdateFrontmatterStep(FileSystemStep):
                     current_version=blob.version,
                 )
             fields, body = editable_frontmatter(blob.data.decode())
-            expected = run.identity if run and run.path == path else None
-            overviews.validate_update(self.app_context.app_config, path, fields, key, value, expected)
             changed = key not in fields or not _same_value(fields[key], value)
             version = blob.version
             if changed:

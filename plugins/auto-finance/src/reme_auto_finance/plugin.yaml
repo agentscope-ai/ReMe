@@ -9,20 +9,19 @@ application_defaults:
         backend: finance_sources
         feeds: [cls, nbs, fed, ecb, hkma, chinanews, coindesk, nbs_calendar, fomc_calendar]
     inbox:
-      auto-finance: {backend: message}
+      auto-finance: {backend: message, min_items: 1}
     context_agent:
       auto-finance:
         backend: auto-finance
         metals: ${FINANCE_METALS_ENABLED:-0}
         personal_agent_id: remy
         agent_wrapper: default
-        topic_name: finance
-        job_tools: [read_inbox, shell, apply_patch, list_notes, update_frontmatter, manage_reminder]
-        skills: [record-skill]
+        job_tools: [read_inbox, shell, view_image, python, apply_patch, list_frontmatter, list_tags, update_frontmatter, search, traverse, manage_reminder]
+        skills: [reme-fs-mcp, reme-record]
   jobs:
     run_auto_finance:
       backend: cron
-      description: Review news, release schedules and market observations in one batch.
+      description: Review news, release schedules and market observations in bounded batches.
       cron: "*/5 * * * *"
       steps:
         - {backend: collect_connector_step, connector: finance_sources, inbox: auto-finance}

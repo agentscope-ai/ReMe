@@ -1,4 +1,4 @@
-"""Process one batch with its configured Context Agent."""
+"""Process a snapshot of eligible Inbox entries with its configured Context Agent."""
 
 from ...components.context_agent import ContextAgent
 from ...core.dependencies import Ref

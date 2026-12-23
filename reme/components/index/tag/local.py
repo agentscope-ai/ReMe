@@ -9,20 +9,7 @@ from ....schema import FileFrontMatter
 class LocalTagIndex(BaseTagIndex):
     """Maintain bidirectional path/tag relationships without separate source I/O."""
 
-    reserved_tag_keys = frozenset(FileFrontMatter.model_fields) | {
-        "kind",
-        "session_id",
-        "working_directories",
-        "project_names",
-        "project_name",
-        "topic_name",
-        "harness",
-        "resource_path",
-        "source_ranges",
-        "source_conversation",
-        "source_resource",
-        "status",
-    }
+    reserved_tag_keys = frozenset(FileFrontMatter.model_fields)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

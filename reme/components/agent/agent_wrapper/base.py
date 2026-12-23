@@ -127,11 +127,18 @@ class BaseAgentWrapper(BaseComponent):
 
     @property
     def system_prompt(self) -> str:
-        """Append only this batch's skills. Concurrent agents can share one wrapper."""
+        """Resolve the role and skills locally so concurrent batches can share a wrapper."""
         scope = agent_tools.get()
-        if scope is None or not scope.skills:
+        run = scope.active if scope else None
+        if run is None:
             return self.base_system_prompt
-        return "\n\n".join(filter(None, (self.base_system_prompt, *scope.skills)))
+        if not run.skills:
+            return scope.system_prompt
+        entries = [
+            f"- name: {skill.name}\n  description: {skill.description}\n  path: {skill.path}" for skill in run.skills
+        ]
+        intro = self.prompt.get_prompt("skill_instructions")
+        return "\n\n".join(filter(None, (scope.system_prompt, intro, *entries)))
 
     @property
     def project_path(self) -> Path:

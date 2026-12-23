@@ -71,9 +71,7 @@ class FileSystem(BaseComponent):
         """Initialize the application's writable directories using the configured backend."""
         if self.read_only:
             return
-        roots = [config.project_dir, config.resource_dir]
-        if config.components.get("context_agent"):
-            roots.extend((config.auto_memory_dir, config.global_dir))
+        roots = [config.project_dir, config.resource_dir, config.session_dir, config.global_dir, config.plugin_dir]
         paths = tuple(map(RemePath.from_relative, roots))
         async with self.files(scope=writable(*paths)) as files:
             for path in paths:

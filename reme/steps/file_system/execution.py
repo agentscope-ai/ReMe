@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from ...components.connector.harness.sessions import check_generation
 from ...components.context_agent import ContextRun
-from ...schema.file_path import RemePath
+from ...schema.file_path import PathGrant, RemePath
 from ...schema.file_system import FileSystemError
 
 from ...jobs import SequentialJob
@@ -14,14 +14,8 @@ from ...core.registry import R
 from ._base import FileSystemStep, session_roots
 
 
-class ExecutionStep(FileSystemStep):
-    def get_description(self, scope=None):
-        writable = scope is None and bool(self.kwargs.get("write_paths")) and not self.file_system.read_only
-        return self.prompt.prompt_format(f"{self.operation}_description", writable=writable, readonly=not writable)
-
-
 @R.register("fs_shell_step")
-class ShellStep(ExecutionStep):
+class ShellStep(FileSystemStep):
     operation = "shell"
 
     @staticmethod
@@ -35,6 +29,8 @@ class ShellStep(ExecutionStep):
         options = super().prepare_options(context, options)
         if "session_sources" in options:
             options["session_sources"] = session_roots(context, options["session_sources"])
+        if "skill_roots" in options:
+            options["skill_roots"] = tuple(PathGrant(path) for path in options["skill_roots"])
         return options
 
     def citation_path(self, cmd):
@@ -56,6 +52,12 @@ class ShellStep(ExecutionStep):
         cmd = payload["cmd"]
         if run and "expected_generation" in payload:
             raise FileSystemError("invalid_request", "Omit expected_generation for this call")
+        if run and run.inbox_read and cmd in run.parts.paths:
+            result = await super().invoke(payload, scope)
+            run.validate()
+            if result.exit_code == 0 and not result.truncated:
+                run.parts.pending.discard(cmd)
+            return result
         if run and cmd in run.commands:
             item = run.commands[cmd]
             path = scope.require(item["resource_path"])
@@ -77,13 +79,19 @@ class ShellStep(ExecutionStep):
             return await super().invoke(payload, scope)
 
     async def file_scope(self, allowed_paths):
-        shell = await super().file_scope(allowed_paths)
+        run = ContextRun.current(self) if self.app_context else None
+        scope = self.configured_scope(self.kwargs)
+        if run and run.skill_paths:
+            roots = self.kwargs.get("skill_roots", ())
+            paths = [s for s in run.skill_paths if any(r.covers(s.path) for r in roots)]
+            scope = replace(scope, read_paths=(*scope.read_paths, *paths))
+        shell = await self.restrict(scope, allowed_paths, self.operation)
         if not self.app_context or "python" not in shell.commands:
             return shell
         job = self.app_context.jobs.get("python")
         step = job.single_step if type(job) is SequentialJob else None
         if (
-            ContextRun.current(self) is None
+            (run is None or "python" in run.agent.job_tools)
             and shell.python_enabled
             and step
             and step.implementation is PythonStep
@@ -97,5 +105,5 @@ class ShellStep(ExecutionStep):
 
 
 @R.register("fs_python_step")
-class PythonStep(ExecutionStep):
+class PythonStep(FileSystemStep):
     operation = "python"

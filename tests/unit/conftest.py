@@ -1,4 +1,4 @@
-"""Keep both shipped presets offline and isolated from local sessions."""
+"""Keep shipped presets offline and isolated from local sessions."""
 
 import pytest
 
