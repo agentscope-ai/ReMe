@@ -100,6 +100,16 @@ def test_search_only_matching_counts_utf8_byte_positions(count_only):
     assert [(event.line_number, event.text) for event in matches] == expected
 
 
+def test_inverted_search_resumes_each_context_match_across_batches():
+    config = {"pattern": "x", "only_matching": True, "invert": True, "context_before": 1, "context_after": 1}
+    with engine.RemeEngine({"work_per_step": 2, "output_chunk_bytes": 64}) as instance:
+        _, events, status = compute(instance, "search", config, b"xxxx\nhello\nxxx")
+    assert status == 0
+    *lines, summary = events
+    assert [(event.line_number, event.text) for event in lines] == [(1, "x")] * 4 + [(2, "hello")] + [(3, "x")] * 3
+    assert (summary.selected_lines, summary.matched_parts) == (1, 1)
+
+
 def test_batch_validates_all_windows_before_consuming_and_empty_is_not_eof():
     with engine.RemeEngine({"input_chunk_bytes": 16}) as instance, instance.open("paste") as stream:
         for chunks in [(b"x",), (b"x", b"y" * 17)]:

@@ -379,6 +379,65 @@ fn search_only_matching_preserves_lines_and_part_counts() {
 }
 
 #[test]
+fn search_only_matching_splits_inverted_context_and_bounds_after_context() {
+    for (options, input, expected, selected_lines, matched_parts) in [
+        (
+            json!({"invert":true,"context_before":1,"context_after":1}),
+            "ID1 ID2\nhello\nID3 then ID4\nworld\nID5 end",
+            "1-ID1\n1-ID2\n2:hello\n3-ID3\n3-ID4\n4:world\n5-ID5\n",
+            2,
+            2,
+        ),
+        (
+            json!({"max_count":1,"context_after":2}),
+            "ID1 ID2\nID3 then ID4\nhello\nID5 end",
+            "1:ID1\n1:ID2\n2:ID3\n2:ID4\n3-hello\n",
+            2,
+            4,
+        ),
+        (
+            json!({"max_count":1,"context_after":2}),
+            "ID1 ID2\nhello\nID3 then ID4\nID5 end",
+            "1:ID1\n1:ID2\n2-hello\n3:ID3\n3:ID4\n",
+            2,
+            4,
+        ),
+    ] {
+        for chunk in [1, 65536] {
+            for count_only in [false, true] {
+                let mut config = options.clone();
+                config["pattern"] = json!("ID[0-9]+");
+                config["only_matching"] = json!(true);
+                config["count_only"] = json!(count_only);
+                let result = files("search", config, &[("a", input)], chunk).unwrap();
+                let (summary, events) = result.events.split_last().unwrap();
+                assert_eq!(
+                    summary,
+                    &RemeEvent::SearchFile {
+                        path: "a".into(),
+                        selected_lines,
+                        matched_parts,
+                    }
+                );
+                let mut output = String::new();
+                for event in events {
+                    match event {
+                        RemeEvent::Match {
+                            line_number, text, ..
+                        } => output.push_str(&format!("{line_number}:{text}\n")),
+                        RemeEvent::Context {
+                            line_number, text, ..
+                        } => output.push_str(&format!("{line_number}-{text}\n")),
+                        _ => panic!("unexpected search event"),
+                    }
+                }
+                assert_eq!(output, if count_only { "" } else { expected });
+            }
+        }
+    }
+}
+
+#[test]
 fn search_empty_matches_follow_linux_ripgrep() {
     for (pattern, input, parts) in [
         ("a*", "abc\n", vec!["a", "", ""]),
