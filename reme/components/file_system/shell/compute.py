@@ -153,6 +153,7 @@ def native_plan(command):
             compact="c" in opts,
             null_input="n" in opts,
             exit_status="e" in opts,
+            slurp="s" in opts,
             variables=variables,
         )
         mode = "generate" if "n" in opts else "files"
@@ -214,6 +215,7 @@ def search_plan(command):
         count_only="c" in opts,
         quiet="q" in opts,
         files_with_matches="l" in opts,
+        only_matching="o" in opts,
         max_count=integer(opts["m"]) if "m" in opts else None,
     )
     return NativePlan(command.spec.native, config, tuple(args), globs=FileGlobs(opts.get("g", ())))
@@ -347,10 +349,14 @@ async def search(command, call, stdin, emit, plan):
                     if command.name == "rg" and not event.selected_lines and "include-zero" not in opts:
                         continue
                     label = path + ("\0" if "0" in opts else ":") if prefix else ""
-                    await emit((label + str(event.selected_lines) + "\n").encode())
+                    count = event.matched_parts if config["only_matching"] else event.selected_lines
+                    await emit((label + str(count) + "\n").encode())
             else:
                 if show_context:
-                    if previous is not None and previous != (event.path, event.line_number - 1):
+                    if previous is not None and previous not in (
+                        (event.path, event.line_number - 1),
+                        (event.path, event.line_number),
+                    ):
                         await emit(b"--\n")
                     previous = event.path, event.line_number
                 separator = "-" if event.__class__.__name__ == "RemeContextEvent" else ":"

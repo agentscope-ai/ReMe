@@ -9,6 +9,38 @@ from reme.reme import _parse_cli_invocation
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_shell_only_matching_and_jq_slurp(make_app, storage):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(components=components) as app:
+
+        async def shell(cmd):
+            result = await app.run_job("shell", cmd=cmd)
+            assert result.success, result.answer
+            return result.metadata["reme_shell"]["stdout"]
+
+        note = "remefs://project/ids.txt"
+        await shell(f"printf 'ID1 ID2\\ncontext\\nID3\\n' > {note}")
+        assert await shell(f"rg -no 'ID[0-9]+' {note}") == "1:ID1\n1:ID2\n3:ID3\n"
+        assert await shell(f"rg -co 'ID[0-9]+' {note}") == "3\n"
+        assert await shell(f"rg -olc 'ID[0-9]+' {note}") == "3\n"
+        assert await shell(f"rg -ocl 'ID[0-9]+' {note}") == f"{note}\n"
+        assert await shell(f"rg -oclc 'ID[0-9]+' {note}") == "3\n"
+        assert await shell(f"rg --only-matching --files-with-matches --count 'ID[0-9]+' {note}") == "3\n"
+        assert await shell(f"rg -nov -C1 'ID[0-9]+' {note}") == "1-ID1\n1-ID2\n2:context\n3-ID3\n"
+        assert await shell(f"rg -co -m1 -A2 'ID[0-9]+' {note}") == "3\n"
+        assert await shell("printf '中文\\n🍀' | rg -co 'a*'") == "11\n"
+        assert await shell("printf '中文' | rg -o '$'") == "中文\n"
+        assert await shell(f"rg -o -m 1 'ID[0-9]+' {note}") == "ID1\nID2\n"
+        assert await shell(f"rg -n -o -C1 'ID[0-9]+' {note}") == "1:ID1\n1:ID2\n2-context\n3:ID3\n"
+        assert await shell(f"rg --only-matching 'ID[0-9]+' {note} | head -n 1") == "ID1\n"
+        await shell('printf \'{"503":118}\\n{"503":2}\\n\' > remefs://project/events.jsonl')
+        assert await shell("jq -s 'length' remefs://project/events.jsonl") == "2\n"
+        assert await shell("jq --slurp -c 'map(.\"503\")' remefs://project/events.jsonl") == "[118,2]\n"
+        assert await shell('echo \'{"outer":{"a b":1}}\' | jq \'.outer."a b"\'') == "1\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_rg_output_modes_follow_linux_order(make_app, storage):
     components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
     async with make_app(components=components) as app:

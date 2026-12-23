@@ -39,8 +39,8 @@ jobs:
 
       Locate files with ls, tree or find. Inspect metadata and sizes with stat and du. Extract names and directories with basename and dirname.
       Read whole files with cat or excerpts with head, tail or sed -n '1,30p'. Number lines with nl and compare files with diff. Search recursively with rg -n or within a file with grep -n.
-      Use rg --hidden to include hidden paths. Put -- before a pattern that starts with a dash.
-      Count with wc, sort and deduplicate with sort and uniq, transform text with cut, paste, comm, tr, sed or awk, and process JSON with jq.
+      Use rg -o to output each matching part. An explicit glob can select hidden paths; use -g '!**/.*' to exclude them. Put -- before a pattern that starts with a dash.
+      Count with wc, sort and deduplicate with sort and uniq, transform text with cut, paste, comm, tr, sed or awk, and process JSON with jq. Use jq -s to collect JSON values into an array, and ."key" for quoted keys.
       Print with echo or printf, generate sequences with seq and batch arguments with xargs. Use date +%FT%T%z for application time with UTC offset, date -u +%FT%TZ for UTC and sleep to wait.
       Use base64 for encoding and decoding, xxd for hex dumps, and md5sum or sha256sum for checksums.
       Manage files and directories with mkdir, rmdir, touch, cp, mv and rm. Overwriting files with cp or mv requires --overwrite.
@@ -79,8 +79,8 @@ jobs:
 
       用 ls、tree、find 查找文件，stat、du 查看属性和大小，basename、dirname 提取文件名和目录。
       用 cat 读全文，head、tail 或 sed -n '1,30p' 读片段，nl 标行号，diff 比较文件。用 rg -n 递归搜索原文，grep -n 搜索单个文件。
-      用 rg --hidden 包含隐藏路径。搜索模式以短横线开头时，在模式前加 --。
-      用 wc 统计，sort 和 uniq 排序去重，cut、paste、comm、tr、sed、awk 处理文本，jq 处理 JSON。
+      用 rg -o 输出各个匹配片段。显式 glob 也可能匹配隐藏路径，用 -g '!**/.*' 排除。搜索模式以短横线开头时，在模式前加 --。
+      用 wc 统计，sort 和 uniq 排序去重，cut、paste、comm、tr、sed、awk 处理文本，jq 处理 JSON，jq -s 将多个 JSON 值汇成数组，."key" 读取引号内的字段名。
       用 echo、printf 输出，seq 生成序列，xargs 分批传参。用 date +%FT%T%z 查看应用时间和时区偏移，date -u +%FT%TZ 查看 UTC，sleep 等待。
       用 base64 编解码，xxd 查看十六进制，md5sum、sha256sum 校验文件。
       用 mkdir、rmdir、touch、cp、mv、rm 管理文件和目录。cp、mv 覆盖已有文件需加 --overwrite。

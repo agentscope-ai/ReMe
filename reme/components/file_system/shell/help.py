@@ -54,7 +54,11 @@ _NOTES = {
     "cp": "-r copies directories. " + _DEST,
     "mv": _DEST,
     "find": "Use -type f or -type d. Predicates are combined with AND. Use ! to negate and -o for OR.",
-    "rg": "Search recursively or read piped stdin. Use --files [PATH ...] to list files without a pattern.",
+    "rg": (
+        "Search files or piped stdin. Use -o for individual matches, --files to list files. "
+        "An explicit glob may select hidden paths. Use -g '!**/.*' to exclude them."
+    ),
+    "jq": 'Use -s to collect JSON values into an array. Access a quoted key with ."key" or .["key"].',
     "grep": "Use -r for directories. A search with no matches exits with status 1.",
     "diff": "Exit status 1 means the files differ.",
     "sed": "Use -n for selected lines. -i edits writable files separately, without stdin or a backup suffix.",

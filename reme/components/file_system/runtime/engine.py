@@ -385,9 +385,8 @@ class RustEngine:
         except ImportError as exc:
             raise FileSystemError("engine_dependency", "install the matching reme-engine package") from exc
         info = module.engine_info()
-        if not operations <= set(info.supported_operations) or not {"file_computation", "resolved_limits"} <= set(
-            info.supported_features
-        ):
+        required_features = {"file_computation", "resolved_limits", "search_only_matching", "jq_slurp"}
+        if not operations <= set(info.supported_operations) or not required_features <= set(info.supported_features):
             raise FileSystemError("engine_dependency", "reme-engine lacks required file-computation capabilities")
         engine_limits, self.operation_limits = module.RemeEngine.resolve_limits(self.config.limits, self.overrides)
         self.input_chunk_bytes = engine_limits["input_chunk_bytes"]
