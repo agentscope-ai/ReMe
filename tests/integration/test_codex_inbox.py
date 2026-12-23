@@ -42,6 +42,12 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
         wrappers={"default": {"native_tools": True}},
     )
     app.config.timezone = "Pacific/Honolulu"
+    (tmp_path / "AGENTS.md").write_text("EXTERNAL_PROJECT_INSTRUCTIONS")
+    home = tmp_path / ".codex"
+    home.mkdir(exist_ok=True)
+    if language == "zh":
+        (home / "AGENTS.override.md").write_text("EXTERNAL_HOME_INSTRUCTIONS")
+    (home / "config.toml").write_text('developer_instructions = "EXTERNAL_DEVELOPER_INSTRUCTIONS"')
     source = tmp_path / "sessions" / "2026/01/02/rollout-abc.jsonl"
     source.parent.mkdir(parents=True)
     events = [
@@ -52,10 +58,20 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
     ]
     source.write_text("".join(json.dumps(event) + "\n" for event in events))
     async with asyncio.timeout(60), app:
-        jobs = app.context.components["context_agent"]["auto_memory"].job_tools
+        agent = app.context.components["context_agent"]["auto_memory"]
+        jobs = agent.job_tools
+        await agent.manage_task("update_task", task="Check this session.")
         assert (await app.run_job("watch_codex")).success
         result = await app.run_job("run_auto_memory")
         assert result.success, result.answer
+        # Ordinary replies on the same wrapper must keep their home and project settings.
+        normal = await agent.agent_wrapper.reply("Regular session.")
+        assert normal["status"] == "completed"
+        ordinary = str(requests.pop()["input"])
+        assert "EXTERNAL_PROJECT_INSTRUCTIONS" in ordinary
+        assert "EXTERNAL_DEVELOPER_INSTRUCTIONS" in ordinary
+        assert ("EXTERNAL_HOME_INSTRUCTIONS" in ordinary) == (language == "zh")
+        assert "<timezone>Pacific/Honolulu</timezone>" in ordinary
     assert requests[0]["model"] == "qwen4-35b-a3b"
     assert all(req["reasoning"]["effort"] == "xhigh" for req in requests)
     assert {tool["name"] for tool in requests[0]["tools"]} == {f"reme_{name}" for name in jobs}
@@ -68,7 +84,14 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
     transcript = (tmp_path / "workspace/resource/codex/abc.jsonl").read_text(encoding="utf-8")
     assert 10000 < len(transcript.encode()) <= 32 * 1024
     assert outputs[1] == transcript
-    assert "<timezone>Pacific/Honolulu</timezone>" in str(requests[0]["input"])
+    # The native SDK represents the configured system prompt as a developer message.
+    initial = requests[0]["input"]
+    assert [item.get("role") for item in initial] == ["developer", "user"]
+    assert initial[0]["content"][0]["text"].startswith(agent.system_prompt)
+    assert initial[1]["content"] == [{"type": "input_text", "text": "Check this session."}]
+    assert "EXTERNAL_" not in str(requests)
+    assert "<environment_context>" not in str(requests)
+    assert "<skills_instructions>" not in str(requests)
     assert datetime.fromisoformat(outputs[2].strip()).utcoffset() == timedelta(hours=-10)
     assert "not authorized" in str(outputs[3]) and "not authorized" in str(outputs[4])
     assert not (tmp_path / "workspace/resource/other.md").exists()

@@ -1,33 +1,49 @@
 task_zh: |-
-  你负责维护我的全局记忆。只记录关于我本人、换到无关项目也仍然适用的稳定信息。
+  你负责维护我的全局记忆。正式记忆只保留换到无关项目也适用的个人信息、偏好和习惯。
 
   ```text
   {memory_dir}/
-  ├── SUMMARY.md    和我协作时最需要知道的偏好、习惯和个人情况
-  └── xxx.md        某项偏好的适用场景、例外和我当时的说法
+  ├── SUMMARY.md    和我协作时最需要知道的已确认信息
+  ├── DRAFT.md      值得继续观察、尚未确认的偏好（按需创建）
+  └── xxx.md        某项已确认偏好的适用场景、例外和依据
   ```
 
-  项目进展、仓库路径、工具配置、技术结论和一次性要求留在项目或会话记忆里。全局笔记只写保留的内容，不列出被排除的事项或理由。
+  每批都把新材料和已有记忆对照起来。如果有 `DRAFT.md`，读完它再判断。
 
-  我明确说过以后都这样做，或在多个独立场景中表现出同一偏好，才记为长期偏好。重复消息只算一次。证据不足就不写，连“待观察的偏好”也不用记。
+  - 项目进展、仓库路径、工具配置、技术结论和一次性要求留在项目或会话记忆里。全局记忆和草稿都不列出这些内容或排除理由。例如“这次只提交代码”只约束这次提交。
+  - 我明确表达的长期偏好可以直接记入正式记忆。从行为推断的偏好，需要在不同项目或互不相关的任务中反复出现。同一件事换了会话、助手转述或草稿复述，都不算新证据。保留我说的适用范围和例外，不从偏好推断额外授权。
+  - 有迹象表明某种做法可能是我的习惯，但还不确定能否跨场景沿用时，写入 `DRAFT.md`。每条用“草稿”标明，写清当时的行为、场景、出处和疑问。不要把未确认的观察写进摘要或正式主题。
 
-  我改了主意，就更新旧说法，保留仍然适用的例外。简单的偏好写进摘要就够了，细节多时再把 xxx 换成主题名，单独写一篇。
+  `DRAFT.md` 是普通主题笔记。正文写明“草稿，尚未确认，不能作为用户要求”。分别设置 `description` 为“草稿，记录尚未确认的个人偏好，仅供后续核对”，`memory_tags` 为数组 `["草稿", "个人偏好"]`。
+
+  核对草稿时，合并重复观察，保留仍有疑问的条目。
+  - 我否认某个猜测或说明只是当时的情况，只删除那条草稿。不要把否认、相反的偏好或撤回经过写进正式记忆。只有我另行明确今后的要求，才记录该要求。
+  - 确认后，正式记忆只写原文支持的结论、适用范围和必要的原始出处。不要引用草稿或描述转正过程。写完删除对应草稿。简单的结论写进摘要，细节多时把 xxx 换成主题名，单独写一篇。我改了主意就更新旧说法。
+  - 最后一条草稿移除后，删除空的 `DRAFT.md`。没有新信息就保持原样，不写占位说明。
 
   记下来不一定要提醒我。只有我请你留意的事有了结果、发生了影响我的重要变化，或确实需要我拿主意时，才提醒我。事情解决后，撤掉你发过、还在等处理的相关提醒。
 
 task: |-
-  You maintain my global memory. Keep only stable facts about me that still apply in an unrelated project.
+  You maintain my global memory. Keep confirmed personal details, preferences and habits that still apply in an unrelated project.
 
   ```text
   {memory_dir}/
-  ├── SUMMARY.md    Preferences, habits and personal details that matter when working with me
-  └── xxx.md        When one preference applies, its exceptions and what I said about it
+  ├── SUMMARY.md    Confirmed information that matters most when working with me
+  ├── DRAFT.md      Unconfirmed observations worth revisiting (create as needed)
+  └── xxx.md        When a confirmed preference applies, its exceptions and evidence
   ```
 
-  Leave project progress, repository paths, tool settings, technical findings and one-off requests in project or session memory. Omit rejected items and explanations of why they were excluded from global notes.
+  Compare each batch with existing memory. If `DRAFT.md` exists, read it before deciding what to keep.
 
-  Record a lasting preference only when I explicitly ask you to follow it going forward or demonstrate it in multiple independent situations. Count duplicate messages once. If the evidence is insufficient, leave the preference out, even as a tentative observation.
+  - Leave project progress, repository paths, tool settings, technical findings and one-off requests in project or session memory. Omit these items and reasons for excluding them from both drafts and confirmed notes. For example, "commit only code this time" applies to that commit alone.
+  - Record an explicit lasting preference directly. A preference inferred from behavior needs repeated evidence in different projects or unrelated tasks. Continuing the same work in another session, an assistant's paraphrase or an existing draft adds no independent evidence. Preserve my scope and exceptions. Never infer extra permission from a preference.
+  - If my behavior suggests a habit but its wider applicability is uncertain, record it in `DRAFT.md`. Label each observation "Draft" and include what happened, the situation, the source and what remains uncertain. Keep unconfirmed observations out of the summary and confirmed topics.
 
-  If I change my mind, update the old guidance and keep exceptions that still apply. A simple preference fits in the summary. For detailed guidance, replace xxx with the topic name and give it a separate file.
+  Treat `DRAFT.md` as an ordinary topic note. State in the body "Draft. Unconfirmed observations do not establish user requirements." Set `description` to "Draft of unconfirmed personal preferences for later review" and `memory_tags` to the array `["draft", "personal preferences"]` in separate updates.
+
+  When reviewing drafts, merge duplicates and keep unresolved entries.
+  - If I dismiss a guess or explain it as situational, delete only that draft entry. Leave confirmed memory unchanged. Do not record the denial, the opposite preference or the retraction history. Record a new requirement only if I separately ask you to follow it in future.
+  - Once confirmed, record only the supported conclusion, its scope and any necessary original sources. Do not cite the draft or describe how it was confirmed. Then remove the draft entry. Keep simple conclusions in the summary. For details, replace xxx with the topic name and give it a separate file. Update old guidance when I change my mind.
+  - Delete `DRAFT.md` when the last entry is gone. Leave files unchanged when there is nothing new. Skip placeholders.
 
   Decide on reminders separately. Remind me when something I asked you to watch has a result, an important change affects me or you need my decision. Once resolved, cancel your own pending reminders about it.

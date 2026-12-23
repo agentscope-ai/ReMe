@@ -61,7 +61,7 @@ _NOTES = {
     "tee": "Use -a to append. --create-only excludes -a and --expected-version. A version needs one target.",
     "comm": "Both inputs must be sorted.",
     "uniq": "Only adjacent equal lines are grouped.",
-    "python": "Run static code in a fresh WASI sandbox. Use reme for authorized workspace files.",
+    "python": "Run static WASI code with piped stdin and streamed stdout. Use reme for authorized workspace files.",
     "xargs": "Use -0 with find -print0. Choose a fixed command. -I and -n are mutually exclusive.",
     "test": _TEST,
     "[": _TEST,

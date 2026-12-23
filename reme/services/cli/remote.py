@@ -69,6 +69,8 @@ def call_server(job_name: str, /, **kwargs):
     aliases = service.get("cli_aliases", {})
     as_json = json_requested(kwargs)
     job_name = aliases.get(job_name, job_name)
+    if job_name == "help" and isinstance(kwargs.get("job"), str):
+        kwargs["job"] = aliases.get(kwargs["job"], kwargs["job"])
     service_backend = service.get("backend") or "http"
     backend: str = kwargs.pop("backend", None) or service_backend
     if backend == service_backend:

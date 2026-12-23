@@ -1,7 +1,9 @@
-"""Summarize each job visible to the current caller in one line."""
+"""Describe the jobs visible to the current caller."""
+
+import json
 
 from ...constants import FILE_TRANSFER_JOBS
-from ...core.job_scope import tool_parameters, visible_jobs
+from ...core.job_scope import agent_tool_definition, visible_jobs
 from ...schema.file_transfer import TransferRequest
 from ...core.registry import R
 from ..base_step import BaseStep
@@ -26,7 +28,7 @@ def _format_params(parameters: dict, no_args: str) -> str:
 
 @R.register("help_step")
 class HelpStep(BaseStep):
-    """Show the first paragraph and parameter hints for each visible job."""
+    """List visible jobs or show the complete description and schema of one."""
 
     async def execute(self):
         assert self.context is not None
@@ -34,14 +36,28 @@ class HelpStep(BaseStep):
         lines = []
         if self.app_context is not None:
             no_args = self.prompt.get_prompt("no_args")
-            for name in sorted(visible_jobs(self.app_context)):
+            names = sorted(visible_jobs(self.app_context))
+            target = self.context.get("job")
+            if target is not None:
+                if target not in names:
+                    raise ValueError(f"Unknown or unavailable Job: {target}")
+                names = [target]
+            for name in names:
                 job = self.app_context.jobs[name]
-                parameters = (
-                    TransferRequest.model_json_schema() if name in FILE_TRANSFER_JOBS else tool_parameters(job, {})
-                )
-                # Keep multiline examples intact in the full tool description.
-                summary = " ".join(job.description.partition("\n\n")[0].splitlines())
-                lines.append(f"🛠️ `{name}` — {summary} 📥 {_format_params(parameters, no_args)}")
+                if name in FILE_TRANSFER_JOBS:
+                    description, parameters = job.description, TransferRequest.model_json_schema()
+                else:
+                    description, parameters = agent_tool_definition(job, {})
+                intro, _, detail = description.partition("\n\n")
+                summary = " ".join(intro.splitlines())
+                heading = f"🛠️ `{name}` — {summary} 📥 {_format_params(parameters, no_args)}"
+                if target is not None:
+                    schema = json.dumps(parameters, ensure_ascii=False, indent=2)
+                    label = self.prompt.get_prompt("parameters")
+                    lines.append(f"{heading}\n\n{detail}\n\n{label}\n\n```json\n{schema}\n```")
+                    self.context.response.metadata["parameters"] = parameters
+                else:
+                    lines.append(heading)
 
         self.logger.info(f"[{self.name}] returning {len(lines)} jobs")
         self.context.response.answer = "\n".join(lines)

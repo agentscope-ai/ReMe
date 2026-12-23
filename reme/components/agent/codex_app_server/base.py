@@ -34,6 +34,10 @@ class BaseCodexAppServer(BaseComponent):
             return path if path.is_absolute() else self.workspace_path / path
         return self.agent_root / ".codex"
 
+    def for_context(self) -> BaseCodexAppServer:
+        """Select the server for a fresh background batch."""
+        return self
+
     @staticmethod
     def validate_job_tools(jobs: list[Any] | None) -> None:
         """Validate the currently configured job tools."""

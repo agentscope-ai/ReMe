@@ -335,6 +335,9 @@ async def test_agent_prompt_override_replaces_the_localized_default(make_app, mo
         claude = CcAgentWrapper(app_context=app.context, **config)._build_options("hello", **options)
         codex = CodexAgentWrapper(app_context=app.context, **config)._thread_options(options)
         assert agent["system_prompt"] == claude.system_prompt["prompt"] == "Test prompt"
+        assert agent["injection_config"].inject_runtime_state
+        assert "CLAUDE_CODE_SIMPLE" not in claude.env
+        assert "project_doc_max_bytes" not in codex["config"]
         assert codex["base_instructions"] == agent["system_prompt"]
         assert "developer_instructions" not in codex
 
@@ -382,6 +385,9 @@ async def test_sdk_descriptions_and_sender_schema_are_batch_local(make_app, monk
             assert codex._thread_options(codex_options)["base_instructions"] == expected
             assert sdk.tools == sdk.skills == sdk.plugins == [] and not sdk.extra_args
             assert sdk.strict_mcp_config and set(sdk.mcp_servers) == {"reme"}
+            assert not agent["injection_config"].inject_runtime_state
+            assert sdk.env["CLAUDE_CODE_SIMPLE"] == "1"
+            assert sdk.verbatim_prompts and sdk.setting_sources == [] and not sdk.add_dirs and not sdk.hooks
             assert sdk.env["ENABLE_TOOL_SEARCH"] == "false"
             assert {f"mcp__reme__{name}" for name in TOOLS} == set(sdk.allowed_tools)
             assert body.strip() not in query and ROOT in query
@@ -653,6 +659,10 @@ async def test_each_agent_inherits_the_role_and_loads_its_own_task(make_app, lan
             assert agent.system_prompt == role
             assert "{memory_dir}/" in task and "SUMMARY.md" in task and "xxx.md" in task
             assert "`read_inbox`" not in task and "{current_time}" not in task
+            assert ("DRAFT.md" in task) == (name == "auto-dream")
+            if name == "auto-dream":
+                assert "description" in task and "memory_tags" in task
+                assert ('"草稿"' if language == "zh-CN" else '"draft"') in task
 
 
 @pytest.mark.parametrize("prompts", [None, {}, {"task": "  "}, {"task_zh": "整理消息"}])

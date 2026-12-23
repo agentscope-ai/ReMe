@@ -78,6 +78,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
         self._model_catalog = model_catalog
         self._cwd = cwd
         self._experimental_api = experimental_api
+        self._context_server: SdkCodexAppServer | None = None
         self._restored_threads: tuple[tuple[str, bool, bool], ...] = ()
         self._codex: AsyncCodex | None = None
         self._notifications: asyncio.Task | None = None
@@ -87,6 +88,32 @@ class SdkCodexAppServer(BaseCodexAppServer):
         self._idle = asyncio.Event()
         self._idle.set()
         self._failed = False
+
+    def for_context(self) -> SdkCodexAppServer:
+        # project_doc_max_bytes only disables repository instructions. Codex reads
+        # both home files at process scope, independently of the thread settings.
+        names = ("AGENTS.override.md", "AGENTS.md")
+        if not any((self.session_path / name).is_file() for name in names):
+            return self
+        home = self.session_path / "reme-context"
+        if any((home / name).is_file() for name in names):
+            raise ValueError(f"Context Agent requires a Codex home without AGENTS instructions: {home}")
+        if self._context_server is None:
+            self._context_server = SdkCodexAppServer(
+                app_context=self.app_context,
+                auth_mode=self._auth_mode,
+                api_key=self._api_key,
+                base_url=self._base_url,
+                supports_websockets=self._supports_websockets,
+                codex_home=home,
+                codex_bin=self._codex_bin,
+                config_overrides=self._config_overrides,
+                model_catalog=self._model_catalog,
+                cwd=self._cwd,
+                experimental_api=self._experimental_api,
+            )
+            self._owned.append(self._context_server)
+        return self._context_server
 
     def rebuild_history_on_start(self, threads):
         """Rebuild derived indexes for restored local history before exposing sessions."""

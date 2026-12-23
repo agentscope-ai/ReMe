@@ -1,5 +1,6 @@
 """Dispatch the ReMe command line without constructing an application."""
 
+import json
 import os
 import sys
 from collections.abc import Sequence
@@ -11,7 +12,10 @@ def _parse_cli_invocation(argv: Sequence[str]) -> tuple[str, tuple[str, ...]]:
     """Parse only the grammar shared by every CLI command family."""
     if not argv:
         raise ValueError("No arguments provided")
-    return parse_action(argv[0]), tuple(argv[1:])
+    action, arguments = parse_action(argv[0]), tuple(argv[1:])
+    if action == "help" and arguments and "=" not in arguments[0]:
+        arguments = ("job=" + json.dumps(arguments[0]), *arguments[1:])
+    return action, arguments
 
 
 def main() -> None:

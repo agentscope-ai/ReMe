@@ -60,8 +60,10 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
                 "remefs://project/mailer",
                 "remefs://project/mailer/mon.md",
             ]
-        if name in {"health_check", "help"}:
+        if name == "health_check":
             assert examples == [{}]
+        elif name == "help":
+            assert examples == [{}, {"job": "python"}]
         elif name not in {"apply_patch", "version"}:
             assert examples, name
         local = TransferTool(name, tmp_path, job=job) if name in {"upload", "download"} else None
@@ -383,16 +385,18 @@ def test_template_override_has_its_own_language_fallback():
     )
 
 
-def test_language_suffixes_and_fallback(tmp_path, monkeypatch):
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"], ids=["lf", "crlf"])
+def test_language_suffixes_and_fallback(tmp_path, monkeypatch, newline):
     prompt = PromptHandler("xx-test", title="Title", title_xx="Custom title", body="Body", body_xx=" ")
     assert prompt.get_prompt("title") == "Custom title"
     assert prompt.get_prompt("body") == "Body"
     monkeypatch.setattr("reme.utils.prompt.files", lambda package: tmp_path)
-    for folder, text in [("reme-cli", "Default"), ("reme-cli_xx", "Custom skill")]:
+    header = newline.join([b"---", b"name: reme-cli", b"---", b""])
+    for folder, text in [("reme-cli", b"Default"), ("reme-cli_xx", b"Custom skill")]:
         directory = tmp_path / "builtin" / "skills" / folder
         directory.mkdir(parents=True)
-        (directory / "SKILL.md").write_text(f"---\nname: reme-cli\n---\n{text}", encoding="utf-8")
-    assert prompt.load_skill("reme-cli") == b"---\nname: reme-cli\n---\nCustom skill"
+        (directory / "SKILL.md").write_bytes(header + text)
+    assert prompt.load_skill("reme-cli") == header + b"Custom skill"
     assert PromptHandler("en-US").load_skill("reme-cli").endswith(b"Default")
     assert PromptHandler("xx/../reme-cli_xx").load_skill("reme-cli").endswith(b"Default")
 

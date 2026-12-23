@@ -319,9 +319,13 @@ async def search(command, call, stdin, emit, plan):
         found = False
         async with aclosing(operation.candidates(paths or (call.fs.default_root,), call, **selection)) as entries:
             async for path, _ in entries:
+                if "q" in opts:
+                    return 0
                 found = True
                 await emit(str(path).encode() + (b"\0" if "0" in opts else b"\n"))
         return 0 if found else 1
+    if command.name == "rg" and config["max_count"] == 0:
+        return 1
     paths = paths or ((call.fs.default_root,) if command.name == "rg" else ("-",))
     recursive = command.name == "rg" or "r" in opts
     prefix = len(paths) > 1 or any(
@@ -335,13 +339,14 @@ async def search(command, call, stdin, emit, plan):
         async for event in events:
             if "q" in opts:
                 continue
+            path = "<stdin>" if command.name == "rg" and event.path == "-" else event.path
             if hasattr(event, "selected_lines"):
                 if "l" in opts and event.selected_lines:
-                    await emit(event.path.encode() + (b"\0" if "0" in opts else b"\n"))
+                    await emit(path.encode() + (b"\0" if "0" in opts else b"\n"))
                 elif "c" in opts:
                     if command.name == "rg" and not event.selected_lines and "include-zero" not in opts:
                         continue
-                    label = event.path + ("\0" if "0" in opts else ":") if prefix else ""
+                    label = path + ("\0" if "0" in opts else ":") if prefix else ""
                     await emit((label + str(event.selected_lines) + "\n").encode())
             else:
                 if show_context:
@@ -349,7 +354,7 @@ async def search(command, call, stdin, emit, plan):
                         await emit(b"--\n")
                     previous = event.path, event.line_number
                 separator = "-" if event.__class__.__name__ == "RemeContextEvent" else ":"
-                label = event.path + ("\0" if "0" in opts else separator) if prefix and event.path != "-" else ""
+                label = path + ("\0" if "0" in opts else separator) if prefix and path != "-" else ""
                 if "n" in opts:
                     label += str(event.line_number) + separator
                 await emit((label + event.text + "\n").encode())

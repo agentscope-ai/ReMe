@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from .....constants import PROACTIVE_MESSAGE_ID_PREFIX
+from .....core.job_scope import agent_tools
 from .....core.registry import R
 from .....enumeration import ChunkEnum
 from .....schema import (
@@ -103,6 +104,20 @@ class CodexAgentWrapper(BaseAgentWrapper):
 
         resume = kwargs.get("resume") or kwargs.get("session_id")
         config = dict(kwargs.get("config") or {})
+        if agent_tools.get() is not None:
+            # Only ReMe's role, configured Skill catalog, task and bound tools belong in a batch.
+            for key in ("features.memories", "features.hooks", "skills.include_instructions"):
+                config.pop(key, None)
+            config.update(
+                project_doc_max_bytes=0,
+                developer_instructions="",
+                include_environment_context=False,
+                include_permissions_instructions=False,
+                include_apps_instructions=False,
+                include_collaboration_mode_instructions=False,
+                skills={**config.get("skills", {}), "include_instructions": False},
+                features={**config.get("features", {}), "memories": False, "hooks": False},
+            )
         if kwargs.get("sandbox") == "workspace-write" and kwargs.get("sandbox_network_access") is not None:
             config["sandbox_workspace_write.network_access"] = kwargs["sandbox_network_access"]
         options = {
@@ -147,6 +162,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
         self,
         kwargs: dict[str, Any],
         *,
+        server: BaseCodexAppServer | None = None,
         compact: bool = False,
         keep_empty: bool = False,
     ) -> AsyncIterator[AsyncThread]:
@@ -163,7 +179,8 @@ class CodexAgentWrapper(BaseAgentWrapper):
         self._active += 1
         self._idle.clear()
         try:
-            async with self.app_server.thread(
+            server = server or self.app_server
+            async with server.thread(
                 thread_id,
                 fork=fork,
                 options={} if compact else self._thread_options(kwargs),
@@ -189,7 +206,9 @@ class CodexAgentWrapper(BaseAgentWrapper):
         except Exception as exc:
             self.logger.warning(f"Failed to interrupt Codex turn {turn.id}: {exc}")
 
-    async def _turn_stream(self, turn: Any, usage: _TurnUsage) -> AsyncIterator[Notification]:
+    async def _turn_stream(
+        self, server: BaseCodexAppServer, turn: Any, usage: _TurnUsage
+    ) -> AsyncIterator[Notification]:
         """Observe only this turn's reported spending, including compaction calls."""
         stream = turn.stream()
         try:
@@ -197,7 +216,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 if event.method == "thread/tokenUsage/updated":
                     if event.payload.turn_id != turn.id:
                         continue
-                    total = self.app_server.update_token_usage(
+                    total = server.update_token_usage(
                         turn.thread_id,
                         TokenUsage.from_provider(event.payload.token_usage.total),
                     )
@@ -483,10 +502,12 @@ class CodexAgentWrapper(BaseAgentWrapper):
         """Execute once, retaining every notification and a complete terminal outcome."""
         output_schema = kwargs.get("output_schema")
         emitted_usage = None
-        async with self._session(kwargs) as thread:
-            usage = _TurnUsage(await self.app_server.token_usage(thread.id))
-            turn = await self.app_server.turn(thread, inputs, output_schema=output_schema)
-            stream = self._turn_stream(turn, usage)
+        await self.start()
+        server = self.app_server.for_context() if agent_tools.get() is not None else self.app_server
+        async with self._session(kwargs, server=server) as thread:
+            usage = _TurnUsage(await server.token_usage(thread.id))
+            turn = await server.turn(thread, inputs, output_schema=output_schema)
+            stream = self._turn_stream(server, turn, usage)
             items, native_usage, completed, terminal = [], None, None, None
             try:
                 async for event in stream:

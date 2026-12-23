@@ -58,18 +58,18 @@ async def test_manage_agent_requires_full_workspace_and_a_context_agent(make_app
 
 
 @pytest.mark.parametrize("options, directory", [({}, "global"), ({"global_dir": "shared"}, "shared")])
-async def test_global_summary_uses_configured_directory(make_app, tmp_path, options, directory):
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
+async def test_global_summary_uses_configured_directory(make_app, tmp_path, options, directory, newline):
     note = tmp_path / "workspace" / directory / "SUMMARY.md"
     note.parent.mkdir(parents=True)
-    note.write_text("  Use Chinese.\n\nKeep the API terms in English.\n")
+    summary = f"Use Chinese.{newline}{newline}Keep the API terms in English."
+    note.write_bytes(f"  {summary}{newline}".encode())
     async with make_app("default", **options) as app:
         agent = app.context.components["context_agent"]["auto-dream"]
         assert str(agent.memory_dir([])) == f"remefs://{directory}"
         result = await app.run_job("list_context", type="global")
         assert result.success, result.answer
-        assert result.answer["global"]["items"] == [
-            {"path": f"remefs://{directory}", "summary": note.read_text().strip()}
-        ]
+        assert result.answer["global"]["items"] == [{"path": f"remefs://{directory}", "summary": summary}]
         assert not (
             await app.run_job(
                 "update_frontmatter", path=f"remefs://{directory}/SUMMARY.md", key="description", value="ignored"

@@ -41,10 +41,9 @@ async def run_python(command, call, stdin, emit, plan):
 
     if inside_python.get() or call.scope.ops is not None and "python" not in call.scope.ops:
         raise FileSystemError("permission_denied", "Python is unavailable in this scope")
-    result = await call.fs._python_runner.run(PythonRequest(code=command.options.get("c")), call, stdin=stdin)
-    await emit(result.stdout.encode())
-    if result.stderr:
-        await call.write_stderr(result.stderr.encode())
+    result = await call.fs._python_runner.run(
+        PythonRequest(code=command.options.get("c")), call, stdin=stdin, emit=emit
+    )
     return result.exit_code
 
 

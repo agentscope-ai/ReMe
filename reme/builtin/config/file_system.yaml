@@ -284,7 +284,7 @@ jobs:
       Execute Python code in a WASI sandbox for general computation, data processing and ReMe file operations.
       Write only to authorized directories.
 
-      Each call runs in a fresh WASI sandbox without host files, host packages or network access. Use the preloaded reme object with full remefs:// URIs. No import reme is needed.
+      Each call runs in a fresh WASI sandbox without host files, host packages or network access. Use the preloaded reme object with full remefs:// URIs. No import reme is needed. Displayed output is bounded by the display budget; Python execution output is bounded by the pipe budget.
 
       List a directory with reme.ls(path), inspect kind, size and version with reme.stat(path), and search recursively with reme.find(path, name="*.md", kind="file").
       Read short text with reme.cat(path).text, preview either end with reme.head(path, n=10).text or reme.tail(path, n=10).text, and read bytes with reme.read_bytes(path). Accessing .text raises on failure or truncated output.
@@ -324,7 +324,7 @@ jobs:
       在 WASI 沙箱中执行 Python 代码，支持通用计算、数据处理和 ReMe 文件操作。
       仅可写入授权目录。
 
-      每次调用都在全新的 WASI 沙箱中运行，无法访问宿主机文件、宿主机安装的包或网络。用预置的 reme 对象访问完整的 remefs:// 路径，无需 import reme。
+      每次调用都在全新的 WASI 沙箱中运行，无法访问宿主机文件、宿主机安装的包或网络。用预置的 reme 对象访问完整的 remefs:// 路径，无需 import reme。最终展示受显示预算限制，Python 执行输出受管道预算限制。
 
       用 reme.ls(path) 列出当前目录，reme.stat(path) 查看 kind、size 和 version，reme.find(path, name="*.md", kind="file") 递归查找文件。
       用 reme.cat(path).text 读取短文本，reme.head(path, n=10).text 和 reme.tail(path, n=10).text 读首尾，reme.read_bytes(path) 读取字节。命令失败或输出截断时，访问 .text 会报错。
@@ -895,7 +895,7 @@ jobs:
       - `limit:integer=5` in `search` sets an integer limit that defaults to 5 files.
       - `no args` in `version` means it takes no parameters.
 
-      Check the tool description for rules that depend on other parameters. For example, `search` requires `query`, nonempty `tags`, or both.
+      Pass `{"job":"python"}` for the full description, examples and input schema of a visible Job. In the CLI, use `reme help python` or `reme help job=python`.
     description_zh: |-
       列出当前调用方可见的 Job、用途和参数简表。
 
@@ -904,11 +904,16 @@ jobs:
       - `search` 的 `limit:integer=5` 表示 `limit` 是整数，默认最多返回 5 个文件。
       - `version` 的 `无参数` 表示调用时无需传参。
 
-      参数之间的约束要看具体工具说明。例如 `search` 的 `query` 和非空 `tags` 至少传一个，也可以一起传。
+      传入 `{"job":"python"}` 查看单个可见 Job 的完整说明、示例和参数结构。CLI 可用 `reme help python` 或 `reme help job=python`。
     parameters:
       type: object
       additionalProperties: false
-      properties: {}
+      properties:
+        job:
+          type: string
+          minLength: 1
+          description: Optional raw Job name for detailed help.
+          description_zh: 可选的 Job 原名，用于查看完整说明。
     steps:
       - backend: help_step
 

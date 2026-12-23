@@ -69,24 +69,27 @@ class PythonRunner:
         if len(request.code.encode()) > self.fs.python_config.max_code_bytes:
             raise FileSystemError("limit_exceeded", "max_code_bytes exceeded")
 
-    async def run(self, request, call, *, stdin=None):
+    async def run(self, request, call, *, stdin=None, emit=None):
         self.check_request(request, call)
         if self._active >= call.limits.max_concurrent_calls:
             raise FileSystemError("busy", "too many active Python sandboxes")
         self._active += 1
         try:
-            return await self._execute(request.code, call, stdin)
+            return await self._execute(request.code, call, stdin, emit)
         finally:
             self._active -= 1
 
-    async def _execute(self, code, call, stdin):
-        limit = call.limits.display_bytes
-        stdout, stderr = OutputCollector(limit), OutputCollector(limit, keep_tail=True)
+    async def _execute(self, code, call, stdin, emit):
+        display_limit = call.limits.display_bytes
+        output_limit = call.limits.max_pipe_bytes
+        standalone = emit is None
         scope = call.scope
         input_data = bytearray()
-        if stdin is None:
-            call.stdout, call.stderr = stdout, stderr
-        else:
+        if standalone:
+            call.stdout = OutputCollector(display_limit)
+            call.stderr = OutputCollector(display_limit, keep_tail=True)
+            emit = call.stdout
+        if stdin is not None:
             if scope.nested_python is not None:
                 scope = scope.intersect(scope.nested_python)
             async for chunk in stdin:
@@ -95,12 +98,12 @@ class PythonRunner:
                 input_data.extend(chunk)
         bridge = RemeBridge(call, scope)
         # JSON escaping can use six bytes per source byte, plus the method's envelope.
-        message_bytes = 6 * max(call.limits.max_file_bytes, limit) + 65536
+        message_bytes = 6 * max(call.limits.max_file_bytes, output_limit, display_limit) + 65536
         config = dict(
             code=code,
             message_bytes=message_bytes,
             memory_bytes=self.fs.python_config.max_memory_bytes,
-            output_bytes=limit,
+            output_bytes=output_limit,
         )
         process = self._idle.pop() if self._idle else await self._spawn()
         reusable = False
@@ -114,8 +117,8 @@ class PythonRunner:
                     raise FileSystemError("limit_exceeded", "Python sandbox message exceeds limit")
                 data = await process.stdout.readexactly(size)
                 if kind in (Message.STDOUT, Message.STDERR):
-                    call.consume("python_output", size, maximum=limit)
-                    await (stdout if kind == Message.STDOUT else stderr)(data)
+                    call.consume("python_output", size, maximum=output_limit)
+                    await (emit if kind == Message.STDOUT else call.write_stderr)(data)
                 elif kind == Message.REQUEST:
                     response = await bridge.respond(data)
                     if len(response) > message_bytes:
@@ -124,9 +127,10 @@ class PythonRunner:
                     await process.stdin.drain()
                 elif kind == Message.EXIT:
                     reusable = True
+                    output = captured_output(call.stdout, call.stderr, display_limit) if standalone else {}
                     return ShellResult(
                         exit_code=int(data),
-                        **captured_output(stdout, stderr, limit),
+                        **output,
                         images=call.images,
                     )
                 elif kind == Message.LIMIT:

@@ -23,6 +23,7 @@ class Spec:
     long_flags: tuple[str, ...] = ()
     long_values: tuple[str, ...] = ()
     repeated: tuple[str, ...] = ()
+    output_modes: tuple[str, ...] = ()
     aliases: tuple[tuple[str, str], ...] = ()
     minimum: int = 0
     maximum: int | None = None
@@ -37,6 +38,10 @@ class Spec:
 
         def option(key, value=True):
             key = aliases.get(key, key)
+            if key in self.output_modes:
+                # rg uses the last output mode, including aliases and grouped flags.
+                for mode in self.output_modes:
+                    options.pop(mode, None)
             if key in self.repeated:
                 options.setdefault(key, []).append(value)
             else:
@@ -169,6 +174,7 @@ SPECS = MappingProxyType(
             maximum=2,
         ),
         "rg": _search(
+            output_modes=("l", "c", "files"),
             flags="niFlvcq0",
             values="eCgAmB",
             long_flags=("files", "hidden", "no-heading", "files-with-matches", "count", "include-zero"),

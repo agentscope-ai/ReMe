@@ -36,6 +36,47 @@ def codex_user(identity):
 
 
 @pytest.mark.asyncio
+async def test_codex_user_role_excludes_only_marked_automatic_context(make_app, tmp_path):
+    path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+    options = {"connector": {"local_codex": {"start_at": "beginning"}}}
+
+    def marked(identity, kinds, texts):
+        record = codex_user(identity)
+        record["payload"].update(
+            content=[dict(type="input_text", text=text) for text in texts],
+            internal_chat_message_metadata_passthrough={"content_item_kinds": kinds},
+        )
+        return record
+
+    doc = "agents_md.instructions"
+    env = "environments.environment_context"
+    literal = "# AGENTS.md instructions for my example"
+    append(
+        path,
+        {"type": "session_meta", "payload": {"id": "abc"}},
+        codex_event("task_started"),
+        marked("init", [doc, env], ["global and project rules", "cwd"]),
+        marked("update", [env], ["new cwd"]),
+        codex_event("task_complete", last_agent_message="not a user turn"),
+    )
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == []
+        append(
+            path,
+            codex_event("task_started"),
+            marked("mixed", [doc, "user.text", env], ["rules", literal, "cwd"]),
+            codex_item("UserMessage", "native", literal),
+            marked("unknown", ["future.kind"], ["keep"]),
+            codex_user("legacy"),
+            codex_event("task_complete", last_agent_message="done"),
+        )
+        assert await watch(app, "watch_codex") == [("turn", [[1, 4]])]
+        transcript = tmp_path / "workspace/resource/codex/abc.jsonl"
+        rows = [json.loads(line) for line in transcript.read_text().splitlines()]
+        assert [row["content"][0]["text"] for row in rows] == [literal, "keep", "go", "done"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("end", ["answer", "follow_up", "fallback", "abort"])
 async def test_codex_async_question_keeps_turn_open(make_app, tmp_path, end):
     path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"

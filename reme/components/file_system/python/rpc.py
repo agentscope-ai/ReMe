@@ -64,7 +64,7 @@ class RemeBridge:
         if method == "view_image":
             preview = await self.fs.operations.view_image(ViewImageRequest.model_validate(payload), call)
             call.consume(
-                "python_output",
+                "python_image_bytes",
                 len(preview.image_url),
                 maximum=call.limits.display_bytes,
             )
