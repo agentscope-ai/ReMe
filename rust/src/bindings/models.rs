@@ -57,6 +57,7 @@ pub(crate) struct CountsEvent {
 pub(crate) struct SearchFileEvent {
     pub path: String,
     pub selected_lines: u64,
+    pub matched_parts: u64,
 }
 #[pyclass(name = "RemeBatch", module = "reme_engine", frozen)]
 pub(crate) struct Batch {
@@ -114,11 +115,13 @@ impl Batch {
                 RemeEvent::SearchFile {
                     path,
                     selected_lines,
+                    matched_parts,
                 } => Py::new(
                     py,
                     SearchFileEvent {
                         path,
                         selected_lines,
+                        matched_parts,
                     },
                 )?
                 .into_any(),

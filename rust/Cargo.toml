@@ -1,7 +1,7 @@
 [package]
 autotests = false
 name = "reme-engine"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 rust-version = "1.100.1"
 license = "Apache-2.0"

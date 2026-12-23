@@ -10,11 +10,13 @@ pub(crate) struct JsonValue {
     _lease: MemoryLease,
 }
 pub(crate) type Val = Arc<JsonValue>;
+const VALUE_BYTES: usize = 48;
+
 pub(crate) fn weight(value: &Value, depth: usize, maximum: usize) -> RemeResult<usize> {
     if depth > maximum {
         return Err(RemeError::limit("JSON depth"));
     }
-    let mut size = 48usize;
+    let mut size = VALUE_BYTES;
     match value {
         Value::String(s) => {
             size = size
@@ -63,7 +65,7 @@ pub(crate) fn copy(value: &Value, context: &OperationContext) -> RemeResult<Val>
 pub(crate) fn array(values: &[Val], context: &OperationContext) -> RemeResult<Val> {
     let size = values
         .iter()
-        .try_fold(48usize, |n, v| n.checked_add(v.size))
+        .try_fold(VALUE_BYTES, |n, v| n.checked_add(v.size))
         .ok_or_else(|| RemeError::limit("JSON array"))?;
     let lease = context.memory.reserve(size)?;
     let value = Value::Array(values.iter().map(|v| v.value.clone()).collect());
@@ -84,21 +86,99 @@ pub(crate) fn array_index(number: &serde_json::Number) -> i64 {
         .unwrap_or_else(|| number.as_f64().unwrap_or(0.0) as i64)
 }
 
-pub(crate) fn parse(bytes: &[u8], estimated: usize, context: &OperationContext) -> RemeResult<Val> {
-    let lease = context.memory.reserve(estimated)?;
+fn decode(
+    bytes: &[u8],
+    estimated: usize,
+    depth: usize,
+    limits: &RemeOperationLimits,
+) -> RemeResult<(Value, usize)> {
     let value: Value = serde_json::from_slice(bytes)
         .map_err(|e| RemeError::config(format!("invalid JSON input: {e}")))?;
-    let size = weight(&value, 0, context.limits.max_value_depth)?;
-    check_size(&value, context)?;
+    let size = weight(&value, depth, limits.max_value_depth)?;
     if size > estimated {
         return Err(RemeError::limit("JSON parser workspace"));
     }
+    Ok((value, size))
+}
+
+pub(crate) fn parse(bytes: &[u8], estimated: usize, context: &OperationContext) -> RemeResult<Val> {
+    let lease = context.memory.reserve(estimated)?;
+    let (value, size) = decode(bytes, estimated, 0, &context.limits)?;
+    check_size(&value, context)?;
     Ok(Arc::new(JsonValue {
         value,
         size,
         _lease: lease,
     }))
 }
+
+/// Build the final jq -s array under one lease, including unused vector capacity.
+pub(super) struct Slurp {
+    values: Vec<Value>,
+    encoded: usize,
+    size: usize,
+    lease: MemoryLease,
+}
+
+impl Slurp {
+    pub fn new(context: &OperationContext) -> RemeResult<Self> {
+        if context.limits.max_json_value_bytes < 2 {
+            return Err(RemeError::limit("slurped JSON array bytes"));
+        }
+        Ok(Self {
+            values: Vec::new(),
+            encoded: 2,
+            size: VALUE_BYTES,
+            lease: context.memory.reserve(VALUE_BYTES)?,
+        })
+    }
+
+    pub fn push(
+        &mut self,
+        bytes: &[u8],
+        estimated: usize,
+        limits: &RemeOperationLimits,
+    ) -> RemeResult<()> {
+        self.lease.grow(estimated)?;
+        let (value, size) = decode(bytes, estimated, 1, limits)?;
+        self.encoded = self
+            .encoded
+            .checked_add(encoded_size(&value, false, 0)?)
+            .and_then(|n| n.checked_add(usize::from(!self.values.is_empty())))
+            .filter(|n| *n <= limits.max_json_value_bytes)
+            .ok_or_else(|| RemeError::limit("slurped JSON array bytes"))?;
+        self.size = self
+            .size
+            .checked_add(size)
+            .ok_or_else(|| RemeError::limit("JSON array"))?;
+
+        // Replace the parser workspace with the retained value and spare slots.
+        let len = self.values.len();
+        let mut slots = self.values.capacity() - len;
+        if slots == 0 {
+            slots = len.max(1);
+        }
+        let spare = (slots - 1).saturating_mul(std::mem::size_of::<Value>());
+        if self.lease.resize(self.size.saturating_add(spare)).is_err() {
+            slots = 1;
+            self.lease.resize(self.size)?;
+        }
+        self.values
+            .try_reserve_exact(slots)
+            .map_err(|_| RemeError::limit("JSON array"))?;
+        self.values.push(value);
+        Ok(())
+    }
+
+    pub fn finish(self) -> Val {
+        Arc::new(JsonValue {
+            value: Value::Array(self.values),
+            size: self.size,
+            _lease: self.lease,
+        })
+    }
+}
+
 fn check_size(value: &Value, context: &OperationContext) -> RemeResult<()> {
     if encoded_size(value, false, 0)? > context.limits.max_json_value_bytes {
         return Err(RemeError::limit("JSON value bytes"));

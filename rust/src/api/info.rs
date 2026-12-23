@@ -17,6 +17,8 @@ pub fn engine_info() -> RemeEngineInfo {
             "resolved_limits",
             "full_text_index",
             "file_watching",
+            "search_only_matching",
+            "jq_slurp",
         ],
     }
 }

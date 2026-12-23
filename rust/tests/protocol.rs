@@ -334,11 +334,13 @@ fn logical_files_never_splice_unterminated_json_or_records() {
         vec![
             RemeEvent::SearchFile {
                 path: "a".into(),
-                selected_lines: 1
+                selected_lines: 1,
+                matched_parts: 0,
             },
             RemeEvent::SearchFile {
                 path: "b".into(),
-                selected_lines: 1
+                selected_lines: 1,
+                matched_parts: 0,
             }
         ]
     );

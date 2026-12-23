@@ -106,6 +106,7 @@ struct Jq {
     machine: vm::Machine,
     input: OwnedBytes,
     scanner: Scanner,
+    slurp: Option<value::Slurp>,
     last: Option<bool>,
     _program: MemoryLease,
 }
@@ -125,14 +126,20 @@ pub(crate) fn create(
     )?;
     let expression = parser::compile(&configuration.program, &context.limits)?;
     let mut machine = vm::Machine::new(expression, configuration.variables.clone(), context)?;
-    if configuration.null_input {
-        machine.start(value::owned(Value::Null, context)?, context)?
-    }
+    let slurp = if configuration.null_input {
+        machine.start(value::owned(Value::Null, context)?, context)?;
+        None
+    } else if configuration.slurp {
+        Some(value::Slurp::new(context)?)
+    } else {
+        None
+    };
     Ok(Box::new(Jq {
         configuration,
         machine,
         input: OwnedBytes::empty(&context.memory)?,
         scanner: Scanner::default(),
+        slurp,
         last: None,
         _program: program_memory,
     }))
@@ -149,9 +156,13 @@ impl Jq {
             .checked_mul(2)
             .and_then(|n| n.checked_add(self.scanner.nodes.saturating_mul(128) + 256))
             .ok_or_else(|| RemeError::limit("JSON workspace"))?;
-        let value = value::parse(&self.input.bytes, estimated, context)?;
-        self.input = OwnedBytes::empty(&context.memory)?;
+        let input = std::mem::replace(&mut self.input, OwnedBytes::empty(&context.memory)?);
         self.scanner = Scanner::default();
+        if let Some(slurp) = &mut self.slurp {
+            return slurp.push(&input.bytes, estimated, &context.limits);
+        }
+        let value = value::parse(&input.bytes, estimated, context)?;
+        drop(input);
         self.machine.start(value, context)
     }
     fn render(&mut self, value: value::Val, context: &mut OperationContext) -> RemeResult<()> {
@@ -203,7 +214,11 @@ impl Operator for Jq {
         self.parsed(context)
     }
     fn finish(&mut self, context: &mut OperationContext) -> RemeResult<()> {
-        self.parsed(context)
+        self.parsed(context)?;
+        if let Some(slurp) = self.slurp.take() {
+            self.machine.start(slurp.finish(), context)?;
+        }
+        Ok(())
     }
     fn busy(&self) -> bool {
         self.machine.busy()

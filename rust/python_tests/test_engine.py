@@ -61,7 +61,14 @@ def test_handshake_semantic_names_and_read_only_results():
     assert reme_info.package_version == engine.__version__
     assert isinstance(reme_info.supported_operations, tuple)
     assert len(set(reme_info.supported_operations)) == 21
-    assert reme_info.supported_features == ("file_computation", "resolved_limits", "full_text_index", "file_watching")
+    assert reme_info.supported_features == (
+        "file_computation",
+        "resolved_limits",
+        "full_text_index",
+        "file_watching",
+        "search_only_matching",
+        "jq_slurp",
+    )
     with pytest.raises(AttributeError):
         reme_info.package_version = "changed"
     with engine.RemeEngine() as reme_engine:
@@ -78,6 +85,19 @@ def test_handshake_semantic_names_and_read_only_results():
             with pytest.raises(AttributeError):
                 reme_batch.events[0].words = 99
         assert reme_engine.active_streams == reme_engine.allocated_bytes == 0
+
+
+@pytest.mark.parametrize("count_only", [False, True])
+def test_search_only_matching_counts_utf8_byte_positions(count_only):
+    config = {"pattern": "a*", "only_matching": True, "count_only": count_only}
+    with engine.RemeEngine() as instance:
+        _, events, status = compute(instance, "search", config, "中文\n🍀".encode(), chunk=1)
+    assert status == 0
+    *matches, summary = events
+    assert isinstance(summary, engine.RemeSearchFileEvent)
+    assert (summary.selected_lines, summary.matched_parts) == (2, 11)
+    expected = [] if count_only else [(1, "")] * 7 + [(2, "")] * 4
+    assert [(event.line_number, event.text) for event in matches] == expected
 
 
 def test_batch_validates_all_windows_before_consuming_and_empty_is_not_eof():

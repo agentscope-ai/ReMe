@@ -308,9 +308,119 @@ fn search_context_counts_and_file_reset() {
         result.events,
         vec![RemeEvent::SearchFile {
             path: "a".into(),
-            selected_lines: 2
+            selected_lines: 2,
+            matched_parts: 0,
         }]
     );
+}
+
+#[test]
+fn search_only_matching_preserves_lines_and_part_counts() {
+    for chunk in [1, 4, 65536] {
+        let result = files(
+            "search",
+            json!({"pattern":"ID[0-9]+","only_matching":true,"context_after":1}),
+            &[("a", "ID1 ID2\ncontext\nID3"), ("b", "ID4")],
+            chunk,
+        )
+        .unwrap();
+        let parts: Vec<_> = result
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                RemeEvent::Match {
+                    line_number, text, ..
+                } => Some((*line_number, text.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(parts, vec![(1, "ID1"), (1, "ID2"), (3, "ID3"), (1, "ID4")]);
+        assert!(result.events.contains(&RemeEvent::Context {
+            path: "a".into(),
+            line_number: 2,
+            text: "context".into()
+        }));
+        assert!(result.events.contains(&RemeEvent::SearchFile {
+            path: "a".into(),
+            selected_lines: 2,
+            matched_parts: 3
+        }));
+        let counted = files(
+            "search",
+            json!({"pattern":"ID[0-9]+","only_matching":true,"count_only":true}),
+            &[("a", "ID1 ID2\nID3")],
+            chunk,
+        )
+        .unwrap();
+        assert_eq!(
+            counted.events,
+            vec![RemeEvent::SearchFile {
+                path: "a".into(),
+                selected_lines: 2,
+                matched_parts: 3
+            }]
+        );
+    }
+    let result = run(
+        "search",
+        json!({"pattern":"x","only_matching":true}),
+        &[b'x'; 2000],
+        65536,
+    )
+    .unwrap();
+    assert_eq!(
+        result
+            .events
+            .iter()
+            .filter(|event| matches!(event, RemeEvent::Match { .. }))
+            .count(),
+        2000
+    );
+}
+
+#[test]
+fn search_empty_matches_follow_linux_ripgrep() {
+    for (pattern, input, parts) in [
+        ("a*", "abc\n", vec!["a", "", ""]),
+        ("a*", "中文\n", vec![""; 7]),
+        ("a*", "中文", vec![""; 6]),
+        ("a*", "🍀\n", vec![""; 5]),
+        ("a*", "a中", vec!["a", "", ""]),
+        ("a*", "中a🍀\n", vec!["", "", "", "a", "", "", "", ""]),
+        ("a*", "\n", vec![""]),
+        ("$", "中文\n", vec![""]),
+        ("$", "中文", vec!["中文"]),
+        ("^|$", "中文", vec![""]),
+        ("中|🍀", "中a🍀\n", vec!["中", "🍀"]),
+    ] {
+        for count_only in [false, true] {
+            let mut expected = Vec::new();
+            if !count_only {
+                for part in &parts {
+                    expected.push(RemeEvent::Match {
+                        path: "a".into(),
+                        line_number: 1,
+                        text: (*part).into(),
+                    });
+                }
+            }
+            expected.push(RemeEvent::SearchFile {
+                path: "a".into(),
+                selected_lines: 1,
+                matched_parts: parts.len() as u64,
+            });
+            for chunk in [1, 65536] {
+                let result = files(
+                    "search",
+                    json!({"pattern":pattern,"only_matching":true,"count_only":count_only}),
+                    &[("a", input)],
+                    chunk,
+                )
+                .unwrap();
+                assert_eq!(result.events, expected, "{pattern:?} on {input:?}");
+            }
+        }
+    }
 }
 
 #[test]
