@@ -292,7 +292,7 @@ async def test_note_lifecycle_and_protected_metadata(make_app):
             for bad in ("keep", '["keep",false]', '["keep"] tail', json.dumps('["keep"]'), too_many):
                 error = await call("update_frontmatter", path=old, key="memory_tags", value=bad, ok=False)
                 assert "memory_tags" in error
-            decoded = await call("update_frontmatter", path=old, key="memory_tags", value='["keep"]')
+            decoded = await call("update_frontmatter", path=old, key="memory_tags", value='["keep","KEEP"]')
             assert decoded["decoded_tags"] == ["keep"] and decoded["changed"]
             direct = await call("update_frontmatter", path=old, key="memory_tags", value=["keep"])
             assert not direct["changed"] and "decoded_tags" not in direct

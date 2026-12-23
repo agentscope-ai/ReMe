@@ -29,7 +29,7 @@ def _same_value(old, new):
 
 
 def _tag_array(index, value, *, decode):
-    """Keep original tag spellings, but reject entries the configured index would ignore."""
+    """Keep the first spelling of each indexed tag and reject unsearchable entries."""
     if decode:
         # Some models serialize the array again when the tool also accepts strings.
         try:
@@ -43,17 +43,21 @@ def _tag_array(index, value, *, decode):
             'without quoting the array. Use "value":[] to clear tags.',
         )
     distinct = set()
+    result = []
     for i, item in enumerate(value):
         tags = index.normalize_query_tags([item])
         if not tags:
             raise FileSystemError("invalid_tags", f"{index.tag_key}[{i}] is not a searchable tag.")
+        if distinct.issuperset(tags):
+            continue
         distinct.update(tags)
         if len(distinct) > index.max_tags_per_file:
             raise FileSystemError(
                 "invalid_tags",
                 f"{index.tag_key} allows at most {index.max_tags_per_file} distinct tags after normalization.",
             )
-    return value
+        result.append(item)
+    return result
 
 
 @R.register("update_frontmatter_step")

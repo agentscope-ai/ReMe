@@ -181,7 +181,7 @@ async def test_frontmatter_writes_custom_json_values(make_app):
         first = await write("my.key", None)
         assert first["changed"]
         assert await write("my.key", None) == {**first, "changed": False}
-        await write("memory_tags", ["Keep Case", "Keep Case"])
+        await write("memory_tags", ["Keep Case", "Keep Case", 42, "42", "keep_case"])
         await write("other", '["text"]')
         await write("my.key", {"items": [1], "extra": 2})
         assert (await write("my.key", {"items": [1]}))["changed"]
@@ -192,7 +192,7 @@ async def test_frontmatter_writes_custom_json_values(make_app):
         fields = yaml.safe_load(header)
         assert fields["my.key"]["items"][0] is True and "extra" not in fields["my.key"]
         assert fields["other"] == '["text"]'
-        assert fields["memory_tags"] == ["Keep Case", "Keep Case"]
+        assert fields["memory_tags"] == ["Keep Case", 42]
         await write("name", 42)
         await write("description", None)
         result = await app.run_job("list_frontmatter", path=path)
@@ -227,13 +227,14 @@ async def test_frontmatter_counts_distinct_indexed_tags_before_writing(make_app,
     if key == "topics":
         components["tag_index"] = {"default": {"tag_key": key, "max_tags_per_file": limit}}
     path = "remefs://project/note.md"
-    tags = [f"Topic {i}" for i in range(limit)] + ["TOPIC_0", "  topic   0 "]
+    expected = [f"Topic {i}" for i in range(limit)]
+    tags = [*expected, "TOPIC_0", "  topic   0 "]
     async with make_app(components=components) as app:
         assert (await app.run_job("shell", cmd=f"echo hello > {path}")).success
         saved = await app.run_job("update_frontmatter", path=path, key=key, value=tags)
         assert saved.success, saved.answer
         before = (await app.run_job("shell", cmd=f"cat {path}")).answer
-        assert yaml.safe_load(before.split("---\n")[1])[key] == tags
+        assert yaml.safe_load(before.split("---\n")[1])[key] == expected
         assert (await app.run_job("reconcile_indexes")).success
         match = await app.run_job("search", path=path, tags=tags, tag_match="all")
         assert match.success and match.answer["total_files"] == 1
