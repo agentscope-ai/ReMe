@@ -42,7 +42,7 @@ The **[context layer](https://reme.agentscope.io/en/guide/context)** keeps those
 
 ## 📰 Latest Updates
 
-- **December 2026 · ReMe 5 released** — [How ReMe turns memory files into shared context](https://reme.agentscope.io/en/blog/reme5).
+- **December 2026 · ReMe 5 released** — [From Memory Infrastructure to a Context Layer](https://reme.agentscope.io/en/blog/reme5).
 
 ## 🚀 Quick Start
 

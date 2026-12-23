@@ -370,6 +370,20 @@ html:has(dialog[open]) { overflow: hidden; }
   .VPNavBar .VPNavBarMenuLink.active::after { inset-inline: 4px; }
 }
 
+/* Keep the Chinese topic together after the release name. */
+:lang(zh) .blog-post .vp-doc h1,
+:lang(zh) .blog-index .VPPage h2 a {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+:lang(zh) .blog-post .vp-doc h1 {
+  font-size: clamp(23px, 7.25vw, 40px);
+  line-height: max(38px, 1.3em);
+}
+@media (max-width: 767px) {
+  :lang(zh) .blog-post .copy-markdown-wrap { margin-bottom: 0; }
+}
+
 .blog-index .VPPage {
   width: min(100% - 48px, 860px);
   margin: 0 auto;

@@ -42,7 +42,7 @@ ReMe 是给 AI Agent 用的开源记忆系统。比如昨天你和助手查邮�
 
 ## 📰 最新动态
 
-- **2026 年 12 月 · ReMe 5 正式发布** — [从记忆文件系统到个人上下文中心](https://reme.agentscope.io/zh/blog/reme5)
+- **2026 年 12 月 · ReMe 5 正式发布** — [从记忆基础设施到上下文层](https://reme.agentscope.io/zh/blog/reme5)
 
 ## 🚀 快速开始
 

@@ -8,6 +8,6 @@ outline: false
 
 # ReMe Blog
 
-## [ReMe — From a Memory File System to a Personal Context Hub](./reme5.md)
+## [ReMe 5 — From Memory Infrastructure to a Context Layer](./reme5.md)
 
-One email arrived twice. See how two agents use project notes to decide whether it’s safe to retry.
+Tuesday’s retry test passed. On Wednesday, two copies arrived. Both records are accurate. Which sentence in the project summary should an agent change?
