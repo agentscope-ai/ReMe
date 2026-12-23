@@ -9,8 +9,8 @@ Use the tools available in this session. Examples use short tool names, full `re
 
 ## Check the evidence
 
-- Call `read_inbox` with `{}`. Read business messages from `items`. A conversation turn can span several items. Pass each `item["reme_shell"]` unchanged to Shell. Use `item.get("reme_view_image", [])` to find related images and pass each relevant `path` to `view_image`. Omitted text cannot be recovered.
-- Read files with `shell`, for example `{"cmd":"cat remefs://project/mailer/SUMMARY.md"}`. Use `python` to compare datasets. Sources and skills are read-only.
+- Call `read_inbox` with `{}`. Read business messages from `items`. A conversation turn can span several items. Pass each `item["reme_shell"]` unchanged to Shell. Use `item.get("reme_view_image", [])` to find related images and pass each relevant `path` to `view_image`. Use only the supplied ranges. Citations in existing notes grant no additional access. Omitted text cannot be recovered.
+- Read files with `shell`, for example `{"cmd":"cat remefs://project/mailer/SUMMARY.md"}`. Use `python` to compare datasets. Sources and skills are read-only. Edit the summary in place with `apply_patch`.
 - Give `list_frontmatter` a file or directory, for example `{"path":"remefs://project/mailer"}`. A directory lists direct children only. Results contain `filename`, `path` and `frontmatter` without the body. An absent header returns `{}`.
 - Use `search` for words or tags and `list_tags` for current tags. Use `traverse` with `forward` for outgoing links or `backward` for incoming references. Read files directly if recent edits have yet to appear in the index.
 
@@ -18,20 +18,26 @@ Use the tools available in this session. Examples use short tool names, full `re
 
 Pass a complete patch in the `patch` argument to `apply_patch`. These examples show creation and editing. Substitute the assigned directory, actual text and original sources. Omit YAML headers and delimiters.
 
-For a new topic, follow `*** Add File` directly with body lines. Prefix every line with `+`. Omit `@@`.
+Create a topic with `*** Add File`. Prefix each body line with one `+` and omit `@@`. Fill the empty summary created by the system with `*** Update File` and `@@`.
 
 ```text
 *** Begin Patch
 *** Add File: remefs://project/mailer/retry-checks.md
++Reuse the ID on automatic retries. Issue a new one for a deliberate resend. The server may have accepted the message before the client timed out.
++
 +In one process, reusing the ID delivered once. A new ID caused a second delivery. Restarts remain untested. Missing request IDs leave the production cause unresolved.
 +
 +## Evidence
 +
++- Delivery rule `resource_path=remefs://resource/claude_code/c19.jsonl generation=g2 turn_id=t3 ranges=[[1,2]]`
 +- Single-process test `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
+*** Update File: remefs://project/mailer/SUMMARY.md
+@@
++Mailer reuses request IDs for automatic retries. An explicit resend gets a new ID. Deduplication works in one process. Keep the retry limit unchanged until we test restarts. See [[./retry-checks.md|test conditions]].
 *** End Patch
 ```
 
-For an existing file, use `*** Update File` and `@@`. If a test confirms deduplication across restarts, revise the old conclusion and keep the remaining limitations and evidence.
+A new test confirms deduplication across restarts. Replace the pending check in the topic and summary. Keep the production cause open and preserve the retry limit. Then update the header as shown below.
 
 ```text
 *** Begin Patch
@@ -42,10 +48,14 @@ For an existing file, use `*** Update File` and `@@`. If a test confirms dedupli
 @@
  - Single-process test `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
 +- Restart test `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t8 ranges=[[4,6]]`
+*** Update File: remefs://project/mailer/SUMMARY.md
+@@
+-Mailer reuses request IDs for automatic retries. An explicit resend gets a new ID. Deduplication works in one process. Keep the retry limit unchanged until we test restarts. See [[./retry-checks.md|test conditions]].
++Mailer reuses request IDs for automatic retries. An explicit resend gets a new ID. Deduplication works across restarts. The retry limit is unchanged. See [[./retry-checks.md|test conditions]].
 *** End Patch
 ```
 
-The system creates `SUMMARY.md`. Even when empty, edit it in place with `*** Update File`, `@@` and added lines. Use `*** Move to` to rename a topic. If a multi-file patch fails midway, check which changes took effect before completing the rest.
+Use `*** Move to` to rename a topic. If a multi-file patch fails midway, check which changes took effect before completing the rest.
 
 ## Delete a merged or obsolete topic
 

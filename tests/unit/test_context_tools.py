@@ -67,7 +67,11 @@ async def batch(app, review, *, cursor=1):
             assert result.success is ok, (name, args, result.answer)
             return result.answer
 
-        await review(call, query, options)
+        try:
+            await review(call, query, options)
+        except AssertionError as exc:
+            # Keep test failures out of the agent's retry loop.
+            pytest.fail(str(exc))
         return {"status": "completed"}
 
     wrapper.reply = reply
@@ -241,32 +245,45 @@ async def test_record_and_file_skill_examples_work_together(make_app, language):
             filename = path.rsplit("/", 1)[-1]
             assert f"[[./{filename}|" in summary
             await call("apply_patch", patch=create)
-            original = await call("shell", cmd=f"cat {path}")
-            assert all(line in body.splitlines() for line in original.splitlines() if line)
-            await call("apply_patch", patch=update)
-            for edit in edits:
-                await call("update_frontmatter", **edit)
-            saved, revised = editable_frontmatter(await call("shell", cmd=f"cat {path}"))
-            assert saved == {edit["key"]: edit["value"] for edit in edits}
-            assert set(saved) == set(fields) and isinstance(saved["memory_tags"], list)
-            assert original.splitlines()[0] not in revised
-            assert revised.count("turn_id=t7 ") == revised.count("turn_id=t8 ") == 1
+            assert (await call("shell", cmd=f"cat {SUMMARY}")).strip() == summary
+            assert (await call("shell", cmd=f"cat {path}")).strip().splitlines() == body.strip().splitlines()
+            for key, value in fields.items():
+                await call("update_frontmatter", path=path, key=key, value=value)
 
-            todo = remove.split("*** Delete File: ")[1].splitlines()[0]
-            await call("apply_patch", patch=f"*** Begin Patch\n*** Add File: {todo}\n+Check restart\n*** End Patch")
-            assert links == {"path": todo, "direction": "backward"}
+            todo = links["path"]
+            assert links["direction"] == "backward" and f"*** Delete File: {todo}" in remove
             pending = f"[[./{todo.rsplit('/', 1)[-1]}]]"
+            await call("apply_patch", patch=f"*** Begin Patch\n*** Add File: {todo}\n+Check restart\n*** End Patch")
             await call(
-                "apply_patch", patch=f"*** Begin Patch\n*** Update File: {SUMMARY}\n@@\n+{pending}\n*** End Patch"
+                "apply_patch",
+                patch=f"*** Begin Patch\n*** Update File: {SUMMARY}\n@@\n {summary}\n+{pending}\n*** End Patch",
             )
             assert (await app.run_job("reconcile_indexes")).success
             assert f"{SUMMARY} -> {RemePath.parse(todo)}" in await call("traverse", **links)
-            replacement = f"[[./{filename}]]"
+
+            await call("apply_patch", patch=update)
+            for edit in edits:
+                await call("update_frontmatter", **edit)
             await call(
-                "apply_patch",
-                patch=f"*** Begin Patch\n*** Update File: {SUMMARY}\n@@\n-{pending}\n+{replacement}\n*** End Patch",
+                "apply_patch", patch=f"*** Begin Patch\n*** Update File: {SUMMARY}\n@@\n-{pending}\n*** End Patch"
             )
-            assert (await call("shell", cmd=f"cat {SUMMARY}")).strip() == replacement
+            current = (await call("shell", cmd=f"cat {SUMMARY}")).strip()
+            saved, revised = editable_frontmatter(await call("shell", cmd=f"cat {path}"))
+            assert summary not in current and pending not in current and f"[[./{filename}|" in current
+            assert "resource_path=" not in current
+            assert saved == {edit["key"]: edit["value"] for edit in edits}
+            assert saved["description"] != fields["description"] and isinstance(saved["memory_tags"], list)
+            untested = "重启后还没测" if language == "zh" else "Restarts remain untested"
+            unknown_cause = "线上原因未确认" if language == "zh" else "production cause unresolved"
+            assert untested in body
+            for text in (current, saved["description"], revised):
+                assert untested not in text
+            assert unknown_cause in body and unknown_cause in revised
+            assert all(revised.count(source) == 1 for source in sources)
+            assert revised.count("turn_id=t8 ") == 1
+            assert (await app.run_job("reconcile_indexes")).success
+            assert f"{SUMMARY} -> {RemePath.parse(todo)}" not in await call("traverse", **links)
+
             await call("apply_patch", patch=remove)
             remaining = (await call("list_frontmatter", path=ROOT))["items"]
             assert {item["filename"] for item in remaining} == {"SUMMARY.md", filename}

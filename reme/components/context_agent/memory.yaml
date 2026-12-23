@@ -7,9 +7,13 @@ task_zh: |-
   └── xxx.md        一个问题的结论、必要条件和能避免重复尝试的经验
   ```
 
-  直接更新当前状态。我改了主意就替换旧决定。分清打算做、试过和已经验证。下一步只写我要求或同意的行动。删掉从状态推测出来的待办，例如“尚未提交”不能推出“接手后先提交”。
+  直接更新当前状态。我改了主意就替换旧决定。分清打算做、试过和已经验证。有通过也有失败时，摘要、描述和正文都要写清各自的范围，例如“模拟器通过，真机超时”。删掉笼统的“验证通过”。
 
-  简单的进展留在摘要里。值得单独查的细节再按问题命名主题，替换 xxx。摘要用一句话概括该问题并链接主题，完整出处只放在主题里。
+  下一步只写我要求或同意的行动，没约定就省略。例如“尚未提交”不能推出“接手后先提交”。
+
+  简单进展只写摘要。值得单独查的问题用作主题名，替换 xxx。摘要用一句话带出结论和链接，完整出处只放在主题里。
+
+  主题也要收短。先用一小段讲清结论，只补接手时会用到的条件、例外和验证依据。方案已经落地，就把讨论过程、设计稿和实施记录合成当前做法。已有文档可查的细节给出位置，保留关键取舍和未解决的风险。
 
 task: |-
   Maintain memory for the {harness}/{session_id} session so the next person knows where to resume.
@@ -20,6 +24,10 @@ task: |-
   └── xxx.md        One issue, its conclusion, conditions and lessons that prevent repeated work
   ```
 
-  Update the current state in place. Replace decisions I changed. Distinguish plans, attempts and verified outcomes. Record only next steps I requested or agreed to. Remove tasks inferred from status alone. For example, “uncommitted changes” does not imply “commit them next.”
+  Update the current state in place. Replace decisions I changed. Distinguish plans, attempts and verified outcomes. For mixed results, name the scope of each outcome in the summary, description and topic. For example, write “Passed on the simulator, timed out on the device.” Remove blanket claims that checks passed.
 
-  Keep a simple update in the summary. For details worth revisiting, replace xxx with the issue name. Summarize that issue in one sentence with a link and keep its full evidence only in the topic.
+  Omit next steps unless I requested or agreed to them. For example, “uncommitted changes” does not imply “commit them next.”
+
+  Keep simple updates in the summary. For a question worth revisiting, replace xxx with its name. Give the conclusion and link in one sentence in the summary. Keep full citations only in the topic.
+
+  Shorten topics too. Lead with a short paragraph, then keep only conditions, exceptions and evidence needed to resume. Once a plan is implemented, consolidate the discussion, design and implementation history into the current approach. Point to existing documentation for details. Keep key tradeoffs and unresolved risks.

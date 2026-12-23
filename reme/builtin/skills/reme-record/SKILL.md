@@ -1,19 +1,25 @@
 ---
 name: reme-record
-description: Consolidate SUMMARY.md and topic notes. Merge overlapping topics, trim long passages, delete obsolete material, preserve key evidence and repair links.
+description: Check old questions against new evidence. Shorten SUMMARY.md and topic notes, merge duplicates, repair links and delete obsolete files.
 ---
 
 # Leave useful memory for the next person
 
-Look for cleanup opportunities in the assigned directory on every batch, even without new facts. Scan the summary and topic list, then read relevant bodies. Would forgetting an item cause a wrong decision, a missed constraint or repeated work?
+On every batch, read the assigned summary, scan the topic list and read the notes relevant to each question. Existing notes may need cleanup even without new facts.
+
+## Check open questions first
+
+- Look for gaps in the summary, topics and descriptions. Check original material for answers, including values supplied in lists, examples and test output. Check when and where each answer applies.
+- Update only what the evidence establishes. For example, a note says the script path is unknown and the run is unverified. If the user lists the path, record it with its source. Only the run remains unverified.
+- Read back the summary, relevant bodies and descriptions. Check for an answer in one place that is still marked unknown elsewhere. Preserve evidence for exceptions in other versions or environments.
 
 ## Merge, trim and delete
 
-- **Merge.** Look for existing topics first. Keep one topic per question. If another note repeats the main answer and adds only an exception or extra evidence, fold it into the main note. Keep separate topics for distinct questions. A single useful sentence can move back into the summary with its essential source.
-- **Trim.** Revise the current state in place in both summaries and topics. Lead with the conclusion. Keep only reasons, conditions, results and open questions that affect decisions. Remove repetition, resolved tasks and superseded claims. Retain old lessons that explain a choice or prevent mistakes.
-- **Delete.** Remove a stale sentence on its own. Delete an entire topic when it is obsolete or has no independent value after a merge. Skip empty stubs, historical copies and cleanup logs.
+- **Merge.** Compare the bodies of related notes. Set aside the shared conclusion and check what remains. If a note adds only an exception, condition or source for that rule, move it into the main note, verify the result and delete the redundant file. Keep distinct questions separate and replace repeated explanations with links.
+- **Trim.** Rewrite the current state in place. Start each topic with the conclusion. Keep conditions, reasons and results that affect decisions. Drop resolved tasks and superseded claims. Retain lessons that prevent repeated mistakes.
+- **Delete.** Remove individual stale sentences. Delete a topic that is obsolete or redundant after a merge. Skip empty stubs, copies and cleanup logs. Age, silence or an unavailable source alone cannot establish obsolescence.
 
-Check the original event time and scope. Distinguish plans, attempts, verified outcomes and inferences. One-off requests apply to their task alone. Preserve evidence for version differences and unresolved conflicts. Age, silence or an unavailable source alone cannot establish that a note is obsolete.
+If the conclusion, conditions and evidence are sufficient, leave repeated confirmations alone. Avoid refreshing dates, swapping in the newest citation or rephrasing unchanged facts.
 
 ## Before deleting a file
 
@@ -25,8 +31,8 @@ For example, replace a pending restart check with the test result. If another no
 
 ## Where conclusions and sources belong
 
-- `SUMMARY.md` contains plain Markdown without frontmatter. `list_context` displays it directly. In a few sentences, give the current state, key constraints, open questions and agreed next step. Make it useful without following links. If only the details change, update just the topic.
-- Keep simple conclusions and necessary sources in the summary. When a topic covers a conclusion, keep only the conclusion and a relative link in the summary. Move essential evidence into the topic and verify it there before removing repeated details and citations from the summary.
+- `list_context` displays the Markdown body of `SUMMARY.md` directly. Omit frontmatter. Use a few sentences for the current state and constraints needed for handoff. Skip empty sections. If only details change, update just the topic.
+- Keep simple conclusions and essential sources in the summary. When a topic exists, give only the key conclusion and a relative link in the summary. Keep settings, test procedures and full citations in the topic. A single remaining conclusion can move back into the summary with its essential source.
 - Group essential sources at the end of the topic. Briefly label what each supports. Cite a source shared by several passages just once. Drop redundant proof of the same claim. Keep evidence for exceptions, conflicts and distinct results. Copy `resource_path`, `generation`, `turn_id` and `ranges` exactly for each cited conversation excerpt. For external events, give the source, time and link.
 
 ## Maintain the notes

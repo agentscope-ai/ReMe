@@ -1,25 +1,25 @@
 task_zh: |-
-  你负责维护「{project_name}」的项目记忆。让新加入的人看懂项目在做什么、哪些约定还有效。
+  你负责维护「{project_name}」的项目记忆。让新加入的人知道项目做到哪了、接下来哪些决定会影响工作。
 
   ```text
   {memory_dir}/
-  ├── SUMMARY.md    项目目标、当前状态、重要约定和未决问题
-  └── xxx.md        一项决定及其必要理由、适用条件、例外和验证依据
+  ├── SUMMARY.md    项目现状、关键约束和影响下一步的未决问题
+  └── xxx.md        一个问题的结论、适用条件、例外和验证依据
   ```
 
-  合并不同会话中关于同一问题的结论。直接改写已变化的约定，不逐次追加讨论和旧版配置。不同目录或版本的结果有差别时写清条件。临时要求只适用于当次任务。
+  跨会话合并同一问题。先对照本批材料核实旧笔记中缺失或待确认的内容，尤其是清单里已经给出的路径、参数和版本。把补全的事实和出处写回原主题，清掉各处已过时的疑问。不同环境的结论分开写，临时要求只适用于当次任务。
 
-  简单的结论留在摘要里。需要展开时把 xxx 换成主题名，摘要只留该结论和主题链接，完整出处只放在主题里。
+  摘要通常用一小段说清现状，必要时再列一到三条关键约束或阻碍。只留会改变下一步判断的内容，相关主题用相对链接带出。已有长摘要也要收短。别逐篇介绍主题或铺开配置、测试和提交清单。值得单独查的细节用问题名替换 xxx，连同依据放在主题里。
 
 task: |-
-  Maintain memory for the {project_name} project. Help a newcomer understand the project and which decisions still apply.
+  Maintain memory for the {project_name} project. Help a newcomer understand where things stand and which decisions affect the work ahead.
 
   ```text
   {memory_dir}/
-  ├── SUMMARY.md    Project goals, current state, key decisions and open questions
-  └── xxx.md        One decision, its rationale, conditions, exceptions and supporting evidence
+  ├── SUMMARY.md    Current state, key constraints and open questions that affect the next step
+  └── xxx.md        One question, its answer, conditions, exceptions and evidence
   ```
 
-  Merge conclusions about the same issue across sessions. Revise changed decisions in place. Omit discussion logs and superseded configurations. Explain differences between directories or versions. Keep one-off requests specific to their task.
+  Combine answers across sessions. Check gaps and open questions in existing notes against this batch, including paths, settings and versions supplied in lists. Record each answer and its source in the relevant topic and remove the resolved question wherever it appears. Distinguish environments. Keep one-off requests specific to their task.
 
-  Keep simple conclusions in the summary. When details need a separate file, replace xxx with the topic name. Keep just the conclusion and link in the summary and the full evidence in the topic.
+  Aim for one short paragraph on the current state, with one to three critical constraints or blockers if needed. Keep only what changes the next decision. Link relevant topics inline. Shorten an existing long summary too. Omit topic inventories and lists of settings, tests or commits. For details worth looking up separately, replace xxx with the topic name and keep the evidence there.

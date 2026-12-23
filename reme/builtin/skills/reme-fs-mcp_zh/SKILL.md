@@ -9,8 +9,8 @@ description: 查工具用法和示例。核对原文和配图，按标签和链�
 
 ## 查证材料
 
-- `read_inbox` 用空参数 `{}`。业务消息直接看 `items`。会话中一轮可能有多段，把每段的 `item["reme_shell"]` 原样传给 Shell。用 `item.get("reme_view_image", [])` 找配图，按需逐张把 `path` 传给 `view_image`。被省略的文字无法恢复。
-- 用 `shell` 查看文件，例如 `{"cmd":"cat remefs://project/mailer/SUMMARY.md"}`。需要比较多组数据时可用 `python`。来源和技能只读。
+- `read_inbox` 用空参数 `{}`。业务消息直接看 `items`。会话中一轮可能有多段，把每段的 `item["reme_shell"]` 原样传给 Shell。用 `item.get("reme_view_image", [])` 找配图，按需逐张把 `path` 传给 `view_image`。按本批给出的范围读取。旧笔记里的引用不授予额外读取权限。被省略的文字无法恢复。
+- 用 `shell` 查看文件，例如 `{"cmd":"cat remefs://project/mailer/SUMMARY.md"}`。可用 `python` 比较数据。来源和技能只读。摘要用 `apply_patch` 原地修改。
 - 用 `list_frontmatter` 传目录或单文件，例如 `{"path":"remefs://project/mailer"}`。目录只列直接子文件，返回 `filename`、`path`、`frontmatter`，不含正文。空文件头会得到 `{}`。
 - `search` 可以按词或标签找文件，`list_tags` 可看已有标签。`traverse` 查链接，`forward` 查去向，`backward` 查谁引用了它。查不到刚写的内容时直接看文件。
 
@@ -18,20 +18,26 @@ description: 查工具用法和示例。核对原文和配图，按标签和链�
 
 把完整补丁放在 `apply_patch` 的 `patch` 参数里。下面两个例子分别演示新建和更新。实际使用时换成本批目录、正文和真实出处。补丁里省略 YAML 文件头和分隔线。
 
-新建主题时，`*** Add File` 后直接写以 `+` 开头的正文，每行都带 `+`，不要加 `@@`。
+新建主题用 `*** Add File`，每行正文前加一个 `+`，省略 `@@`。系统已创建的空摘要用 `*** Update File` 和 `@@` 原地填写。
 
 ```text
 *** Begin Patch
 *** Add File: remefs://project/mailer/重试验证.md
++自动重试复用原请求编号，主动重发才换新编号。客户端超时后，服务端可能已经接收了邮件。
++
 +同一进程内，复用编号只投递一次，换新编号会再投递一封。重启后还没测。原故障缺少请求编号，线上原因未确认。
 +
 +## 依据
 +
++- 投递约定 `resource_path=remefs://resource/claude_code/c19.jsonl generation=g2 turn_id=t3 ranges=[[1,2]]`
 +- 同进程测试 `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
+*** Update File: remefs://project/mailer/SUMMARY.md
+@@
++Mailer 自动重试复用原请求编号，用户主动重发才换新编号。同一进程内已验证去重，重启后还没测，先不增加重试次数。见 [[./重试验证.md|验证条件]]。
 *** End Patch
 ```
 
-已有文件用 `*** Update File` 和 `@@`。假设新测试确认重启后也能去重，直接改写旧结论，保留仍有效的限制和依据。
+新测试确认重启后也能去重。把主题和摘要中的待验证改成结果，保留未解决的线上原因和原有约束，再更新下方示例中的文件头。
 
 ```text
 *** Begin Patch
@@ -42,10 +48,14 @@ description: 查工具用法和示例。核对原文和配图，按标签和链�
 @@
  - 同进程测试 `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
 +- 重启测试 `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t8 ranges=[[4,6]]`
+*** Update File: remefs://project/mailer/SUMMARY.md
+@@
+-Mailer 自动重试复用原请求编号，用户主动重发才换新编号。同一进程内已验证去重，重启后还没测，先不增加重试次数。见 [[./重试验证.md|验证条件]]。
++Mailer 自动重试复用请求编号，手动重发换新编号。已验证重启前后都能去重。重试上限不变。见 [[./重试验证.md|验证条件]]。
 *** End Patch
 ```
 
-`SUMMARY.md` 已由系统创建。空文件也用 `*** Update File`、`@@` 和新增行。只原地修改正文。主题改名用 `*** Move to`。多文件补丁中途失败时，先看哪些改动已生效，再补未完成部分。
+主题改名用 `*** Move to`。多文件补丁中途失败时，先看哪些改动已生效，再补未完成部分。
 
 ## 删除已合并或失效的主题
 
