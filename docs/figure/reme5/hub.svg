@@ -1,62 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 322" role="img" aria-labelledby="title desc">
-  <title id="title">One context query</title>
-  <desc id="desc">CLI, HTTP and network MCP call the same list_context job within their allowed scope.</desc>
-  <defs>
-    <style>
-      :root { --ink:#202933; --muted:#536578; --line:#c3cfdc; --path:#8499ae; --teal:#096f66; --blue:#315faf; --amber:#a75708 }
-      @media (prefers-color-scheme: dark) {
-        :root { --ink:#e5edf6; --muted:#b6c6da; --line:#506174; --path:#90a5bc; --teal:#7ddaca; --blue:#96bfff; --amber:#ffc273 }
-      }
-      .green { color:var(--teal) } .blue { color:var(--blue) } .amber { color:var(--amber) }
-      text { text-anchor:middle; font:600 23px -apple-system,BlinkMacSystemFont,Arial,sans-serif; fill:var(--ink) }
-      .small { font-size:20px } .sub { font-size:17px; font-weight:450; fill:var(--muted) }
-      .code { font:17px 'SFMono-Regular',Consolas,monospace; fill:var(--teal) }
-      path,rect { fill:none; stroke:var(--line); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
-      .icon { stroke:currentColor; stroke-width:3 }
-      .wire { marker-end:url(#tip); stroke:var(--path); stroke-width:2 }
-      .pulse { display:none; stroke:currentColor; stroke-width:3.5; stroke-dasharray:5 13 }
-      @media (prefers-reduced-motion:no-preference) {
-        .pulse { display:inline; animation:travel 1.6s linear infinite, light 5s ease-in-out infinite }
-        @keyframes travel { to { stroke-dashoffset:-54 } }
-        @keyframes light { 0%,65%,100% {opacity:0} 20%,45% {opacity:1} }
-      }
-    </style>
-    <marker id="tip" orient="auto" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="16" refX="12" refY="8">
-      <path style="stroke:var(--path);stroke-width:2.2" d="M5 1L12 8L5 15"/>
-    </marker>
-  </defs>
-  <g transform="translate(10 10)" class="green">
-    <rect width="300" height="86" rx="18"/>
-    <path class="icon" transform="translate(40 43) scale(.76)" d="M-21 -15H21V15H-21ZM-12 -7L-5 0L-12 7M0 7H10"/>
-  <text x="173" y="39" class="small">CLI</text>
-  <text x="173" y="64" class="sub">reme list_context</text>
-  </g>
-  <g transform="translate(10 118)" class="blue">
-    <rect width="300" height="86" rx="18"/>
-    <path class="icon" transform="translate(40 43) scale(.76)" d="M20 0A20 20 0 1 1 -20 0A20 20 0 1 1 20 0M-20 0H20M0 -20Q-18 0 0 20Q18 0 0 -20"/>
-  <text x="173" y="39" class="small">HTTP</text>
-  <text x="173" y="64" class="sub">POST /list_context</text>
-  </g>
-  <g transform="translate(10 226)" class="green">
-    <rect width="300" height="86" rx="18"/>
-    <path class="icon" transform="translate(40 43) scale(.76)" d="M-16 -3L3 16M-13 0Q-21 23 1 14L12 3L-3 -12L-14 -1M-13 13L-21 21M1 -8L11 -18M8 -1L18 -11"/>
-  <text x="173" y="39" class="small">MCP</text>
-  <text x="173" y="64" class="sub">reme_list_context</text>
-  </g>
-  <g transform="translate(403 86)" class="blue">
-    <rect width="205" height="150" rx="18"/>
-    <path class="icon" transform="translate(102.5 40)" d="M0 -21L18 -14V-3Q18 12 0 21Q-18 12 -18 -3V-14ZM-8 -2L-2 4L8 -6"/>
-  <text x="102.5" y="95" class="">list_context</text>
-  <text x="102.5" y="125" class="sub">Scope checks</text>
-  </g>
-  <g transform="translate(692 86)" class="green">
-    <rect width="218" height="150" rx="18"/>
-    <path class="icon" transform="translate(109 40)" d="M-18 -13H-16M-18 0H-16M-18 13H-16M-8 -13H18M-8 0H18M-8 13H18"/>
-  <text x="109" y="95" class="">Overviews</text>
-  <text x="109" y="125" class="sub">Open origin_path</text>
-  </g>
-  <g class="green"><path class="wire" d="M315 53H340Q354 53 354 67V106Q354 120 368 120H395"/><path class="pulse" style="animation-delay:-0s" d="M315 53H340Q354 53 354 67V106Q354 120 368 120H395"/></g>
-  <g class="blue"><path class="wire" d="M315 161H395"/><path class="pulse" style="animation-delay:-1.7s" d="M315 161H395"/></g>
-  <g class="green"><path class="wire" d="M315 269H340Q354 269 354 255V216Q354 202 368 202H395"/><path class="pulse" style="animation-delay:-3.3s" d="M315 269H340Q354 269 354 255V216Q354 202 368 202H395"/></g>
-  <g class="blue"><path class="wire" d="M613 161H684"/><path class="pulse" style="animation-delay:-2s" d="M613 161H684"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 390" role="img" aria-labelledby="title desc">
+<title id="title">Three clients, one context query</title>
+<desc id="desc">CLI, HTTP and MCP invoke the same public job when available. The response contains only visible items, with summaries and directory paths.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<g class="blue" transform="translate(58 70) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-20-16h40v32h-40z M-12-6l6 6-6 6M1 6h10"/></g><text x="108" y="67" class=" ink" style="text-anchor:start">CLI</text><text x="108" y="96" class="mono blue" style="text-anchor:start">reme list_context</text>
+<g class="blue" transform="translate(58 195) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-6 9l-4 4a8 8 0 0 1-11-11l11-11a8 8 0 0 1 12 1M6-9l4-4a8 8 0 0 1 11 11L10 9a8 8 0 0 1-12-1M-8 6 8-6"/></g><text x="108" y="192" class=" ink" style="text-anchor:start">HTTP</text><text x="108" y="221" class="mono blue" style="text-anchor:start">POST /list_context</text>
+<g class="blue" transform="translate(58 320) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-9-3 8-13M-9 3 8 13M-8 0a6 6 0 1 1-12 0 6 6 0 1 1 12 0M20-14a6 6 0 1 1-12 0 6 6 0 1 1 12 0M20 14a6 6 0 1 1-12 0 6 6 0 1 1 12 0"/></g><text x="108" y="317" class=" ink" style="text-anchor:start">MCP</text><text x="108" y="346" class="mono blue" style="text-anchor:start">reme_list_context</text>
+<path class="wire" d="M345 70H381Q402 70 402 91V174Q402 195 423 195H464"/><path class="signal blue" pathLength="100" d="M345 70H381Q402 70 402 91V174Q402 195 423 195H464"/>
+<path class="wire" d="M345 195H464"/><path class="signal blue" pathLength="100" d="M345 195H464"/>
+<path class="wire" d="M345 320H381Q402 320 402 299V216Q402 195 423 195H464"/><path class="signal blue" pathLength="100" d="M345 320H381Q402 320 402 299V216Q402 195 423 195H464"/>
+<g class="blue" transform="translate(531 195) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M0-20l18 7v10q0 15-18 23-18-8-18-23v-10zM-8-1l6 6L9-6"/></g><text x="531" y="270" class=" ink" style="text-anchor:middle">list_context</text><text x="531" y="300" class="sub blue" style="text-anchor:middle">Scope checks</text>
+<path class="wire" d="M595 195H750"/><path class="signal teal" pathLength="100" d="M595 195H750"/>
+<g class="teal" transform="translate(819 195) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-17-19H8l9 9v29h-34z M8-19v10h9M-9-2h17M-9 6H4M-9 13H8"/></g><text x="819" y="270" class=" ink" style="text-anchor:middle">Overviews</text><text x="819" y="300" class="sub teal" style="text-anchor:middle">When available</text>
 </svg>

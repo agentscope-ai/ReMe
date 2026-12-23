@@ -1,0 +1,391 @@
+{
+  "locale": {
+    "name": "简体中文",
+    "lang": "zh-CN",
+    "switchTo": "切换到简体中文"
+  },
+  "theme": {
+    "outline": {
+      "label": "页面导航"
+    },
+    "docFooter": {
+      "prev": "上一页",
+      "next": "下一页"
+    },
+    "footer": {
+      "message": "基于 Apache 2.0 许可证发布",
+      "copyright": "版权所有 © ReMe 贡献者"
+    },
+    "darkModeSwitchLabel": "外观",
+    "lightModeSwitchTitle": "切换到浅色主题",
+    "darkModeSwitchTitle": "切换到深色主题",
+    "sidebarMenuLabel": "菜单",
+    "returnToTopLabel": "返回顶部",
+    "skipToContentLabel": "跳到正文"
+  },
+  "search": {
+    "button": "搜索文档",
+    "modal": {
+      "displayDetails": "显示详细列表",
+      "resetButtonTitle": "清除查询",
+      "backButtonTitle": "关闭搜索",
+      "noResultsText": "没有找到相关内容",
+      "footer": {
+        "selectText": "选择",
+        "selectKeyAriaLabel": "回车键",
+        "navigateText": "切换",
+        "navigateUpKeyAriaLabel": "向上键",
+        "navigateDownKeyAriaLabel": "向下键",
+        "closeText": "关闭",
+        "closeKeyAriaLabel": "退出键"
+      }
+    }
+  },
+  "nav": {
+    "start": "快速开始",
+    "principles": "工作原理",
+    "guide": "使用手册",
+    "developers": "开发者",
+    "prompts": "提示词",
+    "research": "评测与研究",
+    "blog": "博客"
+  },
+  "groups": {
+    "first": "开始使用",
+    "handsOn": "动手实践",
+    "files": "操作记忆",
+    "indexes": "索引与检索",
+    "context": "使用上下文",
+    "connect": "接入 Agent",
+    "developerStart": "开发入门",
+    "plugins": "扩展能力",
+    "pluginChecks": "测试与打包",
+    "examples": "领域示例",
+    "api": "配置与参考",
+    "operations": "部署与维护",
+    "agents": "智能体",
+    "skills": "技能",
+    "tools": "工具",
+    "foundations": "整体架构",
+    "memoryInfrastructure": "记忆基础设施",
+    "contextLayer": "上下文层",
+    "openSource": "开源项目",
+    "research": "导读",
+    "papers": "研究论文",
+    "longMemory": "长期记忆与长对话",
+    "multimodal": "多模态记忆",
+    "proactiveBench": "主动助手",
+    "benchmarks": "文件系统性能"
+  },
+  "pages": {
+    "introduction": "认识 ReMe",
+    "installation": "安装与启动",
+    "quick_start": "体验记忆",
+    "quick_start_context": "体验上下文",
+    "quick_start_agent": "接入你的 Agent",
+    "configuration": "配置文件",
+    "architecture": "设计与架构",
+    "memory_fs": "记忆文件系统",
+    "python_engine": "Python CodeAct",
+    "indexes/overview": "索引架构",
+    "data_collection": "数据采集",
+    "inbox_scheduling": "消息与调度",
+    "proactive": "主动感知与提醒",
+    "overview": "项目 README",
+    "papers/reme": "Remember Me, Refine Me",
+    "papers/expg": "ExpG",
+    "papers/home": "HoMe",
+    "benchmarks/longmemeval": "LongMemEval",
+    "benchmarks/beam": "BEAM",
+    "benchmarks/memlens": "MemLens",
+    "benchmarks/mobilemem": "MobileMem-Omni",
+    "benchmarks/pibench": "π-Bench",
+    "performance": "Shell 性能评测",
+    "contributing": "贡献指南",
+    "file_system": "工作区与存储",
+    "shell": "Shell",
+    "shell_engine": "Linux-style Shell",
+    "python": "Python CodeAct",
+    "memory_search": "搜索记忆",
+    "indexes/full_text": "全文索引",
+    "indexes/tags": "标签索引",
+    "indexes/links": "链接图索引",
+    "indexes/context": "上下文索引",
+    "context": "查询上下文",
+    "connector": "采集会话",
+    "context_agent": "Context Agent",
+    "memory": "记忆范围",
+    "reminder": "主动提醒",
+    "integration": "CLI",
+    "runtime": "服务与权限",
+    "developers": "开发者导览",
+    "plugins/": "跑通第一个插件",
+    "plugins/manifest": "插件清单与配置",
+    "plugins/job_step": "自定义 Job 与 Step",
+    "plugins/testing": "插件测试与打包",
+    "plugins/harness_connector": "接入新 Harness",
+    "plugins/domain_context_agent": "领域 Context Agent",
+    "plugins/storage_backend": "接入存储后端",
+    "plugins/auto-finance": "Auto Finance",
+    "reference/jobs": "Job API",
+    "deployment": "部署服务",
+    "troubleshooting": "常见问题",
+    "research": "评测与论文总览",
+    "mcp": "MCP",
+    "http_api": "HTTP API",
+    "memory_files": "读写记忆文件",
+    "project_memory": "管理项目记忆",
+    "manage_agent": "管理 Context Agent",
+    "model_config": "模型配置",
+    "skill_config": "Skill 配置",
+    "backup": "备份与恢复"
+  },
+  "common": {
+    "copy": "复制原文",
+    "copyMarkdown": "复制 Markdown",
+    "copyJson": "复制 JSON",
+    "copied": "已复制",
+    "copyFailed": "请手动复制",
+    "sourceLink": "在 GitHub 查看源文件",
+    "description": "说明",
+    "type": "类型",
+    "defaultValue": "默认值",
+    "or": "或"
+  },
+  "diagram": {
+    "enlarge": "放大查看",
+    "fit": "适应窗口",
+    "zoom": "放大",
+    "close": "关闭"
+  },
+  "home": {
+    "headline": "从记忆基础设施",
+    "emphasis": "到上下文层",
+    "subtitle": "ReMe 把记忆存成文件，再根据你授权的对话和外部事件更新摘要。Agent 能查到当前进展、决策依据和下一步。",
+    "start": "快速开始",
+    "seeExample": "查看示例",
+    "layerTitle": "Context Layer",
+    "contextTitle": "有了新证据，结论怎么变？",
+    "contextIntro": "Context Agent 会对照新证据和已有记忆，更新相关摘要。项目决策、会话进展、个人偏好和领域事件分别记录，供 Agent 按需查询。",
+    "memoryScope": "切换上下文示例",
+    "previous": "原来的记录",
+    "evidence": "新证据",
+    "example": "更新后的上下文",
+    "nextAction": "下一步",
+    "copyQuery": "复制查询命令",
+    "scopes": {
+      "project": {
+        "name": "项目决策",
+        "question": "邮件超时，要增加重试次数吗？",
+        "previous": "为减少漏发，团队计划把自动重试从一次增加到三次。",
+        "evidence": "42 号邮件送达了两次。日志显示，客户端第一次超时前，服务端就已接收这封邮件。",
+        "answer": "客户端超时，邮件仍可能已经发出。先保留一次重试，避免更多收件人收到重复邮件。",
+        "action": "用同一个消息 ID 重试，验证服务端能否去重。"
+      },
+      "session": {
+        "name": "会话进展",
+        "question": "邮件去重测到哪一步了？",
+        "previous": "42 号邮件重复投递，怀疑重试时换了消息 ID。",
+        "evidence": "复用同一个消息 ID 连续请求两次，服务端只投递了一封邮件。测试期间服务一直在运行。",
+        "answer": "服务持续运行时，相同的消息 ID 能阻止重复投递。重启后是否仍然有效，还有待验证。",
+        "action": "重启服务，再用相同的消息 ID 发送一次。"
+      },
+      "global": {
+        "name": "个人偏好",
+        "question": "其他项目的周报也要先写结论吗？",
+        "previous": "你曾要求邮件项目的周报先写结论。",
+        "evidence": "你在另一个项目里说：“以后所有周报都先写结论，再附上依据。”",
+        "answer": "先写结论是你对所有项目周报的偏好。其他类型的文档仍按各自的要求撰写。",
+        "action": "起草下一份周报时，把结论放在第一段，随后列出来源。"
+      },
+      "plugin": {
+        "name": "领域事件",
+        "question": "今晚还要跟进数据发布吗？",
+        "previous": "财经日历显示，一项经济数据原定于今晚公布。",
+        "evidence": "发布机构更新了日历，公布时间推迟到下周一。",
+        "answer": "今晚无需等待这项数据。原定的分析要等到下周一数据发布后才能继续。",
+        "action": "把新日期和公告来源发给个人助手，提醒它调整跟进时间。"
+      }
+    },
+    "setup": "要像示例中这样自动整理上下文，请先配置模型并授权 ReMe 读取相应的数据源。",
+    "filesTitle": "Memory Infrastructure",
+    "labTitle": "打开记忆，核对原文",
+    "labIntro": "你和 Agent 都能直接读写 Markdown 文件。以邮件项目的两份笔记为例，先核对服务端的记录，再找出还没完成的测试。",
+    "next": "Agent Integrations",
+    "workflow": "不同的 Agent，共享同一份上下文",
+    "integrationIntro": "通过 CLI、MCP 或 HTTP 接入同一个 ReMe 工作区。每个 Agent 只能读取获授权的内容。",
+    "connect": "编程助手",
+    "connectIntro": "把 ReMe CLI Skill 接入 Codex 或 Claude Code。改动重试逻辑前，助手可以先查项目决定，再根据上次测试的结果补齐用例。",
+    "reminders": "个人助手",
+    "remindersIntro": "开周会前，助手可以汇总项目进展，按你习惯的格式起草周报，并从收件箱里找出需要你决定的事项。",
+    "plugins": "领域 Agent",
+    "pluginsIntro": "用插件接入专业数据源。例如，Auto Finance 可以跟踪财经日历，将变更后的发布日期和公告来源发送到个人助手的收件箱。",
+    "explore": "探索 ReMe 能力",
+    "play": "播放动画",
+    "pause": "暂停动画",
+    "features": {
+      "file_system": "Markdown Memory",
+      "connector": "Session Capture",
+      "shell": "Linux-style Shell",
+      "context_agent": "Context Agent",
+      "python": "Python CodeAct",
+      "context": "Context Query",
+      "memory_search": "Memory Search",
+      "reminder": "Reminders"
+    },
+    "stars": "GitHub Stars",
+    "forks": "Forks"
+  },
+  "demo": {
+    "verify": {
+      "label": "读原文",
+      "title": "超时前发生了什么？",
+      "copy": "遍历两天的笔记，每份只取第一条提到 42 号邮件的记录。周一发现邮件重复送达，周二查明服务端在超时前就已接收邮件。"
+    },
+    "shell": {
+      "label": "找待办",
+      "title": "两份笔记，三行待办",
+      "copy": "用 grep 找出待办，去掉相同的目录前缀，再按文件名排序。对照行号就能看到，两天都记录了追查 42 号邮件这项任务。"
+    },
+    "python": {
+      "label": "去重",
+      "title": "实际只有两项任务",
+      "copy": "用 Python 读出两份笔记中的待办，把相同的内容放进集合里去重。三条记录对应两项任务。"
+    },
+    "step": "演示步骤",
+    "command": "命令示例",
+    "output": "输出",
+    "run": "在本地试一遍，无需模型",
+    "install": "安装 ReMe",
+    "prepare": "两个终端使用同一个 Python 环境。已经做过「体验记忆」的读者，可以直接复用原来的服务和笔记。",
+    "start": "终端一 · 启动文件服务，保持运行",
+    "notes": "终端二 · 写入两份示例笔记，保留已有文件",
+    "check": "回到上方切换「读原文」「找待办」「去重」，把对应命令复制到终端二。两份笔记中有三行待办，去重后应得到 2。",
+    "tutorial": "查看完整教程",
+    "copyCommand": "复制命令"
+  },
+  "traffic": {
+    "eyebrow": "OPEN METRICS",
+    "title": "ReMe 访问数据",
+    "description": "最近 30 天的页面浏览量与访问趋势，由 Umami 提供隐私友好的匿名统计。",
+    "action": "在 Umami 中打开完整页面",
+    "frameTitle": "ReMe 最近 30 天访问数据"
+  },
+  "document": {
+    "content": "内容",
+    "view": "文档视图",
+    "preview": "预览",
+    "source": "源码",
+    "contents": "目录",
+    "frontmatter": "YAML 文件头"
+  },
+  "prompt": {
+    "guide": {
+      "title": "什么时候要改？怎么验证？",
+      "agent": "这页展示内置模板。只想纠正一次误解，直接在对话里补充证据。如果每次都把建议当成决定，就先备份项目任务，再加一句“把提议和已确认的决定分开写”。",
+      "skill": "几个助手都要遵守同一套步骤时，可以写一份自定义 Skill。比如让助手在每次评审后列出负责人和未认领的任务。先确认它交给了哪个助手，再检查这个助手能否读到说明。",
+      "tool": "工具说明会影响助手何时调用工具。命令报错时，先用 reme help 核对参数，再检查当前服务是否开放了这个工具。改提示词不能增加权限。",
+      "verify": {
+        "agent": "一次只改一条规则。另开会话，先说“建议重试三次”，再说“最终决定只重试一次”。等相应助手完成整理，核对新摘要和引用的原话，确认建议没有被写成决定。",
+        "skill": "用一条新对话测试。“小林负责重试测试，重启测试还没人认领。”检查新笔记是否保留了这两种状态。如果有调用记录，再看助手有没有打开对应的 SKILL.md。",
+        "tool": "先手动执行一条只读查询，再请助手做同一件事。对照工具名、参数和返回结果，就能区分是助手选错了工具，还是这次查询本身没有结果。"
+      }
+    },
+    "parameters": "参数",
+    "template": "原始模板",
+    "regular": "普通会话",
+    "dynamic": "动态描述",
+    "static": "静态描述",
+    "target": "目标",
+    "usedBy": "使用者",
+    "access": {
+      "batch": "仅限 Context Agent 批次",
+      "local": "CLI · 本地 MCP 或 Agent 需授权本机目录",
+      "public": "普通会话 · CLI · MCP"
+    },
+    "flags": {
+      "finance": "金融插件",
+      "harness": "会话记录",
+      "message": "业务消息",
+      "recipient": "接收方",
+      "sender": "发送方"
+    },
+    "agentTabs": {
+      "query": "User Query",
+      "system": "System Prompt"
+    },
+    "purpose": {
+      "auto_memory": "会话交接",
+      "auto-project": "项目约定与进展",
+      "auto-dream": "长期偏好与提醒",
+      "auto-finance": "金融观察 · 可选插件"
+    },
+    "builtinSkills": "内置 Skills",
+    "jobConfig": "Job 配置",
+    "toolParameters": "工具参数"
+  },
+  "parameters": {
+    "empty": "该工具无需传入参数",
+    "provide": "至少提供一项",
+    "field": "子字段",
+    "fields": "子字段",
+    "parameter": "工具参数",
+    "notes": "说明与约束",
+    "all": "查看全部",
+    "status": {
+      "required": "必填",
+      "optional": "可选",
+      "conditional": "条件必填",
+      "alternative": "至少一项",
+      "exclusive": "二选一",
+      "excluded": "不可用"
+    },
+    "length": "字符数",
+    "items": "元素数",
+    "pattern": "匹配 {pattern}",
+    "item": "每项{limit}",
+    "blank": "{key} 为空或未提供",
+    "nonBlank": "{key} 含非空白字符",
+    "absent": "未传入 {names}",
+    "present": "传入 {names}",
+    "when": "{condition} 时，{result}",
+    "required": "必填",
+    "exclusive": "二选一",
+    "excluded": "不可用",
+    "only": "仅限 {values}"
+  },
+  "overview": {
+    "title": "ReMe 项目介绍",
+    "description": "用 ReMe 的 Shell 和 Python 读写记忆文件，开启 Context Layer 自动整理会话，让不同 Agent 共享会话概览和项目上下文。"
+  },
+  "jobGroups": {
+    "files": "文件操作",
+    "retrieval": "索引",
+    "agent": "管理",
+    "system": "系统",
+    "other": "其他"
+  },
+  "jobs": {
+    "title": "Job API 参考",
+    "description": "从内置配置自动生成的可调用 Job、参数和服务边界。",
+    "intro": "先运行 `reme help` 查看当前服务的命令。下面的 CLI 示例使用默认 HTTP 服务。需要 MCP 时，使用示例下方列出的工具名。本页根据 `file_system.yaml` 和 `default.yaml` 生成。",
+    "visibility": "> 以下仅列出内置预设对外开放的 Job。后台任务和默认私有的定时任务不在此列。",
+    "transfer": "下表适用于 CLI 和[本地 MCP](../integration.md#file-transfers)。HTTP 只传输文件内容和工作区地址。",
+    "empty": "无参数。",
+    "guides": {
+      "list_frontmatter": "参见[读取 Markdown 文件头](../memory_files.md#list-frontmatter)。",
+      "update_frontmatter": "参见[自定义 Markdown 文件头](../memory_files.md#frontmatter)。",
+      "search": "参见[关键词和标签检索示例](../memory_search.md)。",
+      "list_tags": "参见[标签计数、翻页与查找对应文件](../indexes/tags.md#list-tags)。",
+      "traverse": "参见[链接方向、深度和多起点示例](../indexes/links.md#traverse)。",
+      "list_context": "参见[按场景选择参数和解读查询结果](../context.md#list-context)。"
+    },
+    "parameter": "参数",
+    "yes": "是",
+    "no": "否",
+    "oneOf": "任选其一",
+    "except": "除 {actions} 外",
+    "exclusive": "{actions} 二选一",
+    "separator": "，"
+  }
+}

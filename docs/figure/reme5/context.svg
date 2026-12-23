@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 376" role="img" aria-labelledby="title desc">
+<title id="title">Read a session summary</title>
+<desc id="desc">The directory identifies the session. The Markdown body supplies the summary. Only readable, nonempty summaries are listed.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<text x="28" y="39" class="cap blue" style="text-anchor:start">SESSION SOURCES</text>
+<text x="480" y="39" class="cap teal" style="text-anchor:middle">CONTEXT INDEX</text>
+<text x="706" y="39" class="cap blue" style="text-anchor:start">LIST_CONTEXT</text>
+<g class="blue" transform="translate(59 123) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-19-12q0-6 6-6h26q6 0 6 6v18q0 6-6 6H-3l-11 8v-8q-5 0-5-6zM-10-7h20M-10 1H3"/></g><text x="109" y="120" class=" ink" style="text-anchor:start">Directory</text><text x="109" y="149" class="mono blue" style="text-anchor:start">codex/mail-42</text>
+<g class="blue" transform="translate(59 266) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-17-19H8l9 9v29h-34z M8-19v10h9M-9-2h17M-9 6H4M-9 13H8"/></g><text x="109" y="263" class=" ink" style="text-anchor:start">Summary</text><text x="109" y="292" class="mono blue" style="text-anchor:start">SUMMARY.md</text>
+<path class="wire" d="M285 123H300Q318 123 318 141V177Q318 195 336 195H354"/><path class="signal blue" pathLength="100" d="M285 123H300Q318 123 318 141V177Q318 195 336 195H354"/>
+<path class="wire" d="M285 266H300Q318 266 318 248V213Q318 195 336 195H354"/><path class="signal blue" pathLength="100" d="M285 266H300Q318 266 318 248V213Q318 195 336 195H354"/>
+<rect class="band teal" x="365" y="89" width="230" height="212" rx="20"/>
+<g class="teal" transform="translate(480 147) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-6 9l-4 4a8 8 0 0 1-11-11l11-11a8 8 0 0 1 12 1M6-9l4-4a8 8 0 0 1 11 11L10 9a8 8 0 0 1-12-1M-8 6 8-6"/></g>
+<text x="480" y="220" class="mono teal" style="text-anchor:middle">harness</text>
+<text x="480" y="252" class="mono teal" style="text-anchor:middle">+ session_id</text>
+<path class="wire" d="M606 195H623Q641 195 641 177V141Q641 123 659 123H690"/><path class="signal teal" pathLength="100" d="M606 195H623Q641 195 641 177V141Q641 123 659 123H690"/>
+<path class="wire" d="M606 195H623Q641 195 641 213V248Q641 266 659 266H690"/><path class="signal teal" pathLength="100" d="M606 195H623Q641 195 641 213V248Q641 266 659 266H690"/>
+<text x="706" y="118" class=" ink" style="text-anchor:start">Directory</text>
+<text x="706" y="153" class="mono amber" style="text-anchor:start">path</text>
+<text x="706" y="259" class=" ink" style="text-anchor:start">Markdown body</text>
+<text x="706" y="294" class="mono teal" style="text-anchor:start">summary</text>
+</svg>

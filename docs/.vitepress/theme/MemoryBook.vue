@@ -1,5 +1,5 @@
 <template>
-  <svg class="book" viewBox="0 0 760 600" fill="none" aria-hidden="true">
+  <svg class="book" viewBox="-50 -40 860 680" fill="none" aria-hidden="true">
     <defs>
       <linearGradient id="book-cover" x2="1" y2=".6">
         <stop stop-color="#1ee7dd"/><stop offset=".32" stop-color="#008bda"/>
@@ -34,7 +34,7 @@
       <ellipse cx="380" cy="308" rx="320" ry="181" transform="rotate(-12 380 308)"/>
       <ellipse cx="380" cy="308" rx="320" ry="181" transform="rotate(12 380 308)"/>
     </g>
-    <g v-for="side in [0, 1]" :key="side" :transform="side ? 'translate(760) scale(-1 1)' : undefined">
+    <g class="routes" v-for="side in [0, 1]" :key="side" :transform="side ? 'translate(760) scale(-1 1)' : undefined">
       <g v-for="(d, i) in routes" :key="i" :style="{ color: side ? '#7761ed' : '#039cce' }">
         <path :d="d" stroke="currentColor" stroke-opacity=".32" stroke-width="1.8"/>
         <path :d="d" pathLength="100" class="signal" :style="{ animationDelay: -(i * 1.4 + side) + 's' }"
@@ -42,7 +42,7 @@
       </g>
     </g>
 
-    <path class="extensions" d="M220 70V0M540 70V0M214 517V621M546 517V621" stroke="#409bdf" stroke-opacity=".32" stroke-width="1.8"/>
+    <path class="extensions" d="M160 -50V12Q160 42 190 42H270Q318 42 318 104V148M600 -50V12Q600 42 570 42H490Q442 42 442 104V148M160 650V560Q160 520 200 520H224Q270 520 270 450V387M600 650V560Q600 520 560 520H536Q490 520 490 450V387" stroke="#409bdf" stroke-opacity=".32" stroke-width="1.8"/>
     <ellipse cx="380" cy="424" rx="199" ry="24" fill="#2458e0" opacity=".28" class="shadow"/>
     <path d="M380 366 165 293 117 382Q109 395 128 404C204 443 310 400 367 458Q380 470 393 458C450 400 556 443 632 404Q651 395 643 382L595 293Z"
           fill="url(#book-cover)" stroke="#b6eaff" stroke-width="3"/>
@@ -80,17 +80,19 @@
 
 <script setup lang="ts">
 const routes = [
-  "M220 70 H270 Q330 70 330 132 V216",
-  "M160 198 H218 Q248 198 248 236 V322",
-  "M214 517 H265 Q311 517 311 465 V389",
+  "M254 21 H300 Q347 21 347 68 V168",
+  "M194 137 H237 Q277 137 277 177 V312",
+  "M190 252 H203 Q232 252 232 281 V320",
+  "M252 545 H283 Q333 545 333 495 V403",
 ]
 </script>
 
 <style scoped>
-.book { width: 100%; overflow: visible; }
+.book { display: block; width: 100%; overflow: visible; }
 .extensions { display: none; }
 @media (max-width: 520px) {
   .extensions { display: block; }
+  .routes { display: none; }
 }
 .violet { filter: hue-rotate(30deg); }
 .shadow { filter: blur(22px); }

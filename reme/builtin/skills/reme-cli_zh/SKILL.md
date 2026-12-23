@@ -5,11 +5,24 @@ description: 找回跨会话上下文，管理 ReMe 笔记、文件和提醒。
 
 # 用 ReMe 接续工作
 
-只读当前任务需要的内容。已知路径时直接读文件，只有关键词时用 `reme search`。
+只读当前任务需要的内容。已知路径时直接读文件，接续会话或项目时用 `list_context`，按关键词或标签找笔记时用 `search`。
 
-## 1. 用 list_context 找回上下文
+## 1. 连接 ReMe
 
-不传参数可查看全局、会话、项目和插件四组记忆。只列有权查看且摘要非空的目录。会话按摘要最近更新时间排序。
+首次使用或连接失败时运行 `reme health_check`。默认地址是 `127.0.0.1:2333`。连接其他服务时，每条命令传入对应的 `host` 和 `port`。服务开启认证时设置环境变量 `REME_API_TOKEN`。
+
+```bash
+reme health_check
+reme health_check host=127.0.0.1 port=2444 cli_json=true
+```
+
+`healthy` 表示组件均已启动。JSON 响应的 `metadata.health.components` 可查看组件和索引就绪状态。用 `reme help` 查看可用 Job，`reme help python` 或 `reme help shell` 展开单个 Job 的方法、参数和示例，`reme version` 查看服务端版本。`file_system` 预设支持笔记和记忆查询，`default` 还提供 Context Agent 和提醒管理。
+
+普通输出方便阅读和使用管道。需要检查 `success`、`answer` 或 `metadata` 时，普通 Job 可传 `cli_json=true`。Shell 和 Python 还要查看 `metadata.reme_shell` 或 `metadata.reme_python` 中的 `exit_code`、`timed_out`、`truncated` 和 `changed_paths`。`rg` 退出码为 1 表示没有匹配。写入失败或部分完成时，先核对受影响的文件，再决定如何重试。
+
+## 2. 用 list_context 找回上下文
+
+优先选择相关类别。不传参数会返回四组记忆，各组独立分页。仅列有权查看且 `SUMMARY.md` 正文非空的目录。会话按摘要最近更新时间排序。
 
 ```bash
 reme list_context type=global
@@ -30,17 +43,7 @@ reme list_context type=plugin agent_name=auto-finance
 }
 ```
 
-`summary` 就是 `SUMMARY.md` 正文。需要细节时，把 `path` 传给 `list_frontmatter`，按文件名、描述和标签选择主题。
-
-```bash
-reme list_frontmatter path=remefs://session/codex/mail-42
-```
-
-各组独立分页，使用 `page=2` 翻页。`reme list_context group_by=harness` 按来源统计会话，返回 `harness` 和 `session_count`。`project_name` 只用于项目，`agent_name` 只用于插件。
-
-## 2. 在 ReMeFS 中处理文件
-
-把示例路径换成返回的 `remefs://` 路径。仅启用 `file_system` 预设时，在已授权的项目和资源目录内操作。
+`summary` 就是 `SUMMARY.md` 正文。需要细节时，把 `path` 传给 `list_frontmatter`，按文件名、描述和标签选择相关主题。用 `page=2` 翻页，`group_by=harness` 按来源统计会话数量。
 
 | 目录 | 内容 |
 | --- | --- |
@@ -50,9 +53,89 @@ reme list_frontmatter path=remefs://session/codex/mail-42
 | `remefs://project/` | 项目笔记、约定和资料 |
 | `remefs://resource/` | 采集的会话原文和附件 |
 
-### 用 Shell 操作文件
+## 3. 查找和阅读笔记
 
-每次从 ReMeFS 根目录开始。把管道和重定向符写在 `cmd` 的引号内，让 ReMe 执行。用 `reme shell cmd="rg --help"` 查 Linux 命令选项。
+把示例路径换成返回的 `remefs://` 路径。`list_frontmatter` 支持单个 Markdown 文件或目录，返回 `filename`、`path` 和 `frontmatter`。用 Shell 读取相关笔记正文。
+
+```bash
+reme list_frontmatter path=remefs://session/codex/mail-42
+reme shell cmd="cat remefs://project/mailer/tue.md"
+reme shell cmd="nl -ba remefs://project/mailer/tue.md"
+```
+
+用有辨识度的错误码、函数名或短语查已索引的 Markdown。多个词可能只命中一部分，用路径或标签缩小范围。`tags` 参数默认检索笔记 YAML 文件头中的 `memory_tags` 字段。
+
+```bash
+reme search query="timeout" limit=5
+reme search path=remefs://project/mailer 'tags=["mail","retry"]' query="mail accepted" context_lines=1
+reme search path=remefs://project/mailer 'tags=["retry"]' page=1
+```
+
+`limit` 按文件计数，`context_lines` 指定命中前后各保留几行。标签默认匹配任一项，`tag_match=all` 要求全部匹配。仅按标签查询时可翻页至 `total_pages`。按返回的路径和行号用 Shell 的 `sed -n` 核对原文。
+
+| 场景 | 命令 |
+| --- | --- |
+| 常用标签 | `reme list_tags path=remefs://project/mailer order_by=file_count order=desc` |
+| 查找引用此文件的笔记 | `reme traverse path=remefs://project/mailer/plan.md direction=backward depth=1`（查出链用 `direction=forward`） |
+
+检索和上下文索引异步更新。结果为空时，可能是文件变化尚未进入索引。先直接读已知文件，或用 `rg` 查精确文本、正则、近期修改及未索引的文件。关键词查询传 `cli_json=true` 可查看 `metadata.counts.returned`。查不到标签时用 `list_frontmatter` 核对。等待索引刷新或重建就绪后再检索。
+
+核对原话时，用 Shell 的 `sed -n` 按引用的 `ranges` 读取 `resource_path`，并将 `expected_generation` 设为引用的 `generation`。引用过期或无权读取时说明情况。
+
+## 4. 写入和管理笔记
+
+先读已有记录。长期偏好按适用范围保存，项目决定放在对应项目。需要检索的笔记在 YAML 文件头中写简短的 `description` 和 `memory_tags` 数组。笔记之间用相对 Markdown 链接。
+
+`Add File` 可能覆盖文件，先确认新路径未被占用。
+
+```bash
+reme shell cmd="test -e remefs://project/mailer/retry.md && echo exists || echo absent"
+```
+
+返回 `absent` 时，创建笔记并更新关联记录。
+
+```bash
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: remefs://project/mailer/retry.md
++---
++description: 重启后的邮件去重验证
++memory_tags: [mail, retry]
++---
++# 重试验证
++TODO test retry with the same message ID
+*** Update File: remefs://project/mailer/tue.md
+@@
+ TODO trace message 42
+-TODO test retry with the same message ID
++见[重试验证](retry.md)。
+*** End Patch
+PATCH
+reme shell cmd="cat remefs://project/mailer/retry.md"
+```
+
+用 `@@` 开始修改块。行首空格保留原文，`-` 删除，`+` 新增（包括空行）。标记后保留原有缩进。删除已核实的草稿时，在补丁起止标记之间写 `*** Delete File: remefs://project/mailer/draft.md`。已有本地补丁可用 `reme apply_patch < changes.patch` 提交。修改按顺序执行，失败不回滚。
+
+用 `update_frontmatter` 修改单个文件头字段。标签传入完整的新 JSON 数组，修改后核对文件头。
+
+```bash
+reme update_frontmatter path=remefs://project/mailer/retry.md key=memory_tags 'value=["mail","retry","restart"]'
+reme update_frontmatter path=remefs://project/mailer/retry.md key=stage value=review
+reme list_frontmatter path=remefs://project/mailer/retry.md
+```
+
+### 文件传输
+
+```bash
+reme upload local_path="$(pwd -P)/plan.md" remefs_path=remefs://project/mailer/plan.md
+reme download remefs_path=remefs://project/mailer/plan.md local_path="$(pwd -P)/copy.md"
+```
+
+本机文件用物理绝对路径。检查传输回执中的 `files_copied` 和 `files_skipped`，已存在的目标可能被跳过。确认覆盖才传 `overwrite=true`。需要查看图片时，先下载到本机，再用 Agent 自带的图片查看工具打开。
+
+## 5. 用 Shell 和 Python 处理复杂任务
+
+每次 Shell 调用从 ReMeFS 根目录开始。把管道和重定向符写在 `cmd` 的引号内，让 ReMe 执行。用 `reme shell cmd="rg --help"` 查 Linux 命令选项。
 
 ```bash
 reme shell cmd="rg -n 'message 42' remefs://project/mailer | head -n 5"
@@ -63,31 +146,47 @@ reme shell cmd="sed -n '1,5p' < remefs://project/mailer/tue.md"
 | --- | --- |
 | 定位和查看属性 | `ls`、`tree`、`find`、`stat`、`du` |
 | 读取和比较 | `cat`、`head`、`tail`、`sed`、`nl`、`diff` |
-| 搜索 | `rg` 递归查目录，`grep` 查单文件 |
-| 提取和统计 | `awk`、`cut`、`jq`、`wc`、`sort`、`uniq` |
+| 搜索 | `rg` 递归查目录，`rg -o` 提取匹配片段，`grep` 查单文件 |
+| 提取和统计 | `awk`、`cut`、`jq`、`wc`、`sort`、`uniq`，`jq -s` 汇总多个 JSON 值 |
 | 管理可写文件 | `mkdir`、`cp`、`mv`、`rm` |
 
-`&&` 成功后继续，`||` 失败后继续。管道末尾用 `>` 覆盖，`>>` 追加。`<<'SH'` 的引号让 ReMe 展开变量。
+`&&` 成功后继续，`||` 失败后继续。管道末尾用 `>` 覆盖，`>>` 追加。新建且避免覆盖时用 `tee --create-only`，`cp` 和 `mv` 覆盖目标时需要 `--overwrite`。`<<'SH'` 的引号让 ReMe 展开变量。
 
 ```bash
 reme shell <<'SH'
 dir=remefs://project/mailer
 out="$dir/todo-preview.txt"
-if test -f "$out"; then
+if test -e "$out"; then
   echo "文件已存在 $out"
-else
-  echo '待办预览' > "$out"
-  rg -n -g '*.md' '^TODO ' "$dir" | head -n 10 >> "$out"
-  cat "$out"
+elif echo '待办预览' | tee --create-only "$out"; then
+  rg -n -g '*.md' '^TODO ' "$dir" | head -n 10 | tee -a "$out"
 fi
 SH
 ```
 
-核对原话时，按引用的 `ranges` 读取 `resource_path`，并将 `expected_generation` 设为引用的 `generation`。引用过期或无权读取时说明情况。
+显式 `rg -g '*.md'` 或 Python 的 `glob='*.md'` 可能包含匹配的隐藏路径。Shell 用 `-g '!**/.*'` 排除；Python 可用 `reme.iter_find(..., kind="file", hidden=False)` 选择可见文件，或过滤匹配结果的路径。`jq '."503"'` 读取数字键，`jq -s 'length'` 统计 JSONL 中的 JSON 值数量。
 
-### 用 Python CodeAct 跨文件分析
+Python Job 可用时，Shell 可以把数据直接交给 WASI 中的 `python -c`。中间数据按管道预算处理，最终展示受显示预算限制。
 
-在 WASI 沙箱中使用内置的 `reme` 对象，无法访问宿主文件或网络。下面分别统计 TODO 行数、按文本分组找出重复任务。
+```bash
+reme shell <<'SH'
+rg -o 'message [0-9]+' remefs://project/mailer | python -c 'import sys; from collections import Counter; print(Counter(line.strip() for line in sys.stdin))'
+SH
+```
+
+### Python 操作速查
+
+在 WASI 沙箱中使用内置的 `reme` 对象，无法访问宿主文件或网络。完整方法和参数见 `reme help python`。
+
+| 场景 | 方法 |
+| --- | --- |
+| 查找和查看属性 | `reme.ls(path)`、`reme.stat(path)`、`reme.iter_find(path, name="*.md", kind="file")` |
+| 读取短文本和字节 | `reme.cat(path).text`、`reme.head(path, n=10).text`、`reme.read_bytes(path)` |
+| 大文件和搜索 | `reme.iter_lines(path)`、`reme.grep(pattern, path, limit=10)`、`reme.iter_grep(pattern, path)` |
+| 安全新建 | `reme.mkdir(path, parents=True)`、`reme.tee(path, stdin=text, create_only=True)` |
+| 更新已有文件 | 先取 `v = reme.stat(path).version`，读取并修改后用 `reme.tee(path, stdin=text, expected_version=v)` |
+
+`reme.tee` 的回显可能被截断。检查 `exit_code` 和文件内容或大小来确认实际写入结果。下面统计 TODO 行数并找出重复任务。
 
 ```bash
 reme python code="print(sum(1 for _ in reme.iter_grep('^TODO ', 'remefs://project/mailer', glob='*.md')))"
@@ -104,60 +203,7 @@ PY
 
 用 `reme.grep` 预览时检查 `truncated`。完整统计要遍历完自动翻页的 `reme.iter_grep`、`reme.iter_lines` 或 `reme.iter_find`。回看上下文，确认是否确为同一任务。
 
-### 用 apply_patch 新建、编辑和删除 UTF-8 文件
-
-先读已有记录。偏好按适用范围保存，项目决定放在对应项目。`Add File` 可能覆盖文件，先确认新路径未被占用。
-
-```bash
-reme apply_patch <<'PATCH'
-*** Begin Patch
-*** Add File: remefs://project/mailer/retry.md
-+# 重试验证
-+TODO 验证用同一消息 ID 重试的结果
-*** Update File: remefs://project/mailer/tue.md
-@@
- TODO 追踪邮件 42
--TODO 验证用同一消息 ID 重试的结果
-+见[重试验证](retry.md)。
-*** End Patch
-PATCH
-```
-
-用 `@@` 开始修改块。行首空格保留原文，`-` 删除，`+` 新增（包括空行）。标记后保留原有缩进。
-
-删除已核实的草稿时，在补丁起止标记之间只写 `*** Delete File: remefs://project/mailer/draft.md`。已有本地补丁可用 `reme apply_patch < changes.patch` 提交。
-
-修改按顺序执行，失败不回滚。核对文件，只重试未完成的修改。
-
-### 其他文件操作
-
-| 场景 | 命令 |
-| --- | --- |
-| 查看图片 | `reme view_image path=remefs://project/mailer/board.png` |
-| 上传 | `reme upload local_path="$(pwd -P)/plan.md" remefs_path=remefs://project/mailer/plan.md` |
-| 下载 | `reme download remefs_path=remefs://project/mailer/plan.md local_path="$(pwd -P)/copy.md"` |
-| 浏览当前目录的文件头 | `reme list_frontmatter path=remefs://project/mailer` |
-| 更新单个字段 | `reme update_frontmatter path=remefs://project/mailer/plan.md key=stage value=review` |
-
-本机文件用物理绝对路径。确认覆盖才传 `overwrite=true`。
-
-## 3. 用 search 检索已索引的笔记
-
-用有辨识度的错误码、函数名或短语查 Markdown，多个词可能只命中一部分。查精确文本、正则、未索引文件或遇到索引重建时，用 Shell 的 `rg`。
-
-```bash
-reme search query="timeout" limit=5
-reme search path=remefs://project/mailer 'tags=["mail","retry"]' query="mail accepted" context_lines=1
-```
-
-`limit` 按文件计数，`context_lines` 指定命中前后各保留几行。先按标签筛选，默认匹配任一项，`tag_match=all` 要求全部匹配。仅按标签翻页时省略 `query`，设置 `page`。按返回的路径和行号用 Shell 的 `sed -n` 核对原文。
-
-| 场景 | 命令 |
-| --- | --- |
-| 常用标签 | `reme list_tags path=remefs://project/mailer order_by=file_count order=desc` |
-| 查找引用此文件的笔记 | `reme traverse path=remefs://project/mailer/plan.md direction=backward depth=1`（查出链用 `direction=forward`） |
-
-## 4. 获取和处理提醒
+## 6. 获取和处理提醒
 
 以接收方身份运行 `reme manage_reminder action=list` 获取待处理提醒，紧急事项在前。查询不改变状态。
 
@@ -169,7 +215,7 @@ reme search path=remefs://project/mailer 'tags=["mail","retry"]' query="mail acc
 
 使用各条提醒返回的 `notice_id`。合并相关进展，保留需用户决定的事项。尚未核实或未送达的提醒保持待处理。`read` 表示 Agent 已处理，用户是否已读看 `user_read_at`。
 
-## 5. 管理 Context Agent
+## 7. 管理 Context Agent
 
 用 `reme manage_agent action=list` 查看哪些 Agent 已启用、正在运行或有待处理输入。`paths` 填来源机器上的绝对工作目录。
 
@@ -186,13 +232,3 @@ reme search path=remefs://project/mailer 'tags=["mail","retry"]' query="mail acc
 | 恢复内置任务 | `action=reset_task agent_name=auto-dream` |
 
 只管理某个已绑定项目时，在后三行用 `project_name=mailer` 替换 `agent_name=auto-dream`。修改前先读原模板。可选的 `TASK.md` 完整替换默认任务，可用 `{memory_dir}` 和 `{path}` 引用目录和摘要。
-
-## 6. 系统工具
-
-| 场景 | 命令 |
-| --- | --- |
-| 启动和索引就绪状态 | `reme health_check cli_json=true` |
-| 可用操作、参数和默认值 | `reme help` |
-| 服务版本 | `reme version` |
-
-远程连接时传 `host=… port=…`，并设置环境变量 `REME_API_TOKEN`。

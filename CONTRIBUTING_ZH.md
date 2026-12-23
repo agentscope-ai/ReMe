@@ -12,6 +12,8 @@
 | 接入其他编码助手的会话 | 实现 [Harness Connector](docs/zh/plugins/harness_connector.md)，先用一小段模拟日志验证。 |
 | 让现有 Agent 访问笔记 | 按 [Skill 和 CLI 接入指南](docs/zh/integration.md)操作即可，无需开发插件。 |
 
+如果你已经有明确的改动方向，可以直接从[给多个客户端加一条命令](docs/zh/plugins/job_step.md)或[接入存储后端](docs/zh/plugins/storage_backend.md)开始。还不确定要改哪一层，先看[开发者导览](docs/zh/developers.md#extensions)。
+
 ## 准备开发环境
 
 先在 GitHub 上 Fork [ReMe](https://github.com/agentscope-ai/ReMe)，把自己的仓库克隆到本地，再从最新的 `main` 创建工作分支。以下命令默认在仓库根目录执行。只修改文档时，可以直接看[文档验证](#文档验证)。
@@ -50,6 +52,8 @@ reme shell cmd="cat remefs://project/demo/note.md"
 
 沿着一次用户操作阅读[系统架构](docs/zh/architecture.md)。以上面的 `cat` 为例，[文件系统预设](reme/builtin/config/file_system.yaml) 将 `shell` 交给 `fs_shell_step`。[ShellStep](reme/steps/file_system/execution.py) 确定工作区访问范围，再由 [FileSystem](reme/components/file_system/service.py) 使用存储后端。[默认预设](reme/builtin/config/default.yaml) 还会覆盖 Shell 的 Step 配置，修改时一起核对。
 
+实现指南包括[服务与权限](docs/zh/runtime.md)、[虚拟 Shell 与管道](docs/zh/shell_engine.md)、[四类索引](docs/zh/memory_search.md#indexes)和[新增存储后端](docs/zh/plugins/storage_backend.md)。
+
 | 改动方向 | 代码入口 | 怎么验证 |
 | --- | --- | --- |
 | CLI、HTTP、MCP 或 Job | `reme/services/`、`reme/jobs/`、`reme/core/` | 在 [test_file_system.py](tests/unit/test_file_system.py) 比较 HTTP 与 MCP 的访问权限。在 [test_stream_response.py](tests/unit/test_stream_response.py) 检查错误报告和结束事件。 |
@@ -64,9 +68,21 @@ reme shell cmd="cat remefs://project/demo/note.md"
 python -m pytest tests/unit/test_file_system.py::test_http_and_mcp_share_workspace -q
 ```
 
+## 怎么写一个能复现问题的测试？
+
+假设有人反馈“重启后，同一句回答记了两次”。先去掉无关的真实对话，只留下一个问题和一条回答，给两条消息各取一个固定编号。参考[会话采集测试](tests/unit/test_harness_watchers.py)和[收件箱测试](tests/unit/test_harness_inbox.py)。
+
+1. 用 `tmp_path` 建临时工作区，写入 `m1` 和 `m2`，采集一次，检查两个编号各出现一次。
+2. 保留工作区，重新启动，再读同一份日志。检查编号和顺序，不能只看“命令成功”。
+3. 再追加一个问题和回答，确认新内容还能进来。这样就能发现“停止采集也能通过去重测试”的漏洞。
+
+先确认测试能在修复前重现问题。修好后，先跑这个用例，再跑同一组。需要能直接执行的日志样本，可以用[新 Harness 示例](docs/zh/plugins/harness_connector.md#resume)。
+
 ## 贡献插件
 
 注册和配置方式见[插件开发指南](docs/zh/plugins/index.md)。测试时使用独立工作区，用模拟数据替代外部服务。只安装和校验可信代码。
+
+如果改了插件入口、清单或任务模板，请按[插件测试与打包](docs/zh/plugins/testing.md)在仓库外安装一次 wheel。开发环境能读到源码目录里的 YAML，用户安装的包里也得有它。
 
 ### 领域 Context Agent
 
@@ -77,7 +93,7 @@ python -m pytest tests/unit/test_file_system.py::test_http_and_mcp_share_workspa
 | 没有新版本 | 保留原笔记，不发提醒。 |
 | 修订只澄清了实验参数 | 更新笔记，标明来源和版本，不发提醒。 |
 | 修订推翻了项目正在引用的结论 | 更新结论，发送一条带依据的提醒。 |
-| 提醒已提交，但在确认本批消息前中断 | 重试时沿用相同的事件键，确认最终只有一条提醒。 |
+| 提醒已提交，但在确认本批消息前中断 | 重试同一批输入，确认最终只有一条提醒。 |
 
 [Auto Finance 清单](plugins/auto-finance/src/reme_auto_finance/plugin.yaml) 将 Agent 与同名收件箱配对。默认预设的 `manage_agent` 会自动发现已加载的 Agent。可参考[插件测试](plugins/auto-finance/tests/test_auto_finance.py)核对未确认消息和重试结果。
 
@@ -92,7 +108,7 @@ python -m pytest plugins/auto-finance/tests -q --tb=short
 对照 [Codex](reme/components/connector/harness/codex.py) 和 [Claude Code](reme/components/connector/harness/claude_code.py) 的解析器。用 `start_at: beginning` 回放两轮模拟会话，追加第三轮，再重启并轮询。每轮都应只出现一次。模拟写入失败，再检查恢复、脱敏、授权读取、[上下文查询](docs/zh/context.md)和资源清理。Connector 上的 `agent_names` 决定会话发给哪些收件箱。
 
 ```bash
-python -m pytest tests/unit/test_context_layer.py -q
+python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inbox.py -q
 ```
 
 ## 文档验证
@@ -114,6 +130,8 @@ npm ci
 npm test
 npm run build
 ```
+
+改完一篇指南，把中英文页面都打开。从侧边栏点进去，再点一次文中的链接，确认标题、所在栏目和目标章节都正确。命令示例在空工作区复制执行，核对输出。最后用 `cd ..` 回仓库根目录。
 
 ## 提交 Pull Request
 

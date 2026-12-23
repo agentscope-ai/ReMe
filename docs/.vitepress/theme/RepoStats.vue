@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue"
+import { useI18n } from "./useI18n"
 
+const { text } = useI18n()
 const repo = "agentscope-ai/ReMe"
 // Keep the supplied snapshot visible when GitHub is unavailable or rate-limited.
 const stars = ref("3.9K+")
@@ -14,7 +16,7 @@ onMounted(async () => {
     if (Number.isInteger(data.stargazers_count) && Number.isInteger(data.forks_count)) {
       const count = data.stargazers_count
       stars.value = count >= 1000 ? Math.floor(count / 100) / 10 + "K+" : String(count)
-      forks.value = data.forks_count.toLocaleString("en-US")
+      forks.value = data.forks_count.toLocaleString(text.value.locale.lang)
     }
   } catch { /* offline */ }
 })
@@ -24,11 +26,11 @@ onMounted(async () => {
   <div class="stats">
     <a :href="'https://github.com/' + repo + '/stargazers'">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6.7 7.2.7-5.4 4.9 1.5 7.1-6.3-3.6-6.3 3.6 1.5-7.1-5.4-4.9L9 8.7Z"/></svg>
-      <strong>{{ stars }}</strong><span>GitHub Stars</span>
+      <strong>{{ stars }}</strong><span>{{ text.home.stars }}</span>
     </a>
     <a :href="'https://github.com/' + repo + '/forks'">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="12" cy="19" r="2.5"/><path d="M6 8v1.5a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V8m-6 5v3"/></svg>
-      <strong>{{ forks }}</strong><span>Forks</span>
+      <strong>{{ forks }}</strong><span>{{ text.home.forks }}</span>
     </a>
   </div>
 </template>

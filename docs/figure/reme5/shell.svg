@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" role="img" aria-labelledby="title desc">
+<title id="title">How a virtual shell pipeline runs</title>
+<desc id="desc">Python parses the entire script and checks its permissions. Authorized data reaches Rust search and head operations through bounded pipes. Head can close its input early.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<rect class="band blue" x="21" y="16" width="918" height="66" rx="15"/>
+<g class="blue" transform="translate(56 49) scale(0.72)"><path class="icon" d="M-20-16h40v32h-40z M-12-6l6 6-6 6M1 6h10"/></g>
+<text x="96" y="56" class="mono blue" style="text-anchor:start">rg -n '^TODO ' remefs://project/mailer | head -n 1</text>
+<text x="26" y="132" class="cap blue" style="text-anchor:start">PYTHON</text>
+<text x="526" y="132" class="cap teal" style="text-anchor:start">RUST OPERATIONS</text>
+<path d="M480 108V302" class="rule"/>
+<g class="blue" transform="translate(107 196) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-7-20H7v11H-7zM0-9V0M-14 8V0h28v8M-20 8h12v12h-12zM8 8h12v12H8z"/></g><text x="107" y="271" class=" ink" style="text-anchor:middle">Parse</text><text x="107" y="301" class="sub blue" style="text-anchor:middle">Syntax tree</text>
+<g class="blue" transform="translate(352 196) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M0-20l18 7v10q0 15-18 23-18-8-18-23v-10zM-8-1l6 6L9-6"/></g><text x="352" y="271" class=" ink" style="text-anchor:middle">Preflight</text><text x="352" y="301" class="sub blue" style="text-anchor:middle">Scope &amp; options</text>
+<g class="teal" transform="translate(601 196) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M10 10l10 10M14-3a16 16 0 1 1-32 0 16 16 0 1 1 32 0M-9-3h14"/></g><text x="601" y="271" class=" ink" style="text-anchor:middle">Match</text><text x="601" y="301" class="mono teal" style="text-anchor:middle">rg</text>
+<g class="teal" transform="translate(843 196) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-19-17h38v11h-38zM-17 4H15M-17 14H6"/></g><text x="843" y="271" class=" ink" style="text-anchor:middle">Select</text><text x="843" y="301" class="mono teal" style="text-anchor:middle">head -n 1</text>
+<path class="wire" d="M162 196H297"/><path class="signal blue" pathLength="100" d="M162 196H297"/>
+<path class="wire" d="M406 196H546"/><path class="signal blue" pathLength="100" d="M406 196H546"/>
+<path class="wire" d="M656 196H788"/><path class="signal teal" pathLength="100" d="M656 196H788"/>
+<text x="722" y="179" class="mono subtone" style="text-anchor:middle">Pipe</text>
+<path class="wire" d="M843 323v18q0 12-12 12H613q-12 0-12-12v-18"/>
+<text x="721" y="391" class="mono amber" style="text-anchor:middle">Close input after one line</text>
+<text x="25" y="356" class="cap teal" style="text-anchor:start">RESULT</text>
+<text x="25" y="391" class="mono teal" style="text-anchor:start">…/mon.md:2:TODO trace message 42</text>
+</svg>

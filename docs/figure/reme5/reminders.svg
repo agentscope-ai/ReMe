@@ -1,55 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 286" role="img" aria-labelledby="title desc">
-  <title id="title">When an event needs attention</title>
-  <desc id="desc">A change can update a note. An authorized agent can also send evidence to an inbox for a personal assistant.</desc>
-  <defs>
-    <style>
-      :root { --ink:#202933; --muted:#536578; --line:#c3cfdc; --path:#8499ae; --teal:#096f66; --blue:#315faf; --amber:#a75708 }
-      @media (prefers-color-scheme: dark) {
-        :root { --ink:#e5edf6; --muted:#b6c6da; --line:#506174; --path:#90a5bc; --teal:#7ddaca; --blue:#96bfff; --amber:#ffc273 }
-      }
-      .green { color:var(--teal) } .blue { color:var(--blue) } .amber { color:var(--amber) }
-      text { text-anchor:middle; font:600 23px -apple-system,BlinkMacSystemFont,Arial,sans-serif; fill:var(--ink) }
-      .small { font-size:20px } .sub { font-size:17px; font-weight:450; fill:var(--muted) }
-      .code { font:17px 'SFMono-Regular',Consolas,monospace; fill:var(--teal) }
-      path,rect { fill:none; stroke:var(--line); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
-      .icon { stroke:currentColor; stroke-width:3 }
-      .wire { marker-end:url(#tip); stroke:var(--path); stroke-width:2 }
-      .pulse { display:none; stroke:currentColor; stroke-width:3.5; stroke-dasharray:5 13 }
-      @media (prefers-reduced-motion:no-preference) {
-        .pulse { display:inline; animation:travel 1.6s linear infinite, light 5s ease-in-out infinite }
-        @keyframes travel { to { stroke-dashoffset:-54 } }
-        @keyframes light { 0%,65%,100% {opacity:0} 20%,45% {opacity:1} }
-      }
-    </style>
-    <marker id="tip" orient="auto" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="16" refX="12" refY="8">
-      <path style="stroke:var(--path);stroke-width:2.2" d="M5 1L12 8L5 15"/>
-    </marker>
-  </defs>
-  <g transform="translate(10 68)" class="blue">
-    <rect width="218" height="150" rx="18"/>
-    <path class="icon" transform="translate(109 40)" d="M-10 -14H10Q19 -14 19 -5V7Q19 16 10 16H-10Q-19 16 -19 7V-5Q-19 -14 -10 -14M0 -14V-21H-5M-24 -3V5M24 -3V5M-7 -2V4M7 -2V4"/>
-  <text x="109" y="95" class="">Context Agent</text>
-  <text x="109" y="125" class="sub">Review a change</text>
-  </g>
-  <g transform="translate(332 24)" class="green">
-    <rect width="259" height="86" rx="18"/>
-    <path class="icon" transform="translate(40 43) scale(.76)" d="M-15 -20H4L15 -9V20H-15ZM4 -20V-9H15M-8 0H8M-8 8H4"/>
-  <text x="152.5" y="39" class="small">Markdown</text>
-  <text x="152.5" y="64" class="sub">Record evidence</text>
-  </g>
-  <g transform="translate(332 176)" class="amber">
-    <rect width="259" height="86" rx="18"/>
-    <path class="icon" transform="translate(40 43) scale(.76)" d="M-18 12H18Q13 8 13 -3A13 13 0 0 0 -13 -3Q-13 8 -18 12ZM-4 17Q0 23 4 17M0 -21V-16"/>
-  <text x="152.5" y="39" class="small">Reminder</text>
-  <text x="152.5" y="64" class="sub">Request attention</text>
-  </g>
-  <g transform="translate(683 176)" class="amber">
-    <rect width="227" height="86" rx="18"/>
-    <path class="icon" transform="translate(40 43) scale(.76)" d="M-21 3L-14 -14H14L21 3V16H-21ZM-21 3H-8L-5 8H5L8 3H21"/>
-  <text x="136.5" y="39" class="small">Inbox</text>
-  <text x="136.5" y="64" class="sub">Personal agent</text>
-  </g>
-  <g class="green"><path class="wire" d="M233 110H266Q280 110 280 96V81Q280 67 294 67H324"/><path class="pulse" style="animation-delay:-0s" d="M233 110H266Q280 110 280 96V81Q280 67 294 67H324"/></g>
-  <g class="amber"><path class="wire" d="M233 176H266Q280 176 280 190V205Q280 219 294 219H324"/><path class="pulse" style="animation-delay:-3s" d="M233 176H266Q280 176 280 190V205Q280 219 294 219H324"/></g>
-  <g class="amber"><path class="wire" d="M596 219H675"/><path class="pulse" style="animation-delay:-1.6s" d="M596 219H675"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 345" role="img" aria-labelledby="title desc">
+<title id="title">A reminder needs a recipient</title>
+<desc id="desc">An authorized Context Agent can record evidence and request attention. A personal agent reads the reminder. A connected client handles delivery and receipts.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<g class="blue" transform="translate(112 105) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-14-13h28q6 0 6 6v17q0 6-6 6h-28q-6 0-6-6V-7q0-6 6-6M0-13v-7M-8-1v6M8-1v6M-24-2v7M24-2v7"/></g><text x="112" y="180" class=" ink" style="text-anchor:middle">Context Agent</text><text x="112" y="210" class="sub blue" style="text-anchor:middle">Review evidence</text>
+<path class="wire" d="M171 105H295"/><path class="signal blue" pathLength="100" d="M171 105H295"/>
+<g class="amber" transform="translate(353 105) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-13-16h26l8 19v13h-42V3zM-21 3h13l3 6H5l3-6h13M0-9v9m-5-5 5 5 5-5"/></g><text x="353" y="180" class=" ink" style="text-anchor:middle">Reminder</text><text x="353" y="210" class="sub amber" style="text-anchor:middle">Pending</text>
+<path class="wire" d="M412 105H537"/><path class="signal amber" pathLength="100" d="M412 105H537"/>
+<g class="teal" transform="translate(596 105) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-19-12q0-6 6-6h26q6 0 6 6v18q0 6-6 6H-3l-11 8v-8q-5 0-5-6zM-10-7h20M-10 1H3"/></g><text x="596" y="180" class=" ink" style="text-anchor:middle">Personal agent</text><text x="596" y="210" class="sub teal" style="text-anchor:middle">Read reminder</text>
+<path class="wire" d="M655 105H778"/>
+<g class="teal" transform="translate(837 105) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M19 0a19 19 0 1 1-38 0 19 19 0 1 1 38 0M-9 0l6 6L10-7"/></g><text x="837" y="180" class=" ink" style="text-anchor:middle">Client</text><text x="837" y="210" class="sub teal" style="text-anchor:middle">Handle delivery</text>
+<path d="M25 255H935" class="rule"/>
+<text x="25" y="305" class="cap amber" style="text-anchor:start">RECEIPTS</text>
+<text x="223" y="305" class="mono subtone" style="text-anchor:start">Agent read    /    Delivered    /    User read</text>
 </svg>

@@ -1,39 +1,38 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
-import { withBase } from "vitepress"
+import { useI18n } from "./useI18n"
 import CapabilityMap from "./CapabilityMap.vue"
+import CopyCommand from "./CopyCommand.vue"
 import ProjectDemo from "./ProjectDemo.vue"
 import RepoStats from "./RepoStats.vue"
 import "./home.css"
 
-const props = defineProps<{ lang: "zh" | "en" }>()
-const zh = computed(() => props.lang === "zh")
-const url = (page: string) => withBase(`/${props.lang}/${page}`)
-const selected = ref(0)
-const scopes = computed(() => [
-  {
-    name: zh.value ? "会话" : "Session", agent: "auto_memory", type: "session",
-    path: "auto_memory/codex/mail-42/OVERVIEW.md",
-    question: zh.value ? "上次查到哪里了？" : "Where did we leave off?",
-    answer: zh.value ? "邮件 42 在客户端超时前就已被服务器接收。下一步，用相同的消息 ID 重试，检查是否重复投递。" : "The server accepted message 42 before the client timed out. Retry with the same ID and check for a second delivery.",
-    guide: "connector",
+const { lang, text, url } = useI18n()
+const home = computed(() => text.value.home)
+const examples = {
+  project: {
+    agent: "auto-project",
+    query: "reme list_context type=project project_name=mailer",
+    path: "remefs://project/mailer/SUMMARY.md",
   },
-  {
-    name: zh.value ? "项目" : "Project", agent: "auto-project", type: "project",
-    path: "project/mailer/OVERVIEW.md",
-    question: zh.value ? "为什么暂缓调整重试次数？" : "Why are retries on hold?",
-    answer: zh.value ? "邮件服务的去重测试还没通过验证。项目组决定先检查服务端，再调整所有客户端的重试策略。" : "The mailer team agreed to verify server-side deduplication before changing the retry policy across clients.",
-    guide: "context",
+  session: {
+    agent: "auto_memory",
+    query: "reme list_context type=session harness=codex session_id=mail-42",
+    path: "remefs://session/codex/mail-42/SUMMARY.md",
   },
-  {
-    name: zh.value ? "全局" : "Global", agent: "auto-dream", type: "global",
-    path: "global/OVERVIEW.md",
-    question: zh.value ? "我希望报告包含什么？" : "What should a report include?",
-    answer: zh.value ? "在多个项目里，我都要求报告先写下一步要做的事，再附上支持结论的文件路径和行号。" : "Across projects, I ask for the next action first, followed by the file paths and line numbers that support it.",
-    guide: "memory",
+  global: {
+    agent: "auto-dream",
+    query: "reme list_context type=global",
+    path: "remefs://global/SUMMARY.md",
   },
-])
-const scope = computed(() => scopes.value[selected.value])
+  plugin: {
+    agent: "auto-finance",
+    query: "reme list_context type=plugin agent_name=auto-finance",
+    path: "remefs://plugin/auto-finance/SUMMARY.md",
+  },
+} as const
+const selected = ref<keyof typeof examples>("project")
+const scope = computed(() => ({ ...examples[selected.value], ...home.value.scopes[selected.value] }))
 </script>
 
 <template>
@@ -42,73 +41,94 @@ const scope = computed(() => scopes.value[selected.value])
       <div class="hero-layout">
         <div class="hero-copy">
           <p class="product-name">ReMe <span>5</span></p>
-          <h1>{{ zh ? "换个 Agent，" : "Switch agents. " }}<span>{{ zh ? "接着做。" : "Keep your context." }}</span></h1>
-          <p class="subtitle"><template v-if="zh">面向 AI Agent 的<span>本地优先记忆文件系统与统一上下文层。</span></template><template v-else>A local-first memory file system and a unified context layer for AI agents.</template></p>
+          <h1>{{ home.headline }}<span>{{ home.emphasis }}</span></h1>
+          <p class="subtitle">{{ home.subtitle }}</p>
           <div class="actions">
-            <a class="cta" :href="url('quick_start')">{{ zh ? "快速开始" : "Get started" }}</a>
-            <a class="more" :href="url('architecture')">{{ zh ? "了解工作原理" : "How it works" }}</a>
+            <a class="cta" href="#context">{{ home.seeExample }}</a>
+            <a class="more" :href="url('introduction')">{{ home.start }}</a>
           </div>
           <RepoStats />
         </div>
-        <CapabilityMap :lang="lang" />
+        <CapabilityMap />
       </div>
     </section>
 
-    <section class="lab">
+    <section id="context" class="context-section">
       <div class="frame">
-        <p class="kicker">ReMe File System</p>
-        <h2>{{ zh ? "从项目笔记里，找到依据。" : "From project notes to evidence." }}</h2>
-        <p class="lead">{{ zh ? "邮件为什么发了两次？用 Shell 搜索 mailer 项目的排障笔记，用 Python 统计待办，再打开原文核实超时前发生了什么。" : "Why did an email arrive twice? Search the mailer project with Shell, count distinct tasks in Python and read what happened just before the timeout." }}</p>
-        <ProjectDemo :lang="lang" />
-        <div class="actions">
-          <a class="more" :href="url('file_system')">{{ zh ? "探索文件系统" : "Explore the file system" }}</a>
-          <a class="more" :href="url('memory_search')">{{ zh ? "检索记忆" : "Search memory" }}</a>
+        <p class="kicker">{{ home.layerTitle }}</p>
+        <h2>{{ home.contextTitle }}</h2>
+        <p class="lead">{{ home.contextIntro }}</p>
+        <div class="selector" role="group" :aria-label="home.memoryScope">
+          <button v-for="(_, key) in examples" :key="key" :aria-pressed="selected === key"
+                  @click="selected = key">{{ home.scopes[key].name }}</button>
         </div>
-      </div>
-    </section>
-
-    <section class="context-section">
-      <div class="frame context-layout">
-        <div>
-          <p class="kicker">Unified Context Layer</p>
-          <h2>{{ zh ? "记住什么，" : "The right context," }}<br>{{ zh ? "取决于下一步。" : "at the right scope." }}</h2>
-          <p class="lead">{{ zh ? "配置模型、授权日志并绑定项目后，Context Agent 会从新对话中整理会话进展、项目决策和跨项目偏好。切换范围，看看下一位 Agent 能查到什么。" : "With a model, approved logs and project mappings, Context Agents turn new conversations into session summaries, project decisions and lasting preferences. Choose a scope to explore a sample overview." }}</p>
-          <a class="more" :href="url('context_agent')">{{ zh ? "认识 Context Agent" : "Meet the Context Agents" }}</a>
-        </div>
-        <div class="scope-browser">
-          <div class="selector" role="group" :aria-label="zh ? '记忆范围' : 'Memory scope'">
-            <button v-for="(item, i) in scopes" :key="item.type" :aria-pressed="i === selected" @click="selected = i">{{ item.name }}</button>
-          </div>
-          <article aria-live="polite" class="note">
-            <header><code>{{ scope.agent }}</code><span>{{ zh ? "示例" : "Example" }}</span></header>
+        <article class="context-layout" aria-live="polite" aria-atomic="true">
+          <div class="evidence">
             <h3>{{ scope.question }}</h3>
+            <dl>
+              <dt>{{ home.previous }}</dt>
+              <dd>{{ scope.previous }}</dd>
+              <dt>{{ home.evidence }}</dt>
+              <dd>{{ scope.evidence }}</dd>
+            </dl>
+          </div>
+          <div class="note">
+            <header><span>{{ home.example }}</span><code>{{ scope.agent }}</code></header>
             <p>{{ scope.answer }}</p>
-            <code class="note-path">{{ scope.path }}</code>
-            <a class="more" :href="url(scope.guide)">{{ zh ? "查看对应指南" : "Read the guide" }}</a>
-          </article>
-        </div>
+            <div class="next-action"><strong>{{ home.nextAction }}</strong>{{ scope.action }}</div>
+            <div class="note-source">
+              <div class="summary-path">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5h9l5 5v14H5z M14 3v5h5 M9 12h6m-6 4h4"/></svg>
+                <code>{{ scope.path }}</code>
+              </div>
+              <div class="context-query">
+                <span aria-hidden="true">$</span>
+                <code>{{ scope.query }}</code>
+                <CopyCommand :command="scope.query" :label="home.copyQuery" />
+              </div>
+            </div>
+          </div>
+        </article>
+        <p class="footnote">{{ home.setup }}</p>
       </div>
     </section>
 
-    <section class="next frame">
-      <p class="kicker">{{ zh ? "从这里开始" : "Make it yours" }}</p>
-      <h2>{{ zh ? "把 ReMe 接入你的工作流。" : "Bring ReMe into your workflow." }}</h2>
-      <div class="paths">
-        <a :href="url('integration')">
-          <svg viewBox="0 0 32 32"><rect x="2" y="5" width="28" height="22" rx="5"/><path d="m8 11 5 5-5 5m9 0h6"/></svg>
-          <h3 class="more">{{ zh ? "接入你的 Agent" : "Connect your agent" }}</h3>
-          <p>{{ zh ? "已有终端？安装 ReMe Skill，用 CLI 读写记忆。也可以通过 HTTP 或 MCP 调用。" : "Add the ReMe Skill to an agent with a terminal, or connect a client over HTTP or MCP." }}</p>
-        </a>
-        <a :href="url('reminder')">
-          <svg viewBox="0 0 32 32"><path d="M5 24h22q-3-4-3-10a8 8 0 0 0-16 0q0 6-3 10ZM13 28q3 4 6 0M16 3v3"/></svg>
-          <h3 class="more">{{ zh ? "处理重要提醒" : "Review reminders" }}</h3>
-          <p>{{ zh ? "查收有依据的提醒，让个人助手决定如何通知你。" : "Check the evidence behind a reminder and let your personal assistant handle delivery." }}</p>
-        </a>
-        <a :href="url('plugins/')">
-          <svg viewBox="0 0 32 32"><path d="m5 12 12 12 5-5q5-5 0-10t-10 0ZM3 29l8-11M17 7l5-5m3 13 5-5"/></svg>
-          <h3 class="more">{{ zh ? "开发领域插件" : "Build a plugin" }}</h3>
-          <p>{{ zh ? "参考 Auto Finance，接入新的数据源，定义哪些事件值得记录或提醒。" : "Follow Auto Finance to connect a source and decide which events deserve a note or an alert." }}</p>
-        </a>
+    <section id="memory" class="lab">
+      <div class="frame">
+        <p class="kicker">{{ home.filesTitle }}</p>
+        <h2>{{ home.labTitle }}</h2>
+        <p class="lead">{{ home.labIntro }}</p>
+        <ProjectDemo />
+        <p class="footnote"><a class="more" :href="url('quick_start')">{{ text.demo.tutorial }}</a></p>
+      </div>
+    </section>
+
+    <section class="next">
+      <div class="frame">
+        <p class="kicker">{{ home.next }}</p>
+        <h2>{{ home.workflow }}</h2>
+        <p class="lead">{{ home.integrationIntro }}</p>
+        <div class="paths">
+          <a :href="url('quick_start_agent')">
+            <svg aria-hidden="true" viewBox="0 0 32 32"><rect x="2" y="5" width="28" height="22" rx="5"/><path d="m8 11 5 5-5 5m9 0h6"/></svg>
+            <h3 class="more">{{ home.connect }}</h3>
+            <p>{{ home.connectIntro }}</p>
+          </a>
+          <a :href="url('reminder')">
+            <svg aria-hidden="true" viewBox="0 0 32 32"><path d="M5 24h22q-3-4-3-10a8 8 0 0 0-16 0q0 6-3 10ZM13 28q3 4 6 0M16 3v3"/></svg>
+            <h3 class="more">{{ home.reminders }}</h3>
+            <p>{{ home.remindersIntro }}</p>
+          </a>
+          <a :href="url('plugins/')">
+            <svg aria-hidden="true" viewBox="0 0 32 32"><path d="m5 12 12 12 5-5q5-5 0-10t-10 0ZM3 29l8-11M17 7l5-5m3 13 5-5"/></svg>
+            <h3 class="more">{{ home.plugins }}</h3>
+            <p>{{ home.pluginsIntro }}</p>
+          </a>
+        </div>
+        <div class="actions">
+          <a class="cta" :href="url('introduction')">{{ home.start }}</a>
+          <a class="more" href="https://github.com/agentscope-ai/ReMe">GitHub</a>
+        </div>
       </div>
     </section>
   </main>

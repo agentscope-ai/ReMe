@@ -1,34 +1,85 @@
-# 接收新会话
+# 采集会话
 
-先按[配置说明](./configuration.md)将日志输入切换到允许处理的目录。只要运行文件工具，就不需要采集日志。
+你照常和 Codex 或 Claude Code 聊天。客户端把对话写进本机日志，ReMe 读取新增内容，等一轮对话结束，再交给后台助手整理。**只想把对话记下来，聊天端不用装 Skill。** 如果还想让聊天助手自己来查记忆，再看[接入你的 Agent](./quick_start_agent.md)。
 
-| Connector | 环境变量 | 日志匹配方式 |
-| --- | --- | --- |
-| Codex | REME_CODEX_SESSIONS | `*/*/*/rollout-*.jsonl` |
-| Claude Code | REME_CLAUDE_PROJECTS | `*/*.jsonl` |
+## 选好要读的目录 {#start}
 
-![日志采集、收件箱和完成确认](../figure/reme5/pipeline.svg)
+先[配置整理对话的模型](./quick_start_context.md#model)。**所选目录里的会话内容可能发给这个模型。** 如果只想手写和查询笔记，启动 `reme start config=file_system` 就够了。
 
-## 采集的消息保存在哪里？
+默认同时看下面两个目录。ReMe 要能从运行服务的机器上读到日志。客户端在远程开发机上运行时，先确认文件究竟写在哪台机器上。
 
-Harness Watcher 解析新增事件，对消息做脱敏和长度限制，再写入 `remefs://resource/codex/<session_id>.jsonl` 或 `remefs://resource/claude_code/<session_id>.jsonl`。支持的图片附件保存在 `resource/images/`。原始日志仍留在各自的 Harness 目录中。
+| 客户端 | 默认目录 | 从这里往下找哪些文件 | 环境变量 |
+| --- | --- | --- | --- |
+| Codex | `~/.codex/sessions` | `*/*/*/rollout-*.jsonl` | `REME_CODEX_SESSIONS` |
+| Claude Code | `~/.claude/projects` | `*/*.jsonl` | `REME_CLAUDE_PROJECTS` |
 
-一轮对话完成后，Watcher 将这轮对话的引用放入各个已配置的收件箱。[Context Agent](./context_agent.md) 根据会话标识、版本和行号范围读取对应片段，更新[共享记忆](./memory.md)。这里的行号对应 ReMe 采集后保存的 JSONL 文件。
+在终端一选一种启动方式。下面使用默认模型后端。换用 AgentScope 或 Claude Code 后端时，按[启动说明](./quick_start_context.md#start)加上对应的 `config`。
 
-## 第一轮为什么可能为空？
+::: code-group
 
-默认从日志末尾开始。启动后，在已授权目录生成一轮新的完整对话，等待轮询，再看 `reme manage_agent action=list`。要从头读取一份脱敏样例，可以在继承 `default` 的 YAML 中设置以下内容，并选择新工作区。
+```bash [默认目录]
+reme start
+```
+
+```bash [自定义目录]
+reme start \
+  components.connector.local_codex.root=/data/codex/sessions \
+  components.connector.local_claude.root=/data/claude/projects
+```
+
+:::
+
+路径填到表中的起点即可。比如文件在 `/data/codex/sessions/2026/06/01/rollout-demo.jsonl`，填到 `sessions` 这一层。只改一项时，另一项仍按环境变量或默认值读取。只允许采集一个来源时，把另一个指向专门留空的目录。命令行设置优先于环境变量。
+
+## 完成一轮对话，分三步检查 {#check}
+
+等服务启动完成，再打开客户端聊一轮。例如，“42 号邮件已经送达，但客户端报了超时。帮我列出重试前需要核对的两件事。”等助手给出最终答复。默认每分钟检查一次新日志，整理和索引还需要时间。
+
+在终端二依次执行。用 Claude Code 时，把第一条里的 `codex` 换成 `claude_code`。
+
+```bash
+reme shell cmd="ls remefs://resource/codex | head -n 5"
+reme manage_agent action=list agent_name=auto_memory
+reme list_context type=session limit=3
+```
+
+| 检查什么 | 怎么看结果 |
+| --- | --- |
+| 读到日志了吗？ | 第一条只抽看几个文件名，顺序不代表新旧。第一次没有目录时，核对上表的层级、读权限和客户端有没有写入新日志。 |
+| 助手接手了吗？ | `has_pending` 表示有输入在等，`running` 表示正在处理。两项都是 `false` 也可能已经处理完了。 |
+| 写出摘要了吗？ | 找到对应的 `harness` 和 `session_id`，读 `summary`。没找到时，按[来源筛选或翻页](./context.md#list-context)，再查[助手状态](./manage_agent.md#status)。 |
+
+如果对话还停在工具执行、等待确认或中途提问，先等这一轮真正结束。看到采集文件只说明有内容落盘，助手还需要收到完整的一轮才能整理。
+
+![采集器记录日志读到哪里，每个助手分别确认处理进度](../figure/reme5/pipeline.svg)
+
+## 昨天的对话为什么没进来？ {#history}
+
+第一次启动默认从已有日志末尾读起（`start_at=end`）。重启时，有效的读取位置会保留。想从头读一批获准处理的历史记录，建议用新工作区，单独准备允许读取的目录，保留上表里的子目录结构。
+
+例如，只读一批 Codex 历史记录。把下面的内容保存为 `history.yaml`，替换两个路径，第二个指向空目录。先用少量会话试跑，历史越多，模型调用也可能越多。
 
 ```yaml
 extends: default
 components:
   connector:
     local_codex:
+      root: /data/approved/sessions
       start_at: beginning
+    local_claude:
+      root: /data/empty
 ```
 
-每个来源保存增量读取位置。消息经过解析、脱敏和长度限制后进入资源记录，待处理批次交给 Inbox。读取进度和批次确认是两件事，模型执行失败时需要保留未处理数据。脱敏不能代替对输入范围的审核。
+先停掉占用同一端口的服务，再运行。要导入 Claude Code，把 `start_at: beginning` 移到 `local_claude` 下，并相应调换数据目录和空目录。
 
-## 另一种采集示例
+```bash
+reme start config=history.yaml workspace_dir=./history-workspace
+```
 
-`connector.yaml` 继承 `file_system`，其中的截屏任务默认关闭。只有在获得明确许可并确认屏幕内容可以保存时才考虑启用。要接入自己的会话格式，见 [Harness Connector](./plugins/harness_connector.md)。
+## 会话副本保留多久？
+
+客户端的日志仍留在原处。ReMe 在 `remefs://resource/codex/` 或 `remefs://resource/claude_code/` 下保存处理过的 `<session_id>.jsonl`。旁边的 `.session.json` 用来核对引用版本，`.cursor.json` 记下读到了哪里。默认每条消息最多保留 1,000 个文本字符，过长时留首尾。脱敏可能漏掉敏感信息，启动前仍要确认目录范围。
+
+[默认配置](../../reme/builtin/config/default.yaml)每天凌晨 3 点运行[清理任务](../../reme/steps/connector/cleanup_resource.py)。`resource/images/` 中的图片默认保留 7 天，会话副本默认保留 90 天。仍有待处理输入等情况时会暂缓清理。笔记单独保存，所以能查到摘要时，引用的原文也可能已经过期。
+
+想看一轮对话怎么识别，见[数据采集](./data_collection.md)。要接入自己的日志格式，见 [Harness Connector](./plugins/harness_connector.md)。

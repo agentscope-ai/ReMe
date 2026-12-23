@@ -1,89 +1,92 @@
-# Share context across sessions
+# Query context
 
-To resume work with the `default` preset, start with `reme list_context type=session limit=3`. Recent sessions are available without project setup. Go directly to `global` for lasting preferences or `project` for project conventions.
+For “Where did testing stop?” open a session summary. For “How many retries does the project allow?” open the project summary. For “Which note mentions email 42?” [search memory](./memory_search.md).
+
+## Start with three recent sessions {#recent}
+
+Both `file_system` and `default` can read existing summaries without a model call. Start with the first command. Use the others for a specific project or cross-project preferences.
+
+```bash
+reme list_context type=session limit=3
+reme list_context type=project project_name=mailer
+reme list_context type=global
+```
+
+Look at `session.items` in the first result. The **most recently updated summary** comes first. It could describe an older conversation processed today. Keep `harness` and `session_id` for direct lookup.
 
 ## Choose parameters by task {#list-context}
 
-Each row shows the arguments for one `reme_list_context` call. The CLI uses the same parameter names, for example `reme list_context type=session harness=codex limit=5`.
+The CLI and MCP `reme_list_context` use the same arguments. Without filters, global, session, project and plugin memories each have their own page. Only accessible, nonempty summaries appear.
 
-| Question | Arguments | Where to look |
-| --- | --- | --- |
-| How do I resume earlier work? | `{"type":"session","limit":3}` | Scan summaries in `session.items` |
-| Where did I leave off? | `{"type":"session","limit":1}` | Most recently active session |
-| Which Codex sessions were active recently? | `{"type":"session","harness":"codex","limit":5}` | Latest five sessions from this source |
-| Which sources have the session ID `mail-42`? | `{"type":"session","session_id":"mail-42"}` | Each session’s `harness` |
-| Which session is `mail-42` in Codex? | `{"type":"session","harness":"codex","session_id":"mail-42"}` | At most one session |
-| Which preferences apply across projects? | `{"type":"global"}` | `global.items` |
-| Which projects have overviews? | `{"type":"project"}` | `project.items` |
-| What conventions and decisions apply to mailer? | `{"type":"project","project_name":"mailer"}` | `project.items` |
-| What happened recently in mailer? | `{"type":"session","project_name":"mailer","limit":5}` | `session.items` |
-| Which Codex sessions touched mailer recently? | `{"type":"session","project_name":"mailer","harness":"codex","limit":5}` | Sessions matching both filters |
-| How many mailer sessions came from each source? | `{"type":"session","project_name":"mailer","group_by":"harness"}` | Each source’s `session_count` |
+| Question | Arguments |
+| --- | --- |
+| Which preferences apply across projects? | `{"type":"global"}` |
+| Which five Codex summaries changed most recently? | `{"type":"session","harness":"codex","limit":5}` |
+| Where did session mail-42 leave off? | `{"harness":"codex","session_id":"mail-42"}` |
+| How many sessions have summaries per source? | `{"group_by":"harness"}` |
+| What decisions apply to mailer? | `{"type":"project","project_name":"mailer"}` |
+| What changes has the finance plugin recorded? | `{"type":"plugin","agent_name":"auto-finance"}` |
 
-**Filtering sessions by project requires a working directory mapping.** A new workspace has no bindings. Check them with `reme manage_agent action=list_projects`. Pair `project_name` with `type=session` for linked sessions or `type=project` for the project overview.
+`harness`, `session_id` and `group_by` imply a session query. Use `project_name` only with `type=project` and `agent_name` only with `type=plugin`. Identifiers match exactly. Use [search](./memory_search.md) for words or phrases in notes.
 
-- With `{}` or just `limit` and `page`, each category has its own page. The default `limit` is 20 rows per category and accepts values from 1 to 20. Pages start at 1.
-- `type=global` accepts only pagination options. `type=project` also accepts `project_name`. The session filters `harness`, `session_id` and `group_by` imply `type=session`.
-- Source, session ID and project name are exact matches. All filters must match. For words or phrases in notes, use [`search`](./indexes/full_text.md).
+<a id="evidence"></a>
 
-## Open a full overview
+## Follow a summary to its evidence
 
-For example, `reme list_context type=session harness=codex session_id=mail-42` might return this entry in `session.items`.
+Here `mail-42` is an example session ID. Copy your actual ID from the previous result and use the directory and file names you find. A session ID is independent of the message ID in a mail system.
+
+For example, `reme list_context harness=codex session_id=mail-42` might return this entry in `session.items`.
 
 ```json
 {
-  "description": "Found the cause of duplicate delivery. The fix still needs verification.",
-  "origin_path": "remefs://auto_memory/codex/mail-42/OVERVIEW.md",
   "harness": "codex",
   "session_id": "mail-42",
-  "working_directories": ["/work/mailer"],
-  "project_names": ["mailer"]
+  "path": "remefs://session/codex/mail-42",
+  "summary": "Reuse request IDs on automatic retries. Deduplication works within one process. Restarts remain untested. See [[./retry-checks.md|test conditions]]."
 }
 ```
 
-Read `description` first. If the session is relevant, open the returned `origin_path` with Shell, for example `reme shell cmd="cat remefs://auto_memory/codex/mail-42/OVERVIEW.md"`. A null `origin_path` can mean that activity was recorded before a summary was ready. Keep the session ID and check again later.
-
-## Count sessions and page through results
-
-Suppose mailer has six Codex sessions and one Claude Code session. When grouped by source, `session.total` is 2 because there are two sources. The two rows in `session.items` have `session_count` values of 6 and 1. Omit `group_by` to list individual sessions.
+`summary` is the Markdown body of `SUMMARY.md`. Use the directory `path` to browse topic descriptions and tags, then open the relevant note.
 
 ```bash
-reme list_context type=session project_name=mailer group_by=harness
-reme list_context type=session project_name=mailer harness=codex limit=5
-reme list_context type=session project_name=mailer harness=codex limit=5 page=2
+reme list_frontmatter path=remefs://session/codex/mail-42
+reme shell cmd="cat remefs://session/codex/mail-42/retry-checks.md"
 ```
 
-The last two calls both return `session.total` of 6 and `total_pages` of 2. The first page covers `range` `[1,5]` and the second covers `[6,6]`. Continue only while `page` is below `total_pages` for the category you need.
+To verify a transcript excerpt, read the cited `resource_path` and `ranges` and pass its `generation` to [Shell](./shell.md) as `expected_generation`. Flag any evidence that has expired or falls outside your access scope.
 
-## Verify an overview
+Suppose the note cites lines 8–10 of `mail-42.jsonl` at generation `g1`. Replace the path, line numbers and generation together with the values from your note.
 
-Find the decision in the project overview and its evidence in the session overview. `list_context` does not return transcript text. To verify an excerpt, read the `resource_path` and `ranges` from the saved citation and pass its `generation` to Shell as [`expected_generation`](./file_system.md). State when a source is outside your access scope.
+```bash
+reme shell expected_generation=g1 \
+  cmd="sed -n '8,10p' remefs://resource/codex/mail-42.jsonl"
+```
+
+Line numbers refer to ReMe’s captured copy. Specify one session file per call. `source_expired` means the citation expired or the source changed. Keep the generation check. Today’s line 8 may describe a different event. Check the original log if authorized, or state that only the note remains available.
+
+## Counts and pagination
+
+`group_by=harness` returns `harness` and `session_count`, with `session.total` counting sources. Omit grouping to list sessions by the last summary update, newest first. The default `limit` is 20, with values from 1 to 20. Pages start at 1. Keep filters and `limit` unchanged between pages. Each category includes `total_pages` and the current `range`.
+
+```bash
+reme list_context group_by=harness
+reme list_context harness=codex limit=5 page=2
+```
+
+With 12 Codex summaries and three Claude Code summaries, grouping yields `session.total` of 2. Filtering to Codex at five items per page gives three pages. Page two contains items 6 through 10.
+
+## What if the result is empty? {#empty}
+
+| Symptom | Next check |
+| --- | --- |
+| A new turn is missing | [Check capture](./connector.md#check) and confirm the turn finished. Logs, notes and summaries can appear at different times. |
+| Files exist without a result | Check the [directory layout](./indexes/context.md). `SUMMARY.md` needs a nonempty body and no YAML frontmatter. For topic notes try `reme search query=retry path=remefs://project/mailer`. |
+| A filter hides results | Remove filters, start at page one and copy the exact identifiers, such as `claude_code`. Check access and [index refresh](./memory_search.md#refresh). |
 
 ## Optional project mapping
 
-With the `default` service running, use `bind` with an absolute working directory from the source machine’s session logs. The first binding creates the project mapping. Repeating the same binding has no effect. Binding a directory grants no access to its files.
+Session queries work without bindings. To combine decisions across repos, see [Manage project memory](./project_memory.md). For a bound project without a summary, [check processing](./project_memory.md#verify).
 
-Use a single Windows-compatible directory name of at most 255 UTF-8 bytes. Avoid reserved names such as `CON` or `NUL.txt` and trailing spaces or periods. ReMe preserves the original spelling and checks for conflicts after Unicode normalization and case folding. Once you bind `Mailer`, use that spelling when adding more directories.
+See the [query implementation](../../reme/steps/context/list_context.py), [generation checks](../../reme/components/connector/harness/sessions.py) and [Shell reader](../../reme/steps/file_system/execution.py).
 
-```bash
-reme manage_agent action=bind project_name=mailer paths='["/work/mailer"]'
-reme manage_agent action=bind project_name=admin paths='["/work/mailer/admin"]'
-reme manage_agent action=list_projects
-reme list_context type=session project_name=mailer limit=5
-```
-
-Always pass a nonempty `paths` array, even for a single directory. Use `bind` to add directories, `replace` to replace all bindings for an existing project, and `unbind` to remove only the specified directories. Check which directories to keep before replacing them. An invalid entry cancels the entire change.
-
-```bash
-reme manage_agent action=list_projects project_name=mailer
-reme manage_agent action=replace project_name=mailer paths='["/work/mailer","/work/mailer-review"]'
-reme manage_agent action=unbind project_name=mailer paths='["/work/mailer-review"]'
-```
-
-ReMe saves bindings in the `projects` field of `remefs://agents/auto-project/agent.json`. Existing session queries reflect changes immediately. `auto-project` uses the new mapping from its next batch. Removing the last binding preserves the project's notes and [custom task](./context_agent.md#project-task). With restricted workspace access, only `list_projects` is available and shows visible projects.
-
-The deepest matching root wins. A session in `/work/mailer/src` belongs to `mailer`, while one in `/work/mailer/admin/src` belongs to `admin`. Session results omit `working_directories` when no directory is known and `project_names` when no project matches.
-
-Read the build command from the selected project overview and shared preferences such as the reply language from the global overview. The `project_name` filter applies only to that `list_context` call. To search the mailer notes for build instructions, run `reme search query=build path=remefs://project/mailer`.
-
-If a project appears without an overview, inspect the logged working directory, [collection start position](./connector.md), agent status and index refresh. For manually written notes use `reme search`.
+For a decision you wrote yourself, skip the session lookup and [read the project summary](./quick_start.md#summary). Then [inspect its links](./memory_search.md#links) to find the supporting notes.

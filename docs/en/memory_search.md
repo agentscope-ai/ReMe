@@ -1,13 +1,17 @@
-# Trace a search result to its source
+# Search memory
 
-Monday’s [sample note](./quick_start.md) uses `timeout` and Tuesday’s uses `timed out`. Try finding both.
+What happened after the email timed out? Start with keywords if you remember only the topic. Open the note when you need to quote the evidence. For the team’s decision, [check the project summary](./context.md#list-context).
+
+Use the [two quick start notes](./quick_start.md#notes). Monday’s note says `timeout` and Tuesday’s says `timed out`. Try finding each one.
 
 ```bash
-reme search query=timeout limit=5
+reme search query=timeout path=remefs://project/mailer limit=5
 reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
 ```
 
-![Full text, tags and links come from notes. The context index also reads session activity.](../figure/reme5/index.svg)
+The first finds `mon.md` and the second finds `tue.md`. Different wording can hide a useful result. If the first search comes up empty, try another distinctive term such as `accepted`.
+
+![Full text, tags and links come from notes. The context index uses SUMMARY.md.](../figure/reme5/index.svg)
 
 ## Choose a tool by clue {#indexes}
 
@@ -17,9 +21,9 @@ reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
 | Keywords | `search query=…` | Passages from files ranked by the [full-text index](./indexes/full_text.md) |
 | Topic | `list_tags`, `search tags=…` | Notes grouped by the [tag index](./indexes/tags.md) despite different wording |
 | File path | `traverse` | Outgoing links and backlinks in the [link graph index](./indexes/links.md) |
-| Session, project or global scope | `list_context` | Activity and overviews in the [context index](./context.md) |
+| Session, project, global or plugin memory | `list_context` | Summary bodies in the [context index](./indexes/context.md) |
 
-The `file_system` preset maintains full-text, tag and link graph indexes under `project/`. The `default` preset extends these three indexes to session and global notes and enables the context index. Raw conversations under `resource/` stay out of full-text ranking.
+Both the `file_system` and `default` presets maintain full-text, tag, link graph and context indexes for project, session, global and plugin memory. Raw conversations under `resource/` stay out of full-text ranking.
 
 ## Choose search parameters {#search}
 
@@ -60,29 +64,83 @@ You can also request context in the search itself. `context_lines` adds two line
 
 ## Filter by tag {#tags}
 
-To cover both `timeout` and `timed out`, give both notes the `mail` tag in the [tag example](./indexes/tags.md). After the indexes refresh, use this combined query to find the note about the server accepting the email.
+Adding tags inserts a header and shifts the line numbers. Copy the two quick start notes to a separate `mail-tags` directory so the original lines stay in place.
 
 ```bash
-reme search query=accepted 'tags=["mail"]'
+reme shell <<'SH'
+src=remefs://project/mailer
+dst=remefs://project/mail-tags
+mkdir -p "$dst"
+cp "$src/mon.md" "$src/tue.md" "$dst"
+SH
 ```
 
-Expect `remefs://project/mailer/tue.md` and `The server accepted mail 42 before the client timed out.`. Adding a header shifts the line numbers. To see who cited that observation, try a [backlink query](./indexes/links.md). See the [index Skill](./reference/skills.md) for more examples.
-
-To list tagged files, omit `query` and `context_lines`. Any matching tag qualifies by default. Set `tag_match=all` to require every supplied tag on the same file. This setting applies only to tags.
+By default, `cp` refuses to overwrite files. If the copies exist, [inspect their headers](./memory_files.md#list-frontmatter) and check that they are your practice files. The next commands replace the tag lists. Both notes concern mail, but only Tuesday mentions a retry test.
 
 ```bash
-reme search 'tags=["mail","retry"]' path=remefs://project/mailer limit=1 page=2
+reme update_frontmatter path=remefs://project/mail-tags/mon.md \
+  key=memory_tags 'value=["mail"]'
+reme update_frontmatter path=remefs://project/mail-tags/tue.md \
+  key=memory_tags 'value=["mail","retry"]'
 ```
 
-With the two sample notes and one file per page, `items` on page 2 contains `tue.md` and its tags. Both `total_files` and `total_pages` are 2. Tag-only searches allow up to 1000 files per page.
+After the index refreshes, [`list_tags`](../../reme/steps/index/list_tags.py) reports how many notes use each tag. Expect two for `mail` and one for `retry`.
+
+```bash
+reme list_tags path=remefs://project/mail-tags
+```
+
+| Goal | Condition | Expected files |
+| --- | --- | --- |
+| Either topic | `tag_match=any`, the default | Both notes |
+| Both tags on one file | `tag_match=all` | Tuesday only |
+| Mail notes mentioning acceptance | `tags` with `query=accepted` | Tuesday’s passage |
+
+```bash
+reme search path=remefs://project/mail-tags 'tags=["mail","retry"]' tag_match=all
+reme search path=remefs://project/mail-tags 'tags=["mail"]' query=accepted
+```
+
+Notice the new line numbers in the second result. The header moved the body down. Use the latest line numbers when checking the source.
+
+For a file list, leave out `query` and `context_lines`. Request one file per page and open page two.
+
+```bash
+reme search 'tags=["mail","retry"]' path=remefs://project/mail-tags limit=1 page=2
+```
+
+The results are ordered by path. Expect `tue.md` under `items` and a value of 2 for both `total_files` and `total_pages`. Tag-only searches allow a `limit` of up to 1000.
+
+## Which decisions cite this evidence? {#links}
+
+Return to the original `mailer` directory. If Tuesday’s record needs correcting, which decisions need review? Create a note that cites it. If it exists, inspect it before proceeding.
+
+```bash
+reme shell <<'SH'
+echo 'Keep one retry. See [server log](tue.md).' |
+  tee --create-only remefs://project/mailer/decision.md
+SH
+```
+
+After the index refresh, follow the link from either end.
+
+```bash
+reme traverse path=remefs://project/mailer/decision.md direction=forward depth=1
+reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1
+```
+
+- `forward` follows the decision to `tue.md`.
+- `backward` returns `decision.md` and any other note citing Tuesday’s record, including the [project summary](./quick_start.md#summary) if it links there.
+
+[`traverse`](../../reme/steps/index/traverse.py) follows explicit links. Discussing the same topic alone creates no edge. For the current project decision run `reme list_context type=project project_name=mailer`. The note you created is an ordinary file. Only [eligible summaries](./indexes/context.md) appear in context queries.
 
 ## Refine a broad or empty search {#refine}
 
-Tuesday’s note has the `retry` tag but uses the words `timed out`. In the two sample notes, the first query finds nothing because it also requires `timeout` in the body. Keep the tag and try `accepted` to find Tuesday’s confirmation that the server received the message.
+In `mail-tags`, the copy of Tuesday’s note has the `retry` tag but uses the words `timed out`. In the two sample notes, the first query finds nothing because it also requires `timeout` in the body. Keep the tag and try `accepted` to find Tuesday’s confirmation that the server received the message.
 
 ```bash
-reme search path=remefs://project/mailer 'tags=["retry"]' query=timeout
-reme search path=remefs://project/mailer 'tags=["retry"]' query=accepted
+reme search path=remefs://project/mail-tags 'tags=["retry"]' query=timeout
+reme search path=remefs://project/mail-tags 'tags=["retry"]' query=accepted
 ```
 
 | What you see | Next step |
@@ -95,4 +153,26 @@ reme search path=remefs://project/mailer 'tags=["retry"]' query=accepted
 
 ## When changes become visible {#refresh}
 
-Edits through ReMe notify the indexes. The `refresh_indexes` job processes queued changes. At startup and on a schedule, `reconcile_indexes` compares source versions to recover missing, changed and deleted entries. External edits may wait for that check.
+To verify an edit immediately, read the file with `cat` or inspect tags with `list_frontmatter`. If [search](../../reme/steps/index/search.py) still misses a saved note, run this check.
+
+```bash
+reme health_check cli_json=true
+```
+
+Look under `metadata.health.components` for `keyword_index`, `tag_index`, `file_graph` or `context_index`. An `index_ready` value of `false` means the index is unavailable. A ready index can still have recent edits queued.
+
+Edits made through ReMe notify [index maintenance](../../reme/steps/index/maintenance.py). External edits to Local files may need to wait for the next directory check. See [Index architecture](./indexes/overview.md) for why indexes can update at different times.
+
+## Does an earlier decision still apply? {#decision}
+
+Suppose the team adds two test results. Tuesday’s test produced one delivery per ID. After a restart on Wednesday it produced two. Check the evidence and the policy separately.
+
+```bash
+reme search query=retry path=remefs://project/mailer
+reme list_context type=project project_name=mailer
+```
+
+The first command ranks matches by relevance. An old note may come first. The second reads the saved project summary. **Neither call chooses the latest decision or rewrites the summary.**
+
+- Without a summary, read the two most relevant notes. [Write a summary](./quick_start.md#summary) or [bind the project](./project_memory.md#bind) for future conversations.
+- If the summary and test disagree, [check the cited evidence](./context.md#evidence). Once you confirm the decision is stale, [edit the affected text](./memory_files.md#patch) and spell out the restart condition.

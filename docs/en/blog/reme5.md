@@ -6,7 +6,7 @@ sidebar: false
 
 # ReMe — From a Memory File System to a Personal Context Hub
 
-[ReMe Blog](./index.md) · [简体中文](/zh/blog/reme5)
+[ReMe Blog](./index.md) · [简体中文](https://reme.agentscope.io/zh/blog/reme5)
 
 On Monday a customer receives the same email twice. The client log shows a single timeout.
 
@@ -67,7 +67,7 @@ PY
 2
 ```
 
-![Shell and sandboxed Python share the same authorized paths](../../figure/reme5/files.svg)
+![Sandboxed Python accesses the shared file system through an authorized bridge](../../figure/reme5/files.svg)
 
 Each Shell invocation starts at the workspace root. A Rust engine runs supported commands. Python runs in WASI and accesses files through the preloaded `reme` object. The application chooses a storage backend such as local files or SQLite. The `file_system` preset needs no model credentials.
 
@@ -83,7 +83,7 @@ reme shell cmd="cat remefs://project/mailer/tue.md"
 
 The first line reads “The server accepted mail 42 before the client timed out.” That changes where to investigate.
 
-![Keywords, tags and links offer three routes back to the source](../../figure/reme5/index.svg)
+![Three note indexes and the additional context index](../../figure/reme5/index.svg)
 
 BM25 ranks matches, tags collect notes by topic, and the graph follows links between files. ReMe can rebuild those indexes from the files. The evidence in the notes determines whether a conclusion still holds.
 
@@ -93,11 +93,11 @@ Python can merge identical lines. Working out which theory was disproved in twen
 
 The `default` preset adds a second path.
 
-![Connectors collect new events, inboxes hold batches and agents update memory](../../figure/reme5/pipeline.svg)
+![Source offsets and agent acknowledgements advance independently](../../figure/reme5/pipeline.svg)
 
 Consider a completed Codex turn. A connector reads new records and saves its progress. An inbox gives the relevant Context Agent a batch. The agent reads authorized sources and existing notes, then acknowledges the batch after successful processing.
 
-Its task and Skills guide what it keeps. The `record-skill` helps decide what merits a note. The `index-skill` guides tagging and linking. A single `OVERVIEW.md` may be enough for the conclusion and the open question.
+`reme-record` covers consolidation, evidence, tags and links. A single `SUMMARY.md` may cover the conclusion and open question. Keep more detailed evidence in sibling topic notes.
 
 [Choose log directories and a model](../configuration.md) before enabling collection. Selected content may go to your model provider. Stay with `file_system` if you prefer to manage notes yourself.
 
@@ -129,7 +129,7 @@ reme list_context type=session
 
 This assumes you have [bound the mailer project](../context.md) and processed a session. The notes we wrote by hand won’t turn into session logs.
 
-![Read the project overview using its returned location](../../figure/reme5/cover.svg)
+![Read the summary and browse related topics](../../figure/reme5/cover.svg)
 
 With Tuesday’s evidence, Wednesday’s investigation can start with a more precise question.
 

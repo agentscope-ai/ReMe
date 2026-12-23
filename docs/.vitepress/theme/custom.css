@@ -55,12 +55,27 @@
 }
 
 @media (min-width: 768px) {
+  /* Size search from the room left by the translated menu. */
+  .VPNavBarSearch {
+    container: nav-search / inline-size;
+    min-width: 72px;
+  }
+  .VPNavBarSearch #local-search {
+    width: min(264px, 100% - 16px);
+  }
   .VPNavBarSearch .DocSearch-Button {
-    min-width: 150px;
+    justify-content: space-between;
     border: 1px solid var(--vp-c-divider);
     border-radius: 12px;
     background: var(--vp-c-bg-alt);
   }
+}
+@container nav-search (max-width: 192px) {
+  .DocSearch-Button .DocSearch-Button-Keys { display: none; }
+}
+@container nav-search (max-width: 128px) {
+  .VPNavBarSearch .DocSearch-Button { width: auto; padding: 6px; background: transparent; border: 0; }
+  .DocSearch-Button .DocSearch-Button-Placeholder { display: none; }
 }
 
 .VPSidebar {
@@ -223,6 +238,18 @@
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--vp-c-brand-1) 62%, transparent);
 }
 
+.vp-doc .vp-code-group .tabs {
+  margin-inline: 0;
+  padding-inline: 4px;
+  border: 1px solid var(--vp-c-divider);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+}
+
+.vp-doc .vp-code-group div[class*="language-"] {
+  border-radius: 0 0 12px 12px;
+}
+
 .copy-markdown-wrap {
   display: flex;
   justify-content: flex-end;
@@ -330,8 +357,9 @@ html:has(dialog[open]) { overflow: hidden; }
 }
 @media (min-width: 768px) and (max-width: 1199px) {
   .VPNavBar .VPNavBarMenuLink { padding-inline: 8px; font-size: 13px; }
-  .VPNavBarSearch .DocSearch-Button { min-width: 0; padding: 6px; background: transparent; border: 0; }
-  .VPNavBarSearch .DocSearch-Button :is(.DocSearch-Button-Placeholder,.DocSearch-Button-Keys) { display: none; }
+}
+@media (min-width: 1200px) and (max-width: 1399px) {
+  .VPNavBar:lang(en) .VPNavBarMenuLink { padding-inline: 8px; font-size: 13px; }
 }
 @media (min-width: 768px) and (max-width: 959px) {
   .VPNavBar .VPNavBarMenu { overflow-x: auto; min-width: 0; scrollbar-width: none; }
@@ -362,3 +390,33 @@ html:has(dialog[open]) { overflow: hidden; }
 .blog-index .VPPage h2 a { color: var(--vp-c-brand-1); }
 .blog-index .VPPage h2 a:hover { text-decoration: underline; text-underline-offset: .2em; }
 .blog-index .VPPage p { color: var(--vp-c-text-2); font-size: 17px; line-height: 1.75; text-wrap: pretty; }
+
+/* Keep the stages in reading order as the article column narrows. */
+.reme-flow { container-type: inline-size; }
+.vp-doc .reme-flow ol {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 18px;
+  padding: 0;
+  list-style: none;
+  counter-reset: stage;
+}
+.vp-doc .reme-flow li {
+  position: relative;
+  margin: 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--vp-c-bg-soft);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--vp-c-text-2);
+  counter-increment: stage;
+}
+.reme-flow li::before { content: "0" counter(stage); color: var(--vp-c-brand-1); font-weight: 600; }
+.reme-flow strong { display: block; margin: 3px 0; }
+.reme-flow li + li::after { content: "→"; position: absolute; left: -16px; top: calc(50% - 11px); }
+@container (max-width: 690px) {
+  .vp-doc .reme-flow ol { grid-template-columns: 1fr; }
+  .reme-flow strong { display: inline; margin: 0 6px; }
+  .reme-flow li + li::after { content: "↓"; left: 14px; top: -20px; }
+}

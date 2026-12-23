@@ -13,6 +13,26 @@ remefs://project/mailer/tue.md
 [1-1] The server accepted mail 42 before the client timed out.
 ```
 
+![Rust ranks files matching accepted. Python checks the version and reads the matching line from Tuesday’s note.](../../figure/reme5/full_text.svg)
+
+## From text to postings
+
+The [source reader](../../../reme/components/index/source.py) separates YAML frontmatter and records the body offset. Only the body goes to the [Rust tokenizer](../../../rust/src/fulltext/tokenizer.rs). The default `regex` mode processes Han characters individually. The `jieba` mode segments runs of Han characters. Case normalization and stop words follow the tokenizer settings.
+
+Here is a small slice of the [inverted index](../../../rust/src/fulltext/index.rs) for the two original notes.
+
+| Term | Monday, mon.md | Tuesday, tue.md |
+| --- | --- | --- |
+| `mail` | Line 1 | Line 1 |
+| `accepted` | Absent | Line 1 |
+| `retry` | Absent | Line 3 |
+
+Both notes match `mail`. Add `accepted` and Tuesday covers both terms on one line. In the following query, `tue.md` should rank ahead of `mon.md`.
+
+```bash
+reme search 'query=mail accepted' path=remefs://project/mailer limit=2 context_lines=0
+```
+
 ## How Rust ranks files
 
 The [full-text component](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/index/keyword/bm25.py) sends Markdown bodies to Rust. An inverted index records which files contain each term, its frequency and the lines where it occurs. A query can start with matching files and skip a full scan.
@@ -32,3 +52,5 @@ reme search query=accepted path=remefs://project/mailer limit=1 context_lines=1
 `context_lines` controls the excerpt size independently of the ranking window. Touching or overlapping excerpts merge, so `[start-end]` spans all displayed lines. To identify the actual matches, append `cli_json=true` to the CLI command and inspect `passages[].matched_lines` for each file in `metadata.results`. A file with `truncated=true` has omitted matches or shortened excerpts.
 
 Adding a YAML header shifts the first line of the body. The index tracks this offset to report actual file line numbers. For a recent edit, use [Shell](../shell.md) to check the current contents directly.
+
+Next, [add tags](./tags.md) to see how the same text can participate in different candidate sets.

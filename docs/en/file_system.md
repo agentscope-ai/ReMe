@@ -1,116 +1,115 @@
-# ReMe File System
+# Workspace and storage
 
-Use `remefs://` for workspace paths. Copy URIs unchanged between tools, including into patch headers. For example, local storage maps `remefs://project/a%20b.md` to `project/a b.md` inside the service workspace.
+Missing a note after opening a new terminal? Check which service you reached and where it stores notes. **The service’s workspace and storage settings determine where notes live.** Changing the client’s current directory leaves that workspace alone.
+
+## Start with local files
+
+After [installing ReMe](./installation.md), open a terminal where you want the demo data. If your demo service is already running, go straight to terminal two.
+
+```bash
+pwd
+reme start config=file_system workspace_dir=.reme-shell-demo/mailer
+```
+
+Note the directory printed by `pwd`. This command uses `.reme-shell-demo/mailer` under it. Omitting `workspace_dir` selects `.reme` under the launch directory.
+
+Activate the same Python environment in terminal two. Check the service and list projects. A new workspace may have none.
+
+```bash
+reme health_check
+reme shell cmd="ls remefs://project"
+```
+
+## Two ways to locate the same note
+
+Take Tuesday’s [quick start note](./quick_start.md#notes). With the default Local backend you can open it in two ways.
+
+| Where | Path |
+| --- | --- |
+| ReMe Shell, Python, MCP or HTTP | `remefs://project/mailer/tue.md` |
+| Local editor, relative to the launch directory | `.reme-shell-demo/mailer/project/mailer/tue.md` |
+
+The first `mailer` names the workspace and the second names the project. The project path stays the same in a differently named workspace. A local file named `a b.md` may appear as `a%20b.md`. Pass the [returned path](../../reme/schema/file_path.py) unchanged to the next tool.
 
 ## How Shell and Python share files
 
 ![Two tools sharing one file system](../figure/reme-filesystem-flow-animated.svg)
 
-Organize notes under `project/<project-name>/`. The [quick start](./quick_start.md) creates two notes under `mailer`. Use Shell to read Monday’s note and Python to count the lines in the same file. Expect `2`.
+Create the [two sample notes](./quick_start.md#notes). Read Monday’s note in Shell and count its lines in Python. Both commands read the same file. The original has two lines.
 
 ```bash
 reme shell cmd="cat remefs://project/mailer/mon.md"
 reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').text.splitlines()))"
 ```
 
+If the count is higher, look for `---` at the top. Adding tags puts extra lines in the file header.
+
 ## Directory access for external file tools
 
-| Default directory | `file_system` | `default` |
+| What to keep | Directory | Body search? |
 | --- | --- | --- |
-| `project/` | Read and write | Read and write |
-| `resource/` | Read and write | Read and write |
-| `auto_memory/`, `global/` | No access | Read and write |
+| Team decisions and tests | `project/mailer/` | Yes |
+| Progress from a conversation | `session/codex/s42/` | Yes |
+| Preferences across projects | `global/` | Yes |
+| Notes from a plugin | `plugin/auto-finance/` | Yes |
+| Captured messages and images | `resource/` | Excluded |
 
-Shell, Python, patches, metadata, images and transfers share these directory roots. Upload writes files. Download, image preview and `list_notes` are read-only. `update_frontmatter` edits the YAML header of an existing Markdown file. The service, Job, invocation and storage can narrow access. Local transfers require a separate disk grant. [Context Agents](./context_agent.md) maintain notes only within the assigned directory.
+Both [built-in presets](../../reme/builtin/config/file_system.yaml) allow external file tools to read and write in these five roots. Note search covers Markdown in the first four. Creating a folder alone does not [bind a repository](./project_memory.md).
 
-Both presets index project notes. The `default` preset also indexes session and global notes. Neither indexes `resource/` as notes. Editing captured session JSONL or its metadata can invalidate citations and interrupt collection or pending batches. To verify a saved citation, pass its generation as `expected_generation` to Shell. A stale citation returns `source_expired`. Direct file operations can omit this parameter.
-
-## Edit multiple files with one patch
-
-Start with the [original quick start notes](./quick_start.md#notes). This patch marks Monday’s task as done and writes a new note called `retry.md`. Use a demo workspace because `Add File` can overwrite an existing file in full editing mode.
-
-```bash
-reme apply_patch <<'PATCH'
-*** Begin Patch
-*** Update File: remefs://project/mailer/mon.md
-@@
- Mail 42 arrived twice after a timeout.
--TODO trace message 42
-+DONE trace message 42
-*** Add File: remefs://project/mailer/retry.md
-+# Retry
-+TODO test retry with the same message ID
-*** End Patch
-PATCH
-```
-
-For a tool call, pass everything from `*** Begin Patch` through `*** End Patch` in `patch`. Preserve leading spaces, `-` and `+`. To move a file, put `*** Move to: destination` immediately after `*** Update File` and include at least one hunk. To delete a file, use `*** Delete File: path` without a body.
-
-[Context Agents](./context_agent.md) use patches for Markdown body text only. Omit the YAML header. Patches can update the body of `OVERVIEW.md`. New and moved detail notes require unused destinations.
-
-Edits run in order. Earlier successful changes remain if a later edit fails. Reread affected files before retrying.
-
-## List notes in a directory {#list-notes}
-
-Before adding a note, use `list_notes` to find an existing one on the same topic. Open the relevant notes using their returned `path`. The tool reads each visible `.md` file in chunks until the header ends or the first line of content rules out a header. Results include `OVERVIEW.md`. It skips subdirectories and works before the index refreshes.
-
-Start with the two [quick start notes](./quick_start.md#notes). Suppose `mon.md` has the following header and `tue.md` is unchanged.
-
-```yaml
----
-name: Mail delivery
-description: Message 42 arrived twice after a timeout.
----
-```
-
-```bash
-reme list_notes path=remefs://project/mailer
-```
-
-The result is sorted by path.
-
-```json
-{
-  "items": [
-    {
-      "path": "remefs://project/mailer/mon.md",
-      "name": "Mail delivery",
-      "description": "Message 42 arrived twice after a timeout."
-    },
-    {"path": "remefs://project/mailer/tue.md", "name": "tue.md", "description": ""}
-  ]
-}
-```
-
-`name` and `description` come from string fields in the [YAML header](#frontmatter). A missing name defaults to the filename and a missing description to an empty string. A directory with no notes returns an empty `items` array. The result omits bodies and other fields.
-
-## Customize Markdown front matter {#frontmatter}
-
-`update_frontmatter` adds or replaces one top-level field in an existing `.md` file. It creates the YAML header if needed and preserves the body and other fields. Choose your own field name for `key` and pass any JSON value as `value`.
-
-Both commands use the example field `my_key`. The first writes a string. The second replaces it with an object. Substitute your own field name and value.
-
-```bash
-reme update_frontmatter path=remefs://project/mailer/mon.md key=my_key value=my_value
-reme update_frontmatter path=remefs://project/mailer/mon.md key=my_key 'value={"count":2,"done":true}'
-```
-
-- Dots in `key` are literal. To edit one entry in an object, read the current value and submit the complete object. Arrays are also replaced in full.
-- In the CLI, `value=true` writes a boolean, `'value="true"'` writes a string, and `value=null` keeps the key with a null value.
-- The result reports whether the file changed (`changed`) and its current `version`. For shared notes, pass the version you read as `expected_version`. Reread on conflict.
-- Read custom fields from the file. The [tag index](./indexes/tags.md) reads only the configured tag field. System overviews protect identity and source fields and require a string summary.
+- Read access does not guarantee writes. A read-only service allows `cat` but refuses edits. Check [permissions](./runtime.md) and [client file transfers](./integration.md#file-transfers).
+- Leave captured records and their companion files under `resource/` intact. Changing line numbers can invalidate citations. When checking a citation pass its saved `generation` as `expected_generation` to Shell. Recheck the [source](./data_collection.md) on `source_expired`.
 
 ## Change storage
 
-Stop the old service and try SQLite in a fresh workspace.
+| Goal | Backend | Check first |
+| --- | --- | --- |
+| Edit notes as ordinary files | [Local](../../reme/components/storage/local.py) | Workspace access |
+| Store notes in a local database | [SQLite](../../reme/components/storage/sqlite.py) | Access notes through ReMe |
+| Store notes on a remote shell account | [SSH](../../reme/components/storage/ssh.py) | Login, shell and standard Unix tools |
+| Use a file-transfer-only account | [SFTP](../../reme/components/storage/sftp.py) | Working SFTP and writable directory |
 
-```bash
-reme start config=file_system workspace_dir=.reme-shell-demo/db \
-  components.storage.notes.backend=sqlite components.file_system.default.storage=notes
+Stop the demo service with Ctrl+C in terminal one. Choose one tab. For remote storage, replace the login and path with your own and start with an existing empty directory.
+
+::: code-group
+
+```bash [Local]
+reme start config=file_system workspace_dir=.reme-shell-demo/mailer
 ```
 
-Repeat the [note creation step](./quick_start.md#notes). The same paths work. Switching configuration does not migrate existing files. SSH and SFTP require a remote directory, credentials and network access. For example, define `components.storage.remote` with `backend: sftp`, `host: user@example.com` and `path: /srv/notes`. Set `components.file_system.default.storage` to `remote`.
+```bash [SQLite]
+reme start config=file_system workspace_dir=.reme-shell-demo/db \
+  components.storage.notes.backend=sqlite \
+  components.file_system.default.storage=notes
+```
+
+```bash [SSH]
+reme start config=file_system workspace_dir=.reme-shell-demo/ssh \
+  components.storage.remote.backend=ssh \
+  components.storage.remote.host=user@example.com \
+  components.storage.remote.path=/srv/notes \
+  components.file_system.default.storage=remote
+```
+
+```bash [SFTP]
+reme start config=file_system workspace_dir=.reme-shell-demo/sftp \
+  components.storage.remote.backend=sftp \
+  components.storage.remote.host=user@example.com \
+  components.storage.remote.path=/srv/notes \
+  components.file_system.default.storage=remote
+```
+
+:::
+
+The SQLite example stores notes in `storage/sqlite/notes.db` under the new workspace. Continue using `remefs://` paths without opening the database yourself.
+
+**Changing backends does not migrate notes.** To find your Local notes again, stop SQLite and restart with the original settings from the original directory. For a few notes, download from the old service, upload to the new one and compare contents. For session state, see [Backup and recovery](./backup.md).
 
 ## Protect concurrent edits
 
-Read the version before editing and supply `expected_version` when writing. On conflict, reload and reconcile. For new files use `create_only=True`. See [Python](./python.md).
+For new files, `tee --create-only` prevents overwrites. For edits, read the version first and send it with the write. See [version checks in Python](./python.md#version).
+
+## Where to go next
+
+- <span id="edit-multiple-files-with-one-patch"></span>[Patch several notes](./memory_files.md#multiple)
+- <span id="list-frontmatter"></span>[Inspect descriptions and tags](./memory_files.md#list-frontmatter)
+- <span id="frontmatter"></span>[Edit frontmatter](./memory_files.md#frontmatter)

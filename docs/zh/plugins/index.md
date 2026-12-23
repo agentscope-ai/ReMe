@@ -1,70 +1,135 @@
-# 插件开发指南
+# 跑通第一个插件
 
-| 你想解决的问题 | 从这里开始 | 可以复用什么 |
-| --- | --- | --- |
-| 让 ReMe 读懂一种新的 Agent 日志 | [Harness Connector](./harness_connector.md) | 收件箱、会话概览、项目记忆 |
-| 把财经、研究或业务事件整理成可用记忆 | [领域 Context Agent](./domain_context_agent.md) | 工具、文件系统、调度、提醒 |
-| 只想让现有 Agent 访问 ReMe | [Skill + CLI](../integration.md) | 无需开发插件 |
+我们用仓库自带的 [Auto Finance](../../../plugins/auto-finance/README.md) 做一次练习。它平时会看新闻和日历，判断哪些变化值得记下来。今天先用测试数据跑一遍，再启动一个服务，亲眼看看插件有没有加载。
 
-![扩展数据源或处理领域事件](../../figure/reme5/plugins.svg)
+**这次不用填模型密钥，也不用拿自己的聊天记录来试。** 安装时需要下载依赖。测试用模拟数据，后面的演示服务会关闭会话采集和定时抓取。
 
-## 先跑通一个插件
+<a id="先跑通一个插件"></a>
 
-在仓库根目录使用独立的 Python 3.11+ 环境。安装会执行构建代码，校验会导入插件后端，请只使用可信的包。Auto Finance 会自动安装已发布的 `finance-mcp>=0.2.2,<0.3`。
+如果你只想给现有 Agent 加上查笔记的能力，直接看[接入你的 Agent](../quick_start_agent.md)。下面会在本机安装一个独立的 Python 包，让 ReMe 加载新的助手。
+
+## 1. 先把 ReMe 和插件装在一起 {#install}
+
+打开两个终端，都进入 [ReMe 仓库](https://github.com/agentscope-ai/ReMe)根目录。能看到 `pyproject.toml` 和 `plugins/auto-finance/` 就找对了。下面用 Bash 或 Zsh，Python 需要 3.11 或更新版本。
+
+在终端一建一个独立环境。已有这个仓库的开发环境，可以激活它，跳到最后一条命令。安装和验证会运行包里的代码，请使用可信来源。
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -e ".[core,dev]"
 reme plugins install --editable ./plugins/auto-finance
-reme plugins validate auto-finance
+```
+
+第一条安装命令装的是当前仓库里的 ReMe 和开发工具。第二条安装插件和它需要的依赖，包括 `finance-mcp`。`--editable` 让 Python 直接使用这个目录的源码。改了 Python 代码后重启服务即可，改了安装入口要重新安装。
+
+<a id="从包到运行中的-agent"></a>
+
+## 2. 确认当前环境能找到插件 {#verify}
+
+继续在终端一运行。这里的 `reme plugins` 命令都在本机执行，不需要先启动 ReMe 服务。
+
+```bash
+reme plugins list
 reme plugins show auto-finance
+reme plugins validate auto-finance
+```
+
+| 命令 | 看哪一项 | 说明什么 |
+| --- | --- | --- |
+| `list` | `PLUGIN` 列有 `auto-finance` | 当前环境找到了插件入口 |
+| `show` | `Entry point` 是 `reme_auto_finance`，`Default jobs` 里有 `run_auto_finance` | 能读到包和清单，知道它声明了哪些任务 |
+| `validate` | `Valid ReMe plugin: auto-finance` | 可以导入插件声明的类，并通过默认配置检查 |
+
+为什么名字一会儿用横线，一会儿用下划线？安装包叫 `reme-auto-finance`，Python 导入用 `reme_auto_finance`。**在 ReMe 命令和配置里选插件，都写 `auto-finance`。** 这三个名字的对应关系写在 [pyproject.toml](../../../plugins/auto-finance/pyproject.toml)。
+
+## 3. 用测试数据跑一次 {#test}
+
+`validate` 不会去收新闻，也不会让助手整理消息。要看看任务真正执行时会发生什么，先跑插件自带的测试。
+
+```bash
 python -m pytest plugins/auto-finance/tests -q
 ```
 
-`show` 应列出入口 `reme_auto_finance` 和默认 Job `run_auto_finance`。测试使用模拟数据。正式启动前，请按 [Auto Finance 指南](./auto-finance.md) 配置模型和会话来源。默认预设会读取本机的 Codex 和 Claude 会话。
+最后看到 `passed`，且没有失败项，就可以继续。想看一个具体例子，打开[测试文件](../../../plugins/auto-finance/tests/test_auto_finance.py)，搜索下面的函数名。
 
-在第一个终端启动服务。插件安装后默认关闭，需要在启动时选择。
+- `test_one_failed_feed_does_not_block_the_other` 模拟一个来源出错，检查其他来源的消息还能不能进来。
+- `test_same_source_revision_is_new_but_same_version_is_consumed_once` 检查重复收到同一版消息时只处理一次，原内容有修订时还能继续处理。
 
-```bash
-reme start 'plugins=["auto-finance"]'
-```
+<a id="声明和覆盖配置"></a>
 
-在第二个终端执行 `reme manage_agent action=list`，应看到 `auto-finance` 和三个内置 Agent。只有声明了 Context Agent 的插件才会出现在这份列表中。
+## 4. 让服务加载插件 {#start}
 
-## 从包到运行中的 Agent
-
-| 检查对象 | 命令 | 可以确认什么 |
-| --- | --- | --- |
-| 本地源码 | `reme plugins validate ./plugins/auto-finance` | 清单、后端导入、注册和默认预设下的配置校验 |
-| 当前 Python 环境 | `reme plugins list` | 哪些插件已安装，分别由哪个发行包提供 |
-| 插件清单 | `reme plugins show auto-finance --json` | 入口、后端和默认 Job |
-| 指定的配置文件 | `reme plugins list --config finance.yaml` | 已安装的插件中，哪些被这个文件选中 |
-| 正在运行的服务 | `reme manage_agent action=list agent_name=auto-finance` | Agent 是否已加载、启用、运行或有积压 |
-
-`reme plugins` 命令只在本地运行。`validate` 不启动定时任务，`list --config` 也看不到另一个进程的启动参数。
-
-### 声明和覆盖配置
-
-1. 在 `pyproject.toml` 的 `[project.entry-points."reme.plugins"]` 下，把入口名 `auto-finance` 映射到 Python 包 `reme_auto_finance`。发行包名是 `reme-auto-finance`。入口指向包，后端类写在包内的 `plugin.yaml`，记得把 YAML 文件一起打包。
-2. `backends` 将后端名映射到 `模块:类`。注册只对当前应用生效。同一组件类型的同名后端发生冲突时，换用独立的名称。
-3. `application_defaults` 提供组件和 Job 的默认配置。多个插件按 `plugins` 顺序合并，后面的默认值覆盖前面的同名设置。宿主配置优先于插件默认值，启动参数优先于配置文件。映射通常按键合并，列表整体替换。
-
-例如，将以下内容保存为 `finance.yaml`，让这个工作区每十分钟处理一次。已有其他插件时保留原有条目。
+在仓库根目录新建 `finance-demo.yaml`，把下面的内容保存进去。这份文件只用来练习。它选中插件，但先关掉两项聊天日志采集任务和一项金融定时任务。
 
 ```yaml
 extends: default
 plugins: [auto-finance]
 jobs:
-  run_auto_finance:
-    cron: "*/10 * * * *"
+  watch_codex: {enabled: false}
+  watch_claude: {enabled: false}
+  run_auto_finance: {enabled: false}
 ```
 
-用 `reme plugins list --config finance.yaml` 检查选择，停止原服务后用 `reme start config=finance.yaml` 启动。只想暂停 Agent 时执行 `reme manage_agent action=disable agent_name=auto-finance`，恢复用 `action=enable`。要卸载，先移除启动参数或配置中的插件名并重启，再执行 `reme plugins uninstall auto-finance`。卸载会移除提供该入口的整个 Python 发行包。
+终端一先看 `auto-finance` 这一行的 `ENABLED` 是否为 `yes`，再启动服务。第一次请选空工作区，避免处理旧工作区里还在排队的消息。已有其他服务占用默认端口时，先看[如何换端口](../troubleshooting.md#connection)。
 
-## 常见问题
+```bash
+reme plugins list --config finance-demo.yaml
+reme start config=finance-demo.yaml workspace_dir=.reme-shell-demo/finance
+```
 
-| 现象 | 排查方法 |
+保持服务运行。在终端二进入同一个开发环境，检查服务和助手。
+
+```bash
+source .venv/bin/activate
+reme health_check
+reme manage_agent action=list agent_name=auto-finance
+reme manage_agent action=get_task agent_name=auto-finance
+```
+
+第一条 ReMe 命令应返回 `healthy`。新工作区里的助手状态通常如下。最后一条命令会显示助手的任务说明，你可以看看它在什么情况下应该发提醒。
+
+```json
+[
+  {
+    "agent_name": "auto-finance",
+    "enabled": true,
+    "running": false,
+    "has_pending": false
+  }
+]
+```
+
+**为什么 `enabled` 是 `true`，却没在运行？** `enabled` 说的是助手可以接活，`running` 说的是它此刻有没有在干活。我们把负责定时派活的 `run_auto_finance` 关了，所以这里看到空闲正是预期结果。
+
+还有一个开关在 `reme plugins list --config finance-demo.yaml` 里。这里的 `ENABLED=yes` 只说明配置选中了插件。它和助手能否工作、定时任务是否启动，是三个独立的问题。
+
+## 5. 练习结束，怎么停？ {#stop}
+
+只做这次练习，在终端一按 Ctrl+C，等服务退出就行。下次想继续，沿用刚才的配置和工作区。
+
+| 你想做什么 | 怎么操作 |
 | --- | --- |
-| 本地校验通过，启动提示插件未安装 | 用同一环境的 `reme plugins list` 检查入口。用目录校验不会安装插件 |
-| 源码可以运行，安装 wheel 后找不到清单或默认任务 | 在仓库外执行 `reme plugins validate auto-finance` 并用 `get_task` 核对任务。检查 `package-data` 是否包含清单和模板 |
-| 配置显示启用，服务看不到 Agent | 确认服务已重启、连接的是正确端口、启动参数保留了插件，并检查 `service.jobs` 是否允许 `manage_agent`。管理操作需要完整工作区权限 |
-| 只想增加新的会话来源 | 按 [Harness 教程](./harness_connector.md) 配置投递目标。领域 Agent 的自动发现与会话投递相互独立 |
+| 暂停助手，其他助手继续工作 | 服务运行时用 `reme manage_agent action=disable agent_name=auto-finance`。会取消当前运行，恢复用 `action=enable`。恢复助手不会改变 YAML 里关闭的定时任务。 |
+| 下次启动不再加载 | 从配置和启动参数里移除插件名，也删掉只属于它的 `jobs.run_auto_finance` 配置，再重启服务。 |
+| 从本机卸载 | 先取消加载，再运行 `reme plugins uninstall auto-finance`。它会卸载提供入口的 Python 包，先看清确认提示。 |
+
+卸载不会帮你清理工作区里的记忆。要换机器或整理数据，先看[备份与恢复](../backup.md)。
+
+<a id="常见问题"></a>
+
+## 常见问题 {#troubleshooting}
+
+**明明装过，为什么还提示 `not installed`？** 在报错的那个终端检查路径。使用上面的虚拟环境时，前两个路径都应指向同一个 `.venv/bin`。
+
+```bash
+command -v python
+command -v reme
+python -m pip show reme-auto-finance
+```
+
+**为什么校验目录成功，按名字校验却失败？** `reme plugins validate ./plugins/auto-finance` 可以直接读源码，检查完不会替你安装。按插件名校验时，要能在当前环境里找到安装入口。见[两种校验方式](../../../reme/plugin/validation.py)。
+
+**配置里是 `yes`，服务却找不到助手？** `list --config` 只检查你交给它的那份配置。核对启动服务时用了哪个文件和端口，改过配置要重启。若 `manage_agent` 命令本身不可用，检查[服务权限](../runtime.md)。只提供存储的插件不会出现在助手列表里。
+
+接下来读[插件清单与配置](./manifest.md)，弄清这三项开关为什么能单独改。要访问真实数据源和模型，请按 [Auto Finance](../../../plugins/auto-finance/README.md) 配置，并先确认允许处理的会话范围。

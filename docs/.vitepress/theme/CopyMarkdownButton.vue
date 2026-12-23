@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useData } from "vitepress";
+import { useI18n } from "./useI18n";
 
-const { frontmatter, lang } = useData();
+const { text } = useI18n();
+const { frontmatter } = useData();
 const copied = ref(false);
-const label = computed(() => {
-  if (copied.value) return lang.value.startsWith("zh") ? "已复制" : "Copied";
-  return lang.value.startsWith("zh") ? "复制 Markdown" : "Copy Markdown";
-});
+const label = computed(() => copied.value ? text.value.common.copied : text.value.common.copyMarkdown);
 
 async function copyMarkdown() {
   const markdown = String(frontmatter.value._rawMarkdown || "");

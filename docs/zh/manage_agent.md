@@ -1,0 +1,93 @@
+# 管理 Context Agent
+
+如果会话一直没出摘要，先查助手有没有在工作。如果摘要把“建议增加重试”写成了“决定增加重试”，先在对话里澄清这一次的决定。要让助手以后每次都区分提议和决定，再改它的整理任务。
+
+## 谁在整理，谁在等？ {#status}
+
+启动[上下文服务](./quick_start_context.md#start)后，在另一个终端查状态。第一条列出全部助手，第二条只看会话助手。
+
+```bash
+reme manage_agent action=list
+reme manage_agent action=list agent_name=auto_memory
+```
+
+```json
+[{"agent_name":"auto_memory","enabled":true,"running":false,"has_pending":false}]
+```
+
+这行表示会话助手已启用，现在空闲，没有待处理的输入。`enabled` 看开关，`running` 看此刻有没有在执行，`has_pending` 看收件箱里还有没有活儿。查不到某个名字时，先看第一条命令列出了什么，注意下划线和连字符。
+
+| 默认助手 | 负责什么 | 什么时候可以开始 |
+| --- | --- | --- |
+| `auto_memory` | 每次会话的进展、证据和待办 | 一轮完整对话 |
+| `auto-project` | 同一项目跨会话的决定 | [绑定目录](./project_memory.md)后，同一项目 5 条输入或最早一条等满 1 小时 |
+| `auto-dream` | 长期偏好和跨项目经验 | 5 条输入或最早一条等满 1 小时 |
+
+`has_pending=true` 且 `running=false` 时，先看是否启用、是否到了表里的条件。已经等了很久，再看服务终端里的模型调用错误和[重试安排](./inbox_scheduling.md)。要知道最终写了什么，请[查摘要](./context.md)。
+
+## 暂停和恢复 {#pause}
+
+比如你想暂停全局偏好的整理，同时继续记会话。执行前先看 `running`，**停用会取消当前运行**。
+
+```bash
+reme manage_agent action=disable agent_name=auto-dream
+reme manage_agent action=list agent_name=auto-dream
+```
+
+暂停期间，这个助手不再接收新输入。采集器和其他助手仍会工作，已有笔记也还在。要停止读取会话，应该停止服务或调整[采集范围](./connector.md)。恢复时用下面的命令，别指望它自动补齐停用期间的对话。
+
+```bash
+reme manage_agent action=enable agent_name=auto-dream
+```
+
+启停 `auto-project` 会影响所有项目。只想改一个项目的整理方式，保持助手开启，按下面的步骤操作。
+
+## 只改 mailer 的整理规则 {#task}
+
+先[绑定 mailer](./project_memory.md#bind)。查状态和启停用 `agent_name`。读写项目任务只传 `project_name`，两个名字不能一起传。
+
+```bash
+reme manage_agent action=get_task project_name=mailer
+```
+
+看返回的 `source`。`default` 表示正在用内置规则，`workspace` 表示已经有人改过。`task` 是完整模板，执行时才会填入 `{project_name}`、记忆目录 `{memory_dir}` 和摘要路径 `{path}`。保留这些占位符。
+
+**先备份，再编辑。** 以下命令在本机建一个临时目录，只取出任务正文供编辑。后续步骤请在同一终端执行。需要长期留存时，把原件另存到安全的位置。
+
+```bash
+dir=$(mktemp -d)
+reme manage_agent action=get_task project_name=mailer cli_json=true |
+  python -c 'import json, sys
+sys.stdout.write(json.load(sys.stdin)["answer"]["task"])' > "$dir/original.md"
+cp "$dir/original.md" "$dir/task.md"
+echo "$dir/task.md"
+```
+
+打开最后打印的文件，确认有原来的内容，再在末尾加一条规则。例如，“把提议和已确认的决定分开。写下重试次数时，附上确认依据和还没验证的情况。”
+
+**`update_task` 替换全文。** 保存文件后提交，再读回来，确认 `source` 是 `workspace` 且原规则还在。
+
+```bash
+reme manage_agent action=update_task project_name=mailer < "$dir/task.md"
+reme manage_agent action=get_task project_name=mailer
+```
+
+下一批整理时，`mailer` 的所有绑定目录共用这份规则。它保存在 `remefs://agents/auto-project/mailer/TASK.md`。等有了新对话，再查 `reme list_context type=project project_name=mailer`，核对提议有没有单独列出。改规则不会立即重写旧笔记。
+
+## 怎么撤回这次修改？
+
+根据修改前的 `source` **二选一**。原先是 `workspace` 时，用备份恢复上一次的自定义内容。
+
+```bash
+reme manage_agent action=update_task project_name=mailer < "$dir/original.md"
+```
+
+原先是 `default` 时，删除自定义任务，重新使用当前内置规则。`reset_task` 不保留修改历史。
+
+```bash
+reme manage_agent action=reset_task project_name=mailer
+```
+
+会话和全局任务也支持这三种操作，分别换成 `agent_name=auto_memory` 和 `agent_name=auto-dream`。修改会影响这个助手处理的所有会话。管理操作需要完整工作区权限，受限调用只能查看允许的项目绑定。
+
+整理任务决定要记什么。要调整助手能查阅的操作说明，见 [Skill 配置](./skill_config.md)。要核对工具权限，见 [Context Agent](./context_agent.md)。参数和行为分别见[命令定义](../../reme/steps/context_agent/manage.yaml)和[任务读写代码](../../reme/components/context_agent/base.py)。

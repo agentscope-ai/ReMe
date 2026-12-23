@@ -12,6 +12,8 @@ A useful contribution starts with an example someone else can reproduce. A faili
 | Import sessions from another coding assistant | Implement a [Harness Connector](docs/en/plugins/harness_connector.md) and replay a short synthetic log. |
 | Give an existing agent access to notes | Follow the [Skill and CLI guide](docs/en/integration.md). This integration needs no plugin. |
 
+If you know what to build, start with [a shared command](docs/en/plugins/job_step.md) or [a storage backend](docs/en/plugins/storage_backend.md). If you are choosing an approach, see the [developer overview](docs/en/developers.md#extensions).
+
 ## Set up a checkout
 
 Fork [ReMe](https://github.com/agentscope-ai/ReMe), clone your fork and create a branch from the latest `main`. Run the commands below from the repository root. For a documentation-only change you can go straight to [the site checks](#documentation).
@@ -50,6 +52,8 @@ Expect a healthy service and `hello` from the final command. Stop the service wi
 
 Trace one user action through the [architecture](docs/en/architecture.md). For the `cat` example, the [file system preset](reme/builtin/config/file_system.yaml) maps `shell` to `fs_shell_step`. [ShellStep](reme/steps/file_system/execution.py) resolves access to the workspace before the [FileSystem](reme/components/file_system/service.py) uses its storage backend. Check the [default preset](reme/builtin/config/default.yaml) too, since it overrides the Shell step.
 
+Implementation guides cover [jobs and permissions](docs/en/runtime.md), [virtual shell pipelines](docs/en/shell_engine.md), [indexes](docs/en/memory_search.md#indexes) and [storage backends](docs/en/plugins/storage_backend.md).
+
 | Change | Where to look | What to test |
 | --- | --- | --- |
 | CLI, HTTP, MCP or Jobs | `reme/services/`, `reme/jobs/` and `reme/core/` | Compare HTTP and MCP access in [test_file_system.py](tests/unit/test_file_system.py). Check error reporting and final events in [test_stream_response.py](tests/unit/test_stream_response.py). |
@@ -64,9 +68,21 @@ Run a focused test first. For example, this checks a write over HTTP followed by
 python -m pytest tests/unit/test_file_system.py::test_http_and_mcp_share_workspace -q
 ```
 
+## How do I reproduce a bug in a test?
+
+Suppose a user sees the same reply twice after a restart. Replace their chat with one synthetic question and one reply, each with a stable ID. See the [watcher tests](tests/unit/test_harness_watchers.py) and [inbox tests](tests/unit/test_harness_inbox.py).
+
+1. Create a workspace with `tmp_path`. Collect messages `m1` and `m2` and check each ID appears once.
+2. Restart against the same workspace and reread the log. Check IDs and order as well as command success.
+3. Append a new question and reply. Verify they arrive so that a watcher which simply stops collecting cannot pass.
+
+Verify the test reproduces the issue before changing the code. After fixing it, rerun the case and then the group. The [harness example](docs/en/plugins/harness_connector.md#resume) provides runnable sample logs.
+
 ## Contribute a plugin
 
 Follow the [plugin guide](docs/en/plugins/index.md) for registration and configuration. Use isolated workspaces and mock external providers. Only install and validate trusted code.
+
+When changing an entry point, manifest or task template, [test a wheel](docs/en/plugins/testing.md) outside the repository. Verify the YAML files visible in development also ship in the package.
 
 ### Domain Context Agent
 
@@ -77,7 +93,7 @@ Start with an existing note and one new event. For example, a team relies on a p
 | No new version | Preserve the note and stay silent. |
 | A correction clarifies an experiment | Update the note with the source and version. |
 | A revision overturns a conclusion the team relies on | Update the conclusion and send one reminder with evidence. |
-| Processing stops after sending, before acknowledgement | Retry with the same event key and verify that only one reminder exists. |
+| Processing stops after sending, before acknowledgement | Replay the same input and verify that only one reminder exists. |
 
 The [Auto Finance manifest](plugins/auto-finance/src/reme_auto_finance/plugin.yaml) pairs an agent with a same-name inbox. The default `manage_agent` job discovers loaded agents automatically. Follow its [tests](plugins/auto-finance/tests/test_auto_finance.py) to check pending messages and retries.
 
@@ -92,7 +108,7 @@ python -m pytest plugins/auto-finance/tests -q --tb=short
 Compare the [Codex](reme/components/connector/harness/codex.py) and [Claude Code](reme/components/connector/harness/claude_code.py) parsers. Replay two synthetic turns with `start_at: beginning`, append a third, restart and poll again. Each turn should appear once. Simulate a failed write, then check recovery, redaction, authorized reads, [context queries](docs/en/context.md) and cleanup. Connector `agent_names` selects the inboxes that receive sessions.
 
 ```bash
-python -m pytest tests/unit/test_context_layer.py -q
+python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inbox.py -q
 ```
 
 ## Documentation
@@ -114,6 +130,8 @@ npm ci
 npm test
 npm run build
 ```
+
+Open both translations from the sidebar. Follow an inline link and check the title, selected tab and destination section. Run example commands in a fresh workspace and compare the output. Return to the repository root with `cd ..`.
 
 ## Open a pull request
 

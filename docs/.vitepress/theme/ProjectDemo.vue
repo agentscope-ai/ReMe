@@ -1,27 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
-import { withBase } from "vitepress"
+import { useI18n } from "./useI18n"
+import CopyCommand from "./CopyCommand.vue"
+import setup from "../project-setup.json"
 import examples from "../project-demo.json"
 
-const props = defineProps<{ lang: "zh" | "en" }>()
-const zh = computed(() => props.lang === "zh")
+const { text, url } = useI18n()
 const step = ref(0)
 const steps = computed(() => [
-  {
-    label: zh.value ? "查找" : "Find", title: zh.value ? "三次命中。" : "Three matches.",
-    copy: zh.value ? "Shell 带上文件名和行号。周一和周二，都有人写下了追踪邮件 42 的任务。" : "Shell returns paths and line numbers. Both Monday and Tuesday mention tracing message 42.",
-    ...examples[0], guide: "shell", link: "Shell",
-  },
-  {
-    label: zh.value ? "去重" : "Count", title: zh.value ? "两项任务。" : "Two unique tasks.",
-    copy: zh.value ? "Python 按内容去重，只返回任务数量。两份笔记都保留原样。" : "Count distinct tasks in the Python sandbox. Both notes stay unchanged.",
-    ...examples[1], guide: "python", link: "Python CodeAct",
-  },
-  {
-    label: zh.value ? "核实" : "Verify", title: zh.value ? "回到原文。" : "Check the source.",
-    copy: zh.value ? "打开周二笔记的第一行。服务端先收到邮件，客户端随后才超时。" : "Read the first line of Tuesday’s note. The server accepted the message before the client timed out.",
-    ...examples[2], guide: "quick_start", link: zh.value ? "完整示例" : "Full example",
-  },
+  { ...text.value.demo.verify, ...examples[2], guide: "shell", link: text.value.home.features.shell },
+  { ...text.value.demo.shell, ...examples[0], guide: "shell", link: text.value.home.features.shell },
+  { ...text.value.demo.python, ...examples[1], guide: "python", link: text.value.home.features.python },
 ])
 const demo = computed(() => steps.value[step.value])
 </script>
@@ -29,20 +18,40 @@ const demo = computed(() => steps.value[step.value])
 <template>
   <div class="demo">
     <div class="demo-story">
-      <div class="selector" role="group" :aria-label="zh ? '演示步骤' : 'Example step'">
-        <button v-for="(item, i) in steps" :key="item.guide" :aria-pressed="step === i" @click="step = i">{{ item.label }}</button>
+      <div class="selector" role="group" :aria-label="text.demo.step">
+        <button v-for="(item, i) in steps" :key="item.command" :aria-pressed="step === i" @click="step = i">{{ item.label }}</button>
       </div>
       <div aria-live="polite">
         <h3>{{ demo.title }}</h3>
         <p>{{ demo.copy }}</p>
-        <a :href="withBase('/' + lang + '/' + demo.guide)" class="more">{{ demo.link }}</a>
+        <a :href="url(demo.guide)" class="more">{{ demo.link }}</a>
       </div>
     </div>
-    <div class="console">
-      <div class="topline"><i></i><i></i><i></i><span>{{ zh ? '命令示例' : 'Example' }} · project/mailer/</span></div>
-      <pre tabindex="0"><code><b>$ </b>{{ demo.command }}</code></pre>
-      <small>{{ zh ? "输出" : "Output" }}</small>
-      <pre tabindex="0" class="output"><code>{{ demo.output }}</code></pre>
+    <div class="console" aria-live="polite" aria-atomic="true">
+      <div class="topline">
+        <i></i><i></i><i></i>
+        <span>project/mailer/</span>
+        <CopyCommand :command="demo.command" :label="text.demo.copyCommand" />
+      </div>
+      <pre class="command" :aria-label="text.demo.command"><code><span
+        v-for="(part, index) in demo.parts" :key="index" :style="{ color: part.color }"
+      >{{ part.content }}</span></code></pre>
+      <small>{{ text.demo.output }}</small>
+      <pre class="output"><code>{{ demo.output }}</code></pre>
     </div>
   </div>
+  <details class="demo-setup">
+    <summary>{{ text.demo.run }}</summary>
+    <div class="setup-body">
+      <p><a :href="url('installation') + '#install'">{{ text.demo.install }}</a> · {{ text.demo.prepare }}</p>
+      <section v-for="key in (['start', 'notes'] as const)" :key="key">
+        <h4>{{ text.demo[key] }}</h4>
+        <div class="setup-command">
+          <pre><code>{{ setup[key] }}</code></pre>
+          <CopyCommand :command="setup[key]" :label="text.demo.copyCommand + ' · ' + text.demo[key]" />
+        </div>
+      </section>
+      <p>{{ text.demo.check }}</p>
+    </div>
+  </details>
 </template>

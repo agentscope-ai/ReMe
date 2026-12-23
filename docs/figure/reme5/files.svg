@@ -1,62 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 288" role="img" aria-labelledby="title desc">
-  <title id="title">File access</title>
-  <desc id="desc">Shell and Python use the same file permissions. Storage maps authorized paths to a backend.</desc>
-  <defs>
-    <style>
-      :root { --ink:#202933; --muted:#536578; --line:#c3cfdc; --path:#8499ae; --teal:#096f66; --blue:#315faf; --amber:#a75708 }
-      @media (prefers-color-scheme: dark) {
-        :root { --ink:#e5edf6; --muted:#b6c6da; --line:#506174; --path:#90a5bc; --teal:#7ddaca; --blue:#96bfff; --amber:#ffc273 }
-      }
-      .green { color:var(--teal) } .blue { color:var(--blue) } .amber { color:var(--amber) }
-      text { text-anchor:middle; font:600 23px -apple-system,BlinkMacSystemFont,Arial,sans-serif; fill:var(--ink) }
-      .small { font-size:20px } .sub { font-size:17px; font-weight:450; fill:var(--muted) }
-      .code { font:17px 'SFMono-Regular',Consolas,monospace; fill:var(--teal) }
-      path,rect { fill:none; stroke:var(--line); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
-      .icon { stroke:currentColor; stroke-width:3 }
-      .wire { marker-end:url(#tip); stroke:var(--path); stroke-width:2 }
-      .pulse { display:none; stroke:currentColor; stroke-width:3.5; stroke-dasharray:5 13 }
-      @media (prefers-reduced-motion:no-preference) {
-        .pulse { display:inline; animation:travel 1.6s linear infinite, light 5s ease-in-out infinite }
-        @keyframes travel { to { stroke-dashoffset:-54 } }
-        @keyframes light { 0%,65%,100% {opacity:0} 20%,45% {opacity:1} }
-      }
-    </style>
-    <marker id="tip" orient="auto" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="16" refX="12" refY="8">
-      <path style="stroke:var(--path);stroke-width:2.2" d="M5 1L12 8L5 15"/>
-    </marker>
-  </defs>
-  <g transform="translate(12 24)" class="green">
-    <rect width="229" height="86" rx="18"/>
-    <path class="icon" transform="translate(40 43) scale(.76)" d="M-21 -15H21V15H-21ZM-12 -7L-5 0L-12 7M0 7H10"/>
-  <text x="137.5" y="39" class="small">Shell</text>
-  <text x="137.5" y="64" class="sub">Rust engine</text>
-  </g>
-  <g transform="translate(12 178)" class="green">
-    <rect width="229" height="86" rx="18"/>
-    <path class="icon" transform="translate(40 43) scale(.76)" d="M-10 -12L-22 0L-10 12M10 -12L22 0L10 12M5 -18L-5 18"/>
-  <text x="137.5" y="39" class="small">Python</text>
-  <text x="137.5" y="64" class="sub">WASI sandbox</text>
-  </g>
-  <g transform="translate(328 69)" class="blue">
-    <rect width="264" height="150" rx="18"/>
-    <path class="icon" transform="translate(132 40)" d="M0 -21L18 -14V-3Q18 12 0 21Q-18 12 -18 -3V-14ZM-8 -2L-2 4L8 -6"/>
-  <text x="132" y="95" class="">ReMe File System</text>
-  <text x="132" y="125" class="sub">Scoped paths</text>
-  </g>
-  <g transform="translate(679 24)" class="green">
-    <rect width="229" height="86" rx="18"/>
-    <path class="icon" transform="translate(40 43) scale(.76)" d="M-21 -12Q-21 -16 -17 -16H-5L1 -10H17Q21 -10 21 -6V12Q21 16 17 16H-17Q-21 16 -21 12ZM-21 -4H21"/>
-  <text x="137.5" y="39" class="small">Files</text>
-  <text x="137.5" y="64" class="sub">Local · SSH · SFTP</text>
-  </g>
-  <g transform="translate(679 178)" class="green">
-    <rect width="229" height="86" rx="18"/>
-    <path class="icon" transform="translate(40 43) scale(.76)" d="M-23 -10L0 -21L23 -10L0 1ZM-23 0L0 11L23 0M-23 10L0 21L23 10"/>
-  <text x="137.5" y="39" class="small">Database</text>
-  <text x="137.5" y="64" class="sub">SQLite · custom</text>
-  </g>
-  <g class="green"><path class="wire" d="M246 67H270Q284 67 284 81V90Q284 104 298 104H320"/><path class="pulse" style="animation-delay:-0s" d="M246 67H270Q284 67 284 81V90Q284 104 298 104H320"/></g>
-  <g class="blue"><path class="wire" d="M246 221H270Q284 221 284 207V198Q284 184 298 184H320"/><path class="pulse" style="animation-delay:-2s" d="M246 221H270Q284 221 284 207V198Q284 184 298 184H320"/></g>
-  <g class="green"><path class="wire" d="M597 104H620Q634 104 634 90V81Q634 67 648 67H671"/><path class="pulse" style="animation-delay:-2s" d="M597 104H620Q634 104 634 90V81Q634 67 648 67H671"/></g>
-  <g class="green"><path class="wire" d="M597 184H620Q634 184 634 198V207Q634 221 648 221H671"/><path class="pulse" style="animation-delay:-4s" d="M597 184H620Q634 184 634 198V207Q634 221 648 221H671"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 342" role="img" aria-labelledby="title desc">
+<title id="title">A Python file call inside ReMe</title>
+<desc id="desc">Python calls the preloaded reme object in a WASI sandbox. The host checks the allowed operations and paths before reading from the shared file system.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<text x="24" y="41" class="cap blue" style="text-anchor:start">WASI SANDBOX</text>
+<text x="526" y="41" class="cap teal" style="text-anchor:start">HOST</text>
+<path d="M480 20V231" class="rule"/>
+<g class="blue" transform="translate(114 110) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-20-16h40v32h-40z M-12-6l6 6-6 6M1 6h10"/></g><text x="114" y="185" class=" ink" style="text-anchor:middle">Python</text><text x="114" y="215" class="sub blue" style="text-anchor:middle">User code</text>
+<path class="wire" d="M170 110H289"/><path class="signal blue" pathLength="100" d="M170 110H289"/>
+<g class="blue" transform="translate(345 110) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-6 9l-4 4a8 8 0 0 1-11-11l11-11a8 8 0 0 1 12 1M6-9l4-4a8 8 0 0 1 11 11L10 9a8 8 0 0 1-12-1M-8 6 8-6"/></g><text x="345" y="185" class=" ink" style="text-anchor:middle">reme SDK</text><text x="345" y="215" class="mono blue" style="text-anchor:middle">iter_grep</text>
+<path class="wire" d="M401 110H555"/><path class="signal blue" pathLength="100" d="M401 110H555"/>
+<g class="teal" transform="translate(611 110) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M0-20l18 7v10q0 15-18 23-18-8-18-23v-10zM-8-1l6 6L9-6"/></g><text x="611" y="185" class=" ink" style="text-anchor:middle">RemeBridge</text><text x="611" y="215" class="sub teal" style="text-anchor:middle">Allowed methods</text>
+<path class="wire" d="M667 110H790"/><path class="signal teal" pathLength="100" d="M667 110H790"/>
+<g class="teal" transform="translate(846 110) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-21 14v-27q0-4 4-4h11l5 6h18q4 0 4 4v21q0 4-4 4h-34q-4 0-4-4zM-21-4h42M-5 6h10"/></g><text x="846" y="185" class=" ink" style="text-anchor:middle">ReMeFS</text><text x="846" y="215" class="sub teal" style="text-anchor:middle">Scoped paths</text>
+<path d="M25 256H935" class="rule"/>
+<text x="480" y="303" class="mono teal" style="text-anchor:middle">reme.iter_grep("^TODO ", "remefs://project/mailer")</text>
 </svg>

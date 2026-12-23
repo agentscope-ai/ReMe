@@ -1,59 +1,118 @@
-# 用 Shell 和 Python 查项目笔记
+# 体验记忆
 
-在 `mailer` 项目中写两份示例笔记，找出重复待办，再回到原文核实邮件超时的原因。全程无需模型密钥。
+收件人收到了两封一模一样的邮件。现在把自动重试从一次加到三次，会不会让问题更严重？
 
-## 启动文件服务
+这次我们用两份示例笔记查原因。先用 Shell 找原文，再用 Python 把重复的待办合并，最后写下项目决定。**不用配置模型，也不用提供自己的聊天记录。**
 
-准备 Python 3.11 或更高版本，在同一个虚拟环境中打开两个终端。使用新的演示目录，避免覆盖同名笔记。终端一安装 ReMe 并保持服务运行。
+## 开始之前
+
+按[安装与启动](./installation.md#start)在终端一启动 `file_system` 服务，使用独立的演示工作区。保持服务运行，下面的命令都在终端二执行。
+
+无论选择 Local、SQLite、SSH 还是 SFTP，下面的 `remefs://` 路径和命令都一样。使用远程存储时，请确认示例目录为空。
 
 ```bash
-python -m pip install "reme-ai[core]"
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
+reme health_check
 ```
 
-从源码安装时，在仓库根目录用 `python -m pip install -e ".[core]"` 替换第一条命令。这里选择 `file_system`，只操作演示文件。单独运行 `reme start` 会启动包含会话采集的 [default 预设](./configuration.md)。
+看到 `healthy` 就可以开始。下面每个多行命令都要整段复制，包括最后单独一行的 `SH` 或 `PY`。
 
-## 写入两份记录 {#notes}
+## 1. 写入两份项目笔记 {#notes}
 
-终端二运行 `reme health_check`，看到 `healthy` 后写入两份笔记。工作区路径统一用 `remefs://`，补丁头也一样。
+这一步和项目 README 用同一组笔记。周一记下收到两封邮件，周二补上服务端的记录。已经跑过 README 的话，直接在下面核对原文。
 
 ```bash
-reme shell cmd="mkdir -p remefs://project/mailer"
-reme apply_patch <<'PATCH'
-*** Begin Patch
-*** Add File: remefs://project/mailer/mon.md
-+Mail 42 arrived twice after a timeout.
-+TODO trace message 42
-*** Add File: remefs://project/mailer/tue.md
-+The server accepted mail 42 before the client timed out.
-+TODO trace message 42
-+TODO test retry with the same message ID
-*** End Patch
-PATCH
+reme shell <<'SH'
+dir=remefs://project/mailer
+mkdir -p "$dir"
+[ -f "$dir/mon.md" ] || printf '%s\n' \
+  'Mail 42 arrived twice after a timeout.' \
+  'TODO trace message 42' | tee --create-only "$dir/mon.md"
+[ -f "$dir/tue.md" ] || printf '%s\n' \
+  'The server accepted mail 42 before the client timed out.' \
+  'TODO trace message 42' \
+  'TODO test retry with the same message ID' | tee --create-only "$dir/tue.md"
+SH
 ```
 
-查找所有待办，保留文件路径和行号。
+`[ -f ... ]` 检查文件是否存在。只有缺少的笔记才会写入，`tee --create-only` 会拒绝覆盖同名文件。重复运行时没有新输出也正常。想练习修改已有笔记，可以看[用 `reme apply_patch` 只改一行](./memory_files.md#patch)。
+
+回读周二的笔记，确认第一行是服务端的观察，后面两行是待办。如果原文不同，换一个空的演示工作区再试，后面的行号和搜索结果都以这组笔记为准。
 
 ```bash
-reme shell cmd="grep -n TODO remefs://project/mailer/*.md"
+reme shell cmd="cat remefs://project/mailer/tue.md"
+```
+
+```text
+The server accepted mail 42 before the client timed out.
+TODO trace message 42
+TODO test retry with the same message ID
+```
+
+`remefs://` 表示 ReMe 工作区的根目录。其他 Agent 只要连到同一服务并拥有读取权限，就可以用同一路径核对这份笔记。
+
+## 2. 按关键词找到证据 {#search}
+
+如果只记得服务端曾经“接收”了这封邮件，不记得具体日期，可以在整个项目里搜索 `accepted`。用 `path` 限定范围，`context_lines=0` 只展示命中行。
+
+```bash
+reme search query=accepted path=remefs://project/mailer context_lines=0
+```
+
+```text
+remefs://project/mailer/tue.md
+[1-1] The server accepted mail 42 before the client timed out.
+```
+
+结果里有两个重要信息。`tue.md` 告诉你证据来自哪篇笔记，`[1-1]` 表示片段从原文件第 1 行开始，到第 1 行结束。
+
+**客户端超时时，服务端可能已经接收了邮件。** 如果直接增加重试次数，收件人可能收到更多副本。还要确认服务端能否识别重复请求。
+
+`cat` 能看到刚写的内容，`search` 却搜不到？`cat` 直接打开文件，`search` 要等 ReMe 在后台更新好[全文索引](./indexes/full_text.md)。等一会儿再搜，或者先做下一步。
+
+## 3. 用 Shell 找出所有待办
+
+现在要查的是所有以 `TODO ` 开头的行。用 [Linux-style Shell](./shell.md) 扫描两份原文，同时保留出处。
+
+<!-- home-demo -->
+
+```bash
+reme shell <<'SH'
+dir=remefs://project/mailer
+grep -n '^TODO ' "$dir"/*.md |
+  sed "s|$dir/||" | sort
+SH
 ```
 
 **输出**
 
 ```text
-remefs://project/mailer/mon.md:2:TODO trace message 42
-remefs://project/mailer/tue.md:2:TODO trace message 42
-remefs://project/mailer/tue.md:3:TODO test retry with the same message ID
+mon.md:2:TODO trace message 42
+tue.md:2:TODO trace message 42
+tue.md:3:TODO test retry with the same message ID
 ```
 
-会看到三行，其中 `trace message 42` 出现两次。若要跟着[博客](./blog/reme5.md)体验，可在这里切换到文章继续。
+`grep -n` 保留文件名和行号，`sed` 去掉公共目录前缀，`sort` 按文件名排序。第一行的 `mon.md:2` 就是周一笔记的第 2 行。
 
-## 统计不同的任务
+两天都提到了 `trace message 42`。直接对整行去重会把它算成两项，因为两条记录的文件名不同。
+
+## 4. 用 Python 只按任务内容去重
+
+周一和周二各写了一次“追查 42 号邮件”。如果连文件名和行号一起比较，它们就会被算成两项。所以这里只比较待办的文字。
+
+[Python CodeAct](./python.md) 已经准备好了 `reme` 对象。`iter_grep` 每次给出一条匹配，包含文件路径、行号和正文。下面用 Python 集合保存正文 `hit.text`，相同的文字只会留下一个。
+
+<!-- home-demo -->
 
 ```bash
 reme python <<'PY'
-notes = reme.iter_grep("^TODO ", "remefs://project/mailer", glob="*.md")
-print(len({hit.text.strip() for hit in notes}))
+root = "remefs://project/mailer"
+hits = reme.iter_grep(
+    "^TODO ", root, glob="*.md"
+)
+tasks = set()
+for hit in hits:
+    tasks.add(hit.text.strip())
+print(len(tasks))
 PY
 ```
 
@@ -63,20 +122,72 @@ PY
 2
 ```
 
-Python 对相同的待办行去重，只打印数量。两份笔记都保持原样。
+剩下两项任务，分别是追踪 42 号邮件，以及用同一个消息 ID 测试重试。`strip()` 去掉行首和行尾的空白，`set` 合并完全相同的文本。换一种说法写下的待办仍会分别计数。两份原始笔记都保持不变。
 
-## 核实周二的记录
+## 5. 回到原文，判断下一步
+
+逐份取出第一条提到 42 号邮件的记录。`grep -i` 忽略大小写，`head -n 1` 让每份笔记只返回一行。每次调用 ReMe Shell 都会重新开始，因此这里再次定义 `dir`。
+
+<!-- home-demo -->
 
 ```bash
-reme shell cmd="head -n 1 remefs://project/mailer/tue.md"
+reme shell <<'SH'
+dir=remefs://project/mailer
+for note in "$dir"/*.md; do
+  grep -i 'mail 42' "$note" |
+    head -n 1
+done
+SH
 ```
 
 **输出**
 
 ```text
+Mail 42 arrived twice after a timeout.
 The server accepted mail 42 before the client timed out.
 ```
 
-服务端先收到了邮件，客户端随后才超时。下一步可以检查同一消息 ID 重试时是否会重复投递。
+周一确认了重复投递，周二确认了服务端接收邮件的时间。两份笔记都没有给出复用消息 ID 后的测试结果。所以当前可以建议**先保留一次重试，验证去重后再决定是否增加次数**。
 
-这里的 `mailer` 是示例目录名。启用自动整理时，还需要[映射项目工作目录](./context.md)。在终端一按 Ctrl+C 停止服务。用同一工作区重启可再次读取笔记，或继续[接入 Agent](./integration.md)。
+## 可选实验 · 把判断留给下一个 Agent {#summary}
+
+先试着查询 `mailer` 的项目摘要。
+
+```bash
+reme list_context type=project project_name=mailer
+```
+
+如果只写入了上面两份笔记，`project.items` 会是空列表。`search` 能找出笔记里的证据，而 `list_context` 读取的是已经整理好的摘要。
+
+把刚才的判断写进项目目录下的 `SUMMARY.md`，用相对链接指向周二的原文。`tee --create-only` 只创建新文件，如果已有摘要会拒绝覆盖。
+
+```bash
+reme shell <<'SH'
+dir=remefs://project/mailer
+echo 'Keep one retry until we test deduplication. See [evidence](tue.md).' |
+  tee --create-only "$dir/SUMMARY.md"
+SH
+```
+
+等待[索引刷新](./memory_search.md#refresh)后，再执行同一条查询。
+
+```bash
+reme list_context type=project project_name=mailer
+```
+
+在 `project.items` 中找到 `mailer`。`summary` 包含刚才写下的判断，`path` 指向 `remefs://project/mailer`。其他 Agent 可以先读结论，再沿链接核对证据。
+
+## 怎么确认这次练习做对了？ {#check}
+
+| 你想核对什么 | 应该看到什么 | 跟预期不一样时 |
+| --- | --- | --- |
+| 两份笔记有没有保存 | `mon.md` 和 `tue.md` 都能读到 | 先核对[服务使用的工作区](./file_system.md)。 |
+| 为什么三条待办只算两项 | 两份笔记各有一行 `TODO trace message 42` | 如果多出几项，先看同一目录里是否还有其他练习文件。 |
+| 其他助手能否查到决定 | 完成可选实验后，`summary` 提到暂时保留一次重试 | 先读 `SUMMARY.md`，再按[查询排查步骤](./context.md#empty)检查。 |
+
+到这里，你已经把当时的判断写成了项目摘要。后续测试如果推翻它，文件服务不会自己改这段话。你可以[手动修改](./memory_files.md)，也可以让 ReMe 整理新的对话。
+
+## 接下来
+
+- **让编程助手试一次。** 保持服务运行，按[接入你的 Agent](./quick_start_agent.md)让它找出两份原始笔记中重复的任务。
+- **让 ReMe 持续更新判断。** 在终端一按 Ctrl+C 停止文件服务，再按[体验上下文](./quick_start_context.md)配置模型。照常使用 Codex 或 Claude Code，查看自动更新的会话摘要。

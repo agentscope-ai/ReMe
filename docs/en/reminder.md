@@ -1,20 +1,55 @@
 # Reminders
 
-With `default`, authorized agents can send important changes to a central reminder inbox. [Auto Finance](./plugins/auto-finance.md) can cite sources in a reminder for a personal agent to review.
+The mail service deployment failed. The old version is still live, and you need to decide whether to deploy again. A background agent can put that decision in the reminder inbox for review. Routine progress can stay in notes.
 
-## Review incoming reminders
+**An inbox entry alone won’t make your phone buzz.** ReMe stores reminders and their status. A client needs to connect a notification or chat channel for delivery.
 
-The CLI and public MCP tool act as the recipient. Omitting `action` defaults to `list` and shows pending reminders in priority order, oldest first within each priority. Queries leave reminders unchanged. Use `status=all` only when you need the full history.
+## Check for pending decisions {#review}
+
+[Start the context service](./quick_start_context.md#start) and run this in a second terminal. Listing keeps messages unread. Higher priorities appear first, with older messages first within a priority.
 
 ```bash
 reme manage_reminder action=list
-reme manage_reminder action=list status=read
-reme manage_reminder action=list status=cancelled
-reme manage_reminder action=list status=all
+```
+
+`[]` means nothing is pending. For a failed deployment, read `content` and save the `notice_id`. Leave it pending while investigating. Once relayed, combined with another item or deliberately dismissed, replace `NOTICE_ID` below with the actual ID.
+
+```bash
+reme manage_reminder action=mark_read notice_id=NOTICE_ID
 reme manage_reminder action=list notice_id=NOTICE_ID
 ```
 
-Replace `NOTICE_ID` with a returned `notice_id`. An ID lookup covers all states and returns at most one record. Add `status` to narrow it further. No match returns `[]`. After handling, merging or deliberately skipping a reminder, run `reme manage_reminder action=mark_read notice_id=NOTICE_ID`. Leave unresolved items pending for a retry.
+The second command looks up the ID and shows `status=read`. The item leaves the default list but remains in history. After a timeout, check by ID before retrying. An additional `status` filter returns `[]` if it does not match.
+
+```bash
+reme manage_reminder action=list status=read
+reme manage_reminder action=list status=cancelled
+reme manage_reminder action=list status=all
+```
+
+## Who can send reminders? {#roles}
+
+| Role | Allowed actions |
+| --- | --- |
+| CLI or public MCP tool | List and mark read as recipient. No manual submission or cancellation |
+| Authorized background agent | List its own records, submit reminders and cancel its own pending items |
+| Notification channel | Deliver messages and report delivery and user reads when available |
+
+In the [default configuration](../../reme/builtin/config/default.yaml), `auto-dream` has the `manage_reminder` tool and a recipient named `remy`. `auto_memory` and `auto-project` lack this tool. Plugins such as [Auto Finance](./plugins/auto-finance.md) may also participate. Senders must read all required batch inputs before submitting or cancelling.
+
+## Check delivery
+
+`pending` means the receiving agent has yet to handle the item. The sender can still withdraw it after delivery or a user read. ReMe keeps existing and late channel receipts. The status stays `cancelled` and the reminder stays out of the pending list.
+
+| Receipt | Meaning | Recorded by |
+| --- | --- | --- |
+| `agent_read_at` | The receiving agent read the reminder. Status changes to `read`. | Recipient calling `mark_read` |
+| `delivered_at` | The notification arrived. | Trusted channel adapter |
+| `user_read_at` | The user read the notification. | Trusted channel adapter |
+
+For example, `status=read` with an empty `delivered_at` confirms only that the agent read the reminder. Desktop or chat notifications require a connected client. The [reminder inbox](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/inbox/reme_inbox.py) stores all three receipts independently.
+
+![Important changes reach the personal assistant inbox](../figure/reme5/reminders.svg)
 
 ## Check for duplicates and send a reminder
 
@@ -49,20 +84,6 @@ If the issue has been resolved and no action remains, cancellation alone may suf
 
 Recipients can also combine related updates into one notification and mark each covered ID read individually. Leave unresolved items pending.
 
-## Check delivery
-
-`pending` means the receiving agent has yet to handle the item. The sender can still withdraw it after delivery or a user read. ReMe keeps existing and late channel receipts. The status stays `cancelled` and the reminder stays out of the pending list.
-
-| Receipt | Meaning | Recorded by |
-| --- | --- | --- |
-| `agent_read_at` | The receiving agent read the reminder. Status changes to `read`. | Recipient calling `mark_read` |
-| `delivered_at` | The notification arrived. | Trusted channel adapter |
-| `user_read_at` | The user read the notification. | Trusted channel adapter |
-
-For example, `status=read` with an empty `delivered_at` confirms only that the agent read the reminder. Desktop or chat notifications require a connected client. The [reminder inbox](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/inbox/reme_inbox.py) stores all three receipts independently.
-
-![Important changes reach the personal assistant inbox](../figure/reme5/reminders.svg)
-
 ## Where reminders are stored
 
 The default recipient keeps pending reminders in `remefs://agents/remy/inbox.json`. After `mark_read` or `cancel`, ReMe moves the reminder into the adjacent `archive/` directory. JSONL files group reminders by ID. Later delivery and user read receipts are appended to the same group. Pending queries skip the archive even after a restart.
@@ -73,4 +94,10 @@ After an interrupted archive write, queries only read existing records. Retry `m
 
 ## When does a change merit a reminder?
 
-Another copy of the same timeout log can stay in the evidence file. A verified duplicate delivery that puts a release at risk may need a human decision. If evidence helps, include a path the recipient can access in the message. See [`manage_reminder`](./prompts.md#tool/manage_reminder).
+Another copy of the same timeout log can stay in the evidence file. A verified duplicate delivery that puts a release at risk may need a human decision. If evidence helps, include a path the recipient can access in the message. See [`manage_reminder`](https://reme.agentscope.io/en/prompts#tool/manage_reminder).
+
+## Troubleshooting
+
+- **Summary present, no reminder.** Check [which agent processed the input](./manage_agent.md#status). The session agent may have recorded the issue while a sender is waiting for a batch or decided no interruption was needed.
+- **Handled but no push.** Look up `delivered_at` and `user_read_at` by ID. If absent, check the client’s channel integration and whether it supplies receipts.
+- **Permission error.** Check the preset, caller role and workspace permissions. Recipients cannot impersonate senders, and restricted file access does not grant inbox access. See [role checks](../../reme/steps/inbox/manage_reminder.py) and [archiving](../../reme/components/inbox/reminder_archive.py).

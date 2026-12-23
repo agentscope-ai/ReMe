@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useData, withBase } from "vitepress";
+import { messages, nextLanguage } from "../i18n/index.mjs";
+import { useI18n } from "./useI18n";
 
 const { localeIndex, page, hash } = useData();
-const target = computed(() => localeIndex.value === "en" ? "zh" : "en");
-const label = computed(() => target.value === "en" ? "Switch to English" : "切换到简体中文");
+const { lang } = useI18n();
+const target = computed(() => nextLanguage(lang.value));
+const label = computed(() => messages[target.value].locale.switchTo);
 const href = computed(() => {
-  const path = page.value.relativePath.replace(/^(zh|en)\//, "").replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
+  const path = page.value.relativePath.slice(lang.value.length + 1)
+    .replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
   return withBase(`/${target.value}/${path}`) + hash.value;
 });
 </script>

@@ -1,20 +1,55 @@
 # 主动提醒
 
-使用 `default` 预设时，获授权的 Agent 可以把值得关注的变化写入集中提醒收件箱。例如 [Auto Finance](./plugins/auto-finance.md) 可以在提醒正文中注明来源，供 Personal Agent 后续读取。
+邮件服务发布失败，线上还在跑旧版本。你需要决定要不要重新发布。后台助手可以把这件事放进提醒收件箱，让接收方集中处理。普通的进度更新留在笔记里就够了。
 
-## 接收方如何处理提醒
+**收件箱里有提醒，手机不一定会响。** ReMe 负责保存提醒和处理状态。要弹出系统通知或发到聊天工具，还需要客户端接入相应的渠道。
 
-CLI 和公开的 MCP 工具使用接收方身份。省略 `action` 默认执行 `list`，列出待处理提醒，优先级高的在前，同级按接收时间从早到晚排列。查询不会改变状态。只有需要回顾全部历史时才传 `status=all`。
+## 先看有没有事要处理 {#review}
+
+启动[上下文服务](./quick_start_context.md#start)，在另一个终端运行下面的命令。查询不会把消息标成已读。优先级高的排在前面，同级里先收到的排在前面。
 
 ```bash
 reme manage_reminder action=list
-reme manage_reminder action=list status=read
-reme manage_reminder action=list status=cancelled
-reme manage_reminder action=list status=all
+```
+
+返回 `[]` 表示当前没有待处理提醒。看到发布失败的提醒时，先读 `content`，记下 `notice_id`。还在核实故障就让它留在列表里。如果已经转达、合并处理或确认无需再提醒，把下面的 `NOTICE_ID` 换成真实编号。
+
+```bash
+reme manage_reminder action=mark_read notice_id=NOTICE_ID
 reme manage_reminder action=list notice_id=NOTICE_ID
 ```
 
-将 `NOTICE_ID` 换成返回的 `notice_id`。按 ID 查询不受默认待处理筛选限制，最多返回一条记录。可再传 `status` 筛选，不匹配时返回 `[]`。处理完成、合并或确认无需转达后，逐条执行 `reme manage_reminder action=mark_read notice_id=NOTICE_ID`。仍需核实或需要重试的提醒保持待处理。
+第二条按编号查，能看到 `status=read`。这条提醒会从默认列表消失，历史还在。遇到超时也可以先按编号查，再决定是否重试。额外加上 `status` 时，状态不匹配会返回 `[]`。
+
+```bash
+reme manage_reminder action=list status=read
+reme manage_reminder action=list status=cancelled
+reme manage_reminder action=list status=all
+```
+
+## 哪些助手能发提醒？ {#roles}
+
+| 身份 | 能做什么 |
+| --- | --- |
+| CLI 或公开的 MCP 工具 | 作为接收方查询、标记已读，不能手动提交或撤销 |
+| 获授权的后台助手 | 只查自己的记录，提交新提醒，撤销自己尚未处理的提醒 |
+| 通知渠道 | 把消息送到用户手上，按实际情况记录送达和用户已读 |
+
+[默认配置](../../reme/builtin/config/default.yaml)里，`auto-dream` 有 `manage_reminder` 工具，也指定了接收方 `remy`。`auto_memory` 和 `auto-project` 没有这个工具。插件也可以接入，例如 [Auto Finance](../../plugins/auto-finance/README.md)。发送方要先读完本批要求的材料，才能提交或撤销。
+
+## 如何判断是否送达
+
+`pending` 只表示接收 Agent 尚未处理。即使渠道已经送达或用户已经读过，发送方仍能撤销这条待办。撤销保留已有和后续到达的渠道回执，状态保持 `cancelled`，不会重新进入待处理列表。
+
+| 回执 | 含义 | 谁来记录 |
+| --- | --- | --- |
+| `agent_read_at` | 接收 Agent 已读，状态变为 `read` | 接收方执行 `mark_read` |
+| `delivered_at` | 通知已送达 | 可信渠道适配器 |
+| `user_read_at` | 用户已读 | 可信渠道适配器 |
+
+例如，`status=read` 而 `delivered_at` 为空时，只能确认接收 Agent 已读。系统通知和聊天推送需要客户端另行接入。[提醒收件箱](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/inbox/reme_inbox.py)分别保存这三种回执。
+
+![需要关注的变化进入个人助手收件箱](../figure/reme5/reminders.svg)
 
 ## 发送方如何查重和提交
 
@@ -49,20 +84,6 @@ reme manage_reminder action=list notice_id=NOTICE_ID
 
 接收方也可以把相关提醒合并转达一次，再按原 ID 逐条标记已读。若只处理了部分事项，其余仍保留待处理状态。
 
-## 如何判断是否送达
-
-`pending` 只表示接收 Agent 尚未处理。即使渠道已经送达或用户已经读过，发送方仍能撤销这条待办。撤销保留已有和后续到达的渠道回执，状态保持 `cancelled`，不会重新进入待处理列表。
-
-| 回执 | 含义 | 谁来记录 |
-| --- | --- | --- |
-| `agent_read_at` | 接收 Agent 已读，状态变为 `read` | 接收方执行 `mark_read` |
-| `delivered_at` | 通知已送达 | 可信渠道适配器 |
-| `user_read_at` | 用户已读 | 可信渠道适配器 |
-
-例如，`status=read` 而 `delivered_at` 为空时，只能确认接收 Agent 已读。系统通知和聊天推送需要客户端另行接入。[提醒收件箱](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/inbox/reme_inbox.py)分别保存这三种回执。
-
-![需要关注的变化进入个人助手收件箱](../figure/reme5/reminders.svg)
-
 ## 提醒存在哪里？
 
 默认接收方将待处理提醒保存在 `remefs://agents/remy/inbox.json`。执行 `mark_read` 或 `cancel` 后，系统将提醒移入同目录下的 `archive/`。历史记录按提醒 ID 分组写入 JSONL 文件，后续送达和用户已读回执追加到对应组。重启后查询待办无需遍历历史。
@@ -73,4 +94,10 @@ reme manage_reminder action=list notice_id=NOTICE_ID
 
 ## 何时值得提醒？
 
-以发信故障为例。重复出现同一条超时日志只需保留证据。如果验证发现重复投递已影响上线，且需要人决定是否暂停，才有理由提醒。如需提供证据，在正文中附上接收方可读的路径。见 [`manage_reminder`](./prompts.md#tool/manage_reminder)。
+以发信故障为例。重复出现同一条超时日志只需保留证据。如果验证发现重复投递已影响上线，且需要人决定是否暂停，才有理由提醒。如需提供证据，在正文中附上接收方可读的路径。见 [`manage_reminder`](https://reme.agentscope.io/zh/prompts#tool/manage_reminder)。
+
+## 遇到问题怎么查？
+
+- **有会话摘要，没提醒。** 先看[哪个助手处理了输入](./manage_agent.md#status)。会话助手能记下故障，能发提醒的助手可能还在等下一批，也可能判断无需打扰。
+- **接收方说处理过了，却没收到推送。** 按编号查 `delivered_at` 和 `user_read_at`。没有回执时，先确认客户端有没有接通知渠道，以及渠道是否提供回执。
+- **命令报权限错误。** 核对服务预设、调用身份和工作区权限。接收方不能冒用发送方，受限的文件调用也不能查看整个收件箱。见[权限检查](../../reme/steps/inbox/manage_reminder.py)和[归档逻辑](../../reme/components/inbox/reminder_archive.py)。

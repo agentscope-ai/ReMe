@@ -4,7 +4,7 @@ pageClass: product-home
 sidebar: false
 outline: false
 title: ReMe 5
-description: 面向 AI Agent 的本地优先记忆文件系统与统一上下文层。
+description: ReMe 把记忆存成文件，再根据你授权的对话和外部事件更新摘要。Agent 能查到当前进展、决策依据和下一步。
 ---
 
-<HomePage lang="zh" />
+<HomePage />

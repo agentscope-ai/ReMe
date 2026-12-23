@@ -1,51 +1,123 @@
-# Connect an existing agent
+# CLI
 
-Give a terminal agent the [user Skill](./reference/skills.md) and make `reme` available in its shell. Use MCP for clients that call tools directly.
+If your assistant can run terminal commands, start with the CLI. Try a command yourself, then give it to the assistant. Follow [Connect your agent](./quick_start_agent.md) to install the `reme-cli` skill so Codex or Claude Code can choose commands on their own.
 
-Save the [ReMe Skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme/SKILL.md) as `reme/SKILL.md` under the client's skills directory. Run `reme health_check` in the agent’s terminal. After the [quick start](./quick_start.md), try this in a new session.
+## Find a task in the manual {#tasks}
 
-> Check both notes in `remefs://project/mailer/`. Which task appears twice? Cite the file paths and line numbers.
+| Goal | Start here | Check the result |
+| --- | --- | --- |
+| Save a project convention | [Connect your agent](./quick_start_agent.md) and ask again in a new session | Check the wording and the saved path |
+| Save a note and find it later | [Choose a workspace](./file_system.md) → [write a note](./memory_files.md) → [search](./memory_search.md) | Open the match and find the original sentence |
+| Deduplicate tasks across many notes | Find the lines in [Shell](./shell.md), then group them by text in [Python](./python.md) | Trace each task to its files |
+| Summarize real conversations | [Set up a model](./model_config.md) → [choose session folders](./connector.md#start) → [query summaries](./context.md#recent) | Trace the latest decision back to the conversation |
+| Share a decision across sessions | [Bind the project](./project_memory.md#bind) and [check progress](./manage_agent.md#status) | Find the new decision in the [project summary](./project_memory.md#verify) |
+| Move to another machine | [Test a restore](./backup.md) before [deployment](./deployment.md) | Read a saved note and check access permissions |
 
-Expect the agent to find `trace message 42` in both `mon.md` and `tue.md`. If it cannot find the file, check that both terminals use the same service address and workspace.
+For a failed command, start with [troubleshooting](./troubleshooting.md). For parameters, see the [Job API](./reference/jobs.md).
 
-## One-shot and service calls
+## Choose a client {#choose}
+
+Suppose three clients need the current `mailer` decision. Start the service once, then choose the row that matches your client.
+
+| Client | Request the same summary | Check the result |
+| --- | --- | --- |
+| Terminal | `reme list_context type=project project_name=mailer` | Look for `project.items` in the output |
+| [MCP client](./mcp.md) | Ask it to call `reme_list_context` with `{"type":"project","project_name":"mailer"}` | Open the tool call and verify the summary and path |
+| [Your application](./http_api.md) | POST the same JSON body to `/list_context` | Check `success`, then `answer.project.items` |
+
+A fresh workspace has no project summaries. An empty list is expected. The `echo hello` check below works without notes.
+
+## Check the connection
+
+After [installing ReMe](./installation.md), start the file service in terminal one or keep your existing service running. These checks need no model or notes.
 
 ```bash
-reme start config=file_system job=version
+reme start config=file_system workspace_dir=.reme-shell-demo/mailer
+```
+
+Activate the same Python environment in terminal two and run these commands.
+
+```bash
 reme health_check
-reme shell cmd="cat remefs://project/mailer/tue.md"
+reme help job=shell
+reme shell cmd="echo hello"
 ```
 
-The first command runs a local job and exits. The next two use the running [quick start](./quick_start.md) service. Add `host=… port=…` to select a remote address and pass credentials through `REME_API_TOKEN`.
+Look for `healthy`, then the service’s description and parameters for `shell`. The last command prints `hello`, confirming that the service ran the command. Run `reme help` for all available jobs.
 
-## Standard input {#stdin}
+The default address is `127.0.0.1:2333`. If you have several services, specify the address on each call. For an authenticated service, set the matching [`REME_API_TOKEN`](./runtime.md#token) in the client environment first.
 
 ```bash
-reme apply_patch < changes.patch
+reme health_check host=127.0.0.1 port=2333
+reme version port=2333
+```
+
+## Pass arguments
+
+The word after `reme` names the job. Follow it with `name=value` arguments. Quote text containing spaces, pipes or wildcards so your shell passes it as a single argument.
+
+```bash
+reme list_context type=project project_name=mailer
+reme shell cmd='echo "Keep one retry" | grep retry'
+```
+
+The first command asks for the mail project’s decision. An empty `project.items` is normal before anyone writes a project summary. The second processes text directly and prints `Keep one retry`.
+
+## Send a multiline script {#stdin}
+
+Copy the whole block, including the final `SH`. Quoting the opening `'SH'` leaves `$note` for ReMe’s shell to expand.
+
+```bash
+reme shell <<'SH'
+note="Keep one retry"
+echo "$note" | grep retry
+SH
+```
+
+For an existing local script, use `<`. The examples are independent. Substitute your own filenames and review the changes before applying a patch.
+
+```bash
 reme python < script.py
+reme apply_patch < changes.patch
 ```
 
-Prepare the patch or script on the host. Supply the body once, through either standard input or an argument.
+[Standard input](../../reme/services/cli/stdin.py) fills a missing argument only. It supplies `cmd` for `shell`, `code` for `python`, `patch` for `apply_patch` and `task` for `manage_agent action=update_task`. Input must be nonempty UTF-8 text up to 32 MiB. Individual tools also enforce their own execution limits.
 
-## HTTP and MCP {#http-api}
-
-![Three interfaces to one context query](../figure/reme5/hub.svg)
-
-This local example assumes no token. Use the matching credentials for an authenticated service.
+## Check success in a script
 
 ```bash
-curl -sS http://127.0.0.1:2333/shell -H 'Content-Type: application/json' \
-  -d '{"cmd":"cat remefs://project/mailer/tue.md"}'
+reme shell cmd="echo hello" cli_json=true
 ```
 
-Connect a network MCP client to `http://127.0.0.1:2333/mcp`. Call `reme_shell` with the same JSON arguments. Authorization and transport determine which jobs are available.
+Normally you see just `hello`. With `cli_json=true`, ordinary jobs print the full JSON response. Check `success` and `answer` first. For Shell, inspect `exit_code`, `stderr` and `truncated` under `metadata.reme_shell`.
 
-## File transfers {#file-transfers}
+The [CLI](../../reme/services/cli/output.py) still exits with a nonzero status on failure. Handle that branch even in JSON mode. See [HTTP API](./http_api.md#response) for a missing-file example.
+
+## Upload and download files {#file-transfers}
+
+In a demo workspace, choose an unused destination. This example creates a local temporary directory, writes a note, uploads it and compares the downloaded copy.
 
 ```bash
-mkdir -p "$PWD/transfers"
-reme download remefs_path=remefs://project/mailer/tue.md local_path="$PWD/transfers/tue.md"
-reme upload local_path="$PWD/transfers/tue.md" remefs_path=remefs://project/mailer/copy.md
+dir=$(mktemp -d)
+dir=$(cd "$dir" && pwd -P)
+printf '%s\n' 'Keep one retry' > "$dir/note.md"
+reme upload local_path="$dir/note.md" remefs_path=remefs://project/cli-demo.md
+reme download remefs_path=remefs://project/cli-demo.md local_path="$dir/copy.md"
+diff "$dir/note.md" "$dir/copy.md"
 ```
 
-`local_path` is an absolute client path. To expose local transfers to an MCP client, launch `reme mcp transfer_dir=/absolute/path/to/transfers` as a local stdio process. Choose an existing dedicated directory. The network MCP endpoint excludes client file transfers.
+`local_path` is an absolute path on the CLI machine. `remefs_path` belongs to the service workspace. Check `files_copied` and `files_skipped` in each receipt. A successful, silent `diff` means the contents match. Use `overwrite=true` only for intentional replacements.
+
+## Run a one-off local job
+
+```bash
+reme start config=file_system job=version workspace_dir=.reme-version-check
+```
+
+[This command](../../reme/services/cli/local.py) runs `version` locally and exits. The separate workspace avoids a conflict with the running service. Use [`reme version`](../../reme/services/cli/remote.py) to check the running service instead.
+
+## Other ways to connect {#http-api}
+
+Use [MCP](./mcp.md) for tool calls or the [HTTP API](./http_api.md) from an application. With the same service and permissions, all three clients can query the same project summary.
+
+![Three clients querying the same summary](../figure/reme5/hub.svg)

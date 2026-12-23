@@ -6,7 +6,7 @@ sidebar: false
 
 # ReMe：从记忆文件系统到个人上下文中心
 
-[ReMe 博客](./index.md) · [English](/en/blog/reme5)
+[ReMe 博客](./index.md) · [English](https://reme.agentscope.io/en/blog/reme5)
 
 周一，用户报告同一封邮件收到了两次。客户端日志里只有一次超时。
 
@@ -67,7 +67,7 @@ PY
 2
 ```
 
-![Shell 和受限的 Python 通过同一文件系统读写授权路径](../../figure/reme5/files.svg)
+![沙箱内的 Python 通过授权接口使用同一文件系统](../../figure/reme5/files.svg)
 
 每次 Shell 调用从工作区根目录开始。Rust 引擎执行支持的命令，Python 在 WASI 沙箱里使用预置的 `reme` 对象。应用选择本地目录或 SQLite 等存储后端。这个例子只用 `file_system` 预设，不需要模型密钥。
 
@@ -83,7 +83,7 @@ reme shell cmd="cat remefs://project/mailer/tue.md"
 
 第一行写着 `The server accepted mail 42 before the client timed out.` 这一句改变了排查方向。
 
-![从关键词、标签和链接三条路径回到 Markdown 原文](../../figure/reme5/index.svg)
+![三类笔记索引与上下文层的概览索引](../../figure/reme5/index.svg)
 
 日常使用时，用 BM25 找关键词，用标签聚合同一个主题，用链接图沿着文件之间已有的关系继续查。索引可以从文件重建。哪条结论还有效，仍要回到证据判断。
 
@@ -93,11 +93,11 @@ reme shell cmd="cat remefs://project/mailer/tue.md"
 
 切换到 `default` 预设后，ReMe 会增加一条处理路径。
 
-![从原始会话、增量采集和待处理批次到记忆写回](../../figure/reme5/pipeline.svg)
+![读取位置和各 Agent 的批次进度分别保存](../../figure/reme5/pipeline.svg)
 
 以一段新完成的 Codex 会话为例。Connector 读取新增日志并保存进度。Inbox 把消息交给相应的 Context Agent。Agent 领取一批输入，在授权范围内阅读原文和已有记录，完成处理后确认这批消息。
 
-任务说明和 Skill 会影响它留下什么。`record-skill` 指导它判断什么值得保存，`index-skill` 帮助维护标签和链接。如果一份 `OVERVIEW.md` 已经足够，就可以把结论和待验证的问题放在一起。
+`reme-record` 说明如何合并重复记录、保留证据、维护标签和链接。简单的结论和待验证的问题可以直接放进 `SUMMARY.md`，复杂细节放在同级的主题笔记里。
 
 启用前先[选择允许采集的日志目录和模型](../configuration.md)。所选内容可能发送给模型服务。只想手动操作笔记时，继续用 `file_system` 即可。
 
@@ -129,7 +129,7 @@ reme list_context type=session
 
 这里假定你已[绑定 mailer 项目](../context.md)，而且相应的会话已被处理。前面的手写笔记不会自动变成会话日志。
 
-![按返回的地址读取项目概览](../../figure/reme5/cover.svg)
+![读项目摘要，按目录浏览主题](../../figure/reme5/cover.svg)
 
 如果会话概览中保存了周二的关键证据，周三的任务就可以从另一个问题开始。
 
@@ -141,7 +141,7 @@ reme list_context type=session
 
 新收到一条消息，并不意味着人需要立刻知道。重复内容可以合并，背景信息可以保存在笔记里。只有当新证据改变了用户要做的决定，提醒才可能值得发出。
 
-仓库里的 [Auto Finance](../plugins/auto-finance.md) 是一个具体例子。它定期读取财经快讯和 BTC 当日日线快照，按领域任务判断是否记录或提醒。发送方先对照待处理和近期已处理的提醒，跳过重复事件，接收方可以用 `reme manage_reminder action=list status=pending` 查看待处理事项。
+仓库里的 [Auto Finance](../../../plugins/auto-finance/README.md) 是一个具体例子。它定期读取财经快讯和 BTC 当日日线快照，按领域任务判断是否记录或提醒。发送方先对照待处理和近期已处理的提醒，跳过重复事件，接收方可以用 `reme manage_reminder action=list status=pending` 查看待处理事项。
 
 ![领域 Agent 判断变化后可记录笔记，也可生成一条待处理提醒](../../figure/reme5/reminders.svg)
 

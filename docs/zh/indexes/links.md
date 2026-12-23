@@ -1,6 +1,22 @@
 # 链接图索引
 
-改动周二的结论前，先查哪些文件引用了它。`traverse` 能沿着链接找到依据，也能从依据出发，反查需要一起修订的笔记。
+如果周二的测试结果写错了，除了改原文，还要改哪些笔记？用 `traverse` 就能反过来查谁引用了它。也可以顺着一条结论里的链接，找到当初做决定的依据。
+
+![链接从 links.md 指向 tue.md。正向查询从引用方出发，反向查询从被引用的笔记出发](../../figure/reme5/links.svg)
+
+## Python 如何维护反链
+
+[链接图](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/index/graph/local.py)从[正文](../../../reme/components/index/markdown.py)解析 Markdown 链接和 Wiki 链接。写入出链时，它还按目标路径保存来源。因此反查 `tue.md` 时可以直接读取来源列表。只修改文件头时，正文摘要值保持不变，已有链接可以复用。
+
+使用 `[[tue]]` 这样的 Wiki 短链接时，优先解析同目录文件。如果本地没有且可读范围内存在多个同名候选，索引无法唯一确定目标。此时改用明确的相对路径。仅写出文件名或行号不会建立链接。
+
+[链接解析器](../../../reme/components/index/resolver.py)依据来源文件的目录展开相对路径。下面的两条边都从引用方指向目标。`#Evidence` 是第一条边的锚点，目标节点仍是 `links.md`。
+
+```text
+review.md ──[[links#Evidence]]──▶ links.md ──[See Tuesday](tue.md)──▶ tue.md
+```
+
+如果把 `links.md` 的引用改为 `mon.md`，刷新时会先移除旧的反向关系，再把来源登记到 `mon.md`。从 `tue.md` 反查时，这条来源就会消失。删除引用方也会清理它贡献的边。
 
 ## 从两端查询同一条链接
 
@@ -63,6 +79,10 @@ remefs://project/mailer/links.md -> remefs://project/mailer/tue.md (depth=1)
 remefs://project/mailer/review.md -> remefs://project/mailer/links.md (depth=2, anchor=Evidence)
 ```
 
+遍历使用广度优先搜索，先处理离起点近的笔记。节点按路径去重，边按来源、目标和锚点去重。即使两篇笔记互相引用，遍历也不会在它们之间反复循环。
+
+如果之前已经写过[项目摘要](../quick_start.md#summary)，`SUMMARY.md` 也引用了 `tue.md`。上面的示例只列出本次新增的引用链，实际反查会多出摘要这条来源。
+
 ## 从多篇笔记一起查 {#multiple}
 
 把两端的笔记放进同一个 `path` 数组，看看它们分别和哪些笔记直接相连。
@@ -71,15 +91,11 @@ remefs://project/mailer/review.md -> remefs://project/mailer/links.md (depth=2, 
 reme traverse 'path=["remefs://project/mailer/review.md","remefs://project/mailer/tue.md"]' direction=both depth=1 cli_json=true
 ```
 
-两个起点都在第 0 层，`links.md` 从两端都能到达，在第 1 层只出现一次。结果合并了所有起点能到达的笔记，也会包含只有一个起点能到达的笔记。想找共同引用时，查看每条边的 `source` 和 `target`。
+两个起点都算第 0 层。从哪个起点走一步都能到 `links.md`，所以它在第 1 层，只列一次。
+
+注意，只从其中一个起点能到达的笔记也会列出来。想知道两篇笔记共同引用了谁，就看每条链接从哪篇笔记出发（`source`），指向哪篇笔记（`target`）。
 
 `cli_json=true` 在 CLI 中显示完整响应。`metadata.graph` 包含去重后的起点 `seeds`、节点 `nodes` 和链接 `edges`。同一对文件指向不同锚点时会保留多条边。要核对结论，复制返回的路径读取原文。节点里的名称和摘要来自文件头，文本结果只显示最多 200 个字符的摘要。
-
-## Python 如何维护反链
-
-[链接图](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/index/graph/local.py)解析 Markdown 链接和 Wiki 链接。写入出链时，它还按目标路径保存来源。因此反查 `tue.md` 时可以直接读取来源列表。只修改文件头时，正文摘要值保持不变，已有链接可以复用。
-
-使用 `[[tue]]` 这样的 Wiki 短链接时，优先解析同目录文件。如果本地没有且可读范围内存在多个同名候选，索引无法唯一确定目标。此时改用明确的相对路径。仅写出文件名或行号不会建立链接。
 
 ## 没找到预期的链接时
 

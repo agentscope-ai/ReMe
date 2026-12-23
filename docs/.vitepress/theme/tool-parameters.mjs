@@ -1,3 +1,5 @@
+import { format } from "../i18n/index.mjs";
+
 // Present the JSON Schema constructs used by the built-in Jobs. Validation stays with ReMe.
 function types(field) {
   const variants = field.oneOf ?? field.anyOf;
@@ -10,37 +12,35 @@ function types(field) {
 
 const choices = field => field.enum ?? (Object.hasOwn(field, "const") ? [field.const] : []);
 
-function constraints(field, zh) {
+function constraints(field, labels) {
   const notes = [];
   for (const [key, sign] of [["minimum", "≥"], ["maximum", "≤"], ["exclusiveMinimum", ">"], ["exclusiveMaximum", "<"]]) {
     if (key in field) notes.push(sign + " " + field[key]);
   }
-  for (const [key, label] of [["Length", zh ? "字符数" : "Length"], ["Items", zh ? "元素数" : "Items"]]) {
+  for (const [key, label] of [["Length", labels.length], ["Items", labels.items]]) {
     for (const [prefix, sign] of [["min", "≥"], ["max", "≤"]]) {
       const value = field[prefix + key];
       if (value !== undefined) notes.push(label + " " + sign + " " + value);
     }
   }
-  if (field.pattern) notes.push((zh ? "匹配 " : "Pattern ") + field.pattern);
+  if (field.pattern) notes.push(format(labels.pattern, { pattern: field.pattern }));
   if (field.items) {
-    for (const note of constraints(field.items, zh)) notes.push((zh ? "每项 " : "Each item · ") + note);
+    for (const limit of constraints(field.items, labels)) notes.push(format(labels.item, { limit }));
   }
   return notes;
 }
 
-function condition(test, zh, otherwise) {
+function condition(test, { common, parameters }, otherwise) {
   const [key, field] = Object.entries(test.properties ?? {})[0] ?? [];
   if (field && choices(field).length) {
     return key + (otherwise ? " ≠ " : " = ") + choices(field).join(" / ");
   }
   if (field?.pattern === "\\S") {
-    if (otherwise) return key + (zh ? " 为空或未提供" : " is blank or missing");
-    return key + (zh ? " 含非空白字符" : " contains non-whitespace text");
+    return format(otherwise ? parameters.blank : parameters.nonBlank, { key });
   }
-  const names = test.anyOf?.flatMap(item => item.required ?? []).join(zh ? " 或 " : " or ")
+  const names = test.anyOf?.flatMap(item => item.required ?? []).join(` ${common.or} `)
     ?? (test.required ?? []).join(" + ");
-  if (zh) return (otherwise ? "未传入 " : "传入 ") + names;
-  return names + (otherwise ? " omitted" : " supplied");
+  return format(otherwise ? parameters.absent : parameters.present, { names });
 }
 
 // A default action can be omitted by callers and still selects a parameter set.
@@ -52,7 +52,8 @@ export function parameterMode(schema) {
   });
 }
 
-export function parameterRows(schema, zh, selected = undefined) {
+export function parameterRows(schema, text, selected = undefined) {
+  const labels = text.parameters;
   const mode = parameterMode(schema);
   return Object.entries(schema.properties ?? {}).map(([name, field]) => {
     const variants = field.oneOf ?? field.anyOf ?? [];
@@ -84,16 +85,21 @@ export function parameterRows(schema, zh, selected = undefined) {
         const changes = target.properties?.[name];
         if (!required && !excluded && !changes && !exclusive) continue;
         if (required || exclusive) status = "conditional";
-        const when = condition(rule.if, zh, branch === "else");
-        const allowed = changes && choices(changes);
-        const result = exclusive ? (zh ? "二选一" : "choose exactly one") : required ? (zh ? "必填" : "required") : excluded ? (zh ? "不可用" : "unavailable")
-          : allowed.length ? (zh ? "仅限 " : "only ") + allowed.join(" / ") : constraints(changes, zh).join(" · ");
-        if (result) hints.push(zh ? when + "时，" + result : result + " when " + when);
+        const when = condition(rule.if, text, branch === "else");
+        let result;
+        if (exclusive) result = labels.exclusive;
+        else if (required) result = labels.required;
+        else if (excluded) result = labels.excluded;
+        else {
+          const allowed = choices(changes);
+          result = allowed.length ? format(labels.only, { values: allowed.join(" / ") }) : constraints(changes, labels).join(" · ");
+        }
+        if (result) hints.push(format(labels.when, { condition: when, result }));
       }
     }
-    const limits = constraints(field, zh);
+    const limits = constraints(field, labels);
     for (const part of variants) {
-      const notes = constraints(part, zh);
+      const notes = constraints(part, labels);
       if (notes.length) limits.push(types(part).join(" | ") + " " + notes.join(" · "));
     }
     return {
@@ -105,10 +111,10 @@ export function parameterRows(schema, zh, selected = undefined) {
   });
 }
 
-export function alternatives(schema, zh) {
+export function alternatives(schema, text) {
   return (schema.anyOf ?? []).filter(part => part.required?.length).map(part =>
     part.required.map(key => {
-      const limits = constraints(part.properties?.[key] ?? {}, zh);
+      const limits = constraints(part.properties?.[key] ?? {}, text.parameters);
       return limits.length ? key + " (" + limits.join(", ") + ")" : key;
     }).join(" + "));
 }

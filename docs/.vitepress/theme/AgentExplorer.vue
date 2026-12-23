@@ -1,32 +1,30 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useData, withBase } from "vitepress";
+import { useI18n } from "./useI18n";
 import ToolIcon from "./ToolIcon.vue";
-import ToolParameters from "./ToolParameters.vue";
+import PromptDocument from "./PromptDocument.vue";
 
 type Kind = "agent" | "skill" | "tool";
+type Panel = { label: string; source: string; html: string };
 type Agent = {
-  purpose: string; target: string;
-  system: string; query: string; template: string; skills: string[]; tools: string[];
+  purpose: string; target: string; panels: Record<string, Panel>;
+  skills: string[]; tools: string[];
 };
 type Catalog = {
   agents: Record<string, Agent>;
-  skills: Record<string, { description: string; body: string }>;
+  skills: Record<string, { source: string; frontmatter: Record<string, unknown>; html: string }>;
   toolGroups: { id?: string; names: string[] }[];
-  tools: Record<string, { dynamic: boolean; access: "batch" | "local" | "public"; description: string; parameters: { properties?: Record<string, unknown> } }>;
+  tools: Record<string, {
+    dynamic: boolean; access: "batch" | "local" | "public";
+    panels: Record<string, Panel>; parameters: { properties?: Record<string, unknown> };
+  }>;
 };
 
-const { frontmatter, hash, localeIndex, page } = useData();
+const { text, url } = useI18n();
+const { frontmatter, hash, page } = useData();
 const data = computed<Catalog>(() => frontmatter.value.catalog);
-const t = (cn: string, en: string) => localeIndex.value === "zh" ? cn : en;
 const kinds: Kind[] = ["agent", "skill", "tool"];
-const agentIcons: Record<string, string> = {
-  auto_memory: "M3 7l9-4 9 4-9 4z M3 12l9 4 9-4 M3 17l9 4 9-4",
-  "auto-dream": "M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z M17 3v6 M14 6h6",
-  "auto-project": "M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 10h18",
-  "auto-finance": "M3 17l7-7 4 4 7-8 M15 6h6v6",
-};
-const panels = { query: "User Query", system: "System Prompt", template: "Task Template" };
 const names = computed(() => ({
   agent: Object.keys(data.value.agents),
   skill: Object.keys(data.value.skills),
@@ -48,54 +46,56 @@ onMounted(() => {
 });
 onUnmounted(() => document.getElementById("VPSidebarNav")?.removeEventListener("click", onSidebarClick));
 const selection = computed(() => {
-  const [group, item, tab] = (ready.value ? hash.value : "").slice(1).split("/");
+  const [group, item, tab, view] = (ready.value ? hash.value : "").slice(1).split("/");
   const kind: Kind = kinds.find(key => key === group)
     ?? kinds.find(key => names.value[key].includes(group))
     ?? frontmatter.value.initialView;
   const entries = names.value[kind];
   const name = entries.includes(item) ? item : entries.includes(group) ? group : entries[0];
-  const panel = Object.hasOwn(panels, tab) ? tab as keyof typeof panels : "query";
-  return { kind, name, panel, parameters: kind === "tool" && (tab === "parameters" || tab === "yaml") };
+  return { kind, name, tab, source: tab === "source" || view === "source" };
 });
 const kind = computed(() => selection.value.kind);
 const name = computed(() => selection.value.name);
-const panel = computed(() => selection.value.panel);
 const agent = computed(() => data.value.agents[name.value]);
+const skill = computed(() => data.value.skills[name.value]);
 const tool = computed(() => data.value.tools[name.value]);
 const toolGroup = computed(() => data.value.toolGroups.find(group => group.names.includes(name.value)));
-const parameterCount = computed(() => Object.keys(tool.value.parameters.properties ?? {}).length);
-const toolAccess = computed(() => ({
-  batch: t("仅限 Context Agent 批次", "Context Agent batches only"),
-  local: t("CLI · 本地 MCP 或 Agent 需授权本机目录", "CLI · Local MCP and agents require a directory grant"),
-  public: t("普通会话 · CLI · MCP", "Regular sessions · CLI · MCP"),
-})[tool.value.access]);
 const related = computed(() => Object.keys(data.value.agents).filter(key => {
   const entry = data.value.agents[key];
   return (kind.value === "skill" ? entry.skills : entry.tools).includes(name.value);
 }));
-const content = computed(() => {
-  if (kind.value === "skill") return data.value.skills[name.value].body;
-  if (kind.value === "tool") return selection.value.parameters ? JSON.stringify(tool.value.parameters, null, 2) : tool.value.description;
-  return agent.value[panel.value];
+const href = (group: Kind, item: string, tab = group === "agent" ? "query" : "") =>
+  "#" + group + "/" + item + (tab ? "/" + tab : "");
+const panels = computed(() => {
+  if (kind.value === "skill") return [];
+  const entry = kind.value === "agent" ? agent.value : tool.value;
+  return Object.entries(entry.panels).map(([key, panel]) => ({
+    key, ...panel, path: href(kind.value, name.value, key === "description" ? "" : key),
+  }));
 });
-const help = computed(() => {
-  if (kind.value === "tool") return "";
-  if (kind.value === "skill") return t("模型读取下方正文，省略 YAML 文件头。", "The model receives the body below without YAML front matter.");
-  if (panel.value === "system") return t(
-    "基础提示词后按配置顺序附加 Skill 正文。工具定义单独传入。",
-    "Skill bodies follow the base prompt in configuration order. Tool definitions are passed separately.");
-  if (panel.value === "template") return t(
-    "这是内置任务全文。工作区的 TASK.md 可完整替换它。切到 User Query 查看变量替换结果。",
-    "A workspace TASK.md replaces this entire packaged task. Select User Query to see the rendered result.");
-  return t(
-    "任务模板已填入示例路径和时间（如有）。调用 read_inbox 后获取本批输入。",
-    "The task uses a sample path and time where requested. The agent receives batch data through read_inbox.");
+const tabs = computed(() => {
+  if (kind.value !== "tool") return panels.value;
+  return [...panels.value, {
+    key: "parameters", path: href("tool", name.value, "parameters"), label: text.value.prompt.parameters,
+    count: Object.keys(tool.value.parameters.properties ?? {}).length,
+  }];
 });
-
-const href = (group: Kind, item: string, tab = "query") =>
-  "#" + group + "/" + item + (group === "agent" || (group === "tool" && tab === "parameters") ? "/" + tab : "");
-const status = ref("");
-watch(selection, () => { status.value = ""; });
+const current = computed(() => {
+  let { tab } = selection.value;
+  if (kind.value === "tool") {
+    // Old tool source links opened the unformatted Step template.
+    if (tab === "source") tab = "template";
+    if (tab === "yaml") tab = "parameters";
+  }
+  return tabs.value.find(item => item.key === tab) ?? tabs.value[0];
+});
+const documentView = computed(() => {
+  if (kind.value === "skill") return { ...skill.value, path: href("skill", name.value) };
+  const tab = current.value;
+  if ("source" in tab) return { path: tab.path, source: tab.source, html: tab.html };
+  const schema = tool.value.parameters;
+  return { path: tab.path, source: JSON.stringify(schema, null, 2), schema };
+});
 
 // VitePress matches exact hashes. Keep the owning entry selected on subpanels and legacy links.
 watch([ready, page, selection], (_, __, onCleanup) => {
@@ -113,87 +113,75 @@ watch([ready, page, selection], (_, __, onCleanup) => {
   nextTick(() => link.scrollIntoView({ block: "nearest" }));
 }, { flush: "post" });
 
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(content.value);
-    status.value = t("已复制", "Copied");
-  } catch {
-    status.value = t("请手动复制", "Select text to copy");
-  }
-  window.setTimeout(() => { status.value = ""; }, 1800);
-}
 </script>
 
 <template>
-  <main class="explorer">
-    <div v-if="kind === 'tool'" class="heading">
-      <ToolIcon :name="name" :group="toolGroup?.id" />
+  <main class="explorer" :data-kind="kind">
+    <div class="heading">
+      <ToolIcon :name="name" :group="kind === 'tool' ? toolGroup?.id : undefined" />
       <div class="title">
-        <h1>{{ name }}</h1>
-        <span class="badge" :class="{ dynamic: tool.dynamic }">
+        <template v-if="kind === 'skill'">
+          <strong class="skill-name">{{ name }}</strong>
+          <span class="filename">SKILL.md</span>
+          <span v-if="!related.length" class="badge">{{ text.prompt.regular }}</span>
+        </template>
+        <h1 v-else>{{ name }}</h1>
+        <span v-if="kind === 'agent'" class="badge">{{ agent.purpose }}</span>
+        <span v-else-if="kind === 'tool'" class="badge" :class="{ dynamic: tool.dynamic }">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path v-if="tool.dynamic" d="M2 12h5l3-8 4 16 3-8h5" />
             <path v-else d="M4 6h16M4 12h16M4 18h10" />
           </svg>
-          {{ tool.dynamic ? t("动态描述", "Dynamic description") : t("静态描述", "Static description") }}
+          {{ tool.dynamic ? text.prompt.dynamic : text.prompt.static }}
         </span>
       </div>
     </div>
-    <h1 v-else>{{ name }}</h1>
     <template v-if="kind === 'agent'">
-      <p class="target">{{ agent.purpose }} · <code>{{ agent.target }}</code></p>
+      <div class="relation">
+        <strong>{{ text.prompt.target }}</strong>
+        <code class="target">{{ agent.target }}</code>
+      </div>
       <div v-for="type in (['skill', 'tool'] as const)" :key="type" class="relation">
-        <strong>{{ type === "skill" ? t("技能", "Skills") : t("工具", "Tools") }}</strong>
+        <strong>{{ type === "skill" ? text.groups.skills : text.groups.tools }}</strong>
         <div>
-          <a v-for="item in (type === 'skill' ? agent.skills : agent.tools)" :key="item"
-            :href="href(type, item)">{{ item }}</a>
+          <a v-for="item in (type === 'skill' ? agent.skills : agent.tools)" :key="item" :href="href(type, item)">
+            <ToolIcon v-if="type === 'skill'" :name="item" compact />{{ item }}
+          </a>
         </div>
       </div>
     </template>
-    <template v-else>
-      <p v-if="kind === 'skill'">{{ data.skills[name].description }}</p>
-      <div class="relation users">
-        <strong>{{ t("使用者", "Used by") }}</strong>
-        <div :class="{ agents: related.length }">
-          <a v-for="item in related" :key="item" :href="href('agent', item)">
-            <svg viewBox="0 0 24 24" :class="item" aria-hidden="true">
-              <path :d="agentIcons[item] ?? 'M12 3 3 12l9 9 9-9z'" />
-            </svg>
-            {{ item }}
-          </a>
-          <span v-if="!related.length">{{ kind === "tool" ? toolAccess : t("普通会话，以上批次均未配置", "Regular sessions only. No listed batch uses this Skill.") }}</span>
-        </div>
+    <div v-else-if="kind === 'tool' || related.length" class="relation users">
+      <strong>{{ text.prompt.usedBy }}</strong>
+      <div>
+        <a v-for="item in related" :key="item" :href="href('agent', item)">
+          <ToolIcon :name="item" compact />{{ item }}
+        </a>
+        <span v-if="!related.length">{{ text.prompt.access[tool.access] }}</span>
       </div>
-    </template>
-    <section>
-      <div class="toolbar">
-        <nav v-if="kind === 'agent'" class="panels" :aria-label="t('输入段落', 'Prompt section')">
-          <a v-for="(label, key) in panels" :key="key" :href="href('agent', name, key)"
-            :aria-current="panel === key ? 'page' : undefined">{{ label }}</a>
-        </nav>
-        <nav v-else-if="kind === 'tool'" class="panels" :aria-label="t('工具定义', 'Tool definition')">
-          <a :href="href('tool', name)" :aria-current="!selection.parameters ? 'page' : undefined">{{ tool.dynamic ? t("原始模板", "Template") : t("说明", "Description") }}</a>
-          <a :href="href('tool', name, 'parameters')" :aria-current="selection.parameters ? 'page' : undefined">
-            {{ t("参数", "Parameters") }} <span class="count">{{ parameterCount }}</span>
-          </a>
-        </nav>
-        <strong v-else>SKILL.md</strong>
-        <button @click="copy" aria-live="polite"
-          :title="selection.parameters ? t('复制完整的工具参数定义', 'Copy the full tool parameter schema') : undefined">
-          {{ status || (selection.parameters ? t("复制 JSON", "Copy JSON") : t("复制", "Copy")) }}
-        </button>
-      </div>
-      <div v-if="help" class="explain">
-        {{ help }}
-      </div>
-      <ToolParameters v-if="selection.parameters" :key="name" :schema="tool.parameters" />
-      <pre v-else :key="kind + name + panel" tabindex="0"><code>{{ content }}</code></pre>
-    </section>
+    </div>
+    <details class="prompt-guide" :key="kind">
+      <summary>{{ text.prompt.guide.title }}</summary>
+      <p>{{ text.prompt.guide[kind] }}</p>
+      <p>{{ text.prompt.guide.verify[kind] }}</p>
+      <a :href="url('manage_agent') + '#task'">{{ text.pages.manage_agent }}</a>
+      <a :href="url('skill_config')">{{ text.pages.skill_config }}</a>
+      <a :href="url('reference/jobs')">{{ text.pages['reference/jobs'] }}</a>
+    </details>
+    <PromptDocument v-bind="documentView" :tabs="tabs" :raw="selection.source" />
   </main>
 </template>
 
 <style scoped>
-.explorer { padding: 44px var(--reme-gutter) 80px; color: var(--vp-c-text-1); }
+.explorer {
+  max-width: 1160px;
+  margin-inline: auto;
+  padding: 32px var(--reme-gutter) 80px;
+  color: var(--vp-c-text-1);
+}
+.prompt-guide { margin-top: 16px; font-size: 14px; line-height: 1.7; color: var(--vp-c-text-2); }
+.prompt-guide summary { cursor: pointer; color: var(--vp-c-brand-1); }
+.prompt-guide p { margin: 8px 0; max-width: 80ch; }
+.prompt-guide a { color: var(--vp-c-brand-1); margin-right: 16px; display: inline-block; }
 .heading, .title, .badge { display: flex; align-items: center; }
 .heading { gap: 14px; }
 .title { flex-wrap: wrap; gap: 5px 14px; min-width: 0; }
@@ -201,54 +189,39 @@ svg:not(.tool-icon) { flex: none; width: 16px; height: 16px; fill: none; stroke:
 .badge { gap: 5px; padding: 3px 10px; border-radius: 20px; background: var(--vp-c-bg-soft); color: var(--vp-c-text-2); font: 600 12px/20px var(--vp-font-family-base); }
 .badge svg { width: 14px; height: 14px; }
 .badge.dynamic { background: var(--vp-c-brand-soft); color: var(--vp-c-brand-1); }
-h1 { overflow-wrap: anywhere; font-size: clamp(26px, 3vw, 32px); letter-spacing: -.02em; line-height: 1.3; font-weight: 700; }
-button { border: 1px solid var(--vp-c-divider); border-radius: 7px; padding: 5px 12px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-a:hover, button:hover { color: var(--vp-c-brand-1); }
-.panels { display: flex; align-items: center; gap: 24px; font-size: 14px; font-weight: 600; color: var(--vp-c-text-2); overflow-x: auto; }
-.panels a { border-bottom: 2px solid transparent; padding: 12px 0; white-space: nowrap; }
-.panels a[aria-current] { border-color: var(--vp-c-brand-1); color: var(--vp-c-brand-1); }
-.count { display: inline-block; min-width: 20px; padding: 0 5px; margin-left: 3px; background: var(--vp-c-bg-soft); border-radius: 5px; text-align: center; font: 600 12px/19px var(--vp-font-family-mono); }
-[aria-current] .count { background: var(--vp-c-brand-soft); }
-.relation a:hover { color: var(--vp-c-brand-1); background: var(--vp-c-brand-soft); }
-p { margin: 6px 0 20px; color: var(--vp-c-text-2); line-height: 1.7; overflow-wrap: anywhere; }
-.target { font-size: 14px; }
-.target code { font-size: 13px; }
-.relation { display: flex; gap: 12px; align-items: baseline; margin-top: 10px; font-size: 14px; }
-.relation strong { flex: 0 0 60px; }
-.relation div { display: flex; flex-wrap: wrap; gap: 6px; }
-.relation a { border: 1px solid var(--vp-c-divider); padding: 3px 9px; border-radius: 6px; font: 13px/1.6 var(--vp-font-family-mono); color: var(--vp-c-brand-1); }
-.users { margin-top: 18px; gap: 14px; color: var(--vp-c-text-2); }
-.users strong { flex: none; font-size: 13px; font-weight: 500; }
-.users .agents { gap: 8px; }
-.agents a { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 8px; color: var(--vp-c-text-1); background: var(--vp-c-bg-alt); font: 500 13px/20px var(--vp-font-family-base); overflow-wrap: anywhere; }
-.agents a:is(:hover, :focus-visible) { color: var(--vp-c-brand-1); background: var(--vp-c-brand-soft); border-color: currentColor; }
-.agents svg { color: var(--vp-c-brand-1); }
-.agents .auto-dream { color: var(--vp-c-purple-1); }
-.agents .auto-project { color: var(--vp-c-yellow-1); }
-.agents .auto-finance { color: var(--vp-c-green-1); }
-section { margin-top: 22px; border-radius: 12px; border: 1px solid var(--vp-c-divider); overflow: hidden; }
-.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px; min-height: 52px; border-bottom: 1px solid var(--vp-c-divider); font-size: 14px; }
-.explain { padding: 12px 18px; background: var(--vp-c-bg-soft); font-size: 13px; color: var(--vp-c-text-2); }
-pre { margin: 0; padding: 18px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.8 var(--vp-font-family-mono); max-height: 60vh; overflow-y: auto; }
-@media (max-width: 850px) {
+h1, .skill-name { display: block; overflow-wrap: anywhere; font-size: clamp(26px, 3vw, 32px); letter-spacing: -.02em; line-height: 1.3; font-weight: 700; }
+.filename { font: 500 15px/1.5 var(--vp-font-family-mono); color: var(--vp-c-text-2); }
+.filename::before { content: "/"; margin-right: 12px; color: var(--vp-c-text-3); opacity: .55; }
+.heading { margin-bottom: 18px; }
+.target { font-size: 13px; overflow-wrap: anywhere; }
+.relation { display: flex; gap: 12px; align-items: baseline; margin-top: 10px; color: var(--vp-c-text-2); font-size: 14px; }
+.relation strong { flex: 0 0 48px; font-size: 13px; font-weight: 500; }
+.relation div { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
+.relation a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--vp-c-divider);
+  padding: 4px 10px;
+  border-radius: 7px;
+  color: var(--vp-c-text-1);
+  background: var(--vp-c-bg-alt);
+  font: 500 13px/20px var(--vp-font-family-mono);
+  overflow-wrap: anywhere;
+}
+.relation a:is(:hover, :focus-visible) { color: var(--vp-c-brand-1); background: var(--vp-c-brand-soft); border-color: currentColor; }
+.users strong { flex-basis: auto; }
+.users a { padding-block: 6px; font-family: var(--vp-font-family-base); }
+@media (max-width: 959px) {
   .explorer { padding-block: 24px 52px; }
-  .panels { gap: 16px; font-size: 13px; }
-  .toolbar { padding: 0 12px; }
-  .relation { gap: 4px; }
-  .relation:not(.users) strong { flex-basis: 54px; }
-  .relation a { font-size: 12px; padding: 2px 7px; }
-  .users { gap: 10px; }
-  .users a { padding: 6px 9px; }
-  .explain, pre { padding: 12px; }
+  .filename { font-size: 13px; }
 }
 @media (max-width: 560px) {
   .heading { gap: 10px; }
   .title { gap: 4px 10px; }
-  .users { flex-direction: column; gap: 6px; margin-top: 14px; }
-  .users .agents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
-  .users a { padding: 7px 10px; font-size: 13px; }
-  .toolbar { align-items: flex-start; padding-block: 8px; }
-  .panels { flex-wrap: wrap; gap: 3px 14px; }
-  .panels a { padding: 4px 0; }
+  .relation { flex-direction: column; gap: 6px; }
+  .relation strong { flex-basis: auto; }
+  .relation a { padding: 4px 7px; font-size: 12px; }
+  .users div:has(a) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
 }
 </style>

@@ -1,55 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 332" role="img" aria-labelledby="title desc">
-  <title id="title">Three memory scopes</title>
-  <desc id="desc">Independent session, project and global agents receive references to completed turns.</desc>
-  <defs>
-    <style>
-      :root { --ink:#202933; --muted:#536578; --line:#c3cfdc; --path:#8499ae; --teal:#096f66; --blue:#315faf; --amber:#a75708 }
-      @media (prefers-color-scheme: dark) {
-        :root { --ink:#e5edf6; --muted:#b6c6da; --line:#506174; --path:#90a5bc; --teal:#7ddaca; --blue:#96bfff; --amber:#ffc273 }
-      }
-      .green { color:var(--teal) } .blue { color:var(--blue) } .amber { color:var(--amber) }
-      text { text-anchor:middle; font:600 23px -apple-system,BlinkMacSystemFont,Arial,sans-serif; fill:var(--ink) }
-      .small { font-size:20px } .sub { font-size:17px; font-weight:450; fill:var(--muted) }
-      .code { font:17px 'SFMono-Regular',Consolas,monospace; fill:var(--teal) }
-      path,rect { fill:none; stroke:var(--line); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
-      .icon { stroke:currentColor; stroke-width:3 }
-      .wire { marker-end:url(#tip); stroke:var(--path); stroke-width:2 }
-      .pulse { display:none; stroke:currentColor; stroke-width:3.5; stroke-dasharray:5 13 }
-      @media (prefers-reduced-motion:no-preference) {
-        .pulse { display:inline; animation:travel 1.6s linear infinite, light 5s ease-in-out infinite }
-        @keyframes travel { to { stroke-dashoffset:-54 } }
-        @keyframes light { 0%,65%,100% {opacity:0} 20%,45% {opacity:1} }
-      }
-    </style>
-    <marker id="tip" orient="auto" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="16" refX="12" refY="8">
-      <path style="stroke:var(--path);stroke-width:2.2" d="M5 1L12 8L5 15"/>
-    </marker>
-  </defs>
-  <g transform="translate(304 12)" class="blue">
-    <rect width="312" height="86" rx="18"/>
-    <path class="icon" transform="translate(40 43) scale(.76)" d="M-12 -16H12Q21 -16 21 -7V5Q21 14 12 14H-2L-13 21V14Q-21 14 -21 5V-7Q-21 -16 -12 -16M-11 -1H-10M0 -1H1M11 -1H12"/>
-  <text x="179" y="39" class="small">Session evidence</text>
-  <text x="179" y="64" class="sub">Authorized turns</text>
-  </g>
-  <g class="blue"><path class="wire" d="M460 103V115Q460 129 446 129H154Q140 129 140 143V158"/><path class="pulse" style="animation-delay:-0s" d="M460 103V115Q460 129 446 129H154Q140 129 140 143V158"/></g>
-  <g class="blue"><path class="wire" d="M460 105V158"/><path class="pulse" style="animation-delay:-1.6s" d="M460 105V158"/></g>
-  <g class="blue"><path class="wire" d="M460 103V115Q460 129 474 129H766Q780 129 780 143V158"/><path class="pulse" style="animation-delay:-3s" d="M460 103V115Q460 129 474 129H766Q780 129 780 143V158"/></g>
-  <g transform="translate(10 166)" class="blue">
-    <rect width="260" height="150" rx="18"/>
-    <path class="icon" transform="translate(130 40)" d="M-12 -16H12Q21 -16 21 -7V5Q21 14 12 14H-2L-13 21V14Q-21 14 -21 5V-7Q-21 -16 -12 -16M-11 -1H-10M0 -1H1M11 -1H12"/>
-  <text x="130" y="95" class="">Session</text>
-  <text x="130" y="125" class="sub">auto_memory</text>
-  </g>
-  <g transform="translate(330 166)" class="green">
-    <rect width="260" height="150" rx="18"/>
-    <path class="icon" transform="translate(130 40)" d="M-21 -12Q-21 -16 -17 -16H-5L1 -10H17Q21 -10 21 -6V12Q21 16 17 16H-17Q-21 16 -21 12ZM-21 -4H21"/>
-  <text x="130" y="95" class="">Project</text>
-  <text x="130" y="125" class="sub">auto-project</text>
-  </g>
-  <g transform="translate(650 166)" class="green">
-    <rect width="260" height="150" rx="18"/>
-    <path class="icon" transform="translate(130 40)" d="M20 0A20 20 0 1 1 -20 0A20 20 0 1 1 20 0M-20 0H20M0 -20Q-18 0 0 20Q18 0 0 -20"/>
-  <text x="130" y="95" class="">Global</text>
-  <text x="130" y="125" class="sub">auto-dream</text>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 366" role="img" aria-labelledby="title desc">
+<title id="title">Three built-in memory agents</title>
+<desc id="desc">Authorized session turns can reach separate inboxes. Session, project and global agents work independently. Projects require a directory mapping.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<g class="blue" transform="translate(354 65) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-19-12q0-6 6-6h26q6 0 6 6v18q0 6-6 6H-3l-11 8v-8q-5 0-5-6zM-10-7h20M-10 1H3"/></g><text x="404" y="62" class=" ink" style="text-anchor:start">Session evidence</text><text x="404" y="91" class="sub blue" style="text-anchor:start">Authorized turns</text>
+<path class="wire" d="M480 117V184"/><path class="signal blue" pathLength="100" d="M480 117V184"/>
+<path class="wire" d="M480 117V122Q480 139 462 139H161Q143 139 143 157V184"/><path class="signal blue" pathLength="100" d="M480 117V122Q480 139 462 139H161Q143 139 143 157V184"/>
+<path class="wire" d="M480 117V122Q480 139 498 139H800Q818 139 818 157V184"/><path class="signal blue" pathLength="100" d="M480 117V122Q480 139 498 139H800Q818 139 818 157V184"/>
+<g class="teal" transform="translate(143 232) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-17-19H8l9 9v29h-34z M8-19v10h9M-9-2h17M-9 6H4M-9 13H8"/></g><text x="143" y="307" class=" ink" style="text-anchor:middle">Session</text><text x="143" y="337" class="mono teal" style="text-anchor:middle">auto_memory</text>
+<g class="teal" transform="translate(480 232) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-21 14v-27q0-4 4-4h11l5 6h18q4 0 4 4v21q0 4-4 4h-34q-4 0-4-4zM-21-4h42M-5 6h10"/></g><text x="480" y="307" class=" ink" style="text-anchor:middle">Project</text><text x="480" y="337" class="mono teal" style="text-anchor:middle">auto-project</text>
+<g class="teal" transform="translate(818 232) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-21-9 0-20 21-9 0 2zM-21 0 0 11 21 0M-21 9 0 20 21 9"/></g><text x="818" y="307" class=" ink" style="text-anchor:middle">Global</text><text x="818" y="337" class="mono teal" style="text-anchor:middle">auto-dream</text>
 </svg>

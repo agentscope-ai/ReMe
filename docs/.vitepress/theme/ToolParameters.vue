@@ -1,22 +1,15 @@
 <script setup>
 import { computed, ref } from "vue";
-import { useData } from "vitepress";
+import { useI18n } from "./useI18n";
 import { alternatives, parameterMode, parameterRows } from "./tool-parameters.mjs";
 
 const props = defineProps({ schema: { type: Object, required: true }, nested: Boolean });
-const { localeIndex } = useData();
-const zh = computed(() => localeIndex.value === "zh");
-const t = (cn, en) => zh.value ? cn : en;
+const { text } = useI18n();
 const selected = ref();
 const expanded = ref([]);
 const mode = computed(() => parameterMode(props.schema));
-const options = computed(() => alternatives(props.schema, zh.value));
-const rows = computed(() => parameterRows(props.schema, zh.value, selected.value));
-const labels = computed(() => ({
-  required: t("必填", "Required"), optional: t("可选", "Optional"),
-  conditional: t("条件必填", "Conditional"), alternative: t("至少一项", "At least one"),
-  exclusive: t("二选一", "Choose one"), excluded: t("不可用", "Unavailable"),
-}));
+const options = computed(() => alternatives(props.schema, text.value));
+const rows = computed(() => parameterRows(props.schema, text.value, selected.value));
 function toggle(name) {
   expanded.value = expanded.value.includes(name)
     ? expanded.value.filter(item => item !== name) : [...expanded.value, name];
@@ -26,20 +19,20 @@ function toggle(name) {
 <template>
   <div class="parameters">
     <div v-if="!rows.length" class="empty">
-      <code>{ }</code>{{ t("该工具无需传入参数", "This tool takes no parameters") }}
+      <code>{ }</code>{{ text.parameters.empty }}
     </div>
     <template v-else>
       <div v-if="options.length" class="alternatives">
-        {{ t("至少提供一项", "Provide at least one") }}
+        {{ text.parameters.provide }}
         <code v-for="option in options" :key="option">{{ option }}</code>
       </div>
       <table>
         <thead>
           <tr>
-            <th scope="col">{{ nested ? t("子字段", "Field") : t("工具参数", "Tool parameter") }}</th>
-            <th scope="col">{{ t("类型", "Type") }}</th>
-            <th scope="col">{{ t("默认值", "Default") }}</th>
-            <th scope="col">{{ t("说明与约束", "Description and constraints") }}</th>
+            <th scope="col">{{ nested ? text.parameters.field : text.parameters.parameter }}</th>
+            <th scope="col">{{ text.common.type }}</th>
+            <th scope="col">{{ text.common.defaultValue }}</th>
+            <th scope="col">{{ text.parameters.notes }}</th>
           </tr>
         </thead>
         <tbody>
@@ -47,13 +40,13 @@ function toggle(name) {
             <tr class="field" :class="{ disabled: row.status === 'excluded' }">
               <th scope="row">
                 <code>{{ row.name }}</code>
-                <span class="status" :class="row.status">{{ labels[row.status] }}</span>
+                <span class="status" :class="row.status">{{ text.parameters.status[row.status] }}</span>
               </th>
               <td class="types">
                 <code v-for="type in row.types" :key="type">{{ type }}</code>
               </td>
               <td class="default">
-                <span>{{ t("默认值", "Default") }}</span>
+                <span>{{ text.common.defaultValue }}</span>
                 <code v-if="row.defaultText !== undefined">{{ row.defaultText }}</code>
                 <span v-else class="missing">—</span>
               </td>
@@ -62,7 +55,7 @@ function toggle(name) {
                 <div v-if="mode === row.name" class="modes" role="group" :aria-label="mode">
                   <button v-for="option in [undefined, ...schema.properties[mode].enum]" :key="String(option)"
                     :aria-pressed="selected === option" @click="selected = option">
-                    {{ option === undefined ? t("查看全部", "Show all") : option }}
+                    {{ option === undefined ? text.parameters.all : option }}
                   </button>
                 </div>
                 <div v-else-if="row.values.length" class="values">
@@ -72,7 +65,7 @@ function toggle(name) {
                 <div v-if="row.limits.length" class="limits">{{ row.limits.join(" · ") }}</div>
                 <button v-if="row.children" :aria-expanded="expanded.includes(row.name)" @click="toggle(row.name)">
                   <span aria-hidden="true">›</span>
-                  {{ t("子字段", "Fields") }} ({{ Object.keys(row.children.properties).length }})
+                  {{ text.parameters.fields }} ({{ Object.keys(row.children.properties).length }})
                 </button>
                 <span v-if="!row.description && !row.hints.length && !row.values.length && !row.limits.length && !row.children" class="missing">—</span>
               </td>

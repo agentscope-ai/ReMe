@@ -199,7 +199,7 @@ with RemeEngine() as engine:
 
 | Operations | Main configuration |
 | --- | --- |
-| `search` | `pattern`, `fixed`, `ignore_case`, context, inversion, count/quiet/file selection and `max_count`; emits match/context/file events. |
+| `search` | `pattern`, `fixed`, `ignore_case`, context, inversion, `only_matching`, count/quiet/file selection and `max_count`; emits match/context/file events, including `matched_parts` counts. |
 | `line_select`, `head`, `tail` | Inclusive line ranges; line/byte counts; positive `tail` line offset through `from_start`. |
 | `wc`, `cut`, `uniq`, `tr`, `nl` | LF/ASCII-word/byte counts, field ranges or Unicode code points (`characters=true`), adjacent grouping, byte translation, and line numbering. |
 | `sort` | Numeric, reverse, unique and field keys. With `human_numeric=true`, compare sign, size unit and exact decimal prefix in order. |
@@ -228,7 +228,7 @@ For `paste`, `comm`, and `diff`, use `stream.feed_inputs(chunks)` when several s
 Embedded languages are deliberately limited:
 
 - `sed` supports numeric, regex and last-line (`$`) addresses, ranges, groups, `=`, `p/d/q`, substitutions, captures and global replacement. Line numbers span files.
-- `jq`: JSON access, iteration, pipes, construction, arithmetic, conditionals, variables and fixed builtins; no imports, environment access or input callbacks.
+- `jq`: `slurp` collects input values across logical files into an array subject to the JSON and state limits. Quoted field access supports `."key"`. JSON access, iteration, pipes, construction, arithmetic, conditionals, variables and fixed builtins; no imports, environment access or input callbacks.
 - `awk`: BEGIN/END, patterns/actions, fields, variables/arrays, control flow, next/exit, print/printf and fixed builtins; no external processes, file I/O or user functions.
 
 Within these subsets, jq comma outputs bind before pipes; commas separating object fields remain delimiters. `//` streams truthy results, and wide objects evaluate one field at a time without tying their width to VM stack depth. `%` truncates and saturates operands to signed 64-bit integers and rejects a divisor that becomes zero. AWK empty records have zero fields, and regex separators ignore empty matches. Empty or missing fields are empty strings; uninitialized variables and array entries also compare numerically as zero.
