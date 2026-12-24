@@ -177,23 +177,23 @@ On Tuesday, you test email retries with Codex. Retrying the same message ID deli
 
 ## 🤝 Community and Contributing
 
-Help more agents share context by connecting ReMe to new data sources and storage systems.
+We welcome plugins, core features, performance improvements, tests and documentation.
 
 | Contribution | What you can build |
 | --- | --- |
-| [Context Agent](https://reme.agentscope.io/en/developers/plugins/domain_context_agent) | Update finance or research notes and flag key changes. See [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance). |
+| [Context Agent](https://reme.agentscope.io/en/developers/plugins/domain_context_agent) | Build a domain-specific assistant such as [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance). |
 | [Data Connector](https://reme.agentscope.io/en/developers/plugins/harness_connector) | Import session logs from other agent harnesses or connect [external data sources](https://reme.agentscope.io/en/developers/plugins/domain_context_agent#adapt). |
 | [Storage Backend](https://reme.agentscope.io/en/developers/plugins/storage_backend) | Connect ReMeFS to a database, object store or enterprise document system. |
-
-We also welcome contributions to ReMe’s core features, performance, tests and documentation.
+| [Job & Step](https://reme.agentscope.io/en/developers/plugins/job_step) | Add a command such as `mail_status` to the CLI, HTTP API and MCP. |
 
 [Open an issue](https://github.com/agentscope-ai/ReMe/issues/new/choose) · [Developer guide](https://reme.agentscope.io/en/developers) · [Contributing](CONTRIBUTING.md)
 
 ## 📊 Benchmarks & Research
 
+The [research overview](https://reme.agentscope.io/en/research) covers ReMe papers, five memory and context benchmarks from earlier versions of ReMe, and performance tests for the current file system.
+
 | Area | Resources |
 | --- | --- |
-| Overview | [Benchmarks and papers](https://reme.agentscope.io/en/research) |
 | Research papers | [Remember Me, Refine Me](https://reme.agentscope.io/en/research/papers/reme) · [ExpG](https://reme.agentscope.io/en/research/papers/expg) · [HoMe](https://reme.agentscope.io/en/research/papers/home) |
 | Long-term memory | [LongMemEval](https://reme.agentscope.io/en/research/benchmarks/longmemeval) · [BEAM](https://reme.agentscope.io/en/research/benchmarks/beam) |
 | Multimodal memory | [MemLens](https://reme.agentscope.io/en/research/benchmarks/memlens) · [MobileMem-Omni](https://reme.agentscope.io/en/research/benchmarks/mobilemem) |
@@ -206,13 +206,12 @@ We also welcome contributions to ReMe’s core features, performance, tests and 
 | --- | --- |
 | Quick Start | [Install and run ReMe](https://reme.agentscope.io/en/start/installation) · [Explore memory](https://reme.agentscope.io/en/start/quick_start) · [Connect your agent](https://reme.agentscope.io/en/start/quick_start_agent) · [Explore context](https://reme.agentscope.io/en/start/quick_start_context) |
 | How it works | [Architecture](https://reme.agentscope.io/en/principles/architecture) · [Memory file system](https://reme.agentscope.io/en/principles/memory_fs) · [Index architecture](https://reme.agentscope.io/en/principles/indexes/overview) · [Context Agents](https://reme.agentscope.io/en/principles/context_agent) |
-| Guides | [CLI](https://reme.agentscope.io/en/guide/integration) · [MCP](https://reme.agentscope.io/en/guide/mcp) · [HTTP API](https://reme.agentscope.io/en/guide/http_api) · [Job API](https://reme.agentscope.io/en/guide/reference/jobs) |
-| Working with memory | [Read and edit memory files](https://reme.agentscope.io/en/guide/memory_files) · [Shell](https://reme.agentscope.io/en/guide/shell) · [Python CodeAct](https://reme.agentscope.io/en/guide/python) · [Search memory](https://reme.agentscope.io/en/guide/memory_search) |
-| Using context | [Capture sessions](https://reme.agentscope.io/en/guide/connector) · [Query context](https://reme.agentscope.io/en/guide/context) · [Manage project memory](https://reme.agentscope.io/en/guide/project_memory) · [Reminders](https://reme.agentscope.io/en/guide/reminder) |
+| Integrations and APIs | [CLI](https://reme.agentscope.io/en/guide/integration) · [MCP](https://reme.agentscope.io/en/guide/mcp) · [HTTP API](https://reme.agentscope.io/en/guide/http_api) · [Job API](https://reme.agentscope.io/en/guide/reference/jobs) |
+| Files and memory | [Workspace and storage](https://reme.agentscope.io/en/guide/file_system) · [Read and edit memory files](https://reme.agentscope.io/en/guide/memory_files) · [Search memory](https://reme.agentscope.io/en/guide/memory_search) · [Shell](https://reme.agentscope.io/en/guide/shell) · [Python CodeAct](https://reme.agentscope.io/en/guide/python) |
+| Context management | [Query context](https://reme.agentscope.io/en/guide/context) · [Capture sessions](https://reme.agentscope.io/en/guide/connector) · [Manage project memory](https://reme.agentscope.io/en/guide/project_memory) · [Manage Context Agents](https://reme.agentscope.io/en/guide/manage_agent) · [Reminders](https://reme.agentscope.io/en/guide/reminder) |
 | Configuration and deployment | [Configuration files](https://reme.agentscope.io/en/guide/configuration) · [Model configuration](https://reme.agentscope.io/en/guide/model_config) · [Deploy the service](https://reme.agentscope.io/en/guide/deployment) · [Backup and recovery](https://reme.agentscope.io/en/guide/backup) · [Troubleshooting](https://reme.agentscope.io/en/guide/troubleshooting) |
 | Developers | [Run your first plugin](https://reme.agentscope.io/en/developers/plugins/) · [Custom Jobs and Steps](https://reme.agentscope.io/en/developers/plugins/job_step) · [Test and package a plugin](https://reme.agentscope.io/en/developers/plugins/testing) |
 | Prompts | [Agent templates](https://reme.agentscope.io/en/prompts) · [Built-in skills](https://reme.agentscope.io/en/prompts/skills) · [Tool descriptions](https://reme.agentscope.io/en/prompts#tool/shell) |
-| Blog | [ReMe 5 — From Memory Infrastructure to a Context Layer](https://reme.agentscope.io/en/blog/reme5) |
 
 ## 👥 Contributors
 

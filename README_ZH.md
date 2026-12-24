@@ -177,23 +177,23 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 
 ## 🤝 社区与贡献
 
-欢迎一起扩展 ReMe，接入更多数据源和存储系统，让不同的 Agent 共享上下文。
+欢迎为 ReMe 开发插件和核心功能、优化性能、补充测试或改进文档。
 
 | 贡献方向 | 你可以做什么 |
 | --- | --- |
-| [Context Agent](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent) | 跟踪金融、科研等领域的变化，更新笔记，在关键结论改变时提醒用户。参考 [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance)。 |
-| [Data Connector](https://reme.agentscope.io/zh/developers/plugins/harness_connector) | 接入更多 Agent Harness 的会话日志和[外部数据源](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent#adapt)。 |
-| [Storage Backend](https://reme.agentscope.io/zh/developers/plugins/storage_backend) | 为 ReMeFS 接入新的数据库、对象存储或企业文档系统。 |
-
-也欢迎你开发 ReMe 核心功能、优化性能、补充测试或改进文档。
+| [Context Agent](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent) | 开发面向特定领域的助手，例如 [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance)。 |
+| [Data Connector](https://reme.agentscope.io/zh/developers/plugins/harness_connector) | 接入其他 Agent 的会话日志和[外部数据源](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent#adapt)。 |
+| [Storage Backend](https://reme.agentscope.io/zh/developers/plugins/storage_backend) | 为 ReMeFS 接入数据库、对象存储或企业文档系统。 |
+| [Job & Step](https://reme.agentscope.io/zh/developers/plugins/job_step) | 为 CLI、HTTP 和 MCP 添加自定义命令，例如用 `mail_status` 查询邮件状态。 |
 
 [提交 Issue](https://github.com/agentscope-ai/ReMe/issues/new/choose) · [开发者指南](https://reme.agentscope.io/zh/developers) · [贡献指南](CONTRIBUTING_ZH.md)
 
 ## 📊 评测与研究
 
+[评测与论文总览](https://reme.agentscope.io/zh/research)涵盖 ReMe 系列研究成果、历史版本的五项记忆与上下文评测，以及当前文件系统的性能测试。
+
 | 方向 | 相关资料 |
 | --- | --- |
-| 导读 | [评测与论文总览](https://reme.agentscope.io/zh/research) |
 | 研究论文 | [Remember Me, Refine Me](https://reme.agentscope.io/zh/research/papers/reme) · [ExpG](https://reme.agentscope.io/zh/research/papers/expg) · [HoMe](https://reme.agentscope.io/zh/research/papers/home) |
 | 长期记忆与长对话 | [LongMemEval](https://reme.agentscope.io/zh/research/benchmarks/longmemeval) · [BEAM](https://reme.agentscope.io/zh/research/benchmarks/beam) |
 | 多模态记忆 | [MemLens](https://reme.agentscope.io/zh/research/benchmarks/memlens) · [MobileMem-Omni](https://reme.agentscope.io/zh/research/benchmarks/mobilemem) |
@@ -206,13 +206,12 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 | --- | --- |
 | 快速开始 | [安装与启动](https://reme.agentscope.io/zh/start/installation) · [体验记忆](https://reme.agentscope.io/zh/start/quick_start) · [接入你的 Agent](https://reme.agentscope.io/zh/start/quick_start_agent) · [体验上下文](https://reme.agentscope.io/zh/start/quick_start_context) |
 | 工作原理 | [设计与架构](https://reme.agentscope.io/zh/principles/architecture) · [记忆文件系统](https://reme.agentscope.io/zh/principles/memory_fs) · [索引架构](https://reme.agentscope.io/zh/principles/indexes/overview) · [Context Agent](https://reme.agentscope.io/zh/principles/context_agent) |
-| 使用手册 | [CLI](https://reme.agentscope.io/zh/guide/integration) · [MCP](https://reme.agentscope.io/zh/guide/mcp) · [HTTP API](https://reme.agentscope.io/zh/guide/http_api) · [Job API](https://reme.agentscope.io/zh/guide/reference/jobs) |
-| 操作记忆 | [读写记忆文件](https://reme.agentscope.io/zh/guide/memory_files) · [Shell](https://reme.agentscope.io/zh/guide/shell) · [Python CodeAct](https://reme.agentscope.io/zh/guide/python) · [搜索记忆](https://reme.agentscope.io/zh/guide/memory_search) |
-| 使用上下文 | [采集会话](https://reme.agentscope.io/zh/guide/connector) · [查询上下文](https://reme.agentscope.io/zh/guide/context) · [管理项目记忆](https://reme.agentscope.io/zh/guide/project_memory) · [主动提醒](https://reme.agentscope.io/zh/guide/reminder) |
+| 接入与 API | [CLI](https://reme.agentscope.io/zh/guide/integration) · [MCP](https://reme.agentscope.io/zh/guide/mcp) · [HTTP API](https://reme.agentscope.io/zh/guide/http_api) · [Job API](https://reme.agentscope.io/zh/guide/reference/jobs) |
+| 文件与记忆 | [工作区与存储](https://reme.agentscope.io/zh/guide/file_system) · [读写记忆文件](https://reme.agentscope.io/zh/guide/memory_files) · [搜索记忆](https://reme.agentscope.io/zh/guide/memory_search) · [Shell](https://reme.agentscope.io/zh/guide/shell) · [Python CodeAct](https://reme.agentscope.io/zh/guide/python) |
+| 上下文管理 | [查询上下文](https://reme.agentscope.io/zh/guide/context) · [采集会话](https://reme.agentscope.io/zh/guide/connector) · [管理项目记忆](https://reme.agentscope.io/zh/guide/project_memory) · [管理 Context Agent](https://reme.agentscope.io/zh/guide/manage_agent) · [主动提醒](https://reme.agentscope.io/zh/guide/reminder) |
 | 配置与部署 | [配置文件](https://reme.agentscope.io/zh/guide/configuration) · [模型配置](https://reme.agentscope.io/zh/guide/model_config) · [部署服务](https://reme.agentscope.io/zh/guide/deployment) · [备份与恢复](https://reme.agentscope.io/zh/guide/backup) · [常见问题](https://reme.agentscope.io/zh/guide/troubleshooting) |
 | 开发者 | [跑通第一个插件](https://reme.agentscope.io/zh/developers/plugins/) · [自定义 Job 与 Step](https://reme.agentscope.io/zh/developers/plugins/job_step) · [插件测试与打包](https://reme.agentscope.io/zh/developers/plugins/testing) |
 | 提示词 | [Agent 模板](https://reme.agentscope.io/zh/prompts) · [内置 Skills](https://reme.agentscope.io/zh/prompts/skills) · [工具说明](https://reme.agentscope.io/zh/prompts#tool/shell) |
-| 博客 | [ReMe 5：从记忆基础设施到上下文层](https://reme.agentscope.io/zh/blog/reme5) |
 
 ## 👥 贡献者
 
