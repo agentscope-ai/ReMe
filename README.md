@@ -38,7 +38,7 @@ Today’s AI models are rarely short on intelligence—what’s missing in every
 
 | Dimension | Conventional Memory Frameworks | ReMe |
 | :--- | :--- | :--- |
-| **Interface** | Rigid CRUD / `search(top_k)` APIs | **Shell commands & Python code** over `remefs://` |
+| **Interface** | Rigid CRUD APIs | **Shell commands & Python code** over `remefs://` |
 | **Source of Truth** | Opaque vector or graph databases | **Plain Markdown files**; all indexes are rebuildable |
 | **Context Scope** | Single-agent chat history | **Cross-agent sessions + external feeds** (Connectors) |
 | **Evolution** | Passive recall on query | **Active compilation**, source-cited updates & reminders |
