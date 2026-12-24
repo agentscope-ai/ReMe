@@ -29,20 +29,20 @@ Today’s AI models are rarely short on intelligence—what’s missing in every
 
 **ReMe 5** moves beyond chat memory to build a **Personal Context Layer**—the foundation for personal AI assistants and a durable context asset for team and enterprise agents. This release upgrades two core dimensions:
 
-- **What it manages ([Unified Context Layer](https://reme.agentscope.io/en/principles/context_agent))** — Expands from chat-extracted snippets to evolving context across **multiple agents** (`Claude Code`, `Codex`, `OpenClaw`, and more), **non-dialogue sources** (meetings, screen context, news, calendars, GitHub via extensible connectors), and **multiple modalities** (text, images, and video transcripts).
+- **What it manages ([Unified Context Layer](https://reme.agentscope.io/en/principles/context_agent))** — Extensible connectors combine **agent conversations** (`Claude Code`, `Codex`, `OpenClaw`) with **external data** from meetings, screen captures, news, calendars, and GitHub. ReMe handles **text, images, and video transcripts**.
 - **How it operates ([Memory Infrastructure · ReMeFS](https://reme.agentscope.io/en/principles/memory_fs))** — Builds on ReMe 4’s *Memory as File* philosophy with native, programmable primitives. Riding the coding capabilities of modern models, agents inspect, compute over, and update Markdown memory directly through **[Shell](https://reme.agentscope.io/en/guide/shell)** commands and **[Python](https://reme.agentscope.io/en/guide/python)** code over `remefs://`.
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe architecture: pluggable storage beneath remefs://, Shell and Python with rebuildable indexes, multi-source Connectors, active Context Agents, and shared access across AI agents.">
 
 ## ✨ Why ReMe?
 
-| Dimension | Conventional Memory Frameworks | ReMe |
+| Dimension | Conventional Frameworks | ReMe |
 | :--- | :--- | :--- |
 | **Interface** | Rigid CRUD APIs | **Shell commands & Python code** over `remefs://` |
-| **Source of Truth** | Opaque vector or graph databases | **Plain Markdown files**; all indexes are rebuildable |
-| **Context Scope** | Single-agent chat history | **Cross-agent sessions + external feeds** (Connectors) |
-| **Evolution** | Passive recall on query | **Active compilation**, source-cited updates & reminders |
-| **Storage** | Locked to one cloud or DB backend | **Local-first VFS**: Local, SQLite, SSH/SFTP, or custom |
+| **Source of Truth** | Vector or graph databases | **Plain Markdown files** with rebuildable indexes |
+| **Context Scope** | Single-agent chat history | **Cross-agent sessions and external feeds** |
+| **Evolution** | Passive recall on query | **Proactive updates** with citations and reminders |
+| **Storage** | Tied to one cloud or database | **Local-first VFS**: Local, SQLite, SSH/SFTP, or custom |
 
 - **Memory as File, File as Memory.** Edit, back up, or move your agents’ [Markdown notes](https://reme.agentscope.io/en/guide/memory_files) directly. Drop your own notes into the workspace so agents can retrieve them by [text, tag, or link](https://reme.agentscope.io/en/guide/memory_search)—all indexes remain rebuildable.
 - **Operate on context like a codebase.** Use [Shell](https://reme.agentscope.io/en/guide/shell) to pinpoint source lines and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to deduplicate or aggregate across notes. The same `remefs://` paths work seamlessly [across storage backends](https://reme.agentscope.io/en/developers/plugins/storage_backend).
