@@ -224,6 +224,9 @@
 /* Keep the README wordmark centered across the full column. */
 .vp-doc h1:has(> img) { clear: both; }
 
+/* VitePress positions the permalink in the gutter using its own font size. */
+.vp-doc .header-anchor { font-size: min(1em, var(--reme-gutter)); }
+
 .vp-doc h2 {
   margin-top: 52px;
   border-top-color: var(--vp-c-divider);
