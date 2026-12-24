@@ -25,12 +25,12 @@
 
 ## 💡 What is ReMe?
 
-AI assistants often lack **a complete, up-to-date picture of your work**. When you switch tools or start a new session, you may have to explain your preferences, past decisions, and project status all over again.
+AI assistants often lack a complete, up-to-date picture of your work. When you switch tools or start a new session, you may have to explain your preferences, past decisions, and project status all over again.
 
-**ReMe 5** builds a **Personal Context Layer** from the conversations and external data you authorize. Context Agents keep notes and summaries up to date so your assistant can pick up where you left off and your team can trace decisions back to their sources.
+ReMe 5 builds a **Personal Context Layer** from the conversations and external data you authorize. Context Agents keep notes and summaries up to date so your assistant can pick up where you left off and your team can trace decisions back to their sources.
 
-- **What it manages ([Unified Context Layer](https://reme.agentscope.io/en/principles/context_agent))** — Extensible connectors combine **agent conversations** (`Claude Code`, `Codex`, `OpenClaw`) with **external data** from meetings, screen captures, news, calendars, and GitHub. ReMe handles **text, images, and video transcripts**.
-- **How it operates ([Memory Infrastructure · ReMeFS](https://reme.agentscope.io/en/principles/memory_fs))** — Building on ReMe 4’s *Memory as File* approach, ReMe 5 makes memory programmable. Agents use **[Shell](https://reme.agentscope.io/en/guide/shell)** commands and **[Python](https://reme.agentscope.io/en/guide/python)** code to read, search, analyze, and update Markdown files at `remefs://` paths.
+- **What it manages** ([Unified Context Layer](https://reme.agentscope.io/en/principles/context_agent)) — Extensible connectors combine agent conversations (`Claude Code`, `Codex`, `OpenClaw`) with external data from meetings, screen captures, news, calendars, and GitHub. ReMe handles text, images, and video transcripts.
+- **How it operates** ([Memory Infrastructure · ReMeFS](https://reme.agentscope.io/en/principles/memory_fs)) — Building on ReMe 4’s *Memory as File* approach, ReMe 5 makes memory programmable. Agents use [Shell](https://reme.agentscope.io/en/guide/shell) commands and [Python](https://reme.agentscope.io/en/guide/python) code to read, search, analyze, and update Markdown files at `remefs://` paths.
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe architecture: pluggable storage beneath remefs://, Shell and Python with rebuildable indexes, multi-source Connectors, active Context Agents, and shared access across AI agents.">
 
@@ -38,16 +38,16 @@ AI assistants often lack **a complete, up-to-date picture of your work**. When y
 
 | Dimension | Typical Memory Frameworks | ReMe |
 | :--- | :--- | :--- |
-| **Interface** | CRUD and search APIs | **Shell commands & Python code** over `remefs://` |
-| **Source of Truth** | Vector or graph databases | **Plain Markdown files** with rebuildable indexes |
-| **Context Scope** | Single-agent chat history | **Cross-agent sessions and external feeds** |
-| **Memory Updates** | Explicit writes by the app | **Proactive updates** with citations and reminders |
-| **Storage** | Backend-specific storage | **Local-first VFS** (files, SQLite, SSH/SFTP, custom) |
+| Interface | CRUD and search APIs | Shell commands & Python code over `remefs://` |
+| Source of Truth | Vector or graph databases | Plain Markdown files with rebuildable indexes |
+| Context Scope | Single-agent chat history | Cross-agent sessions and external feeds |
+| Memory Updates | Explicit writes by the app | Proactive updates with citations and reminders |
+| Storage | Backend-specific storage | Local-first VFS (files, SQLite, SSH/SFTP, custom) |
 
 - **Memory as File, File as Memory.** Edit, back up, or move your agents’ [Markdown notes](https://reme.agentscope.io/en/guide/memory_files) directly. Add your own notes to an indexed memory directory so agents can find them by [text, tag, or link](https://reme.agentscope.io/en/guide/memory_search).
 - **Programmable Memory.** Use [Shell](https://reme.agentscope.io/en/guide/shell) to find a passage by line number and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to deduplicate tasks across notes. The same `remefs://` paths work [across storage backends](https://reme.agentscope.io/en/developers/plugins/storage_backend).
-- **Cross-Agent, Cross-Session Context.** **Claude Code, Codex, OpenClaw**, and other agents can [query summaries](https://reme.agentscope.io/en/guide/context) in the same ReMe workspace to check your preferences, review past decisions, and resume unfinished work.
-- **Domain-Specific Context Agents.** [Connect data sources through plugins](https://reme.agentscope.io/en/developers/plugins/domain_context_agent), from calendars and news feeds to GitHub. [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance), for example, tracks market data, updates notes, and [creates reminders](https://reme.agentscope.io/en/guide/reminder) in your assistant’s inbox.
+- **Cross-Agent, Cross-Session Context.** Claude Code, Codex, and OpenClaw can [query summaries](https://reme.agentscope.io/en/guide/context) in a shared workspace to check your preferences, review decisions, and resume work.
+- **Domain-Specific Context Agents.** Use [plugins](https://reme.agentscope.io/en/developers/plugins/domain_context_agent) to connect calendars, news feeds, or GitHub. [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) tracks markets, updates notes, and [creates reminders](https://reme.agentscope.io/en/guide/reminder) in your assistant’s inbox.
 
 ## 📰 Latest Updates
 
