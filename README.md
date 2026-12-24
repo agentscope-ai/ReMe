@@ -25,19 +25,22 @@
 
 ## 💡 What is ReMe?
 
-**ReMe 5 builds on its memory infrastructure to give agents a unified context layer.**
+**ReMe 5 is a personal context layer for AI agents.** Your preferences, decisions and project history carry over when you switch tools or start a new session.
 
-- **[Memory infrastructure](https://reme.agentscope.io/en/principles/memory_fs)** — Agents use a Linux-style [Shell](https://reme.agentscope.io/en/guide/shell) and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to read, write, search and batch process Markdown notes in the ReMe File System (ReMeFS).
-- **[Unified context layer](https://reme.agentscope.io/en/principles/context_agent)** — Extensible data connectors bring in conversations and external data you authorize. Context Agents update notes and summaries, citing the original sources.
+- **[Unified context layer](https://reme.agentscope.io/en/principles/context_agent)** — Connectors collect text and images from Codex and Claude Code sessions you authorize. [Plugins](https://reme.agentscope.io/en/developers/plugins/domain_context_agent) can add news, calendar events and video transcripts.
+- **[Memory infrastructure (ReMeFS)](https://reme.agentscope.io/en/principles/memory_fs)** — Agents use [Shell](https://reme.agentscope.io/en/guide/shell) and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to search and edit Markdown notes in bulk using `remefs://` paths.
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="Agents can read and write files in ReMeFS or query shared context. Context Agents check and update memory using authorized conversations, financial news from Auto Finance or video transcripts from a custom plugin. They send reminders when needed.">
 
 ## ✨ Why ReMe?
 
-- **Memory as File, File as Memory.** Edit, back up or move your agents’ [Markdown notes](https://reme.agentscope.io/en/guide/memory_files). Add your own notes to the workspace so agents can find them by [text, tag or link](https://reme.agentscope.io/en/guide/memory_search).
-- **Familiar tools for agents.** Use [Shell](https://reme.agentscope.io/en/guide/shell) to find the source text and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to deduplicate tasks across notes. The same `remefs://` paths work [across storage backends](https://reme.agentscope.io/en/developers/plugins/storage_backend).
-- **Collaboration across apps and sessions.** Claude Code can [read yesterday’s Codex session summary](https://reme.agentscope.io/en/guide/context) to see which causes of duplicate emails you ruled out and what to test next.
-- **Context Agents for your domain.** [Connect your own data sources through plugins](https://reme.agentscope.io/en/developers/plugins/domain_context_agent). [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) can update release dates in your notes and [alert you](https://reme.agentscope.io/en/guide/reminder) if a delay affects Friday’s report.
+| Benefit | In practice |
+| --- | --- |
+| **Shared context** | Claude Code can [read yesterday’s Codex summary](https://reme.agentscope.io/en/guide/context) and continue investigating duplicate emails. |
+| **Memory as File** | Edit, back up or move [Markdown notes](https://reme.agentscope.io/en/guide/memory_files) directly. ReMe can rebuild every index from the files. |
+| **File as Memory** | Add your own notes, [find them by text, tag or link](https://reme.agentscope.io/en/guide/memory_search) and use Python to deduplicate tasks across them. |
+| **Proactive updates** | Context Agents update notes and cite sources. [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) can [alert you](https://reme.agentscope.io/en/guide/reminder) if a delay in economic data affects your report. |
+| **Local-first storage** | Switch from local files to [SQLite, SSH/SFTP](https://reme.agentscope.io/en/guide/file_system) or a [custom backend](https://reme.agentscope.io/en/developers/plugins/storage_backend) without changing `remefs://` paths. |
 
 ## 📰 Latest Updates
 

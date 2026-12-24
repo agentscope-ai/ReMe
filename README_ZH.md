@@ -25,19 +25,22 @@
 
 ## 💡 ReMe 是什么？
 
-**ReMe 5 在记忆基础设施之上，构建了多个 Agent 共享的统一上下文层。**
+**ReMe 5 是多个 AI Agent 共享的个人上下文层（Personal Context Layer）。** 换工具或开启新会话时，你不必反复说明自己的偏好、之前的决定和项目进展。
 
-- **[记忆基础设施（Memory Infrastructure）](https://reme.agentscope.io/zh/principles/memory_fs)** — Agent 可以用 Linux 风格的 [Shell](https://reme.agentscope.io/zh/guide/shell) 和 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 在 ReMe 文件系统（ReMeFS）中读写、搜索和批量处理 Markdown 笔记。
-- **[统一上下文层（Context Layer）](https://reme.agentscope.io/zh/principles/context_agent)** — 可扩展的数据连接器接入你授权的会话记录和外部数据。Context Agent 据此持续更新笔记和摘要，并保留指向原文的引用。
+- **[统一上下文层](https://reme.agentscope.io/zh/principles/context_agent)** — 数据连接器从你授权的 Codex 和 Claude Code 会话中采集文字和图片，还可以通过[插件](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent)接入新闻、日历事件和视频字幕。
+- **[记忆基础设施（ReMeFS）](https://reme.agentscope.io/zh/principles/memory_fs)** — Agent 通过 `remefs://` 路径访问 Markdown 笔记，用 [Shell](https://reme.agentscope.io/zh/guide/shell) 和 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 批量搜索和编辑。
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="Agent 可以直接读写 ReMeFS，也可以查询共享上下文。Context Agent 根据授权会话、Auto Finance 插件接入的金融消息或自定义插件接入的视频字幕，核对并更新记忆，按需提交提醒。">
 
 ## ✨ 为什么用 ReMe？
 
-- **Memory as File, File as Memory。** 你可以编辑、备份和迁移 Agent 写的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把自己的笔记放进工作区，Agent 也能按[正文、标签或链接](https://reme.agentscope.io/zh/guide/memory_search)查找。
-- **Agent 熟悉的文件操作。** 用 [Shell](https://reme.agentscope.io/zh/guide/shell) 定位原文，用 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 汇总多份笔记里的待办并去重。切换[存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)时，`remefs://` 路径保持不变。
-- **跨应用、跨会话协作。** Claude Code 可以[查阅昨天的 Codex 会话摘要](https://reme.agentscope.io/zh/guide/context)，接着排查邮件重复发送的问题，了解已排除的原因和下一步要做的测试。
-- **面向特定领域的 Context Agent。** 你可以[通过插件接入自己的数据源](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent)。例如，[Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) 能更新笔记中的经济数据发布日期，延期影响周五的报告时还会[提醒你](https://reme.agentscope.io/zh/guide/reminder)。
+| 特点 | 使用示例 |
+| --- | --- |
+| **跨会话共享** | Claude Code 可以[读取昨天的 Codex 会话摘要](https://reme.agentscope.io/zh/guide/context)，接着排查邮件重复发送的问题。 |
+| **Memory as File** | 直接编辑、备份或迁移 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。ReMe 可以从文件重建所有索引。 |
+| **File as Memory** | 把自己的笔记放进工作区，按[正文、标签或链接](https://reme.agentscope.io/zh/guide/memory_search)查找，再用 Python 汇总待办并去重。 |
+| **主动更新** | Context Agent 更新笔记并标注来源。如果经济数据推迟发布，影响了你的报告，[Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) 可以[提醒你](https://reme.agentscope.io/zh/guide/reminder)。 |
+| **本地优先** | 默认存为本地文件。切换到 [SQLite、SSH/SFTP](https://reme.agentscope.io/zh/guide/file_system) 或[自定义存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)时，`remefs://` 路径保持不变。 |
 
 ## 📰 最新动态
 
