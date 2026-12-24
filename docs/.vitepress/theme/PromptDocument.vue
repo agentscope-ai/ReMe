@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, shallowRef, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
+import { useCopy } from "./useCopy.mjs";
 import { useI18n } from "./useI18n";
 import ToolParameters from "./ToolParameters.vue";
 
@@ -46,31 +47,16 @@ function jumpToChapter(heading: HTMLElement) {
   heading.scrollIntoView();
 }
 
-const status = ref<"copied" | "failed">();
+const { copy, status, reset } = useCopy(() => props.source);
 const copyLabel = computed(() => {
-  if (status.value === "copied") return text.value.common.copied;
-  if (status.value === "failed") return text.value.common.copyFailed;
+  if (status.value) return text.value.common[status.value];
   if (props.schema) return text.value.common.copyJson;
   if (props.frontmatter) return text.value.common.copyMarkdown;
   return text.value.common.copy;
 });
 
-let reset: number;
-async function copy() {
-  const source = props.source;
-  try {
-    await navigator.clipboard.writeText(source);
-    if (source !== props.source) return;
-    status.value = "copied";
-  } catch {
-    status.value = "failed";
-  }
-  window.clearTimeout(reset);
-  reset = window.setTimeout(() => { status.value = undefined; }, 1800);
-}
-onUnmounted(() => window.clearTimeout(reset));
 watch([() => props.path, () => props.raw, lang], () => {
-  status.value = undefined;
+  reset();
   window.scrollTo(0, 0);
 });
 </script>

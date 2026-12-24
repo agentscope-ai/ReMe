@@ -270,6 +270,18 @@
   margin-inline-start: 20px;
 }
 
+.copy-markdown-wrap .copy-error {
+  position: absolute;
+  inset: 100% 0 auto auto;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--vp-c-text-1);
+  color: var(--vp-c-bg);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
 .copy-markdown {
   display: inline-flex;
   align-items: center;
