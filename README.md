@@ -25,11 +25,10 @@
 
 ## What is ReMe?
 
-**ReMe 5 builds an open, unified context layer on top of its memory infrastructure.** Extensible data connectors bring in conversations and updates from your own data sources. ReMe keeps this context current so agents in different applications can share memory and knowledge.
+**ReMe 5 lets agents share memory and knowledge across applications and sessions.** It has two core components.
 
-**[Memory infrastructure](https://reme.agentscope.io/en/principles/memory_fs)** centers on the ReMe File System (ReMeFS) and a Linux-style [Shell](https://reme.agentscope.io/en/guide/shell). Agents can use familiar commands to create, find, edit and delete Markdown notes. With [Python CodeAct](https://reme.agentscope.io/en/guide/python), they can also write scripts to extend Shell pipelines.
-
-**[The unified context layer](https://reme.agentscope.io/en/principles/context_agent)** runs on ReMeFS. Built-in Context Agents use conversations you authorize to track project progress, key decisions and long-term preferences. Plugins can bring in financial news, video transcripts and other sources. Domain-specific Context Agents use that information to keep notes and summaries up to date. Across apps and sessions, agents can share these records and trace conclusions back to their sources.
+- **[Memory infrastructure](https://reme.agentscope.io/en/principles/memory_fs)** — Agents use a Linux-style [Shell](https://reme.agentscope.io/en/guide/shell) and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to read, write, search and batch process Markdown notes in the ReMe File System (ReMeFS).
+- **[Unified context layer](https://reme.agentscope.io/en/principles/context_agent)** — Extensible data connectors bring in conversations and external data you authorize. Context Agents use this information to keep notes and summaries up to date, with references back to the original sources.
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="Agents can read and write files in ReMeFS or query shared context. Context Agents check and update memory using authorized conversations, financial news from Auto Finance or video transcripts from a custom plugin. They send reminders when needed.">
 

@@ -25,11 +25,10 @@
 
 ## ReMe 是什么？
 
-**ReMe 5 的核心变化是从记忆基础设施走向开放的统一上下文层。** ReMe 通过可扩展的数据连接器接入会话记录和自定义数据源，持续维护统一的上下文，让不同应用中的 Agent 共享记忆与知识。
+**ReMe 5 让不同应用中的 Agent 跨会话共享记忆与知识。** 它由两个核心部分组成。
 
-**[记忆基础设施（Memory Infrastructure）](https://reme.agentscope.io/zh/principles/memory_fs)** 以 ReMe 文件系统（ReMeFS）和 Linux 风格的 [Shell](https://reme.agentscope.io/zh/guide/shell) 为核心。Agent 可以用熟悉的命令创建、查找、修改和删除 Markdown 格式的记忆文件，也可以通过 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 编写脚本，扩展 Shell 管道的处理能力。
-
-**[统一上下文层（Context Layer）](https://reme.agentscope.io/zh/principles/context_agent)** 建立在 ReMeFS 之上。内置的 Context Agent 从你授权的会话中整理出项目进展、关键决策和长期偏好。你也可以通过插件接入金融快讯、视频字幕等信息，由相应领域的 Context Agent 持续更新笔记和摘要。这些记录共同构成可追溯的共享上下文，为多个 Agent 跨应用、跨会话协作提供统一的知识基础。
+- **[记忆基础设施（Memory Infrastructure）](https://reme.agentscope.io/zh/principles/memory_fs)** — Agent 可以用 Linux 风格的 [Shell](https://reme.agentscope.io/zh/guide/shell) 和 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 在 ReMe 文件系统（ReMeFS）中读写、搜索和批量处理 Markdown 笔记。
+- **[统一上下文层（Context Layer）](https://reme.agentscope.io/zh/principles/context_agent)** — 可扩展的数据连接器接入你授权的会话记录和外部数据。Context Agent 据此持续更新笔记和摘要，并保留指向原文的引用。
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="Agent 可以直接读写 ReMeFS，也可以查询共享上下文。Context Agent 根据授权会话、Auto Finance 插件接入的金融消息或自定义插件接入的视频字幕，核对并更新记忆，按需提交提醒。">
 
