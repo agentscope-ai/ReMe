@@ -20,10 +20,10 @@
 </p>
 
 <p align="center">
-  <strong>面向 AI Agent 的本地优先记忆基础设施与统一上下文层</strong>
+  <strong>ReMe: Memory Management Kit for Agents - Remember Me, Refine Me.</strong>
 </p>
 
-## ReMe 是什么？
+## 💡 ReMe 是什么？
 
 **ReMe 5 让不同应用中的 Agent 跨会话共享记忆与知识。** 它由两个核心部分组成。
 
@@ -32,7 +32,7 @@
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="Agent 可以直接读写 ReMeFS，也可以查询共享上下文。Context Agent 根据授权会话、Auto Finance 插件接入的金融消息或自定义插件接入的视频字幕，核对并更新记忆，按需提交提醒。">
 
-## 为什么用 ReMe？
+## ✨ 为什么用 ReMe？
 
 - **Memory as File, File as Memory。** 你可以编辑、备份和迁移 Agent 写的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把自己的笔记放进工作区，Agent 也能按[正文、标签或链接](https://reme.agentscope.io/zh/guide/memory_search)查找。
 - **Agent 熟悉的文件操作。** 用 [Shell](https://reme.agentscope.io/zh/guide/shell) 定位原文，用 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 汇总多份笔记里的待办并去重。切换[存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)时，`remefs://` 路径保持不变。
@@ -147,7 +147,7 @@ reme list_context
 
 如果列表暂时为空，等索引刷新后再查一次。
 
-## 🤝 将 ReMe 接入你的 Agent
+## 🔌 将 ReMe 接入你的 Agent
 
 保持上面的文件服务运行，按下表给你的 Agent 客户端（Harness）安装 [`reme-cli` Skill](reme/builtin/skills/reme-cli_zh/SKILL.md)。Agent 通过 Bash 等终端工具执行 `reme` 命令，读写笔记、查询上下文，无需给 ReMe 配置模型。
 

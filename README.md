@@ -20,19 +20,19 @@
 </p>
 
 <p align="center">
-  <strong>Local-first memory infrastructure and a unified context layer for AI agents</strong>
+  <strong>ReMe: Memory Management Kit for Agents - Remember Me, Refine Me.</strong>
 </p>
 
-## What is ReMe?
+## 💡 What is ReMe?
 
 **ReMe 5 lets agents share memory and knowledge across applications and sessions.** It has two core components.
 
 - **[Memory infrastructure](https://reme.agentscope.io/en/principles/memory_fs)** — Agents use a Linux-style [Shell](https://reme.agentscope.io/en/guide/shell) and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to read, write, search and batch process Markdown notes in the ReMe File System (ReMeFS).
-- **[Unified context layer](https://reme.agentscope.io/en/principles/context_agent)** — Extensible data connectors bring in conversations and external data you authorize. Context Agents use this information to keep notes and summaries up to date, with references back to the original sources.
+- **[Unified context layer](https://reme.agentscope.io/en/principles/context_agent)** — Extensible data connectors bring in conversations and external data you authorize. Context Agents update notes and summaries, citing the original sources.
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="Agents can read and write files in ReMeFS or query shared context. Context Agents check and update memory using authorized conversations, financial news from Auto Finance or video transcripts from a custom plugin. They send reminders when needed.">
 
-## Why ReMe?
+## ✨ Why ReMe?
 
 - **Memory as File, File as Memory.** Edit, back up or move your agents’ [Markdown notes](https://reme.agentscope.io/en/guide/memory_files). Add your own notes to the workspace so agents can find them by [text, tag or link](https://reme.agentscope.io/en/guide/memory_search).
 - **Familiar tools for agents.** Use [Shell](https://reme.agentscope.io/en/guide/shell) to find the source text and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to deduplicate tasks across notes. The same `remefs://` paths work [across storage backends](https://reme.agentscope.io/en/developers/plugins/storage_backend).
@@ -147,7 +147,7 @@ reme list_context
 
 If the list is empty, wait for the index to refresh and try again.
 
-## 🤝 Connect Your Agent to ReMe
+## 🔌 Connect Your Agent to ReMe
 
 Keep the file service running and install the [`reme-cli` skill](reme/builtin/skills/reme-cli/SKILL.md) in your agent client (harness). Your agent can run `reme` commands through Bash or another terminal tool to read and write notes and look up context. ReMe needs no model for these tasks.
 

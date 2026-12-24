@@ -1,7 +1,7 @@
 [project]
 name = "reme-ai"
 dynamic = ["version"]
-description = "A local-first file system for AI agent memory with a Linux-style shell, Python CodeAct, and pluggable storage."
+description = "ReMe: Memory Management Kit for Agents - Remember Me, Refine Me."
 readme = "README.md"
 authors = [{ name = "EconML team of Alibaba Tongyi Lab" }]
 license = "Apache-2.0"
