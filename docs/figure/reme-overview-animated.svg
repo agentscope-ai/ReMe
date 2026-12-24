@@ -43,8 +43,10 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
     .ghost{fill-opacity:.09}
     .layer{font-size:21px;font-weight:700;fill:currentColor}
     .connectors{font-size:17px;font-weight:650;fill:currentColor}
-    .label,.agent-title{font-size:19px;font-weight:650}
-    .sub{font-size:15.5px;font-weight:450}
+    .agent-title{font-size:19px;font-weight:650}
+    /* The tool titles render at 22px × 0.75 inside the file group. */
+    .label{font-size:16.5px;font-weight:650}
+    .sub{font-size:14px;font-weight:450}
     .frame{stroke:var(--hair);stroke-width:1.6}
     .tool-title{font-size:22px;font-weight:650}
     .tool-icon{stroke-width:3}
@@ -66,8 +68,7 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
     .cursor rect:first-child,.hit{fill-opacity:.12}
     .orbit{stroke-dasharray:58 313;stroke-width:4}
     @media(max-width:600px){
-      .label{font-size:20px}
-      .sub{font-size:16px}
+      .sub{font-size:15px}
     }
     @media(prefers-reduced-motion:no-preference){
       /* All phases share one duration and iteration count. Delays only move the start. */
