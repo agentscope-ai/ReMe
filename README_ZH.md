@@ -25,7 +25,7 @@
 
 ## 💡 ReMe 是什么？
 
-**ReMe 5 让不同应用中的 Agent 跨会话共享记忆与知识。** 它由两个核心部分组成。
+**ReMe 5 在记忆基础设施之上，构建了多个 Agent 共享的统一上下文层。**
 
 - **[记忆基础设施（Memory Infrastructure）](https://reme.agentscope.io/zh/principles/memory_fs)** — Agent 可以用 Linux 风格的 [Shell](https://reme.agentscope.io/zh/guide/shell) 和 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 在 ReMe 文件系统（ReMeFS）中读写、搜索和批量处理 Markdown 笔记。
 - **[统一上下文层（Context Layer）](https://reme.agentscope.io/zh/principles/context_agent)** — 可扩展的数据连接器接入你授权的会话记录和外部数据。Context Agent 据此持续更新笔记和摘要，并保留指向原文的引用。
@@ -68,28 +68,17 @@ python -m pip install -e ".[core]"
 
 ### 启动 ReMe 服务
 
-在**终端一**选择一种模式启动服务，并保持终端打开。ReMe 默认监听 `127.0.0.1:2333`，笔记保存在启动目录下的 `.reme/` 工作区。
-
-| 启动模式 | 功能 | 需要配置模型 |
-| --- | --- | --- |
-| 文件服务 | 读写和搜索笔记、运行 Shell 和 Python、查询已有摘要 | 否 |
-| 完整服务 | 包含文件服务的全部功能，还会自动采集你授权的会话并更新记忆 | 是 |
-
-**首次体验，推荐启动文件服务。**
+体验下方 Demo 时，在终端一启动**文件服务**并保持运行。无需配置模型，即可读写笔记、运行 Shell 和 Python、查询已有摘要。
 
 ```bash
 reme start config=file_system
 ```
 
-ReMe 默认使用本地文件存储，也支持 [SQLite、SSH/SFTP](https://reme.agentscope.io/zh/start/installation#start) 和[自定义存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)。切换存储后端时，Agent 仍使用相同的 `remefs://` 路径。
-
-如需自动整理会话，请先[配置模型并授权读取会话日志](https://reme.agentscope.io/zh/start/quick_start_context)，再启动**完整服务**。如果文件服务已在运行，先按 Ctrl+C 停止它，在同一目录启动完整服务即可沿用原有笔记。
+如果还想自动生成新会话的摘要，请先[配置模型并授权读取会话日志](https://reme.agentscope.io/zh/start/quick_start_context)，再改用以下命令启动**完整服务**。
 
 ```bash
 reme start
 ```
-
-[安装与启动](https://reme.agentscope.io/zh/start/installation) · [配置指南](https://reme.agentscope.io/zh/guide/configuration) · [工作区与存储](https://reme.agentscope.io/zh/guide/file_system)
 
 ### 5 分钟 ReMe Demo
 
@@ -169,11 +158,13 @@ reme list_context
 
 ## 🧠 ReMe 如何工作？
 
-排查 42 号邮件重复投递时，Agent 用 **ReMeFS** 查测试记录。换一个 Agent 接手时，它可以先读**统一上下文层**维护的摘要，了解上次查到了哪一步，再回到同一批文件核实依据。
+在 `mail-42` 示例中，Python 脚本把两项待办写入 `SUMMARY.md`。开启自动整理后，Context Agent 也能根据你授权的对话更新会话摘要。用 [`reme list_context`](https://reme.agentscope.io/zh/guide/context) 读取已有摘要无需调用模型。
 
 ### ReMe 文件系统（ReMeFS）
 
-ReMe 把笔记保存为 Markdown 文件。Agent 可以[按关键词、标签或链接查找笔记](https://reme.agentscope.io/zh/guide/memory_search)，再用返回的 `remefs://` 路径读取原文，或用 `reme apply_patch` 修改内容。索引都能从文件重建。
+在上面的 `reme shell` 示例中，[CLI](reme/reme.py) 把脚本发给 ReMe 服务，服务按 [`shell` 的配置](reme/builtin/config/file_system.yaml)调用 [`ShellStep`](reme/steps/file_system/execution.py)。命令和路径通过权限检查后，[虚拟 Shell](https://reme.agentscope.io/zh/principles/shell_engine) 执行管道和重定向，将待办写入 `mon.md` 和 `tue.md`。
+
+Python 脚本和 Agent 可以用相同的 `remefs://` 路径读取这两份 Markdown 笔记。Agent 还能[按关键词、标签或链接查找原文](https://reme.agentscope.io/zh/guide/memory_search)，用 `reme apply_patch` 修改内容。所有索引都能从文件重建。
 
 | 要做什么 | `reme` 子命令 |
 | --- | --- |
@@ -182,15 +173,13 @@ ReMe 把笔记保存为 Markdown 文件。Agent 可以[按关键词、标签或�
 | 修改正文、查看或更新文件头 | [`apply_patch`](https://reme.agentscope.io/zh/guide/reference/jobs#apply-patch) · [`list_frontmatter`](https://reme.agentscope.io/zh/guide/reference/jobs#list-frontmatter) · [`update_frontmatter`](https://reme.agentscope.io/zh/guide/reference/jobs#update-frontmatter) |
 | 预览图片、上传或下载文件 | [`view_image`](https://reme.agentscope.io/zh/guide/reference/jobs#view-image) · [`upload`](https://reme.agentscope.io/zh/guide/reference/jobs#upload) · [`download`](https://reme.agentscope.io/zh/guide/reference/jobs#download) |
 
-以前面 Demo 里的 `reme shell` 为例，[CLI](reme/reme.py) 把脚本发给 ReMe 服务，服务按 [`shell` 的配置](reme/builtin/config/file_system.yaml)调用 [`ShellStep`](reme/steps/file_system/execution.py)。命令和路径通过权限检查后，[虚拟 Shell](https://reme.agentscope.io/zh/principles/shell_engine) 执行管道和重定向，将待办写入 ReMeFS 中的两份笔记。
-
 ### 统一上下文层（Context Layer）
 
-昨天，Codex 用同一个消息 ID 重试，收件人只收到一封邮件。今天，重启服务后再测，收件人却收到了两封。Claude Code 接手时，怎么知道昨天的结论有个前提？
+假设你开始处理周二新增的 `TODO test retries`，在同一次 Codex 会话里记录了两次测试。复用消息 ID 重试时，收件人只收到一封邮件。重启服务后再试，却收到了两封。
 
-1. **采集原文。** [数据连接器](https://reme.agentscope.io/zh/guide/connector)把你授权的 Codex 和 Claude Code 会话中的新消息保存到 `remefs://resource/`。其他数据源可以通过[插件](https://reme.agentscope.io/zh/developers/plugins/)接入。
-2. **更新结论。** [Context Agent](https://reme.agentscope.io/zh/principles/context_agent) 对照新消息和已有笔记，把结论修订为“同一进程内可以去重，重启后仍会重复投递”，按需更新 `SUMMARY.md` 和主题笔记，保留原文路径和行号。
-3. **跨会话接手。** Claude Code 连接同一个 ReMe 工作区，用 [`reme list_context`](https://reme.agentscope.io/zh/guide/context) 读取有权查看的摘要。需要核实时，可以沿着笔记里的引用找到原文。
+1. **采集原文。** [数据连接器](https://reme.agentscope.io/zh/guide/connector)将授权会话中的新消息保存到 `remefs://resource/`。其他数据源可通过[插件](https://reme.agentscope.io/zh/developers/plugins/)接入。
+2. **更新结论。** [Context Agent](https://reme.agentscope.io/zh/principles/context_agent) 对照两次测试，把摘要修订为“同一进程内可以去重，重启后仍会重复投递”，并在笔记中保留原文路径和行号。
+3. **跨会话接手。** Claude Code 从同一工作区读取摘要，沿引用核对测试记录，再检查重启后去重记录是否还在。
 
 | 内置 Context Agent | 记忆范围 | 值得留下什么 |
 | --- | --- | --- |

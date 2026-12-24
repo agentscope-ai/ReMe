@@ -25,7 +25,7 @@
 
 ## 💡 What is ReMe?
 
-**ReMe 5 lets agents share memory and knowledge across applications and sessions.** It has two core components.
+**ReMe 5 builds on its memory infrastructure to give agents a unified context layer.**
 
 - **[Memory infrastructure](https://reme.agentscope.io/en/principles/memory_fs)** — Agents use a Linux-style [Shell](https://reme.agentscope.io/en/guide/shell) and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to read, write, search and batch process Markdown notes in the ReMe File System (ReMeFS).
 - **[Unified context layer](https://reme.agentscope.io/en/principles/context_agent)** — Extensible data connectors bring in conversations and external data you authorize. Context Agents update notes and summaries, citing the original sources.
@@ -68,28 +68,17 @@ python -m pip install -e ".[core]"
 
 ### Start the ReMe Service
 
-In **terminal 1**, choose one mode and leave the service running. By default, ReMe listens on `127.0.0.1:2333` and stores notes in the `.reme/` workspace under the directory where you start the service.
-
-| Mode | Features | Requires a model |
-| --- | --- | --- |
-| File service | Read, write and search notes, run Shell and Python, and query existing summaries | No |
-| Full service | All file service features, plus automatic collection of authorized conversations and updates to memory | Yes |
-
-**For your first run, start the file service.**
+For the demo, start the **file service** in terminal 1 and leave it running. You can read and write notes, run Shell and Python, and query existing summaries without a model.
 
 ```bash
 reme start config=file_system
 ```
 
-ReMe stores notes in local files by default. It also supports [SQLite, SSH and SFTP](https://reme.agentscope.io/en/start/installation#start) as well as [custom storage backends](https://reme.agentscope.io/en/developers/plugins/storage_backend). Agents use the same `remefs://` paths across all backends.
-
-To summarize new conversations automatically, [configure a model and grant access to session logs](https://reme.agentscope.io/en/start/quick_start_context) before starting the **full service**. If the file service is running, stop it with Ctrl+C and start the full service in the same directory to keep using your notes.
+To also summarize new conversations automatically, [configure a model and grant access to session logs](https://reme.agentscope.io/en/start/quick_start_context), then start the **full service** instead.
 
 ```bash
 reme start
 ```
-
-[Installation and startup](https://reme.agentscope.io/en/start/installation) · [Configuration](https://reme.agentscope.io/en/guide/configuration) · [Workspace and storage](https://reme.agentscope.io/en/guide/file_system)
 
 ### 5-Minute ReMe Demo
 
@@ -169,11 +158,13 @@ The agent should find `TODO trace mail 42` on line 1 of both notes.
 
 ## 🧠 How ReMe Works
 
-When an agent investigates why message 42 arrived twice, it can read the test results in **ReMeFS**. The next agent can start with a summary from the **unified context layer** and check the evidence in the same files.
+In the `mail-42` demo, a Python script wrote two tasks to `SUMMARY.md`. With automatic summarization enabled, Context Agents can also update summaries from conversations you authorize. [`reme list_context`](https://reme.agentscope.io/en/guide/context) reads either kind of summary without calling a model.
 
 ### ReMe File System (ReMeFS)
 
-ReMe stores notes as Markdown files. An agent can [find notes by keyword, tag or link](https://reme.agentscope.io/en/guide/memory_search), then use the returned `remefs://` paths to read the original text or edit it with `reme apply_patch`. ReMe can rebuild every index from the files.
+In the `reme shell` demo, the [CLI](reme/reme.py) sends your script to the ReMe service. The [configured `shell` job](reme/builtin/config/file_system.yaml) calls [`ShellStep`](reme/steps/file_system/execution.py). Once the commands and paths pass permission checks, the [virtual shell](https://reme.agentscope.io/en/principles/shell_engine) runs the pipeline and redirects the output to `mon.md` and `tue.md`.
+
+Python scripts and agents can read both Markdown notes using the same `remefs://` paths. Agents can [find passages by keyword, tag or link](https://reme.agentscope.io/en/guide/memory_search) and edit them with `reme apply_patch`. ReMe can rebuild every index from the files.
 
 | Task | `reme` subcommands |
 | --- | --- |
@@ -182,15 +173,13 @@ ReMe stores notes as Markdown files. An agent can [find notes by keyword, tag or
 | Edit text, inspect or update front matter | [`apply_patch`](https://reme.agentscope.io/en/guide/reference/jobs#apply-patch) · [`list_frontmatter`](https://reme.agentscope.io/en/guide/reference/jobs#list-frontmatter) · [`update_frontmatter`](https://reme.agentscope.io/en/guide/reference/jobs#update-frontmatter) |
 | Preview images and transfer files | [`view_image`](https://reme.agentscope.io/en/guide/reference/jobs#view-image) · [`upload`](https://reme.agentscope.io/en/guide/reference/jobs#upload) · [`download`](https://reme.agentscope.io/en/guide/reference/jobs#download) |
 
-In the `reme shell` demo, the [CLI](reme/reme.py) sends the script to the ReMe service. The service uses the [`shell` configuration](reme/builtin/config/file_system.yaml) to call [`ShellStep`](reme/steps/file_system/execution.py). Once the commands and paths pass permission checks, the [virtual shell](https://reme.agentscope.io/en/principles/shell_engine) runs the pipeline and redirects the output to write both notes in ReMeFS.
-
 ### Unified Context Layer
 
-Yesterday, Codex retried sending an email with the same message ID. The recipient got one copy. Today, after a service restart, the same test delivered two copies. When Claude Code takes over, how does it know when deduplication works?
+Take Tuesday’s new task, `TODO test retries`. Suppose you record two tests in one Codex session. When you retry with the same message ID, the recipient gets one email. After a service restart, the same test delivers two.
 
-1. **Capture the evidence.** [Data connectors](https://reme.agentscope.io/en/guide/connector) save new messages from authorized Codex and Claude Code sessions under `remefs://resource/`. [Plugins](https://reme.agentscope.io/en/developers/plugins/) can connect other sources.
-2. **Revise the conclusion.** A [Context Agent](https://reme.agentscope.io/en/principles/context_agent) compares new evidence with existing notes. It revises the conclusion to “Deduplication works within a single process but fails after a restart.” It updates `SUMMARY.md` and related notes as needed, keeping the original file paths and line numbers for verification.
-3. **Resume in another session.** Claude Code connects to the same ReMe workspace and runs [`reme list_context`](https://reme.agentscope.io/en/guide/context) to read the summaries it can access. It can follow the references in the notes to check the original messages.
+1. **Capture the evidence.** [Data connectors](https://reme.agentscope.io/en/guide/connector) save new messages from authorized sessions under `remefs://resource/`. [Plugins](https://reme.agentscope.io/en/developers/plugins/) can connect other sources.
+2. **Revise the conclusion.** A [Context Agent](https://reme.agentscope.io/en/principles/context_agent) compares both tests and updates the summary to say that deduplication works within one process but fails after a restart. The notes retain the original file paths and line numbers.
+3. **Resume in another session.** Claude Code reads the summary in the same workspace, follows the references to verify the tests and checks whether the deduplication records survive a restart.
 
 | Built-in Context Agent | Scope | Example of what to remember |
 | --- | --- | --- |
