@@ -25,29 +25,29 @@
 
 ## 💡 ReMe 是什么？
 
-今天的 AI 模型已经足够聪明，但在对话中，它们往往缺少**完整且及时更新的个人上下文**。有了良好的上下文管理，每次换工具或开启新会话时，你就不用再从头交代自己的偏好、项目进展和过去做过的工作。
+AI 助手往往缺少**完整且及时更新的上下文**。换工具或开启新会话时，你可能又得从头交代自己的偏好、之前的决定和项目进展。
 
-**ReMe 5** 在对话记忆的基础上构建了**个人上下文层（Personal Context Layer）**。它为个人 AI 助手提供基础，也让团队和企业中的 Agent 能够长期积累和复用上下文。这次升级主要体现在两个方面。
+**ReMe 5** 基于你授权的对话和外部数据构建**个人上下文层（Personal Context Layer）**。Context Agent 持续更新笔记和摘要，让你的助手能继续上次的工作，也让团队能追溯决策依据。
 
 - **管理什么（[统一上下文层](https://reme.agentscope.io/zh/principles/context_agent)）** — ReMe 把分散在对话中的信息整理成持续更新的上下文。通过可扩展的数据连接器，它可以汇集**多个 Agent**（`Claude Code`、`Codex`、`OpenClaw` 等）的会话，接入**对话之外的信息**（会议、屏幕内容、新闻、日历和 GitHub 动态），并处理**多种形式的内容**（文本、图片和视频字幕）。
-- **如何操作（[记忆基础设施 · ReMeFS](https://reme.agentscope.io/zh/principles/memory_fs)）** — ReMe 5 延续了 ReMe 4 的 *Memory as File* 理念，提供原生的可编程文件操作。借助模型的编程能力，Agent 可以通过 `remefs://` 路径，直接用 **[Shell](https://reme.agentscope.io/zh/guide/shell)** 命令和 **[Python](https://reme.agentscope.io/zh/guide/python)** 代码查看、分析和更新 Markdown 格式的记忆。
+- **如何操作（[记忆基础设施 · ReMeFS](https://reme.agentscope.io/zh/principles/memory_fs)）** — ReMe 5 延续了 ReMe 4 的 *Memory as File* 理念，让 Agent 能用代码管理记忆。通过 **[Shell](https://reme.agentscope.io/zh/guide/shell)** 命令和 **[Python](https://reme.agentscope.io/zh/guide/python)** 代码，Agent 可以读取、搜索、分析和更新 `remefs://` 路径下的 Markdown 文件。
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe 架构图。remefs:// 路径下的存储后端可以替换，Shell 和 Python 可操作记忆文件，索引可从文件重建。数据连接器接入多种来源，Context Agent 主动更新上下文，多个 AI Agent 共享访问。">
 
 ## ✨ 为什么用 ReMe？
 
-| 维度 | 传统记忆框架 | ReMe |
+| 维度 | 常见记忆框架 | ReMe |
 | :--- | :--- | :--- |
-| **操作接口** | 固定的增删改查接口 | 通过 `remefs://` 路径使用 **Shell 命令和 Python 代码** |
-| **记忆以什么为准** | 难以直接查看的向量数据库或图数据库 | **Markdown 纯文本文件**，所有索引均可重建 |
+| **操作接口** | 增删改查和搜索接口 | 通过 `remefs://` 路径使用 **Shell 命令和 Python 代码** |
+| **记忆以什么为准** | 向量数据库或图数据库 | **Markdown 纯文本文件**，所有索引均可重建 |
 | **上下文范围** | 单个 Agent 的聊天记录 | 通过数据连接器汇集**多个 Agent 的会话和外部数据** |
-| **更新方式** | 查询时才检索已有记忆 | **主动整理**上下文，更新时注明来源，按需发送提醒 |
-| **存储方式** | 绑定单一云服务或数据库 | **本地优先的虚拟文件系统**，支持本地文件、SQLite、SSH/SFTP 和自定义后端 |
+| **记忆更新** | 应用主动写入 | **主动整理**上下文，注明来源，按需创建提醒 |
+| **存储方式** | 取决于特定的存储后端 | **本地优先的虚拟文件系统**，支持本地文件、SQLite、SSH/SFTP 和自定义后端 |
 
-- **Memory as File, File as Memory。** 你可以直接编辑、备份或迁移 Agent 写的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把自己的笔记放进工作区，Agent 就能按[正文、标签或链接](https://reme.agentscope.io/zh/guide/memory_search)查找。所有索引都可以从文件重建。
-- **像操作代码库一样处理上下文。** 用 [Shell](https://reme.agentscope.io/zh/guide/shell) 精确定位原文所在的行，用 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 跨多份笔记汇总信息、去除重复项。切换[存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)时，仍可使用相同的 `remefs://` 路径。
-- **跨应用、跨会话共享。** **Claude Code、Codex、OpenClaw** 等 Agent 可以共享上下文，切换工具时无需重复交代背景。一次会话中记录的偏好和项目进展，[下次会话可以接着用](https://reme.agentscope.io/zh/guide/context)。
-- **面向特定领域的 Context Agent。** 通过[插件接入你关心的事件](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent)，从日历变更、新闻到 GitHub 动态。金融领域的示例插件 [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) 会跟踪市场行情、更新笔记，并在需要时[及时提醒你](https://reme.agentscope.io/zh/guide/reminder)。
+- **Memory as File, File as Memory。** 你可以直接编辑、备份或迁移 Agent 写的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把自己的笔记放进已纳入索引的记忆目录，Agent 就能按[正文、标签或链接](https://reme.agentscope.io/zh/guide/memory_search)查找。
+- **可编程记忆。** 用 [Shell](https://reme.agentscope.io/zh/guide/shell) 按行号查看原文，用 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 汇总多份笔记里的待办并去重。切换[存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)时，`remefs://` 路径保持不变。
+- **跨 Agent、跨会话共享上下文。** **Claude Code、Codex、OpenClaw** 等 Agent 可以在同一个 ReMe 工作区[查询摘要](https://reme.agentscope.io/zh/guide/context)，了解你的偏好、回顾之前的决定，接着完成上次的工作。
+- **面向特定领域的 Context Agent。** 通过[插件接入数据源](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent)，例如日历、新闻和 GitHub 动态。金融插件 [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) 会跟踪市场行情、更新笔记，并在助手的收件箱里[创建提醒](https://reme.agentscope.io/zh/guide/reminder)。
 
 ## 📰 最新动态
 
