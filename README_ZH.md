@@ -190,15 +190,16 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 
 ## 📊 评测与研究
 
-[评测与论文总览](https://reme.agentscope.io/zh/research)涵盖 ReMe 系列研究成果、历史版本的五项记忆与上下文评测，以及当前文件系统的性能测试。
+[评测与论文总览](https://reme.agentscope.io/zh/research)收录了早期版本的五项记忆与上下文评测，以及 ReMe 5 的 Shell 性能测试。
 
-| 方向 | 相关资料 |
-| --- | --- |
-| 研究论文 | [Remember Me, Refine Me](https://reme.agentscope.io/zh/research/papers/reme) · [ExpG](https://reme.agentscope.io/zh/research/papers/expg) · [HoMe](https://reme.agentscope.io/zh/research/papers/home) |
-| 长期记忆与长对话 | [LongMemEval](https://reme.agentscope.io/zh/research/benchmarks/longmemeval) · [BEAM](https://reme.agentscope.io/zh/research/benchmarks/beam) |
-| 多模态记忆 | [MemLens](https://reme.agentscope.io/zh/research/benchmarks/memlens) · [MobileMem-Omni](https://reme.agentscope.io/zh/research/benchmarks/mobilemem) |
-| 主动助手 | [π-Bench](https://reme.agentscope.io/zh/research/benchmarks/pibench) |
-| 文件系统性能 | [Shell 性能评测](https://reme.agentscope.io/zh/research/performance) · [复现实验](https://reme.agentscope.io/zh/research/performance#复现实验) |
+| 方向 | 相关资料 | 参考代码 |
+| --- | --- | --- |
+| 研究论文 | [Remember Me, Refine Me](https://reme.agentscope.io/zh/research/papers/reme) | [`20b37414`](https://github.com/agentscope-ai/ReMe/tree/20b37414cbb0e0dde9a38d08f2aa59edc5af0515) |
+| 研究论文 | [ExpG](https://reme.agentscope.io/zh/research/papers/expg) · [HoMe](https://reme.agentscope.io/zh/research/papers/home) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606) |
+| 长期记忆与长对话 | [LongMemEval](https://reme.agentscope.io/zh/research/benchmarks/longmemeval) · [BEAM](https://reme.agentscope.io/zh/research/benchmarks/beam) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark) |
+| 多模态记忆 | [MemLens](https://reme.agentscope.io/zh/research/benchmarks/memlens) · [MobileMem-Omni](https://reme.agentscope.io/zh/research/benchmarks/mobilemem) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark) |
+| 主动助手 | [π-Bench](https://reme.agentscope.io/zh/research/benchmarks/pibench) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench) |
+| 文件系统性能 | [Shell 性能评测](https://reme.agentscope.io/zh/research/performance) · [复现实验](https://reme.agentscope.io/zh/research/performance#复现实验) | [`402a032a`](https://github.com/agentscope-ai/ReMe/tree/402a032ae85ff3cb10d363b9488e7f17b1ceee13/reme) |
 
 ## 📚 文档
 
