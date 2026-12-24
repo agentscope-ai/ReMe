@@ -82,9 +82,7 @@ reme start
 
 ### 5 分钟 ReMe Demo
 
-周一记下了“追踪 42 号邮件”。周二这件事还没做完，又多了一项“测试重试”。用文件服务模拟这次会话，把两天的待办整理成一份摘要，无需配置模型。
-
-在**终端二**激活同一个 Python 环境，运行 `reme health_check`。看到 `healthy` 后开始。
+周一记下了“追踪 42 号邮件”。周二这件事还没做完，又多了一项“测试重试”。在**终端二**运行下面的命令，把两天的待办去重后写入一份模拟会话摘要。
 
 **1. 用 [`reme shell`](https://reme.agentscope.io/zh/guide/reference/jobs#shell) 写两份笔记**
 
@@ -138,23 +136,13 @@ reme list_context
 
 ## 🔌 将 ReMe 接入你的 Agent
 
-保持上面的文件服务运行，按下表给你的 Agent 客户端（Harness）安装 [`reme-cli` Skill](reme/builtin/skills/reme-cli_zh/SKILL.md)。Agent 通过 Bash 等终端工具执行 `reme` 命令，读写笔记、查询上下文，无需给 ReMe 配置模型。
+保持 ReMe 服务运行，按[安装指南](https://reme.agentscope.io/zh/start/quick_start_agent#skill)给 Agent 安装 [`reme-cli` Skill](reme/builtin/skills/reme-cli_zh/SKILL.md)，即可通过 Bash 执行 `reme` 命令。
 
-| Harness（官方安装说明） | 如何安装 `reme-cli` |
+| Harness | Skill 安装文档（官方） |
 | --- | --- |
-| [Codex CLI](https://developers.openai.com/codex/skills/) | 保存到项目根目录下的 `.agents/skills/reme-cli/SKILL.md` |
-| [Claude Code](https://code.claude.com/docs/zh-CN/skills) | 保存到项目根目录下的 `.claude/skills/reme-cli/SKILL.md` |
-| [QwenPaw](https://qwenpaw.agentscope.io/docs/skills/?lang=zh) | 用 `qwenpaw skills install` 在目标 Agent 的工作区安装并启用 |
-
-新开会话，让 Agent 使用 `reme-cli` 运行 [`reme health_check`](https://reme.agentscope.io/zh/guide/reference/jobs#health-check)。返回 `healthy` 就说明 Agent 能连上 ReMe。跑过上面的 Demo 后，可以接着问它。
-
-> 请用 ReMe 查看 `demo` 来源的 `mail-42` 会话摘要。哪项待办在周一和周二都出现了？请核对两份笔记，给出原文、文件路径和行号。
-
-你应该能在两份笔记的第 1 行看到 `TODO trace mail 42`。
-
-**安装 Skill 不会开启会话采集。** 如需自动整理 Codex 或 Claude Code 的新对话，请[配置模型并授权读取会话日志](https://reme.agentscope.io/zh/start/quick_start_context)。
-
-[安装并验证 Skill](https://reme.agentscope.io/zh/start/quick_start_agent#skill) · [CLI](https://reme.agentscope.io/zh/guide/integration) · [MCP](https://reme.agentscope.io/zh/guide/mcp) · [HTTP API](https://reme.agentscope.io/zh/guide/http_api)
+| Codex CLI | [在项目中安装 Skill](https://developers.openai.com/codex/skills/) |
+| Claude Code | [选择 Skill 安装位置](https://code.claude.com/docs/zh-CN/skills) |
+| QwenPaw | [安装并启用 Skill](https://qwenpaw.agentscope.io/docs/skills/?lang=zh) |
 
 ## 🧠 ReMe 如何工作？
 

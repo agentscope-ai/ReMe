@@ -124,7 +124,7 @@ test("the manual and execution pages keep distinct titles and existing anchors",
   }
 });
 
-test("harness setup links and installation commands agree with both READMEs", async () => {
+test("README harness links match the setup guides and their installation commands", async () => {
   for (const lang of ["zh", "en"]) {
     const skill = lang === "zh" ? "reme-cli_zh" : "reme-cli";
     await access(path.join(repoDir, "reme/builtin/skills", skill, "SKILL.md"));
@@ -135,9 +135,11 @@ test("harness setup links and installation commands agree with both READMEs", as
     const tabs = [...setup.matchAll(/^```bash \[(.+?)\]\n([\s\S]*?)\n```$/gm)];
     const harnesses = ["Codex CLI", "Claude Code", "QwenPaw"];
     assert.deepEqual(tabs.map(([, name]) => name), harnesses);
-    const rows = [...setup.matchAll(/^\| \[([^\]]+)\]\(https:\/\/.+$/gm)];
+    const rows = [...setup.matchAll(/^\| \[([^\]]+)\]\((https:\/\/[^)]+)\) \| .+$/gm)];
     assert.deepEqual(rows.map(([, name]) => name), harnesses);
-    assert.ok(overview.includes(rows.map(([row]) => row).join("\n")));
+    const table = overview.split("## 🔌 ")[1].split("\n## ")[0];
+    const links = [...table.matchAll(/^\| ([^|]+?) \| \[[^\]]+\]\((https:\/\/[^)]+)\) \|$/gm)];
+    assert.deepEqual(links.map(match => match.slice(1)), rows.map(match => match.slice(1)));
     for (const [, name, script] of tabs) {
       const [row] = rows.find(([, harness]) => harness === name);
       if (name === "QwenPaw") {

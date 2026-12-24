@@ -82,9 +82,7 @@ reme start
 
 ### 5-Minute ReMe Demo
 
-Monday’s task is to trace email 42. On Tuesday, that task is still open and you also need to test retries. Use the file service to turn both days’ notes into one simulated session summary. No model is required.
-
-In **terminal 2**, activate the same Python environment and run `reme health_check`. Continue when you see `healthy`.
+Monday’s task is to trace email 42. On Tuesday, that task is still open and you also need to test retries. In **terminal 2**, combine both days’ tasks into a simulated session summary without duplicates.
 
 **1. Write two notes with [`reme shell`](https://reme.agentscope.io/en/guide/reference/jobs#shell)**
 
@@ -138,23 +136,13 @@ If the list is empty, wait for the index to refresh and try again.
 
 ## 🔌 Connect Your Agent to ReMe
 
-Keep the file service running and install the [`reme-cli` skill](reme/builtin/skills/reme-cli/SKILL.md) in your agent client (harness). Your agent can run `reme` commands through Bash or another terminal tool to read and write notes and look up context. ReMe needs no model for these tasks.
+Keep ReMe running and follow the [setup guide](https://reme.agentscope.io/en/start/quick_start_agent#skill) to install the [`reme-cli` skill](reme/builtin/skills/reme-cli/SKILL.md) so your agent can run `reme` commands in Bash.
 
-| Harness (official setup guide) | How to install `reme-cli` |
+| Harness | Official skill setup guide |
 | --- | --- |
-| [Codex CLI](https://developers.openai.com/codex/skills/) | Save the file at `.agents/skills/reme-cli/SKILL.md` relative to the project root. |
-| [Claude Code](https://code.claude.com/docs/en/skills) | Save the file at `.claude/skills/reme-cli/SKILL.md` relative to the project root. |
-| [QwenPaw](https://qwenpaw.agentscope.io/docs/skills/?lang=en) | Run `qwenpaw skills install` to install and enable the skill in the target agent’s workspace. |
-
-Start a new session and ask your agent to run [`reme health_check`](https://reme.agentscope.io/en/guide/reference/jobs#health-check) using `reme-cli`. A `healthy` response confirms that the agent can reach ReMe. If you ran the demo, try this follow-up.
-
-> Use ReMe to read the summary for session `mail-42` from source `demo`. Which task appears in both Monday’s and Tuesday’s notes? Check both notes, quote the task and give the file paths and line numbers.
-
-The agent should find `TODO trace mail 42` on line 1 of both notes.
-
-**Installing the skill does not enable session capture.** To summarize new Codex or Claude Code conversations automatically, [configure a model and grant access to session logs](https://reme.agentscope.io/en/start/quick_start_context).
-
-[Install and verify the skill](https://reme.agentscope.io/en/start/quick_start_agent#skill) · [CLI](https://reme.agentscope.io/en/guide/integration) · [MCP](https://reme.agentscope.io/en/guide/mcp) · [HTTP API](https://reme.agentscope.io/en/guide/http_api)
+| Codex CLI | [Install a project skill](https://developers.openai.com/codex/skills/) |
+| Claude Code | [Choose where skills load](https://code.claude.com/docs/en/skills) |
+| QwenPaw | [Install and enable skills](https://qwenpaw.agentscope.io/docs/skills/?lang=en) |
 
 ## 🧠 How ReMe Works
 
