@@ -1,6 +1,6 @@
 # MCP
 
-想让助手自己选“搜笔记”还是“读文件”，可以把 ReMe 接成一组工具。接好之后，助手直接传参数给工具，你不用替它拼终端命令。
+让助手直接调用 ReMe 工具，可以用 MCP。查摘要、搜笔记或改文件，只需填写服务地址。要在工作区和助手所在的电脑之间传文件，再加一个本地桥接进程。
 
 ## 先选连接方式
 
@@ -9,11 +9,7 @@
 | 查摘要、搜笔记、读写工作区 | 网络 MCP，优先试这个 | 支持 Streamable HTTP，填写服务地址 |
 | 还要把电脑上的文件传进传出 | 本地 stdio 桥接 | 能启动 `reme` 进程，并指定一个传输目录 |
 
-两种方式都可以复用同一个 HTTP 服务。先按[安装与启动](./installation.md)装好 ReMe。如果服务已经在运行，跳过启动命令。
-
-```bash
-reme start config=file_system
-```
+两种方式都能连接[快速开始的文件服务](./installation.md#start)。服务已经在运行就直接连接。重启时请沿用原来的工作区和存储设置。
 
 ## 方式一 · 填一个地址
 
@@ -47,11 +43,16 @@ reme shell backend=mcp transport=streamable-http host=127.0.0.1 port=2333 cmd="e
 
 | 任务 | 工具 | 参数 |
 | --- | --- | --- |
-| 搜原文 | `reme_search` | `{"query":"accepted"}` |
+| 搜原文 | `reme_search` | `{"query":"accepted","path":"remefs://project/mailer"}` |
 | 读文件 | `reme_shell` | `{"cmd":"cat remefs://project/mailer/tue.md"}` |
 | 查项目决定 | `reme_list_context` | `{"type":"project","project_name":"mailer"}` |
 
-客户端可能给工具名加前缀，以实际列表为准。查到笔记却没有摘要时，先确认项目目录里有写过 `SUMMARY.md`。
+客户端可能给工具名加前缀，以实际列表为准。查到笔记却没有摘要时，先确认[写过项目摘要](./quick_start.md#summary)。想排除客户端设置的影响，在终端用同一个 MCP 地址查询。
+
+```bash
+reme list_context backend=mcp transport=streamable-http host=127.0.0.1 port=2333 \
+  type=project project_name=mailer
+```
 
 ## 方式二 · 允许传输本机文件 {#stdio}
 

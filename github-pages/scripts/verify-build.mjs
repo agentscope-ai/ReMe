@@ -54,8 +54,8 @@ const principles = [
 ];
 const manual = [
   ["guide", "integration", "mcp", "http_api"],
-  ["file_system", "memory_files", "shell", "python", "memory_search"],
-  ["connector", "context", "project_memory", "manage_agent", "reminder"],
+  ["file_system", "memory_files", "memory_search", "shell", "python"],
+  ["context", "connector", "project_memory", "manage_agent", "reminder"],
   ["configuration", "model_config", "skill_config", "runtime", "reference/jobs"],
   ["deployment", "backup", "troubleshooting"],
 ];
@@ -207,7 +207,8 @@ for (const lang of languages) {
     const explorer = html.match(/<main class="explorer"[^>]*>(.*?)<\/main>/s)?.[1] ?? "";
     const help = explorer.match(/<details class="prompt-guide"[^>]*>(.*?)<\/details>/s)?.[1] ?? "";
     assert.ok(help.includes(text.prompt.guide.title));
-    assert.deepEqual(links(help), ["manage_agent#task", "skill_config", "reference/jobs"].map(slug => `/${lang}/guide/${slug}`));
+    const guide = route === "prompts/skills" ? "start/quick_start_agent#skill" : "guide/manage_agent#task";
+    assert.deepEqual(links(help), [`/${lang}/${guide}`]);
     const panels = explorer.replace(help, "");
     if (route === "prompts/skills") {
       const { frontmatter, html: body } = catalog.skills[first];

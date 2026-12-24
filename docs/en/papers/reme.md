@@ -1,24 +1,22 @@
 # Remember Me, Refine Me
 
-A mail client times out. The assistant sends the message again and the recipient gets two copies. What should the assistant remember next time?
-
-“Message 42 went out twice” explains the incident. “After a timeout, check the message ID and retry only if the service confirms it was never sent” helps with the next email. The paper calls this kind of know-how **procedural memory**.
+An email request times out. The assistant retries immediately and the recipient gets two copies. Next time, check delivery by message ID before retrying. The paper calls reusable guidance like this **procedural memory**.
 
 ## Where does a procedure come from?
 
-Here is how the paper’s three stages apply to this illustrative scenario.
+Here is how the three stages apply to the email example.
 
-| Stage | What the assistant does |
+| Stage | Email example |
 | --- | --- |
-| Learn from outcomes | Compare a duplicate caused by an immediate retry with a case where a lookup showed prior acceptance. Identify the check that made the difference. |
-| Adapt to a new task | Choose the new provider’s lookup method. If it has none, report the uncertainty. |
-| Review its usefulness | Keep advice that helps on later tasks and revise or remove obsolete steps. |
+| Distill experience | Compare an immediate retry with a status check. Identify which step prevented a duplicate. |
+| Adapt to the context | Use the new provider’s lookup method. If none exists, report that delivery is uncertain. |
+| Refine by usefulness | Check later outcomes. Keep effective advice and remove obsolete interface details. |
 
 ## Did the experience actually help?
 
-Change the message ID, recipient and service. Does the assistant check before retrying? Also test an explicit rejection. An assistant that always says “never resend” has missed the condition.
+Try a new provider with two outcomes. A timeout calls for a status check. An explicit rejection calls for handling the stated cause. Always refusing to retry misses that distinction.
 
-The authors evaluated tool calling on BFCL-V3 and task execution in AppWorld. They report settings where Qwen3-8B with ReMe outperformed Qwen3-14B without it. Retest when the model or task changes. The mail example illustrates the method.
+The email scenario illustrates the method. The authors evaluated tool calling on BFCL-V3 and task execution in AppWorld. They report settings where Qwen3-8B with ReMe outperformed Qwen3-14B without memory.
 
 ## Paper and citation
 
@@ -28,7 +26,7 @@ For experience specific to one tool, continue to [ExpG](./expg.md).
 
 ## Code references
 
-The links below use historical revision `20b37414`. Use the code to understand the approach and check the paper for the exact experimental setup.
+Code at `20b37414`. See the paper for the experimental setup.
 
 - Extract procedures · [procedural_summarizer.py](https://github.com/agentscope-ai/ReMe/blob/20b37414cbb0e0dde9a38d08f2aa59edc5af0515/reme/memory/vector_based/procedural/procedural_summarizer.py)
 - Retrieve procedures · [procedural_retriever.py](https://github.com/agentscope-ai/ReMe/blob/20b37414cbb0e0dde9a38d08f2aa59edc5af0515/reme/memory/vector_based/procedural/procedural_retriever.py)

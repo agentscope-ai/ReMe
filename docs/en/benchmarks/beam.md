@@ -1,39 +1,34 @@
 # BEAM
 
-A team planned a Friday release, moved it to Monday, then put it on hold after a failed test. Asked for the final date, a useful assistant says the release is on hold with no new date.
-
-The decisive message in this illustration contains no date. A search for Friday or Monday alone can miss it.
+A release moves from Friday to Monday and is then put on hold after a failed test. The current date is undecided. Searching for the two dates alone can miss the update that matters.
 
 ## What do 100K and 1M mean?
 
-They label history lengths in tokens, the units a model uses for text. K means thousand and M means million. One conversation supports many questions about order, withdrawn instructions and whether a conclusion is justified.
-
-The archived runner ingests batches from each conversation into a workspace. The assistant searches that history. The judge returns both a graded score allowing partial credit and a binary verdict.
+100K and 1M denote histories of roughly 100,000 and one million tokens. Each conversation is ingested in order into its own workspace and can support several questions.
 
 | History | Conversations | Questions | Mean graded score | Binary pass rate | Average query tokens |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 100K | 20 | 400 | 0.661 | 62.0% | 65.0K |
 | 1M | 35 | 700 | 0.650 | 60.9% | 101.8K |
 
-For 1M, 0.650 is the average rubric score. The binary pass rate is 60.9%. The case sets differ, so length alone cannot explain the gap.
+Both scores use the same answers. At 1M, the graded mean of 0.650 allows partial credit. The binary pass rate of 60.9% counts only passes. The two rows use different conversations and questions, so length alone cannot explain the gap.
 
 ## Check both lengths before reproducing
 
-Run from the [historical checkout](../research.md#reproduce) after following the [setup guide](#code) for dependencies and models. Check `dataset.beam_root`. The default uses 1M. Set `dataset.num_items` to `1` to try a single conversation.
+From the [archived checkout at `02256ff1`](../research.md#reproduce), follow the [setup guide](#code) for dependencies and models. Point `dataset.beam_root` to the data. The standard runner defaults to `dataset.chat_size: 1M`. Set `dataset.num_items` to `1` to try one conversation.
 
 ```bash
 python benchmark/beam/run.py --config benchmark/beam/config.yaml
 ```
 
-The standard run uses `dataset.chat_size`. A separate [HoMe](../papers/home.md) experiment optimized on 100K and evaluated on the 700 questions at 1M. It reported a score of 0.704 and 60.4K query tokens per question.
+The [HoMe](../papers/home.md) experiment optimized on 100K, then evaluated the 700 questions at 1M. It reported a graded mean of 0.704 and 60.4K query tokens per question.
 
-Both archived HoMe configurations can default to all 100K cases. To reproduce the cross-length experiment, inspect `variant` in `config_home_eval.yaml` and the actual `case_ids` to confirm the evaluator loaded 1M.
+Both HoMe configurations default to `100K`. Keep `config_home.yaml` unchanged. In `config_home_eval.yaml` set `benchmark.variant` to `1M` and choose a fresh `test_workspace`. Verify the 35 loaded case IDs.
 
 ## Code references {#code}
 
-The links below use historical revision `02256ff1`.
-
 - [Experiment guide](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam/README.md)
+- [config.yaml](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam/config.yaml)
 - Run the benchmark · [run.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam/run.py)
 - Choose optimization cases · [config_home.yaml](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam/config_home.yaml)
 - Choose evaluation cases · [config_home_eval.yaml](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam/config_home_eval.yaml)

@@ -53,9 +53,9 @@
   "groups": {
     "first": "开始使用",
     "handsOn": "动手实践",
-    "files": "操作记忆",
+    "files": "笔记与搜索",
     "indexes": "索引与检索",
-    "context": "使用上下文",
+    "context": "摘要与提醒",
     "connect": "导览与接入",
     "developerStart": "开发入门",
     "plugins": "扩展能力",
@@ -106,12 +106,12 @@
     "shell": "Shell",
     "shell_engine": "Shell 执行原理",
     "python": "Python CodeAct",
-    "memory_search": "搜索记忆",
+    "memory_search": "搜索笔记",
     "indexes/full_text": "全文索引",
     "indexes/tags": "标签索引",
     "indexes/links": "链接图索引",
     "indexes/context": "上下文索引",
-    "context": "查询上下文",
+    "context": "查询摘要",
     "connector": "采集会话",
     "context_agent": "Context Agent",
     "memory": "记忆范围",
@@ -134,9 +134,9 @@
     "research": "评测与论文总览",
     "mcp": "MCP",
     "http_api": "HTTP API",
-    "memory_files": "读写记忆文件",
-    "project_memory": "管理项目记忆",
-    "manage_agent": "管理 Context Agent",
+    "memory_files": "读写笔记",
+    "project_memory": "绑定项目目录",
+    "manage_agent": "管理后台助手",
     "model_config": "模型配置",
     "skill_config": "Skill 配置",
     "backup": "备份与恢复"
@@ -167,60 +167,60 @@
     "seeExample": "查看示例",
     "layerTitle": "Context Layer",
     "contextTitle": "有了新证据，结论怎么变？",
-    "contextIntro": "Context Agent 会对照新证据和已有记忆，更新相关摘要。项目决策、会话进展、个人偏好和领域事件分别记录，供 Agent 按需查询。",
+    "contextIntro": "切换四个例子，看看 Context Agent 该更新哪份摘要、保留哪些条件。查询命令读取你工作区里的实际内容。",
     "memoryScope": "切换上下文示例",
     "previous": "原来的记录",
     "evidence": "新证据",
-    "example": "更新后的上下文",
+    "example": "更新后的摘要",
     "nextAction": "下一步",
     "copyQuery": "复制查询命令",
     "scopes": {
       "project": {
         "name": "项目决策",
         "question": "邮件超时，要增加重试次数吗？",
-        "previous": "为减少漏发，团队计划把自动重试从一次增加到三次。",
-        "evidence": "42 号邮件送达了两次。日志显示，客户端第一次超时前，服务端就已接收这封邮件。",
-        "answer": "客户端超时，邮件仍可能已经发出。先保留一次重试，避免更多收件人收到重复邮件。",
+        "previous": "团队提议把自动重试从一次增加到三次，减少漏发。",
+        "evidence": "42 号邮件投递了两次。日志显示，客户端超时前服务端已接收邮件。团队决定先验证去重。",
+        "answer": "先保留一次重试。客户端超时后重发，可能造成重复投递。",
         "action": "用同一个消息 ID 重试，验证服务端能否去重。"
       },
       "session": {
         "name": "会话进展",
         "question": "邮件去重测到哪一步了？",
-        "previous": "42 号邮件重复投递，怀疑重试时换了消息 ID。",
-        "evidence": "复用同一个消息 ID 连续请求两次，服务端只投递了一封邮件。测试期间服务一直在运行。",
-        "answer": "服务持续运行时，相同的消息 ID 能阻止重复投递。重启后是否仍然有效，还有待验证。",
-        "action": "重启服务，再用相同的消息 ID 发送一次。"
+        "previous": "42 号邮件重复投递，准备测试复用消息 ID 能否去重。",
+        "evidence": "服务持续运行时，用同一 ID 请求两次，只投递了一封。",
+        "answer": "同一进程内测试通过，跨重启的情况还没验证。",
+        "action": "在两次请求之间重启服务，复用同一 ID 再测。"
       },
       "global": {
         "name": "个人偏好",
         "question": "其他项目的周报也要先写结论吗？",
         "previous": "你曾要求邮件项目的周报先写结论。",
         "evidence": "你在另一个项目里说：“以后所有周报都先写结论，再附上依据。”",
-        "answer": "先写结论是你对所有项目周报的偏好。其他类型的文档仍按各自的要求撰写。",
-        "action": "起草下一份周报时，把结论放在第一段，随后列出来源。"
+        "answer": "所有项目的周报都先写结论。其他文档沿用各自的格式。",
+        "action": "下次写周报时，先列结论，再附来源。"
       },
       "plugin": {
         "name": "领域事件",
-        "question": "今晚还要跟进数据发布吗？",
+        "question": "今晚还要等数据发布吗？",
         "previous": "财经日历显示，一项经济数据原定于今晚公布。",
         "evidence": "发布机构更新了日历，公布时间推迟到下周一。",
-        "answer": "今晚无需等待这项数据。原定的分析要等到下周一数据发布后才能继续。",
-        "action": "把新日期和公告来源发给个人助手，提醒它调整跟进时间。"
+        "answer": "日历已改到下周一，正式数据还没发布。",
+        "action": "更新笔记里的日期和来源，等正式公告发布后再判断是否提醒。"
       }
     },
-    "setup": "要像示例中这样自动整理上下文，请先配置模型并授权 ReMe 读取相应的数据源。",
+    "setup": "自动整理需要配置模型，并选择允许读取的会话。",
     "filesTitle": "Memory Infrastructure",
     "labTitle": "打开记忆，核对原文",
-    "labIntro": "你和 Agent 都能直接读写 Markdown 文件。以邮件项目的两份笔记为例，先核对服务端的记录，再找出还没完成的测试。",
+    "labIntro": "用两份 Markdown 笔记查清 42 号邮件为何重复送达，再找出还没完成的测试。",
     "next": "Agent Integrations",
     "workflow": "不同的 Agent，共享同一份上下文",
     "integrationIntro": "通过 CLI、MCP 或 HTTP 接入同一个 ReMe 工作区。每个 Agent 只能读取获授权的内容。",
     "connect": "编程助手",
-    "connectIntro": "把 ReMe CLI Skill 接入 Codex 或 Claude Code。改动重试逻辑前，助手可以先查项目决定，再根据上次测试的结果补齐用例。",
+    "connectIntro": "给 Codex 或 Claude Code 安装 reme-cli Skill。修改重试逻辑前，让助手先查项目决定。",
     "reminders": "个人助手",
-    "remindersIntro": "开周会前，助手可以汇总项目进展，按你习惯的格式起草周报，并从收件箱里找出需要你决定的事项。",
+    "remindersIntro": "开周会前，让助手查项目摘要，汇总收件箱里需要你决定的事项。",
     "plugins": "领域 Agent",
-    "pluginsIntro": "用插件接入专业数据源。例如，Auto Finance 可以跟踪财经日历，将变更后的发布日期和公告来源发送到个人助手的收件箱。",
+    "pluginsIntro": "接入业务数据源。以 Auto Finance 为例，助手会记录日程变化，遇到符合条件的重大新闻时再提醒。",
     "explore": "探索 ReMe 能力",
     "play": "播放动画",
     "pause": "暂停动画",
@@ -235,23 +235,24 @@
       "reminder": "Reminders"
     },
     "stars": "GitHub Stars",
-    "forks": "Forks"
+    "forks": "Forks",
+    "pluginSetup": "此例需要启用 Auto Finance 插件。"
   },
   "demo": {
     "verify": {
       "label": "读原文",
       "title": "超时前发生了什么？",
-      "copy": "遍历两天的笔记，每份只取第一条提到 42 号邮件的记录。周一发现邮件重复送达，周二查明服务端在超时前就已接收邮件。"
+      "copy": "每份笔记只读第一条提到 42 号邮件的记录。周一记录重复送达，周二确认服务端在超时前已接收邮件。"
     },
     "shell": {
       "label": "找待办",
       "title": "两份笔记，三行待办",
-      "copy": "用 grep 找出待办，去掉相同的目录前缀，再按文件名排序。对照行号就能看到，两天都记录了追查 42 号邮件这项任务。"
+      "copy": "用 grep 找出待办，去掉目录前缀，按文件名排序。两份笔记的第 2 行都写着追查 42 号邮件。"
     },
     "python": {
       "label": "去重",
       "title": "实际只有两项任务",
-      "copy": "用 Python 读出两份笔记中的待办，把相同的内容放进集合里去重。三条记录对应两项任务。"
+      "copy": "把待办放进 Python 集合，相同的任务只算一次。"
     },
     "step": "演示步骤",
     "command": "命令示例",
@@ -261,15 +262,15 @@
     "prepare": "两个终端使用同一个 Python 环境。已经做过「体验记忆」的读者，可以直接复用原来的服务和笔记。",
     "start": "终端一 · 启动文件服务，保持运行",
     "notes": "终端二 · 写入两份示例笔记，保留已有文件",
-    "check": "回到上方切换「读原文」「找待办」「去重」，把对应命令复制到终端二。两份笔记中有三行待办，去重后应得到 2。",
+    "check": "把上方示例命令复制到终端二运行。最后一步去重后应得到 2。",
     "tutorial": "查看完整教程",
     "copyCommand": "复制命令"
   },
   "traffic": {
     "eyebrow": "OPEN METRICS",
     "title": "ReMe 访问数据",
-    "description": "最近 30 天的页面浏览量与访问趋势，由 Umami 提供隐私友好的匿名统计。",
-    "action": "在 Umami 中打开完整页面",
+    "description": "Umami 显示最近 30 天的浏览量和访问趋势。如果图表未加载，可在新窗口打开。",
+    "action": "在 Umami 中打开",
     "frameTitle": "ReMe 最近 30 天访问数据"
   },
   "document": {
@@ -282,27 +283,29 @@
   },
   "prompt": {
     "guide": {
-      "title": "什么时候要改？怎么验证？",
-      "agent": "这页展示内置模板。只想纠正一次误解，直接在对话里补充证据。如果每次都把建议当成决定，就先备份项目任务，再加一句“把提议和已确认的决定分开写”。",
-      "skill": "几个助手都要遵守同一套步骤时，可以写一份自定义 Skill。比如让助手在每次评审后列出负责人和未认领的任务。先确认它交给了哪个助手，再检查这个助手能否读到说明。",
-      "tool": "工具说明会影响助手何时调用工具。命令报错时，先用 reme help 核对参数，再检查当前服务是否开放了这个工具。改提示词不能增加权限。",
+      "title": "怎么用这份说明？",
+      "agent": "任务模板决定整理什么，系统提示词说明如何处理证据和使用工具。这里展示内置模板。用 manage_agent 的 get_task 查看当前工作区实际使用的任务。",
+      "skill": "先看 description，判断助手何时需要这份 Skill。后台助手的系统提示词只列名称、描述和路径，需要时才读取 SKILL.md 正文。",
+      "tool": "先看用途，再到“参数”里核对字段。这里列出工具支持的参数，当前能用哪些取决于角色和授权。",
+      "batch": "这项工具只在后台助手处理一批输入时可用。会话记录和业务消息的格式不同，按来源选择说明。",
       "verify": {
-        "agent": "一次只改一条规则。另开会话，先说“建议重试三次”，再说“最终决定只重试一次”。等相应助手完成整理，核对新摘要和引用的原话，确认建议没有被写成决定。",
-        "skill": "用一条新对话测试。“小林负责重试测试，重启测试还没人认领。”检查新笔记是否保留了这两种状态。如果有调用记录，再看助手有没有打开对应的 SKILL.md。",
-        "tool": "先手动执行一条只读查询，再请助手做同一件事。对照工具名、参数和返回结果，就能区分是助手选错了工具，还是这次查询本身没有结果。"
+        "agent": "改任务前先备份。每次只改一条规则，等下一批处理完成后，对照原文检查目标摘要。",
+        "skill": "用一条符合描述的请求测试。检查结果，有调用记录时再确认助手是否读了这份文件。",
+        "tool": "用 reme help 检查服务开放的命令，再对照实际调用的名称、参数和结果。",
+        "batch": "调用时传空对象 {}。要核对具体输入，查看这一批的调用记录。"
       }
     },
     "parameters": "参数",
     "template": "原始模板",
-    "regular": "普通会话",
+    "regular": "外部助手 · CLI",
     "dynamic": "动态描述",
     "static": "静态描述",
-    "target": "目标",
-    "usedBy": "使用者",
+    "target": "摘要",
+    "usedBy": "默认绑定",
     "access": {
-      "batch": "仅限 Context Agent 批次",
+      "batch": "仅当前处理批次",
       "local": "CLI · 本地 MCP 或 Agent 需授权本机目录",
-      "public": "普通会话 · CLI · MCP"
+      "public": "CLI、HTTP 和 MCP，受服务配置限制"
     },
     "flags": {
       "finance": "金融插件",
@@ -312,18 +315,24 @@
       "sender": "发送方"
     },
     "agentTabs": {
-      "query": "User Query",
-      "system": "System Prompt"
+      "query": "任务模板",
+      "system": "系统提示词"
     },
     "purpose": {
-      "auto_memory": "会话交接",
+      "auto_memory": "会话摘要",
       "auto-project": "项目约定与进展",
       "auto-dream": "长期偏好与提醒",
       "auto-finance": "金融观察 · 可选插件"
     },
     "builtinSkills": "内置 Skills",
     "jobConfig": "Job 配置",
-    "toolParameters": "工具参数"
+    "toolParameters": "工具参数",
+    "accessLabel": "可用范围",
+    "scopeNotes": {
+      "shell": "后台助手调用时不提供 expected_generation。",
+      "manage_reminder": "接收方可查询和标记已读。发送方可查询、提交和撤销自己的提醒。include_read_hours 仅供发送方查重。"
+    },
+    "sharedSystem": "共用系统提示词的助手"
   },
   "parameters": {
     "empty": "该工具无需传入参数",

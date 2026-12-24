@@ -1,6 +1,6 @@
 # Workspace and storage
 
-Missing a note after opening a new terminal? Check which service you reached and where it stores notes. **The service’s workspace and storage settings determine where notes live.** Changing the client’s current directory leaves that workspace alone.
+**The service selects its workspace and storage at startup.** The workspace holds notes, project bindings and processing progress. With the default Local storage, notes are Markdown files in that directory. Changing the client terminal’s directory leaves the service pointing at the same data.
 
 ## Start with local files
 
@@ -20,7 +20,9 @@ reme health_check
 reme shell cmd="ls remefs://project"
 ```
 
-## Two ways to locate the same note
+<a id="two-ways-to-locate-the-same-note"></a>
+
+## Two ways to locate the same note {#paths}
 
 Take Tuesday’s [quick start note](./quick_start.md#notes). With the default Local backend you can open it in two ways.
 
@@ -68,41 +70,9 @@ Both [built-in presets](../../reme/builtin/config/file_system.yaml) allow extern
 | Store notes on a remote shell account | [SSH](../../reme/components/storage/ssh.py) | Login, shell and standard Unix tools |
 | Use a file-transfer-only account | [SFTP](../../reme/components/storage/sftp.py) | Working SFTP and writable directory |
 
-Stop the demo service with Ctrl+C in terminal one. Choose one tab. For remote storage, replace the login and path with your own and start with an existing empty directory.
+Stop the current service and choose a [storage example](./installation.md#start). SSH and SFTP require the [`core` dependencies](./installation.md#install) and an existing writable remote directory. The SQLite example stores the `notes` database at `storage/sqlite/notes.db` in the new workspace.
 
-::: code-group
-
-```bash [Local]
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
-```
-
-```bash [SQLite]
-reme start config=file_system workspace_dir=.reme-shell-demo/db \
-  components.storage.notes.backend=sqlite \
-  components.file_system.default.storage=notes
-```
-
-```bash [SSH]
-reme start config=file_system workspace_dir=.reme-shell-demo/ssh \
-  components.storage.remote.backend=ssh \
-  components.storage.remote.host=user@example.com \
-  components.storage.remote.path=/srv/notes \
-  components.file_system.default.storage=remote
-```
-
-```bash [SFTP]
-reme start config=file_system workspace_dir=.reme-shell-demo/sftp \
-  components.storage.remote.backend=sftp \
-  components.storage.remote.host=user@example.com \
-  components.storage.remote.path=/srv/notes \
-  components.file_system.default.storage=remote
-```
-
-:::
-
-The SQLite example stores notes in `storage/sqlite/notes.db` under the new workspace. Continue using `remefs://` paths without opening the database yourself.
-
-**Changing backends does not migrate notes.** To find your Local notes again, stop SQLite and restart with the original settings from the original directory. For a few notes, download from the old service, upload to the new one and compare contents. For session state, see [Backup and recovery](./backup.md).
+**Switching storage does not migrate notes.** Restart with the original settings and path to recover access. For a few files, [download and upload them](./integration.md#file-transfers). To preserve bindings and session progress, [back up the workspace](./backup.md).
 
 ## Protect concurrent edits
 

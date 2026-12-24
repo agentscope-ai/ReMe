@@ -5,6 +5,7 @@ This package builds the VitePress site published at <https://reme.agentscope.io>
 source tree during the build. Do not edit `.generated/` or `dist/`.
 
 See the [design document](./DESIGN.md) for the product story, page structure and illustration guide.
+The [ReMe 5 review checklist](./DOCS_REVIEW.md) links each bilingual page to its source and records how it was checked.
 
 ## Requirements
 

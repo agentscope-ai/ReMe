@@ -1,7 +1,7 @@
 # Python execution
 
 <a id="python-codeact"></a>
-A [shell pipeline](./shell_engine.md) can reduce three task entries to two distinct tasks. Now ask **which task appears in notes from different days, and on which lines?** Deduplicating the text first loses the sources. Python lets an agent keep the evidence for each match and return just the relevant result.
+A [Shell pipeline](./shell_engine.md) counts two distinct tasks. To show **which task appears on both days**, keep the file names and line numbers too.
 
 ## One call, two citations
 
@@ -39,17 +39,17 @@ trace message 42
 
 ## Where does the code run?
 
-`reme python` sends code to the running service. [PythonStep](../../reme/steps/file_system/execution.py) calls the file system within the request’s grants. [PythonRunner](../../reme/components/file_system/python/runner.py) sends the code and SDK to a [worker](../../reme/components/file_system/python/worker.py). The worker runs each script in a fresh WASI environment. WASI is an interface through which WebAssembly programs use external capabilities.
+The service’s [PythonStep](../../reme/steps/file_system/execution.py) checks access for `reme python`. [PythonRunner](../../reme/components/file_system/python/runner.py) passes the code and SDK to a [worker](../../reme/components/file_system/python/worker.py) that runs each script in a fresh WASI environment. WASI is the interface a WebAssembly program uses to access external resources.
 
-The service can reuse a warm worker process. Each script gets fresh variables, so the next call cannot see `mon`. To keep a result, explicitly write it to an authorized workspace file.
+Workers can be reused. Variables live for one call, so save `mon` to an authorized file if you need it later.
 
 ![Scripts in WASI access workspace files through RemeBridge](../figure/reme5/files.svg)
 
 ## How do both interfaces run the same command?
 
-Shell routes `python` and `python3` to the same [PythonRunner](../../reme/components/file_system/python/runner.py). With `-c` the argument supplies the code and a pipe can supply data. A static `python - <<'PY'` script uses the same runner. Publishing only Shell keeps this feature available under the configured [grants](./configuration.md#commands).
+Shell’s `python` and `python3` share a runner with `reme python`. For `python -c`, an argument provides code and a pipe can supply data. Use `python - <<'PY'` for a static multiline script.
 
-1. The [command registry](../../reme/components/file_system/shell/registry.py) defines names and options. Shell and Python share the file system’s [`commands`](./configuration.md#commands). Each Step and the current task can narrow that list. Scripts run with `python -c` can use only commands allowed by both steps. Use `test` for conditions. A sandbox cannot start another Python sandbox.
+1. The [registry](../../reme/components/file_system/shell/registry.py) defines commands and options. When a Python job is configured, [both sets of restrictions](./runtime.md#reader) apply even if clients only see Shell. Use `test` for conditions. Scripts cannot launch Python recursively.
 2. The [guest SDK](../../reme/components/file_system/python/sdk.py) sends `reme.grep("-n", "^TODO ", path)` as the argument list `["grep", "-n", "^TODO ", path]` with optional standard input kept separate. Spaces, dollar signs and pipes within arguments are literal.
 3. [RemeBridge](../../reme/components/file_system/python/rpc.py) validates the request. The [executor](../../reme/components/file_system/shell/executor.py) passes literal arguments through [Shell preflight](../../reme/components/file_system/shell/preflight.py) and execution. The same checks cover paths, options and any command invoked by `xargs`.
 4. The [invocation context](../../reme/components/file_system/runtime/context.py) captures standard output, diagnostics, exit status and file changes for each command separately. The sandbox uses `stdout` from [ShellResult](../../reme/schema/shell.py) as the string value of [CommandResult](../../reme/components/file_system/python/sdk.py) and keeps the remaining fields as attributes. The output of `grep -n` starts with a line number. Splitting once at `:TODO ` preserves any colons in the task itself.

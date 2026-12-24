@@ -1,6 +1,6 @@
 # MCP
 
-Connect ReMe as a set of tools so your assistant can decide when to search notes or read a file. The assistant passes arguments directly to each tool.
+Use MCP to let an assistant call ReMe tools directly. A service URL is enough to search notes, read summaries or edit files. Add a local bridge to transfer files between the workspace and the client machine.
 
 ## Choose a connection
 
@@ -9,11 +9,7 @@ Connect ReMe as a set of tools so your assistant can decide when to search notes
 | Search, read summaries or edit workspace files | Network MCP, the simplest option | A Streamable HTTP URL |
 | Also move files to or from the client machine | Local stdio bridge | Permission to launch `reme` and a dedicated transfer directory |
 
-Both options use the same HTTP service. [Install ReMe](./installation.md) and skip the next command if the service is already running.
-
-```bash
-reme start config=file_system
-```
+Both options connect to the [quick start file service](./installation.md#start). Reuse the running service, or restart it with the original workspace and storage settings.
 
 ## Option 1 · Connect by URL
 
@@ -47,11 +43,16 @@ Now try a real query. If you created the [sample notes](./quick_start.md#notes),
 
 | Task | Tool | Arguments |
 | --- | --- | --- |
-| Search notes | `reme_search` | `{"query":"accepted"}` |
+| Search notes | `reme_search` | `{"query":"accepted","path":"remefs://project/mailer"}` |
 | Read a file | `reme_shell` | `{"cmd":"cat remefs://project/mailer/tue.md"}` |
 | Read a project decision | `reme_list_context` | `{"type":"project","project_name":"mailer"}` |
 
-Some clients prefix tool names. Use the names shown in your session. If you find notes but no summary, check for a populated `SUMMARY.md` in the project directory.
+Some clients prefix tool names. Use the names shown in your session. If you find notes but no summary, check that you [saved the project summary](./quick_start.md#summary). To test the same MCP endpoint independently of your client, query it from the terminal.
+
+```bash
+reme list_context backend=mcp transport=streamable-http host=127.0.0.1 port=2333 \
+  type=project project_name=mailer
+```
 
 ## Option 2 · Transfer local files {#stdio}
 

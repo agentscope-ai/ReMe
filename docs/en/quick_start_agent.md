@@ -24,7 +24,7 @@ reme version
 reme health_check
 ```
 
-Note the absolute path to `reme`. With this tutorial’s source, the last two commands should return `0.5.0` and `healthy`. If they differ, [troubleshoot the connection](#troubleshooting) first.
+Note the absolute path to `reme`. Check that the server version starts with `0.5` and the health check returns `healthy`. If they differ, [troubleshoot the connection](#troubleshooting) first.
 
 ## 3. Install the `reme-cli` skill {#skill}
 

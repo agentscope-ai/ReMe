@@ -1,6 +1,6 @@
-# Search memory
+# Search notes
 
-What happened after the email timed out? Start with keywords if you remember only the topic. Open the note when you need to quote the evidence. For the team’s decision, [check the project summary](./context.md#list-context).
+<a id="search-memory"></a>Use `search` to find relevant notes from a few words. Use `grep` or `rg` to verify an exact line before quoting it. For the team’s decision, [query the project summary](./context.md#examples).
 
 Use the [two quick start notes](./quick_start.md#notes). Monday’s note says `timeout` and Tuesday’s says `timed out`. Try finding each one.
 
@@ -9,7 +9,7 @@ reme search query=timeout path=remefs://project/mailer limit=5
 reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
 ```
 
-The first finds `mon.md` and the second finds `tue.md`. Different wording can hide a useful result. If the first search comes up empty, try another distinctive term such as `accepted`.
+The first command reads a [background index](#refresh). If you just saved the notes, give it time to refresh. The second reads the files directly. Once indexed, the first finds `mon.md` and the second finds `tue.md`. Different wording can hide a useful result. If the first search comes up empty, try another distinctive term such as `accepted`.
 
 ![Full text, tags and links come from notes. The context index uses SUMMARY.md.](../figure/reme5/index.svg)
 
@@ -70,12 +70,11 @@ Adding tags inserts a header and shifts the line numbers. Copy the two quick sta
 reme shell <<'SH'
 src=remefs://project/mailer
 dst=remefs://project/mail-tags
-mkdir -p "$dst"
-cp "$src/mon.md" "$src/tue.md" "$dst"
+mkdir "$dst" && cp "$src/mon.md" "$src/tue.md" "$dst"
 SH
 ```
 
-By default, `cp` refuses to overwrite files. If the copies exist, [inspect their headers](./memory_files.md#list-frontmatter) and check that they are your practice files. The next commands replace the tag lists. Both notes concern mail, but only Tuesday mentions a retry test.
+**Stop if the directory exists or the copy fails.** [Inspect the headers](./memory_files.md#list-frontmatter) to confirm these are your practice copies, or choose a fresh directory. The next commands replace the tag lists. Both notes concern mail, but only Tuesday mentions a retry test.
 
 ```bash
 reme update_frontmatter path=remefs://project/mail-tags/mon.md \

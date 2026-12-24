@@ -1,10 +1,8 @@
 # Domain Context Agent
 
-A timeout and a confirmed duplicate delivery mean different things. Let the connector report evidence and the agent task explain which events deserve attention.
+Give `auto-mail` one duplicate-delivery event. A mock agent posts a reminder, retries the unacknowledged batch, then finds no new input. Verify that three runs leave one reminder without connecting to a mailbox or model.
 
-Build `auto-mail` around one synthetic duplicate delivery. The first attempt submits a reminder but leaves the batch pending. The second retries it. The third finds no new data. Expect one reminder in total. The test needs neither an email account nor a model connection.
-
-From the ReMe checkout, run `python -m pip install -e ".[core,dev]"` in an isolated Python 3.11+ environment. Move outside the checkout and keep that environment active for the remaining steps.
+Activate the [development environment](../developers.md#next) and run this outside the repository.
 
 ```bash
 mkdir -p auto-mail/src/reme_auto_mail auto-mail/tests
@@ -23,7 +21,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reme-auto-mail"
-version = "0.1.0"
+version = "0.1"
 dependencies = ["reme-ai[core]"]
 
 [project.entry-points."reme.plugins"]
@@ -35,7 +33,7 @@ reme_auto_mail = ["*.yaml"]
 
 ## 2. Collect one page
 
-Save this as `src/reme_auto_mail/connector.py`. A real source resumes from `request.cursor` and returns at most `request.limit` dictionaries. Return `None` when nothing changed. To advance just the cursor, return an empty `items` list with a new `next_cursor`.
+Save as `src/reme_auto_mail/connector.py`. Resume at `request.cursor` and return at most `request.limit` items. Return `None` for no change, or empty `items` with a new `next_cursor` to advance only the cursor.
 
 ```python
 from reme.components.connector import BaseConnector, FetchRequest, Page
@@ -49,9 +47,7 @@ class MailConnector(BaseConnector):
         return Page(items=[event], next_cursor={"last_id": event["id"]})
 ```
 
-The [inbox](../../../reme/components/inbox/message.py) saves new events and the source cursor together. Processing has its own acknowledgement. Collection can fetch another page while older messages are still pending.
-
-This sample emits once. In production, page by event sequence and keep the mail ID for relating changes. Deduplicating by mail ID alone could discard a later recovery.
+The [inbox](../../../reme/components/inbox/message.py) saves events and the collection cursor together. Acknowledgement is separate, so collection can continue with work pending. Page by event sequence and use the mail ID to connect failures and recoveries.
 
 ## 3. Define the agent and its task
 
@@ -86,9 +82,7 @@ To replace the entire role, define `system_prompt` in the same file, optionally 
 
 ## 4. How often to poll and when to process {#schedule}
 
-`cron` sets the polling schedule. The [inbox](../../../reme/components/inbox/batch.py) normally waits for five items in a group or an oldest item aged 3,600 seconds, then processes on the next run. With `min_items: 1` the single event is eligible immediately.
-
-Save as `src/reme_auto_mail/plugin.yaml`. The `default` preset supplies the model, the `remy` personal inbox and the tools. A private job collects then processes events every five minutes. The agent explicitly selects the tools it needs to read the batch, maintain memory and manage reminders.
+Save as `src/reme_auto_mail/plugin.yaml`. Every five minutes `cron` starts collection followed by processing. With `min_items: 1`, a single event qualifies. See [Messages and scheduling](../inbox_scheduling.md).
 
 ```yaml
 backends:
@@ -117,19 +111,17 @@ application_defaults:
         - {backend: run_context_agent_step, context_agent: auto-mail}
 ```
 
-Give `inbox.auto-mail` and `context_agent.auto-mail` the same name. `manage_agent` discovers the loaded agent automatically. Leave the Codex and Claude `agent_names` unchanged so those connectors keep their existing recipients.
+Use `auto-mail` for both the `inbox` and `context_agent` instances. The `default` preset provides the model and `remy` inbox. Choose tools with `job_tools` and instructions with `skills`. Leave Codex and Claude session recipients unchanged.
 
 ## 5. Test retries and deduplication offline {#verify}
 
-Save this as `tests/test_mail.py`. Replace the model reply while exercising real jobs, tools and storage. The first attempt returns `waiting` after writing. The second finds the reminder, skips sending it again and completes. The third should skip.
+In `tests/test_mail.py`, replace the model reply while exercising the real job, tools and file writes. Check for duplicate content over three runs.
 
 | Call | Simulated action | Reason |
 | --- | --- | --- |
 | `waiting` | Submit a reminder, leave input pending | The next call sees the same event |
 | `completed` | Find the reminder and skip sending | Finish reading and acknowledge |
 | `skipped` | No model call | No work left |
-
-Here the simulated assistant returns `waiting` deliberately. The test compares reminder text itself. Real deployments must handle wording changes, concurrency and retries beyond 24 hours. An external sender can deduplicate by unique event ID.
 
 ```python
 import asyncio
@@ -188,7 +180,7 @@ Expect `1 passed` and a task with `source` set to `default`. The last command ru
 
 ## 6. Run with a service
 
-Optional. [Configure the model](../configuration.md), then save `mail-demo.yaml`. Disable built-in session watchers while keeping the mail job. The synthetic event will reach the model.
+Optional. [Configure a model](../model_config.md) and save the following as `mail-demo.yaml`. Built-in session capture is disabled. **The model will receive the simulated mail event.**
 
 ```yaml
 extends: default
@@ -202,7 +194,7 @@ jobs:
 reme start config=mail-demo.yaml workspace_dir=./demo
 ```
 
-Check the agent from a second terminal and inspect reminders after the next five-minute tick. Each fresh workspace emits the sample event once.
+In terminal two, check the agent and inspect reminders after the next five-minute tick. Each fresh workspace produces one event. The model decides whether to send a reminder.
 
 ```bash
 reme manage_agent action=list agent_name=auto-mail

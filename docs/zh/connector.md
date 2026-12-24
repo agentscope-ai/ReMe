@@ -1,6 +1,6 @@
 # 采集会话
 
-你照常和 Codex 或 Claude Code 聊天。客户端把对话写进本机日志，ReMe 读取新增内容，等一轮对话结束，再交给后台助手整理。**只想把对话记下来，聊天端不用装 Skill。** 如果还想让聊天助手自己来查记忆，再看[接入你的 Agent](./quick_start_agent.md)。
+Codex 和 Claude Code 会把对话写进本机日志。ReMe 从你选定的目录读取新消息，等一轮对话结束后交给后台助手整理。采集本身无需安装 Skill。要让聊天助手主动查询笔记，再看[接入你的 Agent](./quick_start_agent.md)。
 
 ## 选好要读的目录 {#start}
 
@@ -13,23 +13,16 @@
 | Codex | `~/.codex/sessions` | `*/*/*/rollout-*.jsonl` | `REME_CODEX_SESSIONS` |
 | Claude Code | `~/.claude/projects` | `*/*.jsonl` | `REME_CLAUDE_PROJECTS` |
 
-在终端一选一种启动方式。下面使用默认模型后端。换用 AgentScope 或 Claude Code 后端时，按[启动说明](./quick_start_context.md#start)加上对应的 `config`。
+在[启动命令](./quick_start_context.md#start)里选一个或两个来源。**只改一个 `root`，另一个来源仍然启用。** 只采集 Codex 时加 `jobs.watch_claude.enabled=false`，只采集 Claude Code 时加 `jobs.watch_codex.enabled=false`。
 
-::: code-group
+例如，用 AgentScope 整理指定目录里的 Codex 对话。
 
-```bash [默认目录]
-reme start
+```bash
+reme start config=default_as jobs.watch_claude.enabled=false \
+  components.connector.local_codex.root=/data/codex/sessions
 ```
 
-```bash [自定义目录]
-reme start \
-  components.connector.local_codex.root=/data/codex/sessions \
-  components.connector.local_claude.root=/data/claude/projects
-```
-
-:::
-
-路径填到表中的起点即可。比如文件在 `/data/codex/sessions/2026/06/01/rollout-demo.jsonl`，填到 `sessions` 这一层。只改一项时，另一项仍按环境变量或默认值读取。只允许采集一个来源时，把另一个指向专门留空的目录。命令行设置优先于环境变量。
+如果日志在 `/data/codex/sessions/2026/06/01/rollout-demo.jsonl`，根目录填到 `sessions` 这一层。命令行参数优先于环境变量。更换来源时请使用新工作区，避免沿用旧目录的读取进度。
 
 ## 完成一轮对话，分三步检查 {#check}
 
@@ -57,7 +50,7 @@ reme list_context type=session limit=3
 
 第一次启动默认从已有日志末尾读起（`start_at=end`）。重启时，有效的读取位置会保留。想从头读一批获准处理的历史记录，建议用新工作区，单独准备允许读取的目录，保留上表里的子目录结构。
 
-例如，只读一批 Codex 历史记录。把下面的内容保存为 `history.yaml`，替换两个路径，第二个指向空目录。先用少量会话试跑，历史越多，模型调用也可能越多。
+只导入一批 Codex 历史记录时，把下面的内容保存为 `history.yaml`，替换 `root`。先用少量会话试跑，历史越多，模型调用也可能越多。
 
 ```yaml
 extends: default
@@ -66,15 +59,18 @@ components:
     local_codex:
       root: /data/approved/sessions
       start_at: beginning
-    local_claude:
-      root: /data/empty
+jobs:
+  watch_claude:
+    enabled: false
 ```
 
-先停掉占用同一端口的服务，再运行。要导入 Claude Code，把 `start_at: beginning` 移到 `local_claude` 下，并相应调换数据目录和空目录。
+先停止占用同一端口的服务。要改为只导入 Claude Code，把 `local_codex` 换成 `local_claude`，`root` 改为获准读取的项目日志目录，同时把 `watch_claude` 换成 `watch_codex`。
 
 ```bash
 reme start config=history.yaml workspace_dir=./history-workspace
 ```
+
+<a id="retention"></a>
 
 ## 会话副本保留多久？
 

@@ -1,6 +1,6 @@
 # Python CodeAct
 
-Two notes contain three task lines. You want to merge duplicates and still know where each mention came from. Python can collect the filename and line number for each task as it reads.
+[Shell](./shell.md) found three task lines. Two describe the same task. Group them in Python to list the two distinct tasks and keep each filename and line number.
 
 ## Read one line first
 
@@ -42,6 +42,8 @@ Arguments are literal. The pattern `"*.md"` works with `find -name` and `rg -g`.
 
 Check `result.exit_code`, `result.stderr` and `result.truncated` on the original result before processing the text. Calling `strip()`, combining strings or serializing to JSON keeps only the text. A successful `grep -q` returns an empty string with exit code 0. No match also returns an empty string, with exit code 1. The script can continue after a nonzero exit.
 
+<a id="counts"></a>
+
 ## What happens when no lines match?
 
 For a single file, `grep -c` produces a count even when there are no matching lines. Reserve `MISSING` for an actual missing file.
@@ -49,7 +51,7 @@ For a single file, `grep -c` produces a count even when there are no matching li
 ```bash
 reme python <<'PY'
 p = "remefs://project/mailer/mon.md"
-r = reme.grep("-c", "^TODO ", p)
+r = reme.grep("-c", "^DONE ", p)
 if (r.error or {}).get("code") == "not_found":
     print("MISSING")
 elif r.exit_code in (0, 1) and not r.truncated:
@@ -58,6 +60,8 @@ else:
     raise RuntimeError(r.stderr or "Incomplete count")
 PY
 ```
+
+Monday’s original note has one `TODO` and no `DONE` lines, so the script prints `0`. Change `^DONE ` to `^TODO ` to see `1`. A missing file prints `MISSING`.
 
 With no matches, `r` is `"0\n"` and `r.exit_code` is `1`. Invalid expressions and missing files can both return `2`, so check `r.error`. Use the string `r` directly. It has no `stdout` attribute. The script can still finish successfully after handling a nonzero command status.
 

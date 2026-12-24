@@ -1,6 +1,6 @@
-# 搜索记忆
+# 搜索笔记
 
-“邮件超时后到底发生了什么？”如果只记得主题，先搜几个词。如果要给同事看依据，找到文件后再读原文。如果想知道团队最后怎么决定，就[查项目摘要](./context.md#list-context)。
+<a id="搜索记忆"></a>只记得几个词时，用 `search` 找相关笔记。要引用原文，用 `grep` 或 `rg` 核对文件和行号。要了解团队最后的决定，直接[查项目摘要](./context.md#examples)。
 
 下面用[快速开始的两份笔记](./quick_start.md#notes)。周一写的是 `timeout`，周二用的是 `timed out`。两条命令分别能找出哪一篇？
 
@@ -9,7 +9,7 @@ reme search query=timeout path=remefs://project/mailer limit=5
 reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
 ```
 
-第一条查到 `mon.md`，第二条找到 `tue.md`。换个说法就可能搜不到，所以遇到空结果时，先换一个有把握的词，比如 `accepted`。
+第一条查[后台维护的索引](#refresh)，刚写完时可能要稍等再试。第二条直接读文件。索引就绪后，第一条查到 `mon.md`，第二条找到 `tue.md`。换个说法就可能搜不到，所以遇到空结果时，先换一个有把握的词，比如 `accepted`。
 
 ![全文、标签和链接图索引都来自笔记。上下文索引读取 SUMMARY.md](../figure/reme5/index.svg)
 
@@ -70,12 +70,11 @@ reme shell cmd="sed -n '1,3p' remefs://project/mailer/tue.md"
 reme shell <<'SH'
 src=remefs://project/mailer
 dst=remefs://project/mail-tags
-mkdir -p "$dst"
-cp "$src/mon.md" "$src/tue.md" "$dst"
+mkdir "$dst" && cp "$src/mon.md" "$src/tue.md" "$dst"
 SH
 ```
 
-`cp` 默认不覆盖已有文件。如果副本已经存在，先[检查它们的文件头](./memory_files.md#list-frontmatter)，确认是自己的练习文件。下面的命令会替换标签列表。两篇都讲邮件，只有周二提到重试测试。
+**目录已存在或复制失败时先停下来。** 先[查看文件头](./memory_files.md#list-frontmatter)，确认副本是自己的练习文件，或换一个新目录。后面的命令会替换标签列表。两篇都讲邮件，只有周二提到重试测试。
 
 ```bash
 reme update_frontmatter path=remefs://project/mail-tags/mon.md \

@@ -1,8 +1,6 @@
 # 主动感知与提醒
 
-原定周五发布的数据推迟到了下周。助手应该改一下笔记，还是马上告诉你？
-
-如果你只想跟踪发布日期，改好笔记就够了。如果你周五要用这份数据交报告，助手还得提醒你及时调整安排。**记下变化和发出提醒，是两件事。**
+周五发布的数据推迟到下周。如果你只跟踪日期，助手更新笔记就够了。如果周五要用它交报告，助手还有理由提醒你调整安排。
 
 ## 没有新对话，信息从哪里来？
 
@@ -26,9 +24,11 @@
 
 这条路径有两个收件箱。`auto-finance` 收到供模型判断的材料，`remy` 收到供个人助手处理的提醒。消费第一份材料不会自动在第二个收件箱产生记录。
 
+<a id="dedup"></a>
+
 ## 谁能提交、撤销和确认？
 
-[提醒工具](../../reme/steps/inbox/manage_reminder.py)按调用身份提供不同操作。发送方必须配置接收方、获准使用 `manage_reminder`，并在提交或撤销前读完本批必需输入。内置的 `auto-dream` 也可以使用这项能力。
+[提醒工具](../../reme/steps/inbox/manage_reminder.py)按身份开放操作。发送方须绑定接收方、有工具权限，并在提交或撤销前读完本批必需材料。内置 `auto-dream` 也可以发送。
 
 | 操作 | 发送方 | 接收方 |
 | --- | --- | --- |
@@ -37,19 +37,18 @@
 | `cancel` | 撤销自己仍在等待处理的提醒 | — |
 | `mark_read` | — | 确认已处理 |
 
-**同一件事会提醒两次吗？** 同一个助手发来一模一样的文字，只要上一条还没处理，[收件箱](../../reme/components/inbox/reme_inbox.py)就会沿用那条记录。已经处理或撤销的提醒，通常还会查重 24 小时。已读的从处理时算起，撤销的从收到时算起。同一件事换了个说法，仍要靠助手判断。
+[收件箱](../../reme/components/inbox/reme_inbox.py)按发送方和正文查重。相同正文复用待办。[归档记录](../../reme/components/inbox/reminder_archive.py)的 24 小时窗口，已读从处理时算，撤销从接收时算。换了措辞的同一事件由助手判断。
 
-如果是同一批材料重试，[提醒工具](../../reme/steps/inbox/manage_reminder.py)会按顺序用这些材料的引用 ID 认出这一批。没有引用时，就用本次运行的 ID。重新运行，ID 也会变。
+重试同一批材料时，工具按顺序使用引用 ID 标识批次。没有引用时使用本次运行的 ID。
 
 ## 写入收件箱是否代表通知送达？
 
-在使用 `default` 的服务上，接收方可以只读检查当前待办和历史。列表为空也可能只是尚无提醒。
+写入只代表有一条 `pending` 待办。接收助手确认后变为 `read`，原发送方撤销后变为 `cancelled`。两种结果都会[归档](../../reme/components/inbox/reminder_archive.py)。
+
+在 `default` 服务上查询包含历史记录的完整响应，对照每条提醒的状态和回执。
 
 ```bash
-reme manage_reminder action=list
-reme manage_reminder action=list status=all
+reme manage_reminder action=list status=all cli_json=true
 ```
 
-`pending` 表示接收 Agent 尚未处理。它执行 `mark_read` 后，状态变成 `read` 并记录 `agent_read_at`。发送方只能将自己的待处理提醒改为 `cancelled`。这两种结束状态都会进入[归档](../../reme/components/inbox/reminder_archive.py)。
-
-**接收 Agent 已读、渠道送达、用户已读是三件事。** 后两项由可信的渠道适配器分别记录 `delivered_at` 和 `user_read_at`。归档后仍可补记回执，撤销也无法收回已送达的消息。要把提醒发到聊天窗口或系统通知，需要接入相应客户端。具体操作见[主动提醒](./reminder.md)。
+桌面或聊天通知需要客户端接入。是否送达、用户是否已读，分别看渠道回报的[两种回执](./reminder.md#receipts)。

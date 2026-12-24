@@ -35,15 +35,13 @@ reme search 'query=mail accepted' path=remefs://project/mailer limit=2 context_l
 
 ## How Rust ranks files
 
-The [full-text component](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/index/keyword/bm25.py) sends Markdown bodies to Rust. An inverted index records which files contain each term, its frequency and the lines where it occurs. A query can start with matching files and skip a full scan.
-
-1. **Narrow the scope.** The [search step](https://github.com/agentscope-ai/ReMe/blob/main/reme/steps/index/search.py) limits candidates by path and read access. A [tag filter](./tags.md) also checks tags and versions before ranking.
-2. **Compare evidence.** For multiple terms, [Rust’s `RemeIndex`](https://github.com/agentscope-ai/ReMe/blob/main/rust/src/fulltext/search.rs) finds each file’s strongest window of lines (8 by default). Each distinct query term counts once per window, with more weight for rarer terms. The best window’s weighted coverage determines rank. The file’s BM25 score breaks ties using term frequency, rarity and document length.
-3. **Keep the best candidates.** A bounded heap retains the strongest hits without sorting every matching document. Python checks source versions, skips stale hits, schedules a refresh and widens the candidate window if needed.
+1. **Filter candidates.** The [search step](../../../reme/steps/index/search.py) restricts readable paths and checks [tags](./tags.md) and file versions when filtering by tag. The [full-text index](../../../reme/components/index/keyword/bm25.py) looks up candidates by term.
+2. **Rank matches.** [Rust](../../../rust/src/fulltext/search.rs) scores term coverage over eight consecutive lines by default. Each term counts once per window, with higher weights for rarer terms. The best window in each file determines rank. Whole-file BM25 breaks ties using frequency, rarity and document length.
+3. **Verify versions.** Rust keeps the top results. Python skips stale entries, schedules a refresh and fetches more candidates if needed.
 
 ## Why read the file again?
 
-`limit` controls the number of files returned. `context_lines` controls how many surrounding lines to include when [reading passages](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/index/keyword/lines.py). Set it to `1` to see the next task as well.
+`limit` controls the number of files returned. `context_lines` controls how many surrounding lines to include when [reading passages](../../../reme/components/index/keyword/lines.py). Set it to `1` to see the next task as well.
 
 ```bash
 reme search query=accepted path=remefs://project/mailer limit=1 context_lines=1

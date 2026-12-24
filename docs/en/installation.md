@@ -7,7 +7,7 @@ Start with the **file service**. Keep it running in one terminal and send comman
 
 ## 1. Prepare a Python environment
 
-This tutorial uses **ReMe 5 (`reme-ai` 0.5.0)**. The 0.4.x releases lack the `file_system` preset and the `reme-cli` skill used here. [Download the matching source ZIP](https://github.com/agentscope-ai/ReMe/archive/b1ce7acc9af47572e41a9cbf0e64518ea242b6e4.zip) and extract it, or use an existing ReMe 5 checkout.
+This tutorial uses **ReMe 5 (`reme-ai` 0.5)**. The 0.4 releases lack the `file_system` preset and the `reme-cli` skill used here. [Download the matching source ZIP](https://github.com/agentscope-ai/ReMe/archive/b1ce7acc9af47572e41a9cbf0e64518ea242b6e4.zip) and extract it, or use an existing ReMe 5 checkout.
 
 Open two terminals in the repository root, the directory containing `pyproject.toml`. The examples use Bash or Zsh and require Python 3.11 or later. Create an environment in terminal 1. If you already have one, activate it in both terminals and [skip to step 2](#install).
 
@@ -26,7 +26,7 @@ python -m pip install -e .
 python -m pip show reme-ai
 ```
 
-The `reme-ai` package provides the `reme` command. Check the `Version` field. This checkout should report `0.5.0`.
+The `reme-ai` package provides the `reme` command. Check that `Version` starts with `0.5`.
 
 ::: details Install the core extras for the full service or remote storage
 Run these commands in the same environment and source directory. This also works if you already installed the base package.
@@ -38,15 +38,15 @@ python -m pip show reme-ai
 :::
 
 ::: details Install or upgrade from PyPI
-Once [PyPI](https://pypi.org/project/reme-ai/) offers 0.5.0 or later, you can use this command in your environment in place of the source install. If no matching release is available, use the source instructions above. Stop the old service before upgrading and restart it afterward.
+Once [PyPI](https://pypi.org/project/reme-ai/) offers 0.5 or later, you can use this command in your environment in place of the source install. If no matching release is available, use the source instructions above. Stop the old service before upgrading and restart it afterward.
 
 ```bash
-python -m pip install --upgrade "reme-ai[core]>=0.5.0"
+python -m pip install --upgrade "reme-ai[core]>=0.5"
 ```
 :::
 
 ::: details Working on the Rust engine?
-The normal installation includes the pinned `reme-engine` package. To compile your own changes, install Rust 1.100.1 and a system linker, then run `python -m pip install ./rust -e ".[core]"` from the repository root.
+The normal installation includes the pinned `reme-engine` package. To compile your own changes, install the [project’s Rust toolchain](../../rust/rust-toolchain.toml) and a system linker, then run `python -m pip install ./rust -e ".[core]"` from the repository root.
 :::
 
 ## 3. Terminal 1 · Start the file service {#start}
@@ -101,7 +101,7 @@ reme version
 reme health_check
 ```
 
-With the source above you should see `0.5.0` and `healthy`. The first command after activation checks the connected server’s version. The second confirms that the components have started.
+Check that the server version starts with `0.5` and that the health check returns `healthy`.
 
 ```bash
 reme shell cmd="echo Hello from ReMe"

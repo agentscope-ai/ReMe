@@ -125,17 +125,17 @@ ReMe
 │   │   ├── CLI  integration
 │   │   ├── MCP  mcp
 │   │   └── HTTP API  http_api
-│   ├── 操作记忆
+│   ├── 笔记与搜索
 │   │   ├── 工作区与存储  file_system
-│   │   ├── 读写记忆文件  memory_files
+│   │   ├── 读写笔记  memory_files
+│   │   ├── 搜索笔记  memory_search
 │   │   ├── Shell  shell
-│   │   ├── Python CodeAct  python
-│   │   └── 搜索记忆  memory_search
-│   ├── 使用上下文
+│   │   └── Python CodeAct  python
+│   ├── 摘要与提醒
+│   │   ├── 查询摘要  context
 │   │   ├── 采集会话  connector
-│   │   ├── 查询上下文  context
-│   │   ├── 管理项目记忆  project_memory
-│   │   ├── 管理 Context Agent  manage_agent
+│   │   ├── 绑定项目目录  project_memory
+│   │   ├── 管理后台助手  manage_agent
 │   │   └── 主动提醒  reminder
 │   ├── 配置与参考
 │   │   ├── 配置文件  configuration

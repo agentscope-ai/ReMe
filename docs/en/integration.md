@@ -1,29 +1,24 @@
 # CLI
 
-If your assistant can run terminal commands, start with the CLI. Keep ReMe running and [install the `reme-cli` skill](./quick_start_agent.md#skill) in your harness. Your assistant can then choose commands for the task and run them through Bash or another terminal tool.
+Use `reme` to send commands to a running service. You can work directly in the terminal after installation. To let an assistant use the same commands, [install the `reme-cli` skill](./quick_start_agent.md#skill) in its client.
 
 <a id="tasks"></a><a id="choose"></a>
 [Find a guide by task](./guide.md#tasks) or [compare CLI, MCP and HTTP](./guide.md#choose) queries for the same summary.
 
 ## Check the connection
 
-After [installing ReMe](./installation.md), start the file service in terminal one or keep your existing service running. These checks need no model or notes.
+Keep the [file service](./installation.md#start) running. In terminal two, activate the same Python environment. The first command lists locally discoverable services with their host, port and process ID.
 
 ```bash
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
-```
-
-Activate the same Python environment in terminal two and run these commands.
-
-```bash
+reme find_reme
 reme health_check
 reme help job=shell
 reme shell cmd="echo hello"
 ```
 
-Look for `healthy`, then the service’s description and parameters for `shell`. The last command prints `hello`, confirming that the service ran the command. Run `reme help` for all available jobs.
+Look for `healthy`, then check the description and parameters returned by `reme help job=shell`. The last command prints `hello`, confirming that the service ran the command. Run `reme help` for all available jobs.
 
-The default address is `127.0.0.1:2333`. If you have several services, specify the address on each call. For an authenticated service, set the matching [`REME_API_TOKEN`](./runtime.md#token) in the client environment first.
+If several services are running, specify the host and port on each call. For an authenticated service, set the matching [`REME_API_TOKEN`](./runtime.md#token) in the client environment first.
 
 ```bash
 reme health_check host=127.0.0.1 port=2333
@@ -67,9 +62,9 @@ reme apply_patch < changes.patch
 reme shell cmd="echo hello" cli_json=true
 ```
 
-Normally you see just `hello`. With `cli_json=true`, ordinary jobs print the full JSON response. Check `success` and `answer` first. For Shell, inspect `exit_code`, `stderr` and `truncated` under `metadata.reme_shell`.
+The default output is `hello`. Over the default HTTP connection, `cli_json=true` prints the full response. Check `success` and `answer` first. For Shell, inspect `exit_code`, `stderr` and `truncated` under `metadata.reme_shell`.
 
-The [CLI](../../reme/services/cli/output.py) still exits with a nonzero status on failure. Handle that branch even in JSON mode. See [HTTP API](./http_api.md#response) for a missing-file example.
+The [CLI](../../reme/services/cli/output.py) also sets the process exit status. For example, `grep` returns `1` for no matches and `2` for a missing file. **Both set `success` to `false`.** Keep the JSON on failure and check the [Shell diagnostics](./shell.md#exit) to distinguish these outcomes. A connection failure can produce only standard error.
 
 ## Upload and download files {#file-transfers}
 
@@ -84,7 +79,7 @@ reme download remefs_path=remefs://project/cli-demo.md local_path="$dir/copy.md"
 diff "$dir/note.md" "$dir/copy.md"
 ```
 
-`local_path` is an absolute path on the CLI machine. `remefs_path` belongs to the service workspace. Check `files_copied` and `files_skipped` in each receipt. A successful, silent `diff` means the contents match. Use `overwrite=true` only for intentional replacements.
+`local_path` is an absolute path on the CLI machine. `remefs_path` belongs to the service workspace. Expect `files_copied=1` and `files_skipped=0` in both receipts on the first run. Identical files are skipped. Different content at an existing path is rejected by default. A successful, silent `diff` means the files match. Use `overwrite=true` only for intentional replacements.
 
 ## Run a one-off local job
 

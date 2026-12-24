@@ -6,27 +6,20 @@ Monday says `timeout` and Tuesday says `timed out`. Give both notes the `mail` t
 
 ## How tags select files
 
-The [Python tag index](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/index/tag/local.py) reads the configured tag array in the header, which defaults to `memory_tags`. Mentions in the body do not affect counts. The index folds case, joins words separated by whitespace with underscores and removes duplicates. For example, `Mail Retry` and `mail_retry` count as the same tag. The [defaults](../../../reme/components/index/tag/base.py) allow 20 distinct tags per file and 64 characters per tag. For edits made directly in Markdown, the index keeps the first 20 distinct valid tags after [parsing the header](../../../reme/components/index/markdown.py). A list submitted through `update_frontmatter` is rejected if it exceeds the limit after normalization.
-
-One table maps paths to tags so an update can remove old associations. Another maps tags to paths for unions and intersections. A body-only edit leaves the header hash unchanged, so the index can reuse the tags and update the file version.
-
-Read the Tuesday entry in both directions. Removing `retry` later drops `tue.md` from that tag’s path set while preserving its association with `mail`.
+The [tag index](../../../reme/components/index/tag/local.py) reads `memory_tags` from the header by default. Words in the body do not count. It treats `Mail Retry` and `mail_retry` as the same tag and tracks the mapping in both directions.
 
 ```text
 mon.md → mail          mail  → mon.md, tue.md
 tue.md → mail, retry   retry → tue.md
 ```
 
+Removing `retry` from Tuesday drops just that association. A body-only edit updates the version and reuses existing tags.
+
+[Defaults](../../../reme/components/index/tag/base.py) allow 64 characters per tag and 20 tags per note. For direct file edits the index takes the first 20 valid distinct tags. `update_frontmatter` rejects a list still over the limit after normalization and deduplication.
+
 ## Compare any and all
 
-First [copy the demo notes](../memory_search.md#tags) into `mail-tags`. Only edit those copies. When using [`update_frontmatter`](../memory_files.md#frontmatter) for tags, set `key` to the configured tag field (default `memory_tags`). Pass the complete array of strings as `value`, including any tags to keep. Use `[]` to clear it. The file keeps the supplied values. The index normalizes them for lookup.
-
-```bash
-reme update_frontmatter path=remefs://project/mail-tags/mon.md key=memory_tags 'value=["mail"]'
-reme update_frontmatter path=remefs://project/mail-tags/tue.md key=memory_tags 'value=["mail","retry"]'
-```
-
-After the [refresh](../memory_search.md#refresh), run these three commands.
+Complete the [tag exercise](../memory_search.md#tags), then compare the two filters on the `mail-tags` copies.
 
 ```bash
 reme list_tags path=remefs://project/mail-tags
@@ -42,13 +35,11 @@ reme search 'tags=["mail","retry"]' tag_match=all path=remefs://project/mail-tag
 
 ## Read tag counts with list_tags {#list-tags}
 
-To reuse a common tag in a project, sort by file count. Start with one tag per page to see how the counts work.
+Sort by file count and request one tag per page.
 
 ```bash
 reme list_tags path=remefs://project/mail-tags order_by=file_count page_size=1
 ```
-
-After tagging the two sample notes and waiting for the index to refresh, expect this first page.
 
 ```json
 {
@@ -60,24 +51,22 @@ After tagging the two sample notes and waiting for the index to refresh, expect 
 }
 ```
 
-- `["mail", 2]` means two readable notes in the directory carry `mail`. Repeated copies of a tag in one file count once. One file can carry several tags, so adding the counts can count a file more than once.
-- `total_tags` counts distinct tags. With `page_size=1`, the two tags occupy two pages. `range` gives the first and last positions on this page in the sorted list, starting at 1 and including both ends.
-- The default is ascending tag name. `order_by=file_count` puts common tags first. Add `order=asc` for the least common tags first. Ties always use ascending tag name.
+- `["mail", 2]` means two readable files have `mail`. Each file counts once per tag and can contribute to several tags.
+- `total_tags` counts distinct tags. `range` is one-based and inclusive.
+- Tags default to ascending name order. `order_by=file_count` defaults to descending counts. Use `order=asc` to reverse counts. Ties always use ascending names.
 
-Keep the path, sort and page size fixed. Change only `page` to 2 to get `["retry", 1]`. Pass the tag name to `search` with the same path to find the note.
+The second page should contain `["retry", 1]`. Use `search` to find the file.
 
 ```bash
 reme list_tags path=remefs://project/mail-tags order_by=file_count page_size=1 page=2
 reme search path=remefs://project/mail-tags 'tags=["retry"]'
 ```
 
-If you know the file path, inspect that note directly. Both `mail` and `retry` have a count of 1 in this scope.
+On Tuesday’s file alone, both counts are 1.
 
 ```bash
 reme list_tags path=remefs://project/mail-tags/tue.md
 ```
-
-If `items` is empty and `range` is `[0, 0]`, check `total_pages`. For an out-of-range page, return to a valid page. If the total is zero, check the path, read access and YAML header. Recent edits can take time to appear after an [index refresh](../memory_search.md#refresh).
 
 ## Why filter tags before ranking?
 
@@ -93,6 +82,4 @@ reme search query=mail 'tags=["retry"]' path=remefs://project/mail-tags limit=1 
 
 ## What if another writer changes a note?
 
-For shared notes, get `json.loads(reme.stat(path))["version"]` in [Python](../python.md) before reading and pass it as `expected_version` to [`update_frontmatter`](../../../reme/steps/file_system/update_frontmatter.py). A body edit also changes the version.
-
-On conflict, the HTTP CLI (`cli_json=true`) reports `file_conflict` in `metadata.file_system.error.code`. If the version was already stale when the service read the file, `error.details.current_version` gives the version it saw. Use that version for an intentional replacement. If your edit depends on existing tags or text, get a fresh version and reread the note first. Retry with the complete tag list. The service preserves the body, so you never need to send it back.
+Use `json.loads(reme.stat(path))["version"]` in [Python](../python.md) before reading the note. Pass `expected_version` and the entire tag list to [`update_frontmatter`](../memory_files.md#frontmatter). After `file_conflict`, fetch the version again, reread and merge the tags, then resubmit. A body edit also changes the version.

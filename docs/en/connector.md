@@ -1,6 +1,6 @@
 # Capture sessions
 
-Chat normally in Codex or Claude Code. The client writes local logs. ReMe reads new entries and hands completed turns to background agents. **Capture works without installing a Skill in your chat client.** To let that client look up notes too, see [Connect your agent](./quick_start_agent.md).
+Codex and Claude Code write local conversation logs. ReMe reads new messages in the directories you select and passes completed turns to background agents. Capture works without a skill. To let your chat client look up notes too, [connect your agent](./quick_start_agent.md).
 
 ## Choose the log directories {#start}
 
@@ -13,23 +13,16 @@ By default ReMe watches both locations below. Logs must be readable on the servi
 | Codex | `~/.codex/sessions` | `*/*/*/rollout-*.jsonl` | `REME_CODEX_SESSIONS` |
 | Claude Code | `~/.claude/projects` | `*/*.jsonl` | `REME_CLAUDE_PROJECTS` |
 
-Choose one startup command in terminal one. These examples use the default model backend. For AgentScope or Claude Code, add the corresponding `config` from the [startup guide](./quick_start_context.md#start).
+[Choose one or both sources at startup](./quick_start_context.md#start). **Changing one `root` leaves the other source enabled.** For Codex only, add `jobs.watch_claude.enabled=false`. For Claude Code only, add `jobs.watch_codex.enabled=false`.
 
-::: code-group
+For example, use AgentScope to process Codex conversations in a specific directory.
 
-```bash [Default directories]
-reme start
+```bash
+reme start config=default_as jobs.watch_claude.enabled=false \
+  components.connector.local_codex.root=/data/codex/sessions
 ```
 
-```bash [Custom directories]
-reme start \
-  components.connector.local_codex.root=/data/codex/sessions \
-  components.connector.local_claude.root=/data/claude/projects
-```
-
-:::
-
-Point at the root in the table. For `/data/codex/sessions/2026/06/01/rollout-demo.jsonl`, stop at `sessions`. Changing one root leaves the other on its environment setting or default. To collect only one source, point the other at a dedicated empty directory. CLI values override environment variables.
+For `/data/codex/sessions/2026/06/01/rollout-demo.jsonl`, stop at `sessions`. CLI options override environment variables. Use a new workspace when switching sources to avoid reusing the previous reading position.
 
 ## Finish a turn and check three stages {#check}
 
@@ -57,7 +50,7 @@ If a tool is running or the client is waiting for confirmation or clarification,
 
 The first scan starts at the end of existing logs (`start_at=end`). Restarts reuse valid saved positions. To process approved history from the beginning, use a fresh workspace and a separate directory containing just those logs, with the nesting shown above.
 
-For a Codex history import, save this as `history.yaml` and replace both paths, pointing the second at an empty directory. Try a small sample first. Larger imports may require more model calls.
+To import only approved Codex history, save this as `history.yaml` and replace `root`. Start with a small sample. Larger imports may require more model calls.
 
 ```yaml
 extends: default
@@ -66,15 +59,18 @@ components:
     local_codex:
       root: /data/approved/sessions
       start_at: beginning
-    local_claude:
-      root: /data/empty
+jobs:
+  watch_claude:
+    enabled: false
 ```
 
-Stop any service using the same port before running this. For Claude Code, move `start_at: beginning` under `local_claude` and use its projects root, leaving the Codex root empty.
+Stop any service using the same port. To import only Claude Code history, replace `local_codex` with `local_claude`, point `root` at the approved projects directory and disable `watch_codex` in place of `watch_claude`.
 
 ```bash
 reme start config=history.yaml workspace_dir=./history-workspace
 ```
+
+<a id="retention"></a>
 
 ## How long are copies kept?
 

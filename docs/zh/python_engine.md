@@ -1,7 +1,7 @@
 # Python 执行原理
 
 <a id="python-codeact"></a>
-[Shell 管道](./shell_engine.md)可以把三条待办去重成两项。现在换一个问题，**哪项待办在不同日期的笔记里都出现过，证据在哪几行？** 如果先把文本去重，来源就丢了。用 Python 可以在处理每条匹配时保留出处，最后只把需要的结果交给 Agent。
+[Shell 管道](./shell_engine.md)能数出两项不同的待办。要找出**哪一项连续两天出现**，还要保留文件名和行号。
 
 ## 一次调用，保留两处证据
 
@@ -39,17 +39,17 @@ trace message 42
 
 ## 代码在哪里执行？
 
-`reme python` 把代码交给运行中的服务。[PythonStep](../../reme/steps/file_system/execution.py) 在本次授权范围内调用文件系统，[PythonRunner](../../reme/components/file_system/python/runner.py) 把代码和 SDK 交给工作进程。[工作进程](../../reme/components/file_system/python/worker.py) 每次都在新的 WASI 环境里运行脚本。WASI 是 WebAssembly 程序访问外部能力的接口。
+`reme python` 通过服务的 [PythonStep](../../reme/steps/file_system/execution.py) 检查授权。[PythonRunner](../../reme/components/file_system/python/runner.py) 把代码和 SDK 交给[工作进程](../../reme/components/file_system/python/worker.py)，每次在新的 WASI 环境执行。WASI 是 WebAssembly 程序访问外部能力的接口。
 
-服务可以复用已预热的工作进程，但每次脚本都有新的变量空间。下一次调用看不到 `mon`。要保留结果，需要显式写入获准访问的工作区文件。
+进程可以复用，变量不会保留。下次要用 `mon` 的结果，先写入获准访问的文件。
 
 ![WASI 中的脚本通过 RemeBridge 访问工作区文件](../figure/reme5/files.svg)
 
 ## 两个入口怎样执行同一条命令？
 
-Shell 的 `python` 和 `python3` 都调用同一个 [PythonRunner](../../reme/components/file_system/python/runner.py)。`-c` 后的参数提供代码，管道提供数据。`python - <<'PY'` 提交的静态代码使用相同入口。单独发布 Shell 时也可用，沙箱的命令和路径按[配置](./configuration.md#commands)取交集。
+Shell 的 `python`、`python3` 和独立的 `reme python` 共用同一个执行器。`python -c` 用参数传代码，管道传数据。`python - <<'PY'` 可以传多行静态代码。
 
-1. [命令表](../../reme/components/file_system/shell/registry.py)定义命令名和选项。Shell 和 Python 共用文件系统的 [`commands`](./configuration.md#commands)。各自的 Step 和当前任务只能进一步限制命令。Shell 运行 `python -c` 时，脚本只能使用两边都允许的命令。条件判断用 `test`，沙箱不能递归启动 Python。
+1. [命令表](../../reme/components/file_system/shell/registry.py)定义命令名和选项。配置了 Python Job 时，即使客户端只看得见 Shell，脚本仍受[两边的限制](./runtime.md#reader)。条件判断用 `test`，脚本不能递归启动 Python。
 2. [沙箱中的 SDK](../../reme/components/file_system/python/sdk.py) 把 `reme.grep("-n", "^TODO ", path)` 转成参数列表 `["grep", "-n", "^TODO ", path]`，把可选的标准输入单独传递。参数里的空格、美元符号和竖线都按原样保留。
 3. [RemeBridge](../../reme/components/file_system/python/rpc.py) 校验请求。[执行器](../../reme/components/file_system/shell/executor.py) 把参数作为独立的字面值交给 [Shell 预检查](../../reme/components/file_system/shell/preflight.py) 和执行流程。路径、命令选项和 `xargs` 的目标仍按当前权限检查。
 4. [调用上下文](../../reme/components/file_system/runtime/context.py) 为每条命令分别收集标准输出、诊断信息、退出码和文件改动。沙箱把 [ShellResult](../../reme/schema/shell.py) 的 `stdout` 作为 [CommandResult](../../reme/components/file_system/python/sdk.py) 的字符串值，其余字段作为属性保留。`grep -n` 给每一行加上行号。按 `:TODO ` 切分一次，任务正文中的冒号会原样保留。

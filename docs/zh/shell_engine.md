@@ -1,7 +1,7 @@
 # Shell 执行原理
 
 <a id="linux-style-shell"></a>
-如果你只想知道第一条待办写在哪儿，没必要让助手先读完所有笔记。在[快速开始](./quick_start.md#notes)里写好两份笔记后，试试这条命令。
+在[示例笔记](./quick_start.md#notes)中只找第一条待办，`head` 取到一行就能让上游停止搜索。
 
 ```bash
 reme shell cmd="rg -n '^TODO ' remefs://project/mailer | head -n 1"
@@ -13,11 +13,7 @@ reme shell cmd="rg -n '^TODO ' remefs://project/mailer | head -n 1"
 
 ## 脚本在哪里执行
 
-你在终端里输入命令，终端把 `cmd="…"` 里那段文字交给 ReMe。真正执行 `rg` 和 `head` 的是 ReMe 自带的虚拟 Shell。它只支持一部分命令和参数，存文件的机器上不用安装 `rg`。
-
-每次调用都会从工作区根目录重新开始。上次设置的变量，这次得重新设置。
-
-[Python 解析器](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/file_system/shell/parser.py)把脚本组织成语法树。上例的简化结构如下。
+服务内置的虚拟 Shell 执行 `cmd`，每次调用从工作区根目录开始，变量只在本次有效。存储服务器无需安装 `rg`。[解析器](../../reme/components/file_system/shell/parser.py)先把脚本转成语法树。
 
 ```text
 Pipeline
@@ -25,28 +21,27 @@ Pipeline
 └─ Command   head  -n  1
 ```
 
-注册表区分选项和路径。[预检器](../../reme/components/file_system/shell/preflight.py)检查整段程序，包括命令替换和可能不会运行的分支。静态命令名、选项、已知路径和管道长度会被检查。变量和通配符展开后，文件系统仍会检查真实路径。多行脚本和引号示例见 [Shell 用法](./shell.md)。
+[预检](../../reme/components/file_system/shell/preflight.py)覆盖整个脚本，包括命令替换和不会执行的分支。先检查静态命令名、选项、已知路径和管道长度。变量和通配符展开后，再检查实际路径。见 [Shell 用法](./shell.md)。
 
 ## 重定向写到哪里？
 
-同一个 `>` 放在引号内外，执行写入的程序就变了。下面只对照写法，两种形式都会写文件，目标已有内容时可能被覆盖。
+对比下面两行。两者都可能覆盖已有文件。
 
 ```text
 reme shell cmd="echo draft > remefs://project/mailer/check.txt"
 reme shell cmd="echo draft" > check.txt
 ```
 
-第一行由服务里的[执行器](../../reme/components/file_system/shell/executor.py)解析目标，变量展开后必须得到唯一的路径。它在启动管道前检查目标的写权限，暂存输出，管道通过错误检查后再交给[文件操作层](../../reme/components/file_system/runtime/operations.py)写入。`>` 替换内容，`>>` 追加内容。[记忆文件系统](./memory_fs.md)决定目标落在哪个存储后端。
-
-第二行的 `>` 由你当前终端解释。服务只看见 `echo draft`，客户端输出保存在当前目录的 `check.txt`。排查写入位置时，先确认引号在哪里结束。
+- **引号内**由服务[解析重定向](../../reme/components/file_system/shell/executor.py)。目标须唯一且可写。管道通过错误检查后，[文件操作层](../../reme/components/file_system/runtime/files.py)将暂存的输出写入工作区。`>` 替换，`>>` 追加。
+- **引号外**由当前终端写入本地的 `check.txt`。服务只收到 `echo draft`。
 
 ## 为什么能提前停止
 
 **命令内部**，Storage 提供已授权的内容。Rust 的 `RemeEngine.open()` 为一项计算创建 [`RemeStream`](../../rust/src/runtime/stream.rs)。驱动按实际消耗的字节推进输入，取回事件或输出。文件搜索保留每个文件的边界，Python 把匹配事件格式化为路径、行号和文本。
 
-**命令之间**，Python 的 [Pipe](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/file_system/runtime/engine.py) 按块传递输出。下游没处理完，上游就等待。下游取够一行可以关闭输入，上游就有机会少读后面的文件。普通 Shell 调用最后返回一份结果。
+**命令之间**，Python 的 [Pipe](../../reme/components/file_system/runtime/engine.py) 按块传递输出。下游没处理完，上游就等待。下游取够一行可以关闭输入，上游就有机会少读后面的文件。普通 Shell 调用最后返回一份结果。
 
-[小文件测试](https://github.com/agentscope-ai/ReMe/blob/main/tests/unit/test_shell_batching.py)在 Local 和 SQLite 各建 67 个文件，每个恰好命中一行。
+[小文件测试](../../tests/unit/test_shell_batching.py)在 Local 和 SQLite 各建 67 个文件，每个恰好命中一行。
 
 | 操作 | 测试观察 |
 | --- | --- |
@@ -59,9 +54,7 @@ reme shell cmd="echo draft" > check.txt
 reme shell cmd="cat remefs://project/mailer/*.md | grep '^TODO ' | sort -u | wc -l"
 ```
 
-默认一条管道最多串起 8 个命令。一次调用里，管道累计最多传递 8 MiB 数据，最终最多显示 64 KiB。怀疑输出没显示完，可以看 `truncated`。
-
-管道里的 Python 分块输出数据，也受这 8 MiB 的限制。如果后面的 `head` 已经拿够了行数，ReMe 就会关闭运行 Python 的隔离环境。详见[限制定义](https://github.com/agentscope-ai/ReMe/blob/main/reme/schema/shell.py)、[引擎协议](https://github.com/agentscope-ai/ReMe/blob/main/rust/README_ZH.md)和[小文件实测](../../benchmark/performance/README_ZH.md)。
+[默认限制](../../reme/schema/shell.py)为每条管道最多 8 个命令，每次调用管道累计传输 8 MiB，最终显示 64 KiB。显示不全时检查 `truncated`。管道中的 Python 也共用传输额度，下游提前结束时会关闭隔离环境。见[引擎协议](../../rust/README_ZH.md)和[小文件实测](../../benchmark/performance/README_ZH.md)。
 
 ## 为什么脚本失败了，文件还在
 

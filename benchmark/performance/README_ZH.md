@@ -2,15 +2,13 @@
 
 [English](README.md) · [原始数据](small.json) · [复现实验](#复现实验)
 
-打开一篇笔记和在几十篇笔记里搜一个词，哪一步更费时间？这里用三种方式处理同一批文件。Bash 直接操作 Linux 文件，ReMe Local 和 ReMe SQLite 都通过 ReMe Shell 操作，区别在于前者把内容存成普通文件，后者存在 SQLite 数据库里。
+Bash 直接读 Linux 文件。ReMe Shell 用同一组命令读两种存储，Local 是普通文件，SQLite 是数据库。下面分别比较耗时和结果一致性。
 
 ## 怎么读这张表？
 
-先看 `rg-16`。它在 16 篇笔记里找同一个词。Local 这一格的 `3.74 / 3.83` 表示，把 100 次耗时从短到长排好，中间两次的平均值是 3.74 毫秒，第 95 次是 3.83 毫秒。前一个数叫中位数，后一个叫 P95。
+以 Local 的 `rg-16` 为例，100 次耗时从小到大排序后，中间两次的平均值是 3.74 毫秒（中位数），第 95 次是 3.83 毫秒（P95）。搜索范围扩大到 64 篇时，中位数为 8.40 毫秒。
 
-再看 `rg-64`。同样是 Local，中位数升到了 8.40 毫秒。想估计自己的场景，先选文件大小和数量接近的那一行。这些数字只计文件操作，不含模型思考和回答的时间。
-
-三组常驻进程预热后，每项任务各测 100 次。`cat` 读取一篇 128 B 到 64 KiB 的笔记。`rg` 分别搜索 4、16、32、64 篇 1 KiB 笔记，每篇命中一行。耗时包含输出传输，不含进程启动。
+每个常驻进程预热后各测 100 次。`cat` 读一篇 128 B 到 64 KiB 的笔记。`rg` 搜索 4、16、32 或 64 篇 1 KiB 笔记，每篇命中一行。计时包含输出传输，不含进程启动和模型调用。
 
 | 任务（中位数 / P95，毫秒） | Bash | ReMe Local | ReMe SQLite |
 | --- | ---: | ---: | ---: |
@@ -37,25 +35,30 @@
 
 ## 跑出来的结果一样吗？
 
-第二张表的每一列都拿两种运行方式互相核对。比如第一列的 `10/10` 表示 10 个读取与检索用例的结果都一致。三组对比都通过了这 22 个用例。换成没测过的命令，仍然要单独验证。
+三组两两比较，22 个用例的退出码、输出和文件变化都一致。包含路径的指定用例会先去掉 `remefs://` 前缀并排序。结论只覆盖表中的用例。
 
-三组进程在同一台 Intel Xeon Platinum 8369B 服务器的 4 个物理核上轮换执行。测试使用本地 ext4、glibc 2.35、Python 3.12.14 和 reme-engine 0.1.3。
+三组进程在同一台 Intel Xeon Platinum 8369B 服务器的 4 个物理核上轮换执行。测试使用本地 ext4、glibc 2.35、Python 3.12 和 reme-engine 0.1。
 
 ## 复现实验
 
-在 Linux 上准备 Python 3.11+、Git、Bash、GNU coreutils、grep、sed 和 ripgrep。在仓库根目录运行以下命令。
+只核对表格，在仓库根目录用 Python 3.11+ 读取已发布的样本即可。
 
 ```bash
-python3 -m pip install -e ".[core,dev]"
+python3 -m benchmark.performance report benchmark/performance/small.json
+```
+
+要重新计时，在 Linux 上准备 Git、Bash、GNU coreutils、grep、sed 和 ripgrep。[运行脚本](run.sh)的 `--published` 从 [402a032a](https://github.com/agentscope-ai/ReMe/commit/402a032ae85ff3cb10d363b9488e7f17b1ceee13) 导出 `reme/`，使用当前评测脚本和已安装的依赖。为匹配当时的引擎，在独立环境安装该提交的依赖。
+
+```bash
+git worktree add --detach ../reme-perf 402a032ae85ff3cb10d363b9488e7f17b1ceee13
+python3 -m venv ../reme-perf/.venv
+source ../reme-perf/.venv/bin/activate
+python3 -m pip install -e "../reme-perf[core,dev]"
 bash benchmark/performance/run.sh --published
 ```
 
-[运行脚本](run.sh)从本地 Git 历史导出[发布版本](https://github.com/agentscope-ai/ReMe/commit/402a032ae85ff3cb10d363b9488e7f17b1ceee13)，在临时目录中运行，不切换分支。去掉 `--published` 可测试当前工作区。只跑一轮可用 `bash benchmark/performance/run.sh --repeats 1`。
+脚本输出目录中有原始记录 `small.json`、完整表格 `report.md` 和摘要 `zh.md`、`en.md`。本次脚本会运行全部 13 项。发布数据中的 64 KiB 读取和 64 篇搜索是在同一台机器上单独补测的。
 
-脚本会打印结果目录，其中包含原始记录 `small.json`、完整表格 `report.md` 和摘要表格 `zh.md`、`en.md`。发布时在同一台机器上单独补测了 64 KiB 读取和 64 篇搜索。脚本会一次跑完全部 13 项。
+要测当前代码，切回当前仓库的 Python 环境，去掉 `--published`。加 `--repeats 1` 可先试跑一轮。
 
-只需从已发布的样本重建表格时，运行 `python3 -m benchmark.performance report benchmark/performance/small.json`。
-
-[测试用例](shell/small.py) · [一致性检查](shell/cases.py) · [计时与校验](shell/suite.py)
-
-核对数字时，可以从[原始样本](small.json)看到每一次耗时，按[统计方法](common.py)算出中位数和 P95，再对照[表格生成代码](report.py)。
+[测试用例](shell/small.py) · [一致性检查](shell/cases.py) · [计时与校验](shell/suite.py) · [统计方法](common.py) · [生成表格](report.py)

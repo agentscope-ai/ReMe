@@ -63,11 +63,11 @@ function cliExamples(name, job, aliases) {
     "reme list_frontmatter path=remefs://project/mailer/mon.md",
   ];
   if (name === "update_frontmatter") return ["reme update_frontmatter path=remefs://project/mail-practice/draft.md key=status value=reviewed"];
-  if (name === "list_tags") return ["reme list_tags path=remefs://project/mailer order_by=file_count order=desc page_size=5"];
+  if (name === "list_tags") return ["reme list_tags path=remefs://project/mail-tags order_by=file_count order=desc page_size=5"];
   if (name === "traverse") return ["reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1"];
   if (name === "list_context") return [
     "reme list_context type=session limit=3",
-    "reme list_context type=session harness=codex session_id=mail-42",
+    "reme list_context type=session harness=demo session_id=mail-42",
     "reme list_context type=global",
     "reme list_context type=project project_name=mailer",
   ];

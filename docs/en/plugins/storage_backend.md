@@ -1,16 +1,14 @@
 # Storage backends
 
-To move notes to SQLite, SSH or SFTP, see [switching built-in storage](../file_system.md). If another system already holds your files, implement a Storage backend so Shell and Python can use the same workspace paths.
+For [SQLite, SSH or SFTP](../file_system.md), change the configuration. For another document store, implement a Storage backend to keep the same Shell and Python paths.
 
 ![The file system checks the URI and passes a root-relative path to Storage. Reading takes three methods. Index snapshots require additional write guarantees.](../../figure/reme5/storage.svg)
 
-[Install ReMe](./index.md#install), skipping Auto Finance. The first exercise changes configuration and the second adds a Python backend. They can run independently.
+Activate the [development environment](../developers.md#next). Try the SQLite configuration first or [skip to the read-only plugin](#readonly).
 
 ## What do the three names mean? {#binding}
 
-Follow the file system to its storage instance, then to the implementation behind it. This optional example uses SQLite. You can [skip to the plugin](#readonly).
-
-Save the following configuration as `notes.yaml`.
+Save this as `notes.yaml`.
 
 ```yaml
 extends: file_system
@@ -21,7 +19,7 @@ components:
     default: {storage: notes}
 ```
 
-Read from the bottom. File system `default` selects storage instance `notes`, which uses the `sqlite` implementation. Rename both the definition and reference together. Switching the configuration does not move files.
+The `default` file system uses storage instance `notes`, backed by `sqlite`. Rename `notes` in both places. Switching configuration leaves old data in place.
 
 ```bash
 reme start config=notes.yaml workspace_dir=.reme-demo-sqlite
@@ -31,14 +29,14 @@ In another terminal, [create the sample notes](../quick_start.md#notes) in this 
 
 ## Serve one read-only file {#readonly}
 
-Expose `remefs://project/hello.md` from an immutable in-memory catalog. Use an isolated Python 3.11+ environment with ReMe installed. Run the following outside the checkout.
+Outside the repository, create a sample project that serves a read-only `remefs://project/hello.md`.
 
 ```bash
 mkdir -p catalog-example/catalog_demo
 cd catalog-example
 ```
 
-Save the implementation below in `catalog_demo/__init__.py`. Stand in for a remote document library with one directory and one fixed file. Check three operations.
+Implement these three methods in `catalog_demo/__init__.py`.
 
 | User action | Method | Expected result |
 | --- | --- | --- |
@@ -77,18 +75,18 @@ class CatalogStorage(BaseStorage):
         yield CONTENT
 ```
 
-`stat` returns metadata for the requested path. `iterdir` yields direct children only. `read_bytes` yields byte chunks. A fixed `v1` works for this immutable example. Change the version when real content changes. Storage receives a root-relative `BackendPath`. Keep symlinks and object keys within the configured root, and release connections and cursors on cancellation.
+Use a constant `v1` only for immutable data. Change the version whenever content changes. A `BackendPath` is relative to the storage root. Keep symlinks and object key mappings within that root, and release connections and cursors on cancellation.
 
 ## Register and verify {#verify}
 
-Create `catalog_demo/plugin.yaml` in the same package. Only applications that enable the plugin register its backend.
+Create `catalog_demo/plugin.yaml`. Registration is local to applications that enable the plugin.
 
 ```yaml
 backends:
   catalog_demo: catalog_demo:CatalogStorage
 ```
 
-Create `pyproject.toml` one level above the package.
+Create `pyproject.toml` in `catalog-example/`.
 
 ```toml
 [build-system]
@@ -97,7 +95,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reme-catalog-demo"
-version = "0.1.0"
+version = "0.1"
 dependencies = ["reme-ai[core]"]
 
 [project.entry-points."reme.plugins"]
@@ -110,7 +108,7 @@ packages = ["catalog_demo"]
 catalog_demo = ["plugin.yaml"]
 ```
 
-Next to `pyproject.toml`, create `catalog.yaml`. This read-only example exposes Shell, Python and diagnostics and disables index maintenance jobs that would need to write snapshots.
+Save `catalog.yaml` beside it. The read-only example disables snapshot maintenance and exposes Shell, Python and diagnostic commands.
 
 ```yaml
 extends: file_system
@@ -127,7 +125,7 @@ jobs:
   reconcile_indexes: {enabled: false}
 ```
 
-Install and start the example from that directory. Before publishing, install the built wheel in a clean environment and check that it includes the manifest.
+Install and start the service. Before publishing, [check the wheel](./testing.md#wheel) for `catalog_demo/plugin.yaml`.
 
 ```bash
 python -m pip install .
@@ -135,22 +133,28 @@ reme plugins validate catalog-demo
 reme start config=catalog.yaml workspace_dir=.reme-demo-catalog
 ```
 
-In another terminal, the first command should list the file and the second should print `Hello from storage`. The write should fail. Read the file again to check its contents are unchanged.
+In terminal two, confirm that you can list `hello.md` and read `Hello from storage`.
 
 ```bash
 reme shell cmd="ls remefs://project"
 reme shell cmd="cat remefs://project/hello.md"
+```
+
+This write should return `path is not authorized`.
+
+```bash
 reme shell cmd="echo changed > remefs://project/hello.md"
+```
+
+Read again with Python to verify the content is unchanged. Stop the service with Ctrl+C.
+
+```bash
 reme python <<'PY'
 print(reme.cat("remefs://project/hello.md").strip())
 PY
 ```
 
-Expect `path is not authorized` on the third command. Python should still print `Hello from storage`. Stop the service with Ctrl+C.
-
-**Can list but cannot read?** Check the file type from `stat`, then the bytes yielded by `read_bytes`. If old files appear, verify the service address and `storage: notes`.
-
-For the [wheel check](./testing.md#wheel), look for `catalog_demo/plugin.yaml` in the archive.
+If listing works but reading fails, check the file type reported by `stat` and the chunks from `read_bytes`. For unexpected content, check the service address and `storage: notes`.
 
 ## What changes when you allow writes? {#snapshots}
 
@@ -164,6 +168,6 @@ An index snapshot speeds up startup. Treat `head.bin` as the table of contents. 
 | Conditional writes | Handle `WriteCondition` with `any`, `missing` or `version`. Return changed paths, version and atomicity in a `BackendMutationReceipt`. | A stale version leaves the original intact. Refresh both paths after a move. |
 | Snapshots | Write the data pages, then create `head.bin` exclusively the first time. Later publications replace it atomically with a version condition. Cleanup deletes old pages by version. | Test consecutive publications, competing writers, restart recovery and rebuilds after a missing page. |
 
-[BaseStorage](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/storage/base.py) infers supported operations from the methods you override. Declare actual guarantees in [StorageOperations](https://github.com/agentscope-ai/ReMe/blob/main/reme/schema/storage.py). Local checks versions optimistically. SQLite can check them atomically in a transaction. Atomic replacement alone does not make the version check and write a single transaction.
+[BaseStorage](../../../reme/components/storage/base.py) infers supported operations from the methods you override. Declare actual guarantees in [StorageOperations](../../../reme/schema/storage.py). Local checks versions optimistically. SQLite can check them atomically in a transaction. Atomic replacement alone does not make the version check and write a single transaction.
 
-Once these checks pass, consider batching small reads. Preserve order and byte limits. Fall back to `read_bytes` when a batch cannot be served. See the [SQLite implementation](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/storage/sqlite.py) and [index refresh](../memory_search.md#refresh).
+Once these checks pass, consider batching small reads. Preserve order and byte limits. Fall back to `read_bytes` when a batch cannot be served. See the [SQLite implementation](../../../reme/components/storage/sqlite.py) and [index refresh](../memory_search.md#refresh).

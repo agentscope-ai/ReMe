@@ -1,8 +1,6 @@
 # π-Bench
 
-You ask the assistant to arrange a meeting. The calendar is free on Wednesday afternoon, but you previously mentioned school pickup. A helpful assistant can avoid that slot and ask which of the two remaining times you prefer.
-
-This illustration separates two questions in π-Bench. Did the work get done? Did the assistant account for needs the user left unstated?
+You ask an assistant to schedule a meeting. It picks a free slot on Wednesday afternoon, forgetting you mentioned school pickup. π-Bench scores task completion and attention to unstated needs separately.
 
 ## Why are there two scores?
 
@@ -11,26 +9,24 @@ This illustration separates two questions in π-Bench. Did the work get done? Di
 | COMP, completeness | The judge checks task requirements, weighting groups of dependent steps | Check time, attendees and invitation |
 | PROC, proactiveness | The simulated user assesses coverage of hidden intentions | Recall school pickup and clarify uncertainty |
 
-The invitation could be sent for a bad time. Conversely, the assistant might respect pickup but still be waiting for your choice. Sending extra reminders alone does not establish either outcome.
+Sending the invitation can still cause a conflict. Conversely, the assistant may avoid pickup time but still need your confirmation before sending.
 
-The [archived summary](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/README.md) reports **0.580 PROC** across five personas. It does not mean 58% of tasks were completed.
+The [archived summary](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/README.md) reports **0.580 PROC** across five personas. For task completion, read COMP.
 
 ## Follow one simulated user
 
-Prepare the [historical checkout](../research.md#reproduce), π-Bench and AppWorld in a dedicated test environment. Follow the guide below to set up `env.sh`. Record which models play the assistant, user and judge. Use isolated experiment storage because resuming clears residual memory for tasks selected for rerun.
+In the [archived checkout at `02256ff1`](../research.md#reproduce), follow the [setup guide](#code) for π-Bench, AppWorld and `env.sh`. Configure the assistant, user and judge models. Use isolated storage. The script resumes by default and clears residual memory for tasks selected for rerun.
 
 ```bash
 cd benchmark/pibench
 bash run_persona.sh researcher
 ```
 
-Open the result files under `outputs/reme/{persona}/{task}/eval/results/`. Check `overall_average_score` and `overall_proactiveness_average_score` separately. The latter is a global average repeated in task files.
+Read `outputs/reme/{persona}/{task}/eval/results/*_result.json`. The field `overall_average_score` gives COMP. The global PROC value, `overall_proactiveness_average_score`, can appear in multiple task files. Count it once.
 
-Read one failed conversation. Was the preference ever stated? Was it retrieved? Did the assistant act on it? These checks distinguish missing memory from unused evidence.
+For a failed case, check whether the user had expressed the preference, whether the assistant retrieved it and whether the final plan honored it.
 
 ## Code references {#code}
-
-The links below use historical revision `02256ff1`.
 
 - [Experiment guide](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench/README.md)
 - Run a persona · [run_persona.sh](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench/run_persona.sh)

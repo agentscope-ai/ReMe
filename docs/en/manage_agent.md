@@ -1,6 +1,6 @@
-# Manage Context Agents
+# Manage background agents
 
-If a summary is missing, check the agent first. If it turned a suggested retry increase into a decision, clarify this decision in the conversation. To distinguish suggestions and decisions every time, edit the task.
+<a id="manage-context-agents"></a>A background agent (Context Agent) turns conversations into session notes, project decisions or long-term preferences. Check its status if a summary is missing. [Edit its task](#task) to set lasting rules, such as distinguishing proposals from confirmed decisions.
 
 ## Who is running and who is waiting? {#status}
 
@@ -15,7 +15,7 @@ reme manage_agent action=list agent_name=auto_memory
 [{"agent_name":"auto_memory","enabled":true,"running":false,"has_pending":false}]
 ```
 
-The session agent is enabled, idle and has no pending input. `enabled` is the switch, `running` shows current execution and `has_pending` shows outstanding work. Copy names from the first command, including underscores and hyphens.
+The session agent is enabled, idle and has no pending input. `enabled` is the switch, `running` shows current execution and `has_pending` indicates whether any input is pending. Copy names from the first command, including underscores and hyphens.
 
 | Default agent | Responsibility | When it becomes eligible |
 | --- | --- | --- |
@@ -52,14 +52,16 @@ reme manage_agent action=get_task project_name=mailer
 
 Check `source`. `default` means built-in rules, and `workspace` means someone has customized them. `task` is the full template. Keep placeholders such as `{project_name}`, the memory directory `{memory_dir}` and summary path `{path}`. They are filled at run time.
 
-**Back up before editing.** Extract only the task text into a local temporary directory. Keep using the same terminal. Save the original somewhere secure for longer retention.
+**Back up before editing.** The following saves the full response to `backup.json` in a temporary directory, prints the original `source` and creates `original.md` and an editable `task.md`. If no file path appears, check for errors before continuing. Stay in the same terminal. Save the backup somewhere secure for longer retention.
 
 ```bash
-dir=$(mktemp -d)
-reme manage_agent action=get_task project_name=mailer cli_json=true |
-  python -c 'import json, sys
-sys.stdout.write(json.load(sys.stdin)["answer"]["task"])' > "$dir/original.md"
-cp "$dir/original.md" "$dir/task.md"
+dir=$(mktemp -d) &&
+reme manage_agent action=get_task project_name=mailer cli_json=true > "$dir/backup.json" &&
+python -c 'import json, sys
+saved = json.load(sys.stdin)["answer"]
+print(saved["source"], file=sys.stderr)
+sys.stdout.write(saved["task"])' < "$dir/backup.json" > "$dir/original.md" &&
+cp "$dir/original.md" "$dir/task.md" &&
 echo "$dir/task.md"
 ```
 

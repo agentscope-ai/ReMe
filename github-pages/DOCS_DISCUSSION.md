@@ -4,7 +4,7 @@
 
 From Memory Infrastructure to a Context Layer for AI Agents
 
-**本轮范围**　[首页](./DESIGN.md#home)和七个 Tab 已在本地预览中更新。「快速开始」已按五篇组织。查看[完整目录树与页面路径](./DESIGN.md#site-tree)。
+**本轮范围**　[首页](./DESIGN.md#home)和七个 Tab 已在本地预览中更新。「快速开始」已按五篇组织。查看[完整目录树与页面路径](./DESIGN.md#site-tree)和[逐页复核清单](./DOCS_REVIEW.md)。
 
 ## 1. 先看整站目录
 
@@ -19,7 +19,7 @@ From Memory Infrastructure to a Context Layer for AI Agents
 | Tab | 读者打开它想解决什么 | 侧栏分组 |
 | --- | --- | --- |
 | **快速开始** | ReMe 能帮我做什么，怎样试一次？ | 开始使用、动手实践 |
-| **使用手册** | 怎样接入并使用 ReMe，在哪里查参数和配置？ | 导览与接入、操作记忆、使用上下文、配置与参考、部署与维护 |
+| **使用手册** | 怎样接入并使用 ReMe，在哪里查参数和配置？ | 导览与接入、笔记与搜索、摘要与提醒、配置与参考、部署与维护 |
 | **工作原理** | 记忆如何支持 Agent 对当前任务的判断？ | 整体架构、记忆基础设施、索引与检索、上下文层 |
 | **开发者** | 怎样为 ReMe 增加能力？ | 开发入门、扩展能力、测试与打包、领域示例、开源项目 |
 | **提示词** | 各个 Agent 收到什么任务，可以用哪些 Skill 和工具？ | 智能体、技能、工具 |
@@ -74,7 +74,7 @@ From Memory Infrastructure to a Context Layer for AI Agents
 
 ### 02　使用手册
 
-按用户要做的事分成 5 组，共 22 篇。先写最常见的用法，再说明怎样验证和排查。每篇完成后，把源码链接放到对应段落，删除临时大纲并更新本表。拆分原文时保留旧链接和章节锚点。
+按任务分成 5 组，共 22 篇。先写清如何读写和搜索笔记，再讲如何用 Shell 和 Python 批量处理。查询已有摘要无需模型，自动采集和整理对话需要选择日志来源和模型。每篇先交代前提和操作，再说明预期结果与排查方法。
 
 | 顺序 | 分组 | 中文 | English | 进度 |
 | --- | --- | --- | --- | --- |
@@ -82,16 +82,16 @@ From Memory Infrastructure to a Context Layer for AI Agents
 | 02 | 导览与接入 | [CLI](../docs/zh/integration.md) | [CLI](../docs/en/integration.md) | 正文已完成 |
 | 03 | 导览与接入 | [MCP](../docs/zh/mcp.md) | [MCP](../docs/en/mcp.md) | 正文已完成 |
 | 04 | 导览与接入 | [HTTP API](../docs/zh/http_api.md) | [HTTP API](../docs/en/http_api.md) | 正文已完成 |
-| 05 | 操作记忆 | [工作区与存储](../docs/zh/file_system.md) | [Workspace and storage](../docs/en/file_system.md) | 正文已完成 |
-| 06 | 操作记忆 | [读写记忆文件](../docs/zh/memory_files.md) | [Read and edit memory files](../docs/en/memory_files.md) | 正文已完成 |
-| 07 | 操作记忆 | [Shell](../docs/zh/shell.md) | [Shell](../docs/en/shell.md) | 正文已完成 |
-| 08 | 操作记忆 | [Python CodeAct](../docs/zh/python.md) | [Python CodeAct](../docs/en/python.md) | 正文已完成 |
-| 09 | 操作记忆 | [搜索记忆](../docs/zh/memory_search.md) | [Search memory](../docs/en/memory_search.md) | 正文已完成 |
-| 10 | 使用上下文 | [采集会话](../docs/zh/connector.md) | [Capture sessions](../docs/en/connector.md) | 正文已完成 |
-| 11 | 使用上下文 | [查询上下文](../docs/zh/context.md) | [Query context](../docs/en/context.md) | 正文已完成 |
-| 12 | 使用上下文 | [管理项目记忆](../docs/zh/project_memory.md) | [Manage project memory](../docs/en/project_memory.md) | 正文已完成 |
-| 13 | 使用上下文 | [管理 Context Agent](../docs/zh/manage_agent.md) | [Manage Context Agents](../docs/en/manage_agent.md) | 正文已完成 |
-| 14 | 使用上下文 | [主动提醒](../docs/zh/reminder.md) | [Reminders](../docs/en/reminder.md) | 正文已完成 |
+| 05 | 笔记与搜索 | [工作区与存储](../docs/zh/file_system.md) | [Workspace and storage](../docs/en/file_system.md) | 正文已完成 |
+| 06 | 笔记与搜索 | [读写笔记](../docs/zh/memory_files.md) | [Read and edit notes](../docs/en/memory_files.md) | 正文已完成 |
+| 07 | 笔记与搜索 | [搜索笔记](../docs/zh/memory_search.md) | [Search notes](../docs/en/memory_search.md) | 正文已完成 |
+| 08 | 笔记与搜索 | [Shell](../docs/zh/shell.md) | [Shell](../docs/en/shell.md) | 正文已完成 |
+| 09 | 笔记与搜索 | [Python CodeAct](../docs/zh/python.md) | [Python CodeAct](../docs/en/python.md) | 正文已完成 |
+| 10 | 摘要与提醒 | [查询摘要](../docs/zh/context.md) | [Query summaries](../docs/en/context.md) | 正文已完成 |
+| 11 | 摘要与提醒 | [采集会话](../docs/zh/connector.md) | [Capture sessions](../docs/en/connector.md) | 正文已完成 |
+| 12 | 摘要与提醒 | [绑定项目目录](../docs/zh/project_memory.md) | [Bind project directories](../docs/en/project_memory.md) | 正文已完成 |
+| 13 | 摘要与提醒 | [管理后台助手](../docs/zh/manage_agent.md) | [Manage background agents](../docs/en/manage_agent.md) | 正文已完成 |
+| 14 | 摘要与提醒 | [主动提醒](../docs/zh/reminder.md) | [Reminders](../docs/en/reminder.md) | 正文已完成 |
 | 15 | 配置与参考 | [配置文件](../docs/zh/configuration.md) | [Configuration files](../docs/en/configuration.md) | 正文已完成 |
 | 16 | 配置与参考 | [模型配置](../docs/zh/model_config.md) | [Model configuration](../docs/en/model_config.md) | 正文已完成 |
 | 17 | 配置与参考 | [Skill 配置](../docs/zh/skill_config.md) | [Skill configuration](../docs/en/skill_config.md) | 正文已完成 |

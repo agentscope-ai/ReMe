@@ -16,7 +16,7 @@ type Catalog = {
   skills: Record<string, { source: string; frontmatter: Record<string, unknown>; html: string }>;
   toolGroups: { id?: string; names: string[] }[];
   tools: Record<string, {
-    dynamic: boolean; access: "batch" | "local" | "public";
+    dynamic: boolean; access: "batch" | "local" | "public"; scopeNote?: string;
     panels: Record<string, Panel>; parameters: { properties?: Record<string, unknown> };
   }>;
 };
@@ -66,6 +66,20 @@ const related = computed(() => Object.keys(data.value.agents).filter(key => {
 }));
 const href = (group: Kind, item: string, tab = group === "agent" ? "query" : "") =>
   "#" + group + "/" + item + (tab ? "/" + tab : "");
+// Open the description this agent sees, not the first variant in the catalog.
+function agentLink(group: "skill" | "tool", item: string) {
+  if (item === "manage_reminder") return href(group, item, "sender");
+  if (item === "read_inbox") return href(group, item, name.value === "auto-finance" ? "finance" : "harness");
+  return href(group, item);
+}
+const guide = computed(() => {
+  if (kind.value === "agent") return { key: "agent", page: "manage_agent", anchor: "#task" } as const;
+  if (kind.value === "skill") return name.value === "reme-cli"
+    ? { key: "skill", page: "quick_start_agent", anchor: "#skill" } as const
+    : { key: "skill", page: "skill_config", anchor: "" } as const;
+  if (tool.value.access === "batch") return { key: "batch", page: "context_agent", anchor: "#inbox" } as const;
+  return { key: "tool", page: "reference/jobs", anchor: "#" + name.value.replaceAll("_", "-") } as const;
+});
 const panels = computed(() => {
   if (kind.value === "skill") return [];
   const entry = kind.value === "agent" ? agent.value : tool.value;
@@ -144,28 +158,29 @@ watch([ready, page, selection], (_, __, onCleanup) => {
       <div v-for="type in (['skill', 'tool'] as const)" :key="type" class="relation">
         <strong>{{ type === "skill" ? text.groups.skills : text.groups.tools }}</strong>
         <div>
-          <a v-for="item in (type === 'skill' ? agent.skills : agent.tools)" :key="item" :href="href(type, item)">
+          <a v-for="item in (type === 'skill' ? agent.skills : agent.tools)" :key="item" :href="agentLink(type, item)">
             <ToolIcon v-if="type === 'skill'" :name="item" compact />{{ item }}
           </a>
         </div>
       </div>
     </template>
-    <div v-else-if="kind === 'tool' || related.length" class="relation users">
+    <div v-else-if="related.length" class="relation users">
       <strong>{{ text.prompt.usedBy }}</strong>
       <div>
         <a v-for="item in related" :key="item" :href="href('agent', item)">
           <ToolIcon :name="item" compact />{{ item }}
         </a>
-        <span v-if="!related.length">{{ text.prompt.access[tool.access] }}</span>
       </div>
     </div>
-    <details class="prompt-guide" :key="kind">
+    <div v-if="kind === 'tool'" class="relation users">
+      <strong>{{ text.prompt.accessLabel }}</strong>
+      <span>{{ text.prompt.access[tool.access] }}<template v-if="tool.scopeNote"> · {{ tool.scopeNote }}</template></span>
+    </div>
+    <details class="prompt-guide" :key="name">
       <summary>{{ text.prompt.guide.title }}</summary>
-      <p>{{ text.prompt.guide[kind] }}</p>
-      <p>{{ text.prompt.guide.verify[kind] }}</p>
-      <a :href="url('manage_agent') + '#task'">{{ text.pages.manage_agent }}</a>
-      <a :href="url('skill_config')">{{ text.pages.skill_config }}</a>
-      <a :href="url('reference/jobs')">{{ text.pages['reference/jobs'] }}</a>
+      <p>{{ text.prompt.guide[guide.key] }}</p>
+      <p>{{ text.prompt.guide.verify[guide.key] }}</p>
+      <a :href="url(guide.page) + guide.anchor">{{ text.pages[guide.page] }}</a>
     </details>
     <PromptDocument v-bind="documentView" :tabs="tabs" :raw="selection.source" />
   </main>
@@ -210,7 +225,8 @@ h1, .skill-name { display: block; overflow-wrap: anywhere; font-size: clamp(26px
   overflow-wrap: anywhere;
 }
 .relation a:is(:hover, :focus-visible) { color: var(--vp-c-brand-1); background: var(--vp-c-brand-soft); border-color: currentColor; }
-.users strong { flex-basis: auto; }
+.users strong { flex-basis: auto; white-space: nowrap; }
+.users span { overflow-wrap: anywhere; min-width: 0; }
 .users a { padding-block: 6px; font-family: var(--vp-font-family-base); }
 @media (max-width: 959px) {
   .explorer { padding-block: 24px 52px; }

@@ -1,6 +1,6 @@
 # Python CodeAct
 
-两篇笔记里写了三行待办。你想知道哪些任务重复了，又想保留每一处出处。把文字去重很简单，难的是去重以后还知道该去哪里核对。这时候适合让 Python 一边读，一边把每项任务对应的文件和行号记下来。
+[Shell](./shell.md) 找到了三行待办，其中两行是同一件事。用 Python 把相同的待办合并，就能列出两项任务，同时保留每项任务的文件名和行号。
 
 ## 先读一行，看看脚本在哪儿运行
 
@@ -42,6 +42,8 @@ The server accepted mail 42 before the client timed out.
 
 退出码和诊断信息保存在原始返回值上。先检查 `result.exit_code`、`result.stderr` 和 `result.truncated`，再处理文本。`strip()`、字符串拼接和 JSON 序列化只保留文本。`grep -q` 匹配成功时返回空字符串，退出码为 0。没有匹配时也返回空字符串，退出码为 1。命令退出码非零时脚本仍可继续执行。
 
+<a id="counts"></a>
+
 ## 零匹配时返回什么？
 
 下面用 `grep -c` 统计一份文件的匹配行数。空结果也有明确的计数。只有文件确实不存在时才输出 `MISSING`。
@@ -49,7 +51,7 @@ The server accepted mail 42 before the client timed out.
 ```bash
 reme python <<'PY'
 p = "remefs://project/mailer/mon.md"
-r = reme.grep("-c", "^TODO ", p)
+r = reme.grep("-c", "^DONE ", p)
 if (r.error or {}).get("code") == "not_found":
     print("MISSING")
 elif r.exit_code in (0, 1) and not r.truncated:
@@ -58,6 +60,8 @@ else:
     raise RuntimeError(r.stderr or "Incomplete count")
 PY
 ```
+
+周一的原始笔记只有 `TODO`，所以脚本打印 `0`。把 `^DONE ` 换成 `^TODO ` 可以看到 `1`。换成不存在的文件时才会显示 `MISSING`。
 
 文件存在而零匹配时，`r` 是 `"0\n"`，`r.exit_code` 为 `1`。正则错误和文件缺失都可能返回 `2`，要检查具体的 `r.error`。直接使用字符串 `r`，它没有 `stdout` 属性。脚本处理完非零退出码后仍可以正常结束。
 

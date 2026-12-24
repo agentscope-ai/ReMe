@@ -1,18 +1,34 @@
-# 查询上下文
+# 查询摘要
 
-“上次测到哪一步了？”先看会话摘要。“整个项目现在允许重试几次？”看项目摘要。“哪篇笔记提过 42 号邮件？”用[搜索记忆](./memory_search.md)。先想清楚要找的是进度、决定，还是一句原话。
+<a id="查询上下文"></a>`reme list_context` 读取已经保存的 `SUMMARY.md`。要接着上次对话做，查会话摘要。要知道团队允许重试几次，查项目摘要。要核对决定的依据，再[搜索笔记](./memory_search.md)。
+
+## 查回刚才写的摘要 {#examples}
+
+看你做过哪份练习，选择对应的命令。请连接当时的服务和工作区。
+
+::: code-group
+
+```bash [README · 会话]
+reme list_context type=session harness=demo session_id=mail-42
+```
+
+```bash [快速开始 · 项目]
+reme list_context type=project project_name=mailer
+```
+
+:::
+
+[README](../../README_ZH.md) 把两项待办保存在 `session/demo/mail-42/SUMMARY.md`，看 `session.items`。[体验记忆](./quick_start.md#summary) 把重试决定保存在 `project/mailer/SUMMARY.md`，看 `project.items`。只做过其中一个练习时，另一组为空很正常。
 
 ## 先看最近的三次会话 {#recent}
 
-`file_system` 和 `default` 服务都能查已有摘要，不需要为查询再调用模型。先运行第一条。想看某个项目或跨项目偏好时，再选后两条。
+`file_system` 和 `default` 都能查已有摘要，无需调用模型。要找刚聊完的会话，先查最近三份摘要。
 
 ```bash
 reme list_context type=session limit=3
-reme list_context type=project project_name=mailer
-reme list_context type=global
 ```
 
-看第一条结果里的 `session.items`。排在最前的是**摘要最近更新**的会话，可能是今天刚整理完的旧对话。记下 `harness` 和 `session_id`，以后可以直接查这一条。
+看结果里的 `session.items`。排在最前的是**摘要最近更新**的会话，可能是今天刚整理完的旧对话。记下 `harness` 和 `session_id`，以后可以直接查这一条。
 
 ## 按场景选择参数 {#list-context}
 
@@ -85,8 +101,6 @@ reme list_context harness=codex limit=5 page=2
 
 ## 可选的项目目录绑定
 
-只看会话不需要绑定项目。要把几个仓库里的决定汇总到一起，见[管理项目记忆](./project_memory.md)。绑定后没有摘要时，按[项目检查步骤](./project_memory.md#verify)定位。
+只看会话不需要绑定项目。要把几个仓库里的决定汇总到一起，见[绑定项目目录](./project_memory.md)。绑定后没有摘要时，按[项目检查步骤](./project_memory.md#verify)定位。
 
 参数见[查询实现](../../reme/steps/context/list_context.py)，引用如何校验见[会话版本检查](../../reme/components/connector/harness/sessions.py)和 [Shell 读取逻辑](../../reme/steps/file_system/execution.py)。
-
-如果你只想核对刚才手写的决定，可以省去会话查询，直接[读取项目摘要](./quick_start.md#summary)。要看它引用了哪些笔记，接着查[文件之间的链接](./memory_search.md#links)。

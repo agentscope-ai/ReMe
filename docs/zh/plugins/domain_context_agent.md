@@ -1,10 +1,8 @@
 # 领域 Context Agent
 
-“客户端超时”和“收件人收到了两封邮件”，哪一条值得提醒？邮件系统能提供事实，助手需要知道你关心什么。我们把这两件事分开写，采集器交出证据，任务说明告诉助手怎么判断。
+让 `auto-mail` 处理一条重复投递事件。模拟助手第一次发出提醒但暂不确认，第二次重试，第三次没有新输入。验证三次运行后只有一条提醒，无需连接邮箱或模型。
 
-用 `auto-mail` 处理一条模拟的邮件重复投递事件。第一次提交提醒后，助手说“还没处理完”，第二次重试，第三次没有新数据。最终收件箱里应该只有一条提醒。整个测试不连接邮箱或模型。
-
-先在 ReMe 仓库根目录用 Python 3.11+ 的独立环境执行 `python -m pip install -e ".[core,dev]"`。随后在仓库外新建目录，下面的命令都在同一个环境中执行。
+激活[开发环境](../developers.md#next)，在仓库外运行以下命令。
 
 ```bash
 mkdir -p auto-mail/src/reme_auto_mail auto-mail/tests
@@ -23,7 +21,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reme-auto-mail"
-version = "0.1.0"
+version = "0.1"
 dependencies = ["reme-ai[core]"]
 
 [project.entry-points."reme.plugins"]
@@ -35,7 +33,7 @@ reme_auto_mail = ["*.yaml"]
 
 ## 2. 采集一页事件
 
-将下面的代码保存为 `src/reme_auto_mail/connector.py`。真实来源可根据 `request.cursor` 续读，最多返回 `request.limit` 条字典。没有变化时返回 `None`。如果只需要推进游标，返回空的 `items` 和新的 `next_cursor`。
+保存为 `src/reme_auto_mail/connector.py`。通过 `request.cursor` 续读，每页最多 `request.limit` 条。无变化返回 `None`。只推进游标时，返回空 `items` 和新 `next_cursor`。
 
 ```python
 from reme.components.connector import BaseConnector, FetchRequest, Page
@@ -49,9 +47,7 @@ class MailConnector(BaseConnector):
         return Page(items=[event], next_cursor={"last_id": event["id"]})
 ```
 
-这里有两份进度。[收件箱](../../../reme/components/inbox/message.py)把新事件和读取位置一起存好，所以下次采集知道从哪里继续。助手处理完才确认这批消息。即使上一批还没处理完，采集器仍能拉下一页，旧消息也会保留。
-
-示例只发一次。真实系统里，42 号邮件后来可能恢复正常。用事件流水号翻页，把邮件编号留给助手关联前后变化。若只按邮件编号去重，就会把恢复消息也丢掉。
+[收件箱](../../../reme/components/inbox/message.py)一起保存事件和采集位置。助手确认进度独立保存，上一批还没处理完也能继续采集。用事件流水号翻页，保留邮件编号串起故障和恢复，避免漏掉同一封邮件的新状态。
 
 ## 3. 定义 Agent 和默认任务
 
@@ -86,9 +82,7 @@ task_zh: |-
 
 ## 4. 多久查一次？几条才开始处理？ {#schedule}
 
-`cron` 决定什么时候来查，`min_items` 决定有几条消息才值得处理。默认[收件箱](../../../reme/components/inbox/batch.py)会等同一组攒够 5 条，或最早的一条等满 3600 秒，到时再由下一次运行处理。这里只有一条，设成 `1`，采集完就能在同一次运行里处理。
-
-保存为 `src/reme_auto_mail/plugin.yaml`。`default` 预设提供模型、`remy` 个人收件箱和工具。每五分钟，ReMe 先取新消息，再让助手处理。`job_tools` 列出助手能使用的工具，`skills` 列出可参考的操作说明。
+保存为 `src/reme_auto_mail/plugin.yaml`。`cron` 每五分钟启动一次任务，先采集再处理。`min_items: 1` 让一条事件就能进入处理流程。详见[消息与调度](../inbox_scheduling.md)。
 
 ```yaml
 backends:
@@ -117,19 +111,17 @@ application_defaults:
         - {backend: run_context_agent_step, context_agent: auto-mail}
 ```
 
-`inbox.auto-mail` 与 `context_agent.auto-mail` 必须同名。`manage_agent` 自动发现加载的 Agent。Codex 和 Claude 的 `agent_names` 决定谁接收编程会话，保持原样即可。
+`inbox` 和 `context_agent` 的实例名都用 `auto-mail`。`default` 提供模型和 `remy` 收件箱。`job_tools` 和 `skills` 分别选择工具与操作说明。无需调整 Codex 或 Claude 的会话接收方。
 
 ## 5. 离线验证重试和去重 {#verify}
 
-在 `tests/test_mail.py` 中替换模型回复，保留真实的 Job、工具调用和文件读写。第一次写入后返回 `waiting`，第二次查到已提交的提醒，跳过重复发送并完成，第三次应跳过。
+在 `tests/test_mail.py` 替换模型回复，保留 Job、工具调用和文件读写。测试按正文查重，模拟三次运行。
 
 | 调用 | 模拟助手做什么 | 为什么 |
 | --- | --- | --- |
 | `waiting` | 提交提醒，暂不确认 | 这批消息下次还会看到 |
 | `completed` | 查到相同提醒，跳过发送 | 读完并确认这批消息 |
 | `skipped` | 没有调用模型 | 已经没有新消息 |
-
-这里只模拟助手主动返回 `waiting`。查重靠测试里那段比较提醒内容的代码。真实服务还要考虑措辞变化、并发和超过 24 小时的重试。对外发送时可让接收方按唯一事件编号去重。
 
 ```python
 import asyncio
@@ -188,7 +180,7 @@ reme start 'plugins=["auto-mail"]' job=manage_agent action=get_task agent_name=a
 
 ## 6. 接入服务
 
-下面是可选步骤。先[配置模型](../configuration.md)，再把下面的文件保存为 `mail-demo.yaml`。关闭内置会话采集，保留邮件任务。模拟事件会发给模型。
+可选。先[配置模型](../model_config.md)，再创建 `mail-demo.yaml`。此配置关闭内置会话采集，**会把模拟邮件事件发给模型**。
 
 ```yaml
 extends: default
@@ -202,7 +194,7 @@ jobs:
 reme start config=mail-demo.yaml workspace_dir=./demo
 ```
 
-在第二个终端检查 Agent，并在下一次五分钟调度后查看提醒。每个新工作区只产生一次样例事件。
+在终端二检查助手，等下一个五分钟调度点再查提醒。每个新工作区只产生一次事件，是否提醒取决于模型判断。
 
 ```bash
 reme manage_agent action=list agent_name=auto-mail

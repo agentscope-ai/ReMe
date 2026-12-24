@@ -1,6 +1,6 @@
-# 管理项目记忆
+# 绑定项目目录
 
-你在后端仓库查到 42 号邮件发了两次，又在前端仓库决定暂时关掉重发按钮。两次对话各有自己的会话笔记。把两个目录都绑定到 `mailer`，项目助手就能把两边的决定整理到同一份项目记忆里。
+<a id="管理项目记忆"></a>把前端和后端仓库都绑定到 `mailer`，两个仓库里的新对话就能为同一份项目摘要提供依据。绑定只决定对话归属。手动读写 `remefs://project/mailer` 下的笔记无需绑定。
 
 ## 三个目录分别填什么？ {#directories}
 
@@ -70,11 +70,21 @@ reme list_context type=project project_name=mailer
 
 ## 仓库搬家或解绑 {#move}
 
-搬家前先查现有清单。`replace` 会用新清单替换这个项目的**全部**目录。下面把后端迁到 `/new/mailer`，同时保留前端。只想移走前端时，单独用最后一条即可。
+先列出当前目录，保留一份结果。下面两种操作按需选择，执行后再查一次清单。
 
 ```bash
 reme manage_agent action=list_projects project_name=mailer
+```
+
+**迁移后端仓库，保留前端。** `replace` 会替换这个项目的**全部**目录。下面把后端迁到 `/new/mailer`。有其他目录要保留时，一起写进 `paths`。
+
+```bash
 reme manage_agent action=replace project_name=mailer paths='["/new/mailer","/work/mailer-ui"]'
+```
+
+**只解绑前端仓库。** 使用 `unbind`，只列要移除的目录。
+
+```bash
 reme manage_agent action=unbind project_name=mailer paths='["/work/mailer-ui"]'
 ```
 

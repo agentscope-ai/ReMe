@@ -1,18 +1,11 @@
 # Skill configuration
 
-A skill gives an assistant instructions for a task. For example, a team review skill can ask it to record an owner for every action item. [Permissions](./runtime.md) still control which files it can read or edit.
-
-**For a single project rule**, such as recording who approved a retry change and whether restarts were tested, [edit that project’s task](./manage_agent.md#task). For a procedure shared by several agents, write one Skill so you only need to maintain one set of instructions.
+Use a skill to share a procedure across background agents. For a single project rule, [edit the project task](./manage_agent.md#task). [Service settings](./runtime.md) control tool and file access.
 
 ## Who will use the skill?
 
-| Skill | Purpose | Used by |
-| --- | --- | --- |
-| [`reme-cli`](https://reme.agentscope.io/en/prompts/skills#skill/reme-cli) | Choose terminal commands for files, indexes, management and system checks, with single-line and multiline input | External agents |
-| [`reme-fs-mcp`](https://reme.agentscope.io/en/prompts/skills#skill/reme-fs-mcp) | Use granted file tools to inspect text and images, analyze data and edit notes | `auto_memory`, `auto-project`, `auto-dream`, `auto-finance` plugin |
-| [`reme-record`](https://reme.agentscope.io/en/prompts/skills#skill/reme-record) | Consolidate summaries and topics, keep sources, and maintain tags and links | `auto_memory`, `auto-project`, `auto-dream`, `auto-finance` plugin |
-
-To let your interactive Codex or Claude Code session use ReMe, [install reme-cli in your project](./quick_start_agent.md#skill). The example below customizes `auto_memory`, the assistant that updates session memory in the background.
+- For an interactive assistant that can run terminal commands, [install `reme-cli`](./quick_start_agent.md#skill) in your project.
+- ReMe’s background agents use [`reme-fs-mcp`](https://reme.agentscope.io/en/prompts/skills#skill/reme-fs-mcp) for file operations and [`reme-record`](https://reme.agentscope.io/en/prompts/skills#skill/reme-record) for summaries and sources. The following example adds a review procedure to the session agent, `auto_memory`.
 
 ## 1. Write the instructions
 
@@ -45,10 +38,10 @@ components:
       skills: [reme-fs-mcp, reme-record, custom/team-review]
 ```
 
-If you normally use `default_as` or `default_cc`, inherit that preset on the first line. [Configure the model](./model_config.md) and confirm the allowed [session directories](./configuration.md#roots) before stopping the previous service and starting this one.
+Choose the parent preset (`default`, `default_as` or `default_cc`) for your [model](./model_config.md). Stop the previous service and review [approved directories](./connector.md#start). This example captures only new Codex conversations. For Claude Code only, replace `watch_claude` with `watch_codex`.
 
 ```bash
-reme start config=review.yaml workspace_dir=.reme-review
+reme start config=review.yaml workspace_dir=.reme-review jobs.watch_claude.enabled=false
 ```
 
 ## 3. Check the result

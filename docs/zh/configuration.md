@@ -1,17 +1,11 @@
 # 配置文件
 
-只想写笔记、查项目摘要？用 `file_system` 就够了。还想让 ReMe 在后台读新对话、更新摘要？选 `default` 或它的模型变体。下面先改一个最容易看出效果的设置，让服务换个端口，并用中文介绍命令。
+把常用设置写进 YAML，临时改动放在启动命令里。下面把服务端口改为 `2444`，并让 `reme help` 显示中文说明。
 
 ## 先选一份现成配置
 
-| 你要做什么 | 启动命令 | 需要给 ReMe 配模型吗？ |
-| --- | --- | --- |
-| 操作文件、搜索、读已有摘要 | `reme start config=file_system` | 不需要 |
-| 用 Codex 整理新对话 | `reme start` | 需要 |
-| 用 AgentScope 整理 | `reme start config=default_as` | 需要 |
-| 用 Claude Code 整理 | `reme start config=default_cc` | 需要 |
-
-[文件预设](../../reme/builtin/config/file_system.yaml)也能查 `list_context`。[默认预设](../../reme/builtin/config/default.yaml)在它的基础上增加自动采集、整理和提醒。启用前先看[模型配置](./model_config.md)，确认允许把哪些对话交给模型。
+- [`file_system`](../../reme/builtin/config/file_system.yaml) 支持读写文件、搜索和查询已有摘要，无需模型。
+- [`default`](../../reme/builtin/config/default.yaml) 增加会话采集、自动整理和提醒。启动前先[选模型后端](./model_config.md)，确认[允许读取的日志](#roots)。
 
 ## 写一份自己的配置
 
@@ -57,16 +51,7 @@ reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
 
 ## 选择会话目录 {#roots}
 
-直接运行 `reme start` 时，Codex 默认使用 `~/.codex/sessions`，Claude Code 默认使用 `~/.claude/projects`。选中的会话会发送给配置的模型。只想读取指定目录时，在启动命令中覆盖两个来源。
-
-```bash
-mkdir -p .reme-demo/codex .reme-demo/claude
-reme start workspace_dir=.reme-demo/workspace \
-  components.connector.local_codex.root="$PWD/.reme-demo/codex" \
-  components.connector.local_claude.root="$PWD/.reme-demo/claude"
-```
-
-上例使用两个新的空目录。可以把 `root` 换成允许处理的日志根目录的绝对路径。命令行参数优先于 `REME_CODEX_SESSIONS` 和 `REME_CLAUDE_PROJECTS`。更换日志根目录时请使用新工作区，避免沿用旧来源的读取进度。详见[体验上下文](./quick_start_context.md#start)。
+完整服务默认采集 Codex 和 Claude Code 的新对话。**只改一项路径，另一项仍然启用。** 按[采集会话](./connector.md#start)指定目录或禁用不需要的来源。启动参数优先于环境变量，已有读取进度保存在工作区。
 
 ## 配置 Skill {#skills}
 
@@ -86,9 +71,7 @@ components:
       commands: [cat, grep, rg, python]
 ```
 
-**只给 Agent 一个 Shell 工具。** 设置 `service.jobs: [shell]`，或把 Agent 的 `job_tools` 设为 `[shell]`。默认仍可在 Shell 脚本里用 `python` 和 `python3`，二者共用 `python` 权限。没有独立 Python Job 时，沙箱继承 Shell 的授权。有同一文件系统上的 Python Step 时，即使该 Job 未对外发布，也要取两边权限的交集。要单独禁止 Shell 启动沙箱，从 Shell Step 的命令白名单中移除两个名字。
-
-默认预设允许所有已注册的命令。省略 `commands` 会沿用上层配置。`commands: []` 禁用所有命令，独立的 `reme python` 仍能做计算。若要关闭 Python 入口，设置 `jobs.python.enabled: false`，Shell 里的 `python -c` 也会随之关闭。
+省略 `commands` 会继承上层设置，`commands: []` 禁用命令，但独立的 `reme python` 仍能做计算。`python` 和 `python3` 共用一项权限。要完全关闭 Python，见[只读服务示例](./runtime.md#reader)。
 
 如果希望 Python 只能在项目目录中读取和搜索文件，把下面这段追加到同一份配置中。直接运行的 Shell 仍可使用上面列出的命令。
 
@@ -108,28 +91,7 @@ jobs:
 
 ### 工具说明与语言
 
-内置工具说明提供英文和中文，默认使用英文。在应用配置中设置 `language`，让 `reme help`、MCP 和 Agent 使用对应语言的工具说明。工具名和参数名保持不变。
-
-命令和参数的默认说明写在 `description` 里，翻译写在 `description_<语言代码>` 里。ReMe 只取小写的主语言代码。例如，`zh-CN` 和 `ZH_cn` 都会选择 `description_zh`。翻译缺失或为空时使用默认说明。工具对外只返回选好的 `description`。
-
-如果命令只执行一个步骤，就能直接用这个步骤自带的说明和参数表。比如 `manage_agent` 的[参数表](../../reme/steps/context_agent/manage.yaml)就是这样来的。想换说明，可以像下面这样单独改这一条命令。
-
-```yaml
-extends: default
-language: zh
-jobs:
-  manage_agent:
-    description: Check agent status and manage agents, project bindings and recording tasks.
-    description_zh: 查看和启停 Agent，管理项目绑定和整理任务。
-```
-
-Prompt 和内置 Skill 也遵循相同的查找顺序。例如优先使用 `task_zh` 和 `reme-cli_zh/SKILL.md`，缺少时分别使用 `task` 和 `reme-cli/SKILL.md`。
-
-有的命令会根据调用者的身份显示不同的说明。比如发送提醒的助手会看到如何撤销提醒，接收方会看到如何标记已读。
-
-[Shell](https://reme.agentscope.io/zh/prompts#tool/shell) 和 [Python](https://reme.agentscope.io/zh/prompts#tool/python) 统一使用 Job 中的说明。写入受实际权限限制。Context Agent 读取本批输入后才能写入指定目录。
-
-[apply_patch](https://reme.agentscope.io/zh/prompts#tool/apply_patch) 共用一份文件补丁说明，见[多文件示例](./memory_files.md#multiple)。Context Agent 的笔记编辑规则写在 `reme-record` 中，文件系统会保护 YAML 文件头和 `SUMMARY.md`。
+`language` 控制 CLI 帮助、MCP 和 Agent 看到的说明，命令名和参数名保持不变。`zh-CN`、`ZH_cn` 都优先选 `description_zh`，缺少或为空时退回 `description`。单步 Job 可以沿用 [Step 的说明与参数](../../reme/steps/context_agent/manage.yaml)。要改写某个 Job 的说明，在配置中覆盖对应字段。
 
 ### 如何读 Prompt 里的条件
 
@@ -159,20 +121,10 @@ components:
       native_tools: false
 ```
 
-Context Agent 每批开启独立会话，使用 `components.context_agent.<名称>.job_tools` 并关闭原生工具。它从 `reme/components/context_agent/base.yaml` 继承 `system_prompt`，与 Wrapper 的 `base_system_prompt` 相互独立。子类可在[同名 YAML 文件](./plugins/domain_context_agent.md)中重写角色。
+[后台助手](./context_agent.md)每批开启独立会话，从 `components.context_agent.<名称>.job_tools` 选择工具，关闭原生工具。角色取自 [`system_prompt`](../../reme/components/context_agent/base.yaml)，与普通会话的 `base_system_prompt` 独立。[任务正文](./manage_agent.md#task)作为用户消息单独传入。
 
-即使共享的 Wrapper 为普通会话开启了 `native_tools`，Context Agent 也只使用本批授权的 ReMe 工具。`reme-fs-mcp` 说明如何直接调用这些工具，无需另外连接 `/mcp`。AgentScope、Codex 和 Claude Code 分别通过函数工具、动态工具和进程内 MCP 注册相同的 Job。
-
-角色说明后的“可用的 ReMe 技能”只列出当前 Agent 选用的 Skill，按配置顺序展示 `name`、`description` 和 `path`。需要时，Agent 用 ReMe Shell 执行 `cat <path>` 读取完整的 `SKILL.md`。任务模板单独生成用户消息，更换 `TASK.md` 不会改变系统提示词。
-
-**改了提示词，为什么旧对话没变？** Codex 继续或复制旧对话时，会沿用原来的系统提示词。改过工具或提示词后，新开一次对话再试。AgentScope 和 Claude Code 则按当前配置准备请求。ReMe 每一轮都会重新检查工具权限。
-
-把这些设置写进配置文件。`reply`、`reply_stream` 和 `create_session` 都不接受临时更换提示词和工具的参数。
+`reply`、`reply_stream` 和 `create_session` 不接受临时覆盖提示词和工具。Codex 续聊或复制会话时沿用原系统提示词，改配置后请新开会话验证。
 
 ## 确认启动结果
 
-在另一个终端运行 [`reme help`](../../reme/steps/system/help.py)。如果还在用上面的临时端口，运行 `reme help port=2555`。使用 `file_system` 时能看到 `shell`、`python` 和 `list_context`。换用 `default` 后，默认还会看到 `manage_agent`。如果设置了服务白名单，可见命令会更少。
-
-- 想把同一项目的多个目录连起来，先[配置项目映射](./project_memory.md)。
-- 想知道助手有没有在干活，先看[运行状态](./manage_agent.md#status)。要核对某次对话记下了什么，再[按会话编号查摘要](./context.md#list-context)。
-- 命令不存在或查询为空时，按[排障指南](./troubleshooting.md)检查服务和授权。
+用 [`reme help`](../../reme/steps/system/help.py) 查看当前服务允许调用的命令。沿用临时端口时运行 `reme help port=2555`。如果缺少预期命令，先核对[服务权限](./runtime.md)。

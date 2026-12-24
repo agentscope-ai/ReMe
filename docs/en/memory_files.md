@@ -1,6 +1,6 @@
-# Read and edit memory files
+# Read and edit notes
 
-You have just learned why an email was delivered twice. Record the cause now and mark the test complete later. Start with a fresh draft and check each change as you go.
+<a id="read-and-edit-memory-files"></a>Record why email 42 arrived twice. Start with a draft, update one line after checking the server log, then add tags so you can find it later.
 
 Start the [demo service](./file_system.md) and use terminal two. This exercise uses `project/mail-practice/` to keep the `mailer` notes for Shell and Python intact.
 
@@ -90,6 +90,10 @@ Find `draft.md` in `items`. Its `frontmatter` should contain these values.
 New tags appear here immediately. [Tag search](./memory_search.md#tags) needs an index refresh. Keep the project’s `SUMMARY.md` free of frontmatter and tag sibling notes instead.
 
 ## 5. Rename and delete
+
+```bash
+reme shell cmd="ls remefs://project/mail-practice"
+```
 
 Before renaming, confirm there is no `incident.md` in the directory. Ordinary patches may overwrite the destination. This example also clarifies the first sentence.
 

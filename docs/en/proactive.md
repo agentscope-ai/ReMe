@@ -1,6 +1,6 @@
 # Proactive monitoring and reminders
 
-Suppose a release scheduled for Friday moves to next week. A domain agent can revise its calendar note. If the user planned to submit a report based on that release on Friday, the change might also deserve an immediate notification. **Updating facts and requesting someone’s attention are separate actions.**
+A Friday data release moves to next week. Updating the note may be enough if you only track dates. A report due Friday gives the agent a reason to alert you.
 
 ## Where does information come from between conversations?
 
@@ -24,9 +24,11 @@ Consider this example task. Agent instructions and evidence determine the actual
 
 Two inboxes participate. `auto-finance` receives evidence for analysis. `remy` receives reminders for a personal assistant. Consuming evidence in the first inbox does not automatically create a reminder in the second.
 
+<a id="dedup"></a>
+
 ## Who can submit, cancel and acknowledge?
 
-The [reminder tool](../../reme/steps/inbox/manage_reminder.py) exposes operations according to the caller’s role. A sender needs a configured recipient and access to `manage_reminder`. It must read all required batch inputs before submitting or cancelling. The built-in `auto-dream` agent also has this capability.
+The [reminder tool](../../reme/steps/inbox/manage_reminder.py) checks caller identity. Senders need a bound recipient, tool access and all required batch reads before submitting or cancelling. The built-in `auto-dream` can also send reminders.
 
 | Action | Sender | Recipient |
 | --- | --- | --- |
@@ -35,17 +37,18 @@ The [reminder tool](../../reme/steps/inbox/manage_reminder.py) exposes operation
 | `cancel` | Cancel its own pending reminder | — |
 | `mark_read` | — | Acknowledge processing |
 
-The [inbox](../../reme/components/inbox/reme_inbox.py) checks source and message text. Repeated submissions by the same sender reuse an identical pending reminder. The [reminder tool](../../reme/steps/inbox/manage_reminder.py) identifies a batch by its ordered input reference IDs. With no references it uses the run ID, which changes between runs. Ordinary recent deduplication spans 24 hours, measured from handling for read items and from receipt for cancelled items. Agents still need to compare differently worded messages about the same event.
+The [inbox](../../reme/components/inbox/reme_inbox.py) reuses a pending item from the same sender with identical text. The 24-hour [archive window](../../reme/components/inbox/reminder_archive.py) starts at handling for read items and receipt for cancelled items. The agent checks for reworded duplicates.
+
+For retries, ordered reference IDs identify the batch. Without references the tool uses the current run ID.
 
 ## Has the notification reached the user?
 
-On a service running `default`, the recipient can inspect pending and historical records without changing them. An empty list can simply mean no reminders exist.
+A new entry starts as `pending`. The receiving agent can mark it `read` or the original sender can cancel it (`cancelled`). Either outcome [archives the item](../../reme/components/inbox/reminder_archive.py).
+
+On a `default` service, inspect the full response with history to compare each status with its receipts.
 
 ```bash
-reme manage_reminder action=list
-reme manage_reminder action=list status=all
+reme manage_reminder action=list status=all cli_json=true
 ```
 
-`pending` means the recipient agent has not yet handled the item. Its `mark_read` action sets `read` and records `agent_read_at`. A sender can change only its own pending reminders to `cancelled`. Both terminal states enter the [archive](../../reme/components/inbox/reminder_archive.py).
-
-**Agent acknowledgement, channel delivery and a user read are independent.** Trusted channel adapters record `delivered_at` and `user_read_at`. Late receipts can arrive after archival. Cancellation cannot recall a delivered message. Chat and system notifications require a client integration. See [Reminders](./reminder.md).
+Desktop and chat notifications require client integration. Check the channel’s [delivery and user-read receipts](./reminder.md#receipts) independently.

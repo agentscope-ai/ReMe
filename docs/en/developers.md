@@ -1,19 +1,17 @@
 # Developer overview
 
-To search notes or organize existing chats, check [built-in options](#choose). To add a command, read a new format or connect a store, [choose an extension](#extensions).
+For an existing agent, check the [integration options](#choose). To add a log format, event source, storage backend or command, choose a [plugin example](#extensions).
 
 ## Pick a development path {#route}
 
-| Goal | Steps | Where to stop |
+| Goal | Start here | Verify |
 | --- | --- | --- |
-| Understand an installed plugin | [Run Auto Finance offline](./plugins/index.md) → [read the manifest](./plugins/manifest.md) | Look for `auto-finance` in the agent list. Market feeds and models can wait |
-| Add a command | [Build a mail lookup Job and Step](./plugins/job_step.md) → [test and package](./plugins/testing.md) | For local use, verify the CLI response. Skip session capture and storage backends |
-| Process your own data | [Choose one extension](#extensions) → verify one input → [package it](./plugins/testing.md) | Start with your own example. For a multi-component workflow, see how [Auto Finance](./plugins/auto-finance.md) turns events into reminders |
-| Contribute to ReMe | [Project README](../../README.md) → [trace a command](#trace) → [contribution guide](../../CONTRIBUTING.md) | For docs alone, follow the documentation checks and skip plugin development |
+| Understand an existing plugin | [Run the example](./plugins/index.md) → [Read its manifest](./plugins/manifest.md) | Find `auto-finance` in the agent list |
+| Extend ReMe | [Choose an example](#extensions) → [Test and package](./plugins/testing.md) | Load and run it in a fresh environment |
+| Connect several components | [Auto Finance](./plugins/auto-finance.md) | Trace an event into memory and the reminder inbox |
+| Contribute upstream | [Project README](../../README.md) → [Trace a call](#trace) → [Contributing](../../CONTRIBUTING.md) | Run the relevant checks |
 
 ## Check what already works {#choose}
-
-To record the cause of a timeout, ask the assistant to write a note. To include the cause, impact and next step every time, give it a set of instructions. Both options work without a plugin.
 
 | Goal | Start here |
 | --- | --- |
@@ -24,7 +22,7 @@ To record the cause of a timeout, ask the assistant to write a note. To include 
 
 ## When to build a plugin {#extensions}
 
-A plugin can add support for an unfamiliar format or an operation the existing tools cannot perform. It is a separately installed Python package that declares what it provides and how to run it.
+A plugin is a separately installed Python package. Choose by input and expected result.
 
 ![Read a new chat log format or build memory from business events](../figure/reme5/plugins.svg)
 
@@ -35,30 +33,36 @@ A plugin can add support for an unfamiliar format or an operation the existing t
 | Notes live in an internal store | [Connect a read-only backend](./plugins/storage_backend.md) | Shell and Python agree and writes are denied |
 | Several clients need delivery status | [Define a Job and Step](./plugins/job_step.md) for one shared command | ID 42 returns `accepted` and ID 43 returns `delivered` |
 
-The first two cases look similar. **Conversation logs** tell you what the user said and when the assistant finished. **Business events** may just say “Delivery of message 42 failed.” The first needs turn boundaries. The second needs a way to recognize updates to the same incident.
+For **conversation logs**, identify when a turn ends. For **business events**, identify what changed since the previous delivery.
 
 ## Trace one command through the code {#trace}
 
-[Start the file service](./installation.md#start) and run these commands in another terminal. No model or sample files are required.
+[Start the file service](./installation.md#start). In terminal two, inspect the parameters and run a command that prints `hello`.
 
 ```bash
 reme help job=shell
 reme shell cmd="echo hello"
 ```
 
-The first command lists parameters for `shell`. The second prints `hello`. Trace it through these four places to see where a change belongs.
-
 | Question | Where to look |
 | --- | --- |
 | Where does the command go? | The [CLI entry point](../../reme/reme.py) dispatches it and the [client](../../reme/services/cli/remote.py) contacts the service |
 | What schedules the work? | Find `jobs.shell` in the [preset](../../reme/builtin/config/file_system.yaml). A Job lists the steps for one task |
 | Which step handles `cmd`? | Follow `fs_shell_step` to the [Shell step](../../reme/steps/file_system/execution.py) for access checks and execution |
-| Which file system does it use? | `file_system: default` names `components.file_system.default` in the same preset. [Dependency resolution](../../reme/core/dependencies.py) locates that instance |
+| Which file system does it use? | The [file step](../../reme/steps/file_system/_base.py) declares a `Ref`. Since `shell` omits the instance name, [dependency resolution](../../reme/core/dependencies.py) selects `components.file_system.default` |
 
-Switching from local files to SQLite takes a [configuration change](./file_system.md). A previously unsupported store needs its own read and write implementation. Either way, clients can keep using `shell`.
+To use SQLite, [change the storage configuration](./file_system.md). Clients still call `shell`.
 
-## Adapt an example to your project {#next}
+## Prepare a development environment {#next}
 
-Each extension example stands alone. Use a separate directory outside the checkout for each one and keep the same Python environment. Stop any demo using the default port before starting another.
+At the [ReMe repository](https://github.com/agentscope-ai/ReMe) root, create an environment with Python 3.11 or later. If you already have one for this checkout, activate it instead.
 
-For example, a lookup command is enough to check delivery status. For proactive duplicate alerts, add an event source and a domain agent. Consider a watcher or storage backend only if you also need conversation logs or a document store.
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[core,dev]"
+```
+
+Examples use Bash or Zsh. Installation and validation run package code, so use trusted sources. Activate the same environment in each terminal.
+
+Use a separate directory outside the repository for each example and reuse your development environment. Stop any service on the same port before switching. Verify one small input, replace the fixture with your source, then check replays, permissions and retries.

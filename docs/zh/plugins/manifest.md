@@ -1,8 +1,6 @@
 # 插件清单与配置
 
-[上一页](./index.md#start)只写了 `plugins: [auto-finance]`，ReMe 就能找到助手。你没有在启动命令里写 Python 文件的位置，也没写怎么收新闻。那这些信息从哪儿来？
-
-沿着三个文件就能找到答案。下面以仓库里的 Auto Finance 为例。前两份是插件作者写的，最后一份由启动服务的人决定。
+服务通过入口名 `auto-finance` 找到 Python 包，再把插件默认值与本次启动配置合并。三个文件各管一件事。
 
 | 文件 | 决定什么？ | 什么时候改？ |
 | --- | --- | --- |
@@ -12,7 +10,7 @@
 
 ## 1. ReMe 怎么知道该找哪个包？ {#entry}
 
-在插件目录 `plugins/auto-finance/` 下打开 `pyproject.toml`。下面只摘出和插件发现有关的几行。
+以下是 [`pyproject.toml`](../../../plugins/auto-finance/pyproject.toml) 中与发现和打包有关的部分。
 
 ```toml
 [project]
@@ -25,12 +23,9 @@ auto-finance = "reme_auto_finance"
 reme_auto_finance = ["*.yaml"]
 ```
 
-- `reme-auto-finance` 是安装包的名字。查它装到了哪里，用 `python -m pip show reme-auto-finance`。
-- `auto-finance` 是登记给 ReMe 的入口名。你在 `plugins` 列表里填它，ReMe 就到当前 Python 环境里[查这个入口](../../../reme/core/entry_point.py)。
-- 右边的 `reme_auto_finance` 是 Python 包。ReMe 进这个包找 `plugin.yaml`。这里填到包名为止，具体类名留给下一步。
-- `*.yaml` 让安装包带上 `plugin.yaml` 和 [agent.yaml](../../../plugins/auto-finance/src/reme_auto_finance/agent.yaml)。前者描述插件，后者包含助手的任务说明。
-
-如果你正在写自己的插件，改完入口名要重新安装。只改源码里的文件夹名字，已经装好的入口不会跟着变。
+- `reme-auto-finance` 是安装包名，用 `python -m pip show reme-auto-finance` 查安装位置。
+- `auto-finance` 是 [ReMe 查找的入口](../../../reme/plugin/installed.py)。改入口后需要重新安装。
+- `reme_auto_finance` 是 Python 包。`*.yaml` 将清单和[任务模板](../../../plugins/auto-finance/src/reme_auto_finance/agent.yaml)一同打包。
 
 ## 2. 看懂 plugin.yaml 的两部分 {#manifest}
 
@@ -44,7 +39,7 @@ backends:
   auto-finance: reme_auto_finance.agent:FinanceAgent
 ```
 
-以第一行为例。以后配置里选 `backend: finance_sources`，ReMe 就去 `reme_auto_finance.connector` 模块找 `FinanceConnector` 类。冒号左边是模块，右边是类。打开 [connector.py](../../../plugins/auto-finance/src/reme_auto_finance/connector.py) 可以看它怎样取数据，打开 [agent.py](../../../plugins/auto-finance/src/reme_auto_finance/agent.py) 可以看助手怎样处理材料。
+`backend: finance_sources` 指向 [`connector.py`](../../../plugins/auto-finance/src/reme_auto_finance/connector.py) 中的 `FinanceConnector` 类，另一项指向 [`agent.py`](../../../plugins/auto-finance/src/reme_auto_finance/agent.py) 中的助手。
 
 ### application_defaults 里写的是怎么配合 {#defaults}
 
@@ -69,17 +64,13 @@ application_defaults:
         - {backend: run_context_agent_step, context_agent: auto-finance}
 ```
 
-从最下面的 `steps` 往上读。假设一条公告把发布日期从周五改成下周一。
+每 5 分钟，`run_auto_finance` 先采集事件，再让助手读取收件箱。`min_items: 1` 表示一条输入即可处理。助手可更新笔记，必要时再给 `remy` [发提醒](../reminder.md)。
 
-1. `run_auto_finance` 默认每 5 分钟执行一次。第一步用名叫 `finance_sources` 的采集器取数据，把新消息交给 `auto-finance` 收件箱。
-2. 第二步让 `auto-finance` 助手处理消息。`min_items: 1` 表示一条输入就够了，实际处理仍要等任务执行。
-3. 助手可以把日期变更写进记忆。如果这件事需要用户关注，它还可以按任务要求给 `remy` 发[提醒](../reminder.md)。更新笔记和发提醒是两个独立决定。
-
-这里有两个 `finance_sources`。`connector` 下面的是这个采集器的名字，`backend` 后面的是它使用的实现。比如把采集器改名叫 `morning_news`，第一步也要改成 `connector: morning_news`，`backend: finance_sources` 可以保持原样。
+`connector: finance_sources` 选实例，`backend: finance_sources` 选实现类。把实例改名为 `morning_news` 时，同步改步骤中的 `connector`，保留 `backend`。
 
 ## 3. 只改自己服务的运行间隔 {#override}
 
-假设你想每 10 分钟检查一次。先按[上一页](./index.md#install)安装插件。在仓库根目录，把 `finance-demo.yaml` 改成下面这样。我们仍然关着定时任务，只检查配置。
+[安装插件](./index.md#install)后，把仓库根目录的 `finance-demo.yaml` 改成下面这样。先保持任务停用，只检查 10 分钟的间隔是否生效。
 
 ```yaml
 extends: default
@@ -92,7 +83,7 @@ jobs:
     cron: "*/10 * * * *"
 ```
 
-在同一个 Python 环境运行下面的代码。它会导入插件并读取合并结果，打印任务开关、时间和执行步骤。不会启动服务，也不用等定时任务。
+在同一环境读取合并结果，无需启动服务。
 
 ```bash
 python - <<'PY'

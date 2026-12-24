@@ -6,8 +6,8 @@ export const sections = {
   },
   guide: {
     connect: ["guide", "integration", "mcp", "http_api"],
-    files: ["file_system", "memory_files", "shell", "python", "memory_search"],
-    context: ["connector", "context", "project_memory", "manage_agent", "reminder"],
+    files: ["file_system", "memory_files", "memory_search", "shell", "python"],
+    context: ["context", "connector", "project_memory", "manage_agent", "reminder"],
     api: ["configuration", "model_config", "skill_config", "runtime", "reference/jobs"],
     operations: ["deployment", "backup", "troubleshooting"],
   },

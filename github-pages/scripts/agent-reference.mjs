@@ -185,7 +185,7 @@ export async function agentReference(root, lang, skillNames, defaults) {
     if (name === "read_inbox" && panels.message) {
       panels.finance = panel(prompt.flags.finance, panels.message.source + "\n\n" + local(finance, "input_description"));
     }
-    tools[name] = { dynamic, access, panels, parameters };
+    tools[name] = { dynamic, access, scopeNote: prompt.scopeNotes[name], panels, parameters };
   }
   for (const name of bound) {
     if (!tools[name]) throw new Error("Missing tool definition for " + name);
@@ -216,14 +216,24 @@ export function referenceMarkdown(data, lang, kind) {
       block(skill.source);
     }
   } else {
-    for (const [name, agent] of Object.entries(data.agents)) {
-      lines.push(`## ${name}`, "", agent.purpose, "", groups.skills + " · " + agent.skills.join(", "), "",
-        groups.tools + " · " + agent.tools.join(", "), "");
-      writePanels(agent.panels);
+    // Keep each interactive panel complete, but export identical system prompts only once.
+    const agents = Object.entries(data.agents);
+    const shared = agents.length > 1 && agents.every(([, agent]) =>
+      agent.panels.system.source === agents[0][1].panels.system.source);
+    if (shared) {
+      lines.push("## " + prompt.sharedSystem, "", Object.keys(data.agents).join(", "), "");
+      writePanels({ system: agents[0][1].panels.system });
+    }
+    for (const [name, agent] of agents) {
+      lines.push(`## ${name}`, "", agent.purpose, "", prompt.target + " · " + agent.target, "",
+        groups.skills + " · " + agent.skills.join(", "), "", groups.tools + " · " + agent.tools.join(", "), "");
+      writePanels(shared ? { query: agent.panels.query } : agent.panels);
     }
     for (const [name, tool] of Object.entries(data.tools)) {
       const label = tool.dynamic ? `${prompt.dynamic} · Step` : `${prompt.static} · ${prompt.jobConfig}`;
-      lines.push("## " + name, "", label, "");
+      lines.push("## " + name, "", label, "", prompt.accessLabel + " · " + prompt.access[tool.access], "");
+      if (tool.access === "batch") lines.push(prompt.guide.verify.batch, "");
+      if (tool.scopeNote) lines.push(tool.scopeNote, "");
       writePanels(tool.panels);
       lines.push("### " + prompt.toolParameters, "");
       block(JSON.stringify(tool.parameters, null, 2));

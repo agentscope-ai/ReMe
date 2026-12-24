@@ -1,6 +1,6 @@
 # Services and permissions
 
-Suppose a teammate needs to inspect project notes without editing files or running Python. Check three things. **Who can connect? Which commands are available? Which files can those commands use?**
+Before sharing notes, decide who can connect, which commands they can use and which directories each command can read or write. The read-only example below shows how these settings work together.
 
 ![A Shell request from client to file system](../figure/reme5/request.svg)
 
@@ -17,9 +17,11 @@ For token authentication, set `REME_API_TOKEN` in the service environment before
 
 The [service](../../reme/services/base.py) reads the token at startup. A [startup check](../../reme/services/access.py) requires authentication for a non-loopback listener with a Python job enabled. Use a trusted network and encrypted connection between machines. Keep tokens out of URLs and source control.
 
-## Publish only the jobs you need
+<a id="publish-only-the-jobs-you-need"></a>
 
-Save this configuration as `reader.yaml` and start an isolated example in a new terminal. The job list controls which commands are visible. The separate `read_only` setting prevents file changes.
+## Allow project reads and disable Python {#reader}
+
+Save the following as `reader.yaml`. This service exposes only the health check, help and Shell. Shell can read project files. It cannot write files or run Python.
 
 ```yaml
 extends: file_system
@@ -30,29 +32,9 @@ components:
   file_system:
     default:
       read_only: true
-```
-
-Create the two local directories first. [Read-only mode](../../reme/components/file_system/service.py) skips directory creation. Stop any previous demo using port 2444.
-
-```bash
-mkdir -p .reme-demo-reader/project .reme-demo-reader/session
-reme start config=reader.yaml workspace_dir=.reme-demo-reader
-```
-
-In another terminal, check that help lists just the three selected jobs. The second command prints `ok`. The write should be rejected.
-
-```bash
-reme help port=2444
-reme shell port=2444 cmd="echo ok"
-reme shell port=2444 cmd="echo test > remefs://project/check.md"
-```
-
-## Limit Shell to project files
-
-The `read_only` setting controls writes. To narrow reads as well, append this block to the same `reader.yaml`. Align `jobs` with `service` at the top level.
-
-```yaml
 jobs:
+  python:
+    enabled: false
   shell:
     steps:
       - backend: fs_shell_step
@@ -60,14 +42,37 @@ jobs:
         write_paths: []
 ```
 
-Restart and list the project directory and the session directory. The first read is allowed and may print nothing for an empty directory. The second should be denied.
+The two job settings have different effects. `service.jobs` limits direct client calls. **Hiding the Python job alone still allows Python in Shell.** In this preset, `jobs.python.enabled: false` disables the standalone job and both [`python` and `python3` inside Shell](../../reme/steps/file_system/execution.py).
+
+The [file step](../../reme/steps/file_system/_base.py) resolves `project_dir` to the entire project root, including **every project** in it. To share a single project, use an isolated workspace containing only the approved files. If you later expose other jobs such as `search`, review their read permissions separately.
+
+Create the two empty directories in terminal one. [Read-only mode](../../reme/components/file_system/service.py) skips directory creation. Check that port 2444 is free before starting the service.
 
 ```bash
-reme shell port=2444 cmd="ls remefs://project"
-reme shell port=2444 cmd="ls remefs://session"
+mkdir -p .reme-demo-reader/project .reme-demo-reader/session
+reme start config=reader.yaml workspace_dir=.reme-demo-reader
 ```
 
-The [file step](../../reme/steps/file_system/_base.py) resolves `project_dir` to the whole project root, including other projects. This example changes only Shell. Review the scopes of `search` and `python` separately if you expose them later.
+<a id="limit-shell-to-project-files"></a>
+
+## Verify the permissions {#verify}
+
+In terminal two, check that help lists only `health_check`, `help` and `shell`. The second command can list projects. An empty directory may produce no output.
+
+```bash
+reme help port=2444
+reme shell port=2444 cmd="ls remefs://project"
+```
+
+Run the next three commands individually. **All three should fail.** They test reading sessions, writing project files and starting Python. The write uses `--create-only` to protect existing files even if you reach the wrong service.
+
+```bash
+reme shell port=2444 cmd="ls remefs://session"
+reme shell port=2444 cmd="echo test | tee --create-only remefs://project/check.md"
+reme shell port=2444 cmd="python -c 'print(42)'"
+```
+
+Check the exit status and error message. If you see `42` or a successful write, verify the port, the YAML loaded at startup and the indentation of `jobs`. Restart after changes and repeat the checks.
 
 ## Why can help list a command the assistant cannot use?
 

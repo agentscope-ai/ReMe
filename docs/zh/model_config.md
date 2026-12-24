@@ -1,8 +1,6 @@
 # 模型配置
 
-你可以在 Claude Code 里写代码，让 ReMe 用 AgentScope 整理对话。也可以在 Codex 里聊天，让支持 Anthropic Messages 的模型整理。**平时跟谁聊、后台用谁整理，可以分开选。**
-
-只用 [CLI](./integration.md)、[MCP](./mcp.md) 或 [HTTP](./http_api.md) 操作已有记忆时，启动 `reme start config=file_system` 就够了。下面讲的是自动整理。
+聊天客户端和整理对话的模型可以分开选。例如，你用 Claude Code 写代码，ReMe 可以通过 AgentScope 整理这些对话。只[读写笔记或查已有摘要](./installation.md#start)时，无需配置模型。
 
 ## 根据接口选启动命令
 
@@ -16,34 +14,14 @@
 
 ## 填好三项配置
 
-在启动 ReMe 的目录里编辑 `.env`，下面只选一组。把地址、模型名和密钥全部换成自己的。基础地址保留服务要求的前缀，例如 `/v1`，去掉上表那段请求路径。
+在启动目录的 `.env` 里填写 `LLM_MODEL_NAME`，再按后端选择地址和密钥。地址要去掉上表的请求路径。[复制对应的配置模板](./quick_start_context.md#model)。
 
-::: code-group
+| 后端 | 基础地址 | 密钥 |
+| --- | --- | --- |
+| Codex、AgentScope | `LLM_BASE_URL`，例如 `https://example.com/v1` | `LLM_API_KEY` |
+| Claude Code | `CC_LLM_BASE_URL`，例如 `https://example.com` | `CC_LLM_API_KEY` |
 
-```ini [Codex]
-# OpenAI Responses · reme start
-LLM_BASE_URL=https://example.com/v1
-LLM_MODEL_NAME=your-model-name
-LLM_API_KEY=your-api-key
-```
-
-```ini [AgentScope]
-# OpenAI Chat Completions · reme start config=default_as
-LLM_BASE_URL=https://example.com/v1
-LLM_MODEL_NAME=your-model-name
-LLM_API_KEY=your-api-key
-```
-
-```ini [Claude Code]
-# Anthropic Messages · reme start config=default_cc
-CC_LLM_BASE_URL=https://example.com
-LLM_MODEL_NAME=your-model-name
-CC_LLM_API_KEY=your-api-key
-```
-
-:::
-
-**切换到 Claude Code 时**，地址和密钥都要换成 `CC_LLM_` 开头的变量。三种方式共用 `LLM_MODEL_NAME`。`REME_API_TOKEN` 是访问 ReMe 服务的令牌，不能代替模型密钥。
+`REME_API_TOKEN` 用于连接 ReMe 服务。模型服务需要自己的密钥。
 
 ## 验证模型真的工作了
 

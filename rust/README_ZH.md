@@ -91,7 +91,7 @@ python -m pip install reme-engine
 
 Maturin 从 `rust/Cargo.toml` 读取引擎版本。引擎发布到 PyPI 后，ReMe 需要使用新版时，再更新根目录 `pyproject.toml` 的 `reme-engine` 依赖。
 
-从源码构建需要 Rust 1.100.1 和本机链接工具。在仓库根目录执行：
+从源码构建时，先安装[指定的 Rust 工具链](rust-toolchain.toml)和本机链接工具，再从仓库根目录运行以下命令。
 
 ```bash
 python -m pip install ./rust
@@ -267,13 +267,17 @@ jq 算术和比较运算先计算右侧，再按右侧结果的顺序分别组�
 
 ## 开发和发布
 
-在仓库根目录运行，工具链由 `rust/rust-toolchain.toml` 固定：
+从仓库根目录运行。括号中的命令在 `rust/` 目录执行，rustup 会读取该目录下的工具链配置。
 
 ```bash
-rustup component add --toolchain 1.100.1 rustfmt clippy
-cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all -- --check
-cargo +1.100.1 clippy --locked --manifest-path rust/Cargo.toml --all-targets --features python -- -D warnings
-cargo +1.100.1 test --locked --manifest-path rust/Cargo.toml
+(
+  set -e
+  cd rust
+  rustup component add rustfmt clippy
+  cargo fmt --all -- --check
+  cargo clippy --locked --all-targets --features python -- -D warnings
+  cargo test --locked
+)
 pre-commit run --all-files
 
 python -m pip install build pytest
@@ -282,7 +286,7 @@ python -m pip install --force-reinstall rust/dist/reme_engine-*.whl
 python -I -m pytest -c rust/pyproject.toml rust/python_tests -q
 ```
 
-构建先生成 sdist，再从 sdist 构建 wheel。Rust 测试覆盖操作行为、流生命周期、预算、独立 BM25 公式对照、分词、更新原子性和缓存校验。Python 测试调用实际安装的扩展，检查包信息、类型文件和线程调用。引擎 CI 检查 rustfmt 和 Clippy。运行 `cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all` 可以自动格式化代码。
+构建先生成 sdist，再从 sdist 构建 wheel。Rust 测试覆盖操作行为、流生命周期、预算、独立 BM25 公式对照、分词、更新原子性和缓存校验。Python 测试调用实际安装的扩展，检查包信息、类型文件和线程调用。引擎 CI 检查 rustfmt 和 Clippy。在 `rust/` 目录运行 `cargo fmt --all` 可自动格式化代码。
 
 参见[小文件读取与搜索评测](https://github.com/agentscope-ai/ReMe/tree/main/benchmark/performance)。
 
@@ -298,4 +302,4 @@ python -I -m pytest -c rust/pyproject.toml rust/python_tests -q
 | `tests/`、`python_tests/` | Rust 测试与安装后的 Python 扩展测试。 |
 | `reme_engine.pyi` | 由 Maturin 打包的 Python 公共类型声明。 |
 
-引擎在 [Cargo.toml](Cargo.toml) 中声明依赖，构建时使用 Rust 1.100.1 和 [Cargo.lock](Cargo.lock) 锁定的版本。依赖许可证见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)。
+[Cargo.toml](Cargo.toml) 声明依赖，[Cargo.lock](Cargo.lock) 锁定版本。依赖许可证见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)。

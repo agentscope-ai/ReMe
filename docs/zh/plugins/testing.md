@@ -1,36 +1,29 @@
 # 插件测试与打包
 
-你在自己电脑上能看到 Auto Finance，别人安装后却找不到它。先分清三件事。源码能加载吗？给它一条消息，它能处理对吗？发给别人的安装包里，代码和配置都在吗？
-
-下面用仓库里的 [Auto Finance](../../../plugins/auto-finance/README.md) 跑一遍。你可以把同样的检查用在自己的插件上。测试使用模拟数据和临时工作区。安装依赖可能需要联网，全程不用配置模型密钥。
+用 Auto Finance 检查三件事，源码和已安装的插件是否一致、重复事件如何处理、安装包能否独立运行。测试使用模拟输入，无需模型密钥。
 
 ## 1. 先确认装的是哪一份 {#source}
 
-在仓库根目录打开 Bash 或 Zsh，激活一个独立的 Python 3.11+ 环境。只安装和验证你信任的代码，校验时会导入插件。
+按[第一个插件](./index.md#install)完成安装，在仓库根目录运行。
 
 ```bash
-python -m pip install -e ".[core,dev]" -e ./plugins/auto-finance
 reme plugins validate ./plugins/auto-finance
 reme plugins validate auto-finance
 reme plugins show auto-finance
 ```
 
-两次校验都应该看到 `Valid ReMe plugin: auto-finance`。第一条让 ReMe 去指定目录读源码，第二条让它自己找已安装的插件。最后看 `show` 输出，别把这三个名字混了。
-
-在 `show` 的输出里，`Distribution` 是 `reme-auto-finance`，`Entry point` 是 `reme_auto_finance`，`Default jobs` 里应有 `run_auto_finance`。要核对它们从哪里来，回到[插件清单](./manifest.md#entry)。
-
-**目录能过，按名字失败？** 先对照 `command -v reme` 和 `python -m pip --version` 的路径。再查 [pyproject.toml](../../../plugins/auto-finance/pyproject.toml) 里的 `reme.plugins` 入口。改过入口要重新安装。[校验命令](../../../reme/plugin/validation.py)会检查导入和配置，业务结果要靠下一步验证。
+两次校验都应显示 `Valid ReMe plugin: auto-finance`。第一条读源码目录，第二条找已安装的入口。用 `show` 核对[包名、入口和任务](./manifest.md#entry)。只通过第一条时，先[检查 Python 环境](./index.md#troubleshooting)。
 
 ## 2. 故意让同一条消息来两遍 {#tests}
 
-假设一条快讯连续出现两次，第三次更正了正文。只按标题判断，可能漏掉更正。每次都当新消息，又会重复打扰用户。先挑这个用例，再跑整套插件测试。
+先测同一条快讯的重复投递和正文更正，再跑完整套件。
 
 ```bash
 python -m pytest plugins/auto-finance/tests -q -k same_source_revision
 python -m pytest plugins/auto-finance/tests -q --tb=short
 ```
 
-第一条只选中一个测试，看到 `1 passed` 即可。`deselected` 指这次没选中的其他用例。写自己的测试时，可以照着[这些用例](../../../plugins/auto-finance/tests/test_auto_finance.py)做。用 `tmp_path` 隔开每次运行的数据，固定时间，替换外部请求和模型回复，保留真正的 Job 和收件箱。
+第一条应显示 `1 passed`。参照[插件测试](../../../plugins/auto-finance/tests/test_auto_finance.py)隔离工作区、固定时间，模拟外部请求和模型，保留 Job 和收件箱。
 
 | 给插件什么输入 | 检查什么结果 |
 | --- | --- |
@@ -43,7 +36,7 @@ python -m pytest plugins/auto-finance/tests -q --tb=short
 
 ## 3. 打开安装包，看看有没有漏文件 {#wheel}
 
-`-e` 安装让 Python 直接读源码。即使打包漏了 `agent.yaml`，开发时也可能一切正常。wheel 是可以交给别人安装的 `.whl` 文件。下面把当前仓库的 ReMe 和插件各打成一个包，放进新的临时目录。
+可编辑安装直接读取源码，即使安装包遗漏 YAML 也可能运行正常。把 ReMe 和插件分别打成 wheel，检查归档内容。
 
 ```bash
 out="$(mktemp -d)"
@@ -51,7 +44,7 @@ python -m pip wheel --no-deps -w "$out" . ./plugins/auto-finance
 python -m zipfile -l "$out"/reme_auto_finance-*.whl
 ```
 
-`--no-deps` 只让这一步少打包依赖。安装时仍要装依赖。除了 `.py` 文件，特别留意下面三项。
+`--no-deps` 只跳过依赖打包。除了代码，还需确认以下文件存在。
 
 - `*.dist-info/entry_points.txt` 让 ReMe 能按名字找到插件。
 - `reme_auto_finance/plugin.yaml` 声明有哪些组件和定时任务。
@@ -63,7 +56,7 @@ python -m zipfile -l "$out"/reme_auto_finance-*.whl
 
 ## 4. 换个环境，像第一次安装的人一样试 {#install}
 
-接着用同一个终端，让 `$out` 仍指向刚才的目录。括号里面的命令在独立的 Shell 中运行，结束后会自动回到原来的目录和环境。
+在同一终端沿用 `out`。下面的子 Shell 切换到临时目录，创建新环境并清除 `PYTHONPATH`，避免误用源码。
 
 ```bash
 (
@@ -81,15 +74,21 @@ python -m zipfile -l "$out"/reme_auto_finance-*.whl
 )
 ```
 
-`pip check` 应该报告依赖没有冲突。`show` 应列出 `run_auto_finance`。最后一条命令只在本机执行一次，看到 `source` 为 `default` 和完整的 `task`，就说明新环境能从安装包读到默认任务。它不会启动定时抓取，也没有验证真实行情或模型效果。
+确认 `pip check` 无冲突，`show` 列出 `run_auto_finance`。最后一次本地调用应返回 `source=default` 和完整任务，证明模板已随包安装。它不会启动定时抓取或调用模型。
 
 如果只有最后一步失败，先看报错里缺的是哪个文件，再回到第三步核对包内路径。要试真实服务，继续看 [Auto Finance](../../../plugins/auto-finance/README.md)。
 
 ## 换成自己的插件，哪些地方要改？ {#custom}
 
-上面的打包命令从 ReMe 仓库根目录执行。自己的插件如果在仓库外，把 `./plugins/auto-finance` 换成插件的绝对路径，保留 `.` 来打包当前 ReMe。安装时也换成自己生成的 wheel。最后一步根据插件的用途来选。
+把打包命令的插件目录和安装命令的插件 wheel 换成自己的，保留 `.` 以构建当前 ReMe。将配置和测试数据复制到 `out`，源码留在原处。
 
-先把配置和测试数据复制到临时目录，别把插件源码一起复制过去。会话日志示例还要在这个目录下放好 `sessions/mail.jsonl`，然后执行下面这行。校验时就会读取这个变量，换终端后要重新设置。
+上面的子 Shell 已经退出。要继续测试安装包，先回到临时目录并激活检查环境。会话示例需提前放好 `sessions/mail.jsonl`，并设置 `MAIL_SAMPLE_ROOT`。
+
+```bash
+cd "$out" && source check/bin/activate
+```
+
+只在会话示例中执行。
 
 ```bash
 export MAIL_SAMPLE_ROOT="$PWD"

@@ -4,7 +4,7 @@
 
 <p align="center" class="reme-badges">
   <a href="https://pypi.org/project/reme-ai/"><img src="https://img.shields.io/badge/python-3.11+-blue" alt="Python Version"></a>
-  <a href="https://pypi.org/project/reme-ai/"><img src="https://img.shields.io/pypi/v/reme-ai.svg?logo=pypi" alt="PyPI Version"></a>
+  <a href="https://pypi.org/project/reme-ai/"><img src="https://img.shields.io/badge/PyPI-reme--ai-blue?logo=pypi" alt="reme-ai on PyPI"></a>
   <a href="https://pepy.tech/project/reme-ai/"><img src="https://img.shields.io/pypi/dm/reme-ai" alt="PyPI Downloads"></a>
   <a href="https://github.com/agentscope-ai/ReMe"><img src="https://img.shields.io/github/commit-activity/m/agentscope-ai/ReMe?style=flat-square" alt="GitHub commit activity"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-black" alt="License"></a>
@@ -29,7 +29,7 @@ AI assistants often lack a complete, up-to-date picture of your work. When you s
 
 ReMe 5 builds a **Personal Context Layer** from the conversations and external data you authorize. Context Agents keep notes and summaries up to date so your assistant can pick up where you left off and your team can trace decisions back to their sources.
 
-- **What it manages** ([Unified Context Layer](https://reme.agentscope.io/en/principles/context_agent)) — Extensible connectors combine agent conversations (`Claude Code`, `Codex`, `OpenClaw`) with external data from meetings, screen captures, news, calendars, and GitHub. ReMe handles text, images, and video transcripts.
+- **What it manages** ([Unified Context Layer](https://reme.agentscope.io/en/principles/context_agent)) — Built-in connectors read authorized Codex and Claude Code sessions. Screen capture is opt-in. Plugins can bring in OpenClaw logs, meeting notes, video transcripts, news, calendars, and GitHub activity.
 - **How it operates** ([Memory Infrastructure · ReMeFS](https://reme.agentscope.io/en/principles/memory_fs)) — Building on ReMe 4’s *Memory as File* approach, ReMe 5 makes memory programmable. Agents use [Shell](https://reme.agentscope.io/en/guide/shell) commands and [Python](https://reme.agentscope.io/en/guide/python) code to read, search, analyze, and update Markdown files at `remefs://` paths.
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe architecture: pluggable storage beneath remefs://, Shell and Python with rebuildable indexes, multi-source Connectors, active Context Agents, and shared access across AI agents.">
@@ -57,24 +57,15 @@ ReMe 5 builds a **Personal Context Layer** from the conversations and external d
 
 ### Installation
 
-Requires Python 3.11+.
+Use Python 3.11+ and ReMe 5 (`reme-ai` 0.5). [Download and extract the matching source](https://github.com/agentscope-ai/ReMe/archive/b1ce7acc9af47572e41a9cbf0e64518ea242b6e4.zip) or use an existing ReMe 5 checkout. Open two terminals in the directory containing `pyproject.toml`. In terminal 1, run the following commands.
 
 ```bash
-python -m pip install "reme-ai[core]"
-```
-
-<details>
-<summary>Install from source</summary>
-
-An editable install uses the pinned `reme-engine` package. You can edit Python code without rebuilding Rust.
-
-```bash
-git clone https://github.com/agentscope-ai/ReMe.git
-cd ReMe
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -e ".[core]"
 ```
 
-</details>
+Once PyPI offers 0.5 or later, follow the [installation guide](https://reme.agentscope.io/en/start/installation#install) to install or upgrade from PyPI.
 
 ### Start the ReMe Service
 
@@ -84,7 +75,7 @@ For the demo, start the **file service** in terminal 1 and leave it running. You
 reme start config=file_system
 ```
 
-To also summarize new conversations automatically, [configure a model and grant access to session logs](https://reme.agentscope.io/en/start/quick_start_context), then start the **full service** instead.
+To summarize new conversations automatically, stop the file service, [configure a model and grant access to session logs](https://reme.agentscope.io/en/start/quick_start_context), then start the **full service** instead.
 
 ```bash
 reme start
@@ -92,7 +83,7 @@ reme start
 
 ### 5-Minute ReMe Demo
 
-Monday’s task is to trace email 42. On Tuesday, that task is still open and you also need to test retries. In **terminal 2**, combine both days’ tasks into a simulated session summary without duplicates.
+Monday’s task is to trace email 42. On Tuesday, that task is still open and you also need to test retries. In **terminal 2**, run `source .venv/bin/activate`, then combine both days’ tasks into a simulated session summary without duplicates.
 
 **1. Write two notes with [`reme shell`](https://reme.agentscope.io/en/guide/reference/jobs#shell)**
 
@@ -218,8 +209,8 @@ The [research overview](https://reme.agentscope.io/en/research) covers five memo
 | Quick Start | [Install and run ReMe](https://reme.agentscope.io/en/start/installation) · [Explore memory](https://reme.agentscope.io/en/start/quick_start) · [Connect your agent](https://reme.agentscope.io/en/start/quick_start_agent) · [Explore context](https://reme.agentscope.io/en/start/quick_start_context) |
 | How it works | [Architecture](https://reme.agentscope.io/en/principles/architecture) · [Memory file system](https://reme.agentscope.io/en/principles/memory_fs) · [Index architecture](https://reme.agentscope.io/en/principles/indexes/overview) · [Context Agents](https://reme.agentscope.io/en/principles/context_agent) |
 | Integrations and APIs | [CLI](https://reme.agentscope.io/en/guide/integration) · [MCP](https://reme.agentscope.io/en/guide/mcp) · [HTTP API](https://reme.agentscope.io/en/guide/http_api) · [Job API](https://reme.agentscope.io/en/guide/reference/jobs) |
-| Files and memory | [Workspace and storage](https://reme.agentscope.io/en/guide/file_system) · [Read and edit memory files](https://reme.agentscope.io/en/guide/memory_files) · [Search memory](https://reme.agentscope.io/en/guide/memory_search) · [Shell](https://reme.agentscope.io/en/guide/shell) · [Python CodeAct](https://reme.agentscope.io/en/guide/python) |
-| Context management | [Query context](https://reme.agentscope.io/en/guide/context) · [Capture sessions](https://reme.agentscope.io/en/guide/connector) · [Manage project memory](https://reme.agentscope.io/en/guide/project_memory) · [Manage Context Agents](https://reme.agentscope.io/en/guide/manage_agent) · [Reminders](https://reme.agentscope.io/en/guide/reminder) |
+| Files and memory | [Workspace and storage](https://reme.agentscope.io/en/guide/file_system) · [Read and edit notes](https://reme.agentscope.io/en/guide/memory_files) · [Search notes](https://reme.agentscope.io/en/guide/memory_search) · [Shell](https://reme.agentscope.io/en/guide/shell) · [Python CodeAct](https://reme.agentscope.io/en/guide/python) |
+| Context management | [Query summaries](https://reme.agentscope.io/en/guide/context) · [Capture sessions](https://reme.agentscope.io/en/guide/connector) · [Bind project directories](https://reme.agentscope.io/en/guide/project_memory) · [Manage background agents](https://reme.agentscope.io/en/guide/manage_agent) · [Reminders](https://reme.agentscope.io/en/guide/reminder) |
 | Configuration and deployment | [Configuration files](https://reme.agentscope.io/en/guide/configuration) · [Model configuration](https://reme.agentscope.io/en/guide/model_config) · [Deploy the service](https://reme.agentscope.io/en/guide/deployment) · [Backup and recovery](https://reme.agentscope.io/en/guide/backup) · [Troubleshooting](https://reme.agentscope.io/en/guide/troubleshooting) |
 | Developers | [Run your first plugin](https://reme.agentscope.io/en/developers/plugins/) · [Custom Jobs and Steps](https://reme.agentscope.io/en/developers/plugins/job_step) · [Test and package a plugin](https://reme.agentscope.io/en/developers/plugins/testing) |
 | Prompts | [Agent templates](https://reme.agentscope.io/en/prompts) · [Built-in skills](https://reme.agentscope.io/en/prompts/skills) · [Tool descriptions](https://reme.agentscope.io/en/prompts#tool/shell) |

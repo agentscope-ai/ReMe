@@ -1,8 +1,8 @@
 # Custom Jobs and Steps
 
-Give the terminal, a web app and an agent one way to ask what happened to message 42. We'll build `reme mail_status mail_id=42` using two fixed records. No mailbox or model needed.
+Add one delivery lookup to CLI, HTTP and MCP. Two fixed records distinguish server acceptance (`accepted`) from receipt by the addressee (`delivered`).
 
-Follow [the installation steps](./index.md#install) for ReMe itself, skipping Auto Finance. Keep this environment active and start in an empty directory outside the checkout.
+Activate the [development environment](../developers.md#next) and start in an empty directory outside the repository. No mailbox or model is needed.
 
 ## Start with a built-in command {#version}
 
@@ -28,7 +28,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reme-mail-status"
-version = "0.1.0"
+version = "0.1"
 dependencies = ["reme-ai[core]"]
 
 [project.entry-points."reme.plugins"]
@@ -43,7 +43,7 @@ mail_status = ["plugin.yaml"]
 
 ## 2. Implement the lookup {#step}
 
-Save this as `mail_status/__init__.py`. The server accepted message 42. Only message 43 has confirmed delivery.
+Save as `mail_status/__init__.py`.
 
 ```python
 from reme.steps.base_step import BaseStep
@@ -62,7 +62,7 @@ class MailStatusStep(BaseStep):
         return response
 ```
 
-[Each call](../../../reme/jobs/base.py) builds fresh steps. Keep arguments and results in the call's [context](../../../reme/core/context.py). A class variable holding the last ID would be shared across concurrent requests.
+Each [invocation](../../../reme/jobs/base.py) builds a fresh step. Keep arguments and results in the current `context`. Storing a mail ID on the class would let concurrent calls interfere.
 
 ## 3. Name the command and define its input {#job}
 
@@ -107,13 +107,13 @@ python -m pip install -e .
 reme start config=status.yaml workspace_dir=./demo job=mail_status mail_id=42
 ```
 
-Look for `accepted`. The local process has exited. Now start the service and leave it running.
+The local call returns `accepted` and exits. Now start the service and leave it running.
 
 ```bash
 reme start config=status.yaml workspace_dir=./demo
 ```
 
-Activate the same environment in another terminal. Use the default local port to try the CLI, direct HTTP and MCP in order.
+In the same environment in terminal two, query through CLI, HTTP and MCP in order.
 
 ```bash
 reme mail_status mail_id=42
@@ -123,7 +123,7 @@ reme mail_status backend=mcp transport=streamable-http \
   host=127.0.0.1 port=2333 mail_id=42
 ```
 
-Expect `accepted`, `delivered` and `accepted`. HTTP puts the result under `answer`. Try two failures and then a valid record.
+Expect `accepted`, `delivered` and `accepted` in order. HTTP returns the result in `answer`. Run the next commands individually. The first two deliberately fail.
 
 ```bash
 reme mail_status mail_id=0
@@ -131,24 +131,22 @@ reme mail_status mail_id=99
 reme mail_status mail_id=43
 ```
 
-The first fails validation, the second reports `No record for mail 99` and the third still returns `delivered`. Stop the server with Ctrl+C.
+`0` fails the minimum check. `99` passes validation but has no record. `43` still returns `delivered`. Stop the service with Ctrl+C.
 
 ## Who can call it? {#visibility}
 
-Keep the command in `service.jobs`. Change `exposure` in the manifest, restart and retry the three clients.
+Change `exposure` in `mail_status/plugin.yaml`. Adjust `service.jobs` in `status.yaml` as shown, then restart the service.
 
-| `exposure` | Service CLI and [HTTP](../../../reme/services/http/routes.py) | [MCP tool](../../../reme/services/mcp/tools.py) |
-| --- | --- | --- |
-| `internal` | No | No |
-| `http` | Yes | No |
-| `tool` | Yes | Yes |
+| `exposure` | `service.jobs` | [HTTP](../../../reme/services/http/routes.py) and default CLI | [MCP](../../../reme/services/mcp/tools.py) |
+| --- | --- | --- | --- |
+| `internal` | `[health_check]` | Hidden | Hidden |
+| `http` | `[health_check, mail_status]` | Available | Hidden |
+| `tool` | `[health_check, mail_status]` | Available | Available |
 
-This table covers the example's regular job. `service.jobs: []` exposes no jobs. MCP also skips streams. [Call scopes](../../../reme/core/job_scope.py) can restrict access further. Before connecting a mailbox, check the caller's permission for each message. Knowing its ID proves nothing about access.
+Leaving `mail_status` in the list with `internal` causes [startup validation](../../../reme/core/job_scope.py) to fail. This table covers ordinary jobs. See [service permissions](../runtime.md) for other types. For a real mailbox, also check that the caller may read the requested message.
 
 ## How do steps work together? {#dependencies}
 
-See the [domain agent](./domain_context_agent.md#schedule). One step collects messages and the next reviews them. Steps run in order and share a context. Return values do not automatically become arguments. Setting `success = False` alone does not stop later steps. Check prerequisites or raise an exception to abort.
+Steps run in order and share the current `context`. Pass data explicitly between them. Setting `success = False` leaves subsequent steps in the sequence. Raise an exception to abort. See [collection and processing](./domain_context_agent.md#schedule).
 
-For persistent connections, follow the [collection step](../../../reme/steps/connector/collection.py). Declare the component type with [Ref](../../../reme/core/dependencies.py) and select an instance in the step's YAML, for example `connector: mail_events`. The application owns the connection lifecycle.
-
-Before sharing, follow the [wheel checks](./testing.md#wheel). Build from `status-demo/` and look for `mail_status/plugin.yaml`. Install in another environment and query message 42 again using `status.yaml`.
+The application starts and closes long-lived connections. Follow the [collection step](../../../reme/steps/connector/collection.py) to declare a [`Ref`](../../../reme/core/dependencies.py) and name its instance in YAML. [Check the wheel](./testing.md#wheel) for `mail_status/plugin.yaml`.

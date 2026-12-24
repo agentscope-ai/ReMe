@@ -1,8 +1,8 @@
 # 自定义 Job 与 Step
 
-想让终端、网页和 Agent 都能问“42 号邮件怎么样了”？我们加一条 `reme mail_status mail_id=42` 命令。先用两条固定记录验证调用过程，不连邮箱，也不用模型。
+给 CLI、HTTP 和 MCP 增加同一条投递状态查询。用两条固定记录区分服务端已接收（`accepted`）和收件人已收到（`delivered`）。
 
-先按[开发入门](./index.md#install)装好仓库里的 ReMe，跳过安装 Auto Finance 的命令。保持这个 Python 环境，在仓库外新建一个空目录，下面从这里开始。
+激活[开发环境](../developers.md#next)，从仓库外的空目录开始。无需模型或邮箱。
 
 ## 先看一条现成命令 {#version}
 
@@ -28,7 +28,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reme-mail-status"
-version = "0.1.0"
+version = "0.1"
 dependencies = ["reme-ai[core]"]
 
 [project.entry-points."reme.plugins"]
@@ -43,7 +43,7 @@ mail_status = ["plugin.yaml"]
 
 ## 2. 写查询逻辑 {#step}
 
-保存为 `mail_status/__init__.py`。42 号邮件只知道服务端已接收，43 号才确认送达。不能把这两个状态混为一谈。
+保存为 `mail_status/__init__.py`。
 
 ```python
 from reme.steps.base_step import BaseStep
@@ -62,7 +62,7 @@ class MailStatusStep(BaseStep):
         return response
 ```
 
-[每次调用](../../../reme/jobs/base.py)都会新建 Step。把这次的参数和结果放在 [context](../../../reme/core/context.py) 里。不要把“上次查询的邮件编号”存在类变量里，否则两个人同时查询时可能拿错结果。
+[每次调用](../../../reme/jobs/base.py)都会新建 Step。参数和结果放在本次调用的 `context` 里。用类变量保存邮件编号会让并发请求互相干扰。
 
 ## 3. 给命令起名，规定怎么调用 {#job}
 
@@ -107,13 +107,13 @@ python -m pip install -e .
 reme start config=status.yaml workspace_dir=./demo job=mail_status mail_id=42
 ```
 
-看到 `accepted` 就说明插件能加载。刚才进程已经退出。现在启动服务，让它保持运行。
+本地调用返回 `accepted` 后进程退出。接下来启动服务并保持运行。
 
 ```bash
 reme start config=status.yaml workspace_dir=./demo
 ```
 
-另开终端，激活同一个环境。以下命令使用默认本机端口，依次走 CLI、直接发 HTTP 请求、通过 MCP 调用。
+激活终端二的同一环境。依次从 CLI、HTTP 和 MCP 查询。
 
 ```bash
 reme mail_status mail_id=42
@@ -123,7 +123,7 @@ reme mail_status backend=mcp transport=streamable-http \
   host=127.0.0.1 port=2333 mail_id=42
 ```
 
-依次看到 `accepted`、`delivered`、`accepted`。HTTP 的结果在 `answer` 里。接着故意试两次失败，再查一条正常记录。
+预期依次返回 `accepted`、`delivered`、`accepted`。HTTP 结果在 `answer` 里。接下来逐条运行，前两条故意触发错误。
 
 ```bash
 reme mail_status mail_id=0
@@ -131,24 +131,22 @@ reme mail_status mail_id=99
 reme mail_status mail_id=43
 ```
 
-第一条不符合参数要求，第二条提示 `No record for mail 99`，第三条仍然返回 `delivered`。测试完按 Ctrl+C 停掉服务。
+`0` 不满足参数的最小值要求。`99` 通过校验，但 Step 找不到记录。`43` 仍返回 `delivered`。测试后按 Ctrl+C 停止服务。
 
 ## 谁能调用？ {#visibility}
 
-保持 `service.jobs` 允许这条命令，改清单里的 `exposure` 并重启服务，再试上面三个入口。
+在 `mail_status/plugin.yaml` 切换 `exposure`，按下表同步修改 `status.yaml` 的 `service.jobs`，再重启服务。
 
-| `exposure` | 服务 CLI 和 [HTTP](../../../reme/services/http/routes.py) | [MCP 工具](../../../reme/services/mcp/tools.py) |
-| --- | --- | --- |
-| `internal` | 不开放 | 不开放 |
-| `http` | 可用 | 不开放 |
-| `tool` | 可用 | 可用 |
+| `exposure` | `service.jobs` | [HTTP](../../../reme/services/http/routes.py) 和默认 CLI | [MCP](../../../reme/services/mcp/tools.py) |
+| --- | --- | --- | --- |
+| `internal` | `[health_check]` | 不开放 | 不开放 |
+| `http` | `[health_check, mail_status]` | 可用 | 不开放 |
+| `tool` | `[health_check, mail_status]` | 可用 | 可用 |
 
-这张表只讨论示例里的普通 Job。`service.jobs: []` 会关掉全部对外 Job，MCP 也不提供流式 Job。[调用范围](../../../reme/core/job_scope.py)还能进一步收紧权限。接真实邮箱前，要检查调用者有没有权查看这封邮件。知道编号不能证明有权读取。
+`internal` 时若仍在列表里保留 `mail_status`，[服务启动检查](../../../reme/core/job_scope.py)会拒绝这份配置。表中只列普通 Job，其他类型见[服务权限](../runtime.md)。接真实邮箱前，还要检查调用者是否有权读取该邮件。
 
 ## 多个步骤怎么配合？ {#dependencies}
 
-看[领域助手](./domain_context_agent.md#schedule)的两步任务。第一步把消息放进收件箱，第二步再取出来判断。`steps` 按顺序执行，同一次调用共享 context。前一步返回的值不会自动变成下一步的参数。只设 `success = False` 也不会自动阻止后续步骤，后一步要检查前提，必须中断时可以抛出异常。
+`steps` 按顺序执行，共享本次调用的 `context`。前一步的返回值不会自动成为下一步的参数。设置 `success = False` 后仍会执行后续步骤，需要中断时抛出异常。例子见[采集和处理事件](./domain_context_agent.md#schedule)。
 
-要用长期连接，可以照着[采集 Step](../../../reme/steps/connector/collection.py) 写。类里用 [Ref](../../../reme/core/dependencies.py) 声明需要哪种组件，在 YAML 的 Step 下面填实例名，例如 `connector: mail_events`。应用负责启动和关闭连接，每次查询只取来用。
-
-准备发布时，可以用[打包教程](./testing.md#wheel)的办法检查这个插件。在 `status-demo/` 打包，确认包里有 `mail_status/plugin.yaml`。换环境安装后，再用 `status.yaml` 查一次 42 号邮件。
+长期连接由应用负责启停。参考[采集步骤](../../../reme/steps/connector/collection.py)用 [`Ref`](../../../reme/core/dependencies.py) 声明依赖，在 YAML 里指定实例名。发布前[检查安装包](./testing.md#wheel)包含 `mail_status/plugin.yaml`。

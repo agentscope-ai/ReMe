@@ -1,8 +1,6 @@
 # Model configuration
 
-You can work in Claude Code and let ReMe process the conversation with AgentScope. You can also chat in Codex and use a model with an Anthropic Messages endpoint. Choose your chat client and background model independently.
-
-For [CLI](./integration.md), [MCP](./mcp.md) or [HTTP](./http_api.md) access to saved notes, use `reme start config=file_system`. The rest of this guide covers automatic updates.
+Choose the chat client and the model that organizes conversations independently. You can code in Claude Code and use AgentScope for background processing. [File operations and saved summaries](./installation.md#start) work without a model.
 
 ## Match the command to the model API
 
@@ -16,34 +14,14 @@ Look at the final path in the provider’s request example. The model needs tool
 
 ## Set three values
 
-Edit `.env` in the directory where you start ReMe. Choose one tab and replace the URL, model name and key. Keep any required prefix such as `/v1` but remove the endpoint suffix shown in the table.
+Set `LLM_MODEL_NAME` in the launch directory’s `.env`, then choose the base URL and key below. Remove the request path shown above. [Copy a complete template](./quick_start_context.md#model).
 
-::: code-group
+| Backend | Base URL | Key |
+| --- | --- | --- |
+| Codex or AgentScope | `LLM_BASE_URL`, such as `https://example.com/v1` | `LLM_API_KEY` |
+| Claude Code | `CC_LLM_BASE_URL`, such as `https://example.com` | `CC_LLM_API_KEY` |
 
-```ini [Codex]
-# OpenAI Responses · reme start
-LLM_BASE_URL=https://example.com/v1
-LLM_MODEL_NAME=your-model-name
-LLM_API_KEY=your-api-key
-```
-
-```ini [AgentScope]
-# OpenAI Chat Completions · reme start config=default_as
-LLM_BASE_URL=https://example.com/v1
-LLM_MODEL_NAME=your-model-name
-LLM_API_KEY=your-api-key
-```
-
-```ini [Claude Code]
-# Anthropic Messages · reme start config=default_cc
-CC_LLM_BASE_URL=https://example.com
-LLM_MODEL_NAME=your-model-name
-CC_LLM_API_KEY=your-api-key
-```
-
-:::
-
-**Switching to Claude Code?** Use the `CC_LLM_` variables for both the URL and key. All three presets share `LLM_MODEL_NAME`. `REME_API_TOKEN` authenticates clients to ReMe and cannot replace the model key.
+`REME_API_TOKEN` authenticates a ReMe client. Your model provider needs its own key.
 
 ## Verify an actual model call
 

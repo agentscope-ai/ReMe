@@ -1,8 +1,6 @@
 # Plugin manifest and configuration
 
-The [first plugin exercise](./index.md) selected `plugins: [auto-finance]`. You didn’t specify a Python file or explain how to collect news. Where did ReMe get that information?
-
-Follow three files in the Auto Finance example. The plugin author supplies the first two. The person running the service controls the third.
+ReMe resolves the `auto-finance` entry point to a Python package, then merges plugin defaults with service settings. Three files control the result.
 
 | File | What it controls | When to edit it |
 | --- | --- | --- |
@@ -12,7 +10,7 @@ Follow three files in the Auto Finance example. The plugin author supplies the f
 
 ## 1. How does ReMe find the package? {#entry}
 
-Open `pyproject.toml` in `plugins/auto-finance/`. Here are the lines relevant to discovery and package files.
+These [`pyproject.toml`](../../../plugins/auto-finance/pyproject.toml) entries control discovery and packaging.
 
 ```toml
 [project]
@@ -25,12 +23,9 @@ auto-finance = "reme_auto_finance"
 reme_auto_finance = ["*.yaml"]
 ```
 
-- `reme-auto-finance` is the distribution name. Locate the installation with `python -m pip show reme-auto-finance`.
-- `auto-finance` is the entry point. Put it in `plugins` and ReMe [looks it up](../../../reme/core/entry_point.py) in the current Python environment.
-- `reme_auto_finance` on the right is the Python package containing `plugin.yaml`. Put only the package name here. Classes belong in the next step.
-- `*.yaml` includes `plugin.yaml` and [agent.yaml](../../../plugins/auto-finance/src/reme_auto_finance/agent.yaml) in the distribution. The first describes the plugin. The second includes agent instructions.
-
-Reinstall after renaming an entry point. Renaming a source directory alone leaves the installed metadata unchanged.
+- `reme-auto-finance` is the distribution. Locate it with `python -m pip show reme-auto-finance`.
+- `auto-finance` is the [entry point ReMe discovers](../../../reme/plugin/installed.py). Reinstall after changing it.
+- `reme_auto_finance` is the import package. `*.yaml` includes the manifest and [task template](../../../plugins/auto-finance/src/reme_auto_finance/agent.yaml) in the wheel.
 
 ## 2. Read the two parts of plugin.yaml {#manifest}
 
@@ -44,7 +39,7 @@ backends:
   auto-finance: reme_auto_finance.agent:FinanceAgent
 ```
 
-For `backend: finance_sources`, ReMe looks for the `FinanceConnector` class in the `reme_auto_finance.connector` module. The colon separates module and class. See [connector.py](../../../plugins/auto-finance/src/reme_auto_finance/connector.py) for data collection and [agent.py](../../../plugins/auto-finance/src/reme_auto_finance/agent.py) for the agent.
+`backend: finance_sources` resolves to `FinanceConnector` in [`connector.py`](../../../plugins/auto-finance/src/reme_auto_finance/connector.py). The other entry identifies the agent in [`agent.py`](../../../plugins/auto-finance/src/reme_auto_finance/agent.py).
 
 ### How do the pieces work together? {#defaults}
 
@@ -69,17 +64,13 @@ application_defaults:
         - {backend: run_context_agent_step, context_agent: auto-finance}
 ```
 
-Read upward from `steps`. Suppose an announcement moves a release from Friday to Monday.
+Every five minutes `run_auto_finance` collects events, then asks the agent to read the inbox. With `min_items: 1`, one item qualifies. The agent can update notes and [notify](../reminder.md) `remy` when needed.
 
-1. `run_auto_finance` runs every five minutes by default. Its first step uses the connector named `finance_sources` to collect data and send new messages to the `auto-finance` inbox.
-2. The second step invokes the `auto-finance` agent. With `min_items: 1`, one input meets the threshold. Processing still needs a Job run.
-3. The agent can update the date in memory. If the change deserves attention, it can also send a [reminder](../reminder.md) to `remy`. Writing a note and sending a reminder are separate decisions.
-
-Notice the two uses of `finance_sources`. The key under `connector` names the instance. The value of `backend` selects its implementation. If you rename the instance to `morning_news`, change the first step to `connector: morning_news` and keep `backend: finance_sources`.
+`connector: finance_sources` selects an instance. `backend: finance_sources` selects its implementation. Renaming the instance to `morning_news` changes the step’s `connector` and leaves `backend` intact.
 
 ## 3. Change the schedule for your service {#override}
 
-Suppose you want a ten-minute interval. [Install the plugin](./index.md#install), then save the following as `finance-demo.yaml` at the checkout root. Keep the Job disabled while inspecting the configuration.
+[Install the plugin](./index.md#install) and update `finance-demo.yaml` at the repository root. Keep the job disabled while checking the ten-minute schedule.
 
 ```yaml
 extends: default
@@ -92,7 +83,7 @@ jobs:
     cron: "*/10 * * * *"
 ```
 
-Run the following in the same Python environment. It imports the plugin and prints the merged switch, schedule and steps. It does not start a service or wait for a scheduled run.
+Inspect the merged settings in the same environment without starting a service.
 
 ```bash
 python - <<'PY'

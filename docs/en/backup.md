@@ -1,6 +1,6 @@
 # Backup and recovery
 
-A copy of `SUMMARY.md` tells you what you decided. On a new machine, you may also need the evidence, pending messages and repository bindings. **Back up the whole workspace and account for external storage and configuration** to resume where you left off.
+Back up the entire workspace to preserve notes, project bindings and processing progress. For remote storage, back up the remote directory during the same pause in writes.
 
 ## 1. Locate the data {#scope}
 
@@ -24,13 +24,12 @@ The [storage example](./file_system.md) names its SQLite instance `notes`, givin
 
 ## 2. Stop writes and archive {#archive}
 
-The Bash walkthrough uses the default Local workspace. Before stopping, pick a known note and record its path, one sentence and the project name. We use [Monday’s quickstart note](./quick_start.md#notes).
+Record a known note path, keyword and project. This Bash example backs up the [quick start workspace](./quick_start.md#notes). Set `src` to your actual directory. The default is `$PWD/.reme` and the SQLite exercise uses `$PWD/.reme-shell-demo/db`.
 
-1. Pause writing clients, imports and sync tasks. Stop a local service with Ctrl+C or follow the [Compose instructions](./deployment.md#docker-compose) to run `down`. Wait for shutdown and keep the service stopped.
-2. Open the workspace’s parent directory. Set `src` to the actual path and check its contents. Each run creates a fresh backup directory.
+Pause writes and sync tasks. Stop a local service with Ctrl+C or use Compose [`down`](./deployment.md#docker-compose). Wait for shutdown, then check the source from the original launch directory.
 
 ```bash
-src="$PWD/.reme"
+src="$PWD/.reme-shell-demo/mailer"
 ls -la "$src"
 ```
 
@@ -38,10 +37,10 @@ Keep the backup outside the workspace. Stay in the same terminal. Stop on any er
 
 ```bash
 umask 077
-mkdir -p "$HOME/reme-backups"
-backup=$(mktemp -d "$HOME/reme-backups/copy.XXXXXXXX")
-tar -czf "$backup/workspace.tar.gz" -C "$src" .
-tar -tzf "$backup/workspace.tar.gz" | head
+mkdir -p "$HOME/reme-backups" &&
+backup=$(mktemp -d "$HOME/reme-backups/copy.XXXXXXXX") &&
+tar -czf "$backup/workspace.tar.gz" -C "$src" . &&
+tar -tzf "$backup/workspace.tar.gz" > /dev/null &&
 echo "$backup"
 ```
 
@@ -49,12 +48,18 @@ echo "$backup"
 
 ## 3. Restore into a new directory {#restore}
 
-Use a trusted archive. If restoring later, set `backup` to the saved directory path. If the original is still available and unchanged, compare the two copies directly.
+Restore only a trusted archive. In a new terminal, set `backup` to the saved directory. This prints the new path only after extraction succeeds.
 
 ```bash
-restored=$(mktemp -d "$HOME/reme-backups/check.XXXXXXXX")
-tar -xzf "$backup/workspace.tar.gz" -C "$restored"
+mkdir -p "$HOME/reme-backups" &&
+restored=$(mktemp -d "$HOME/reme-backups/check.XXXXXXXX") &&
+tar -xzf "$backup/workspace.tar.gz" -C "$restored" &&
 echo "$restored"
+```
+
+If the original is still available and unchanged, check the paths in `src` and `restored` before comparing files.
+
+```bash
 diff -qr "$src" "$restored"
 ```
 

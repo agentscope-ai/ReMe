@@ -1,12 +1,10 @@
 # Messages and scheduling
 
-Tuesday’s investigation appears in the session summary. Why is the project summary unchanged? **Each agent has its own queue, grouping rules and acknowledgement state.** A project agent can still be waiting for evidence after the session agent finishes.
+Why can a session show a test result before the project summary does? Agents receive, group and acknowledge messages independently. The session agent can start after one turn. The project agent usually waits for more.
 
 ## How a turn reaches multiple agents
 
-The [journal](../../reme/components/connector/harness/journal.py) delivers the completed turn’s reference to each configured inbox. Each [HarnessInbox](../../reme/components/inbox/harness.py) checks the session, generation and ranges. It skips duplicate turns already queued or acknowledged. A disabled inbox does not accept new deliveries.
-
-Suppose session `codex/s42` comes from a directory bound to `mailer`. The three destinations below are independent and relative to `remefs://`.
+The [collector](../../reme/components/connector/harness/journal.py) sends complete-turn references to each enabled [inbox](../../reme/components/inbox/harness.py). Each checks the session, version and line ranges, skipping queued or acknowledged references. If `codex/s42` belongs to `mailer`, the three destinations are as follows.
 
 ```text
 codex/s42 · t7
@@ -17,7 +15,7 @@ codex/s42 · t7
 
 ## When does work start?
 
-In the [default preset](../../reme/builtin/config/default.yaml), a new delivery can wake the corresponding [Cron Job](../../reme/jobs/cron.py). Wakeups coalesce over one second. Periodic checks also run without new deliveries. Each check evaluates whether a destination is eligible.
+In the [default preset](../../reme/builtin/config/default.yaml), notifications wake the [scheduled job](../../reme/jobs/cron.py) and coalesce for one second. Periodic checks also run without a notification. Each directory has its own count and waiting time.
 
 | Agent | Count together | Eligible when | Periodic check |
 | --- | --- | --- | --- |
@@ -25,24 +23,22 @@ In the [default preset](../../reme/builtin/config/default.yaml), a new delivery 
 | `auto-project` | Same bound project | Five references or the oldest has waited one hour | Every minute |
 | `auto-dream` | Global directory | Five references or the oldest has waited one hour | Every minute |
 
-Two sessions in `mailer` with three and two references share one project directory and qualify together. If they belong to different projects, each waits independently unless its time threshold is met. Project grouping acknowledges and skips a turn without a matching project. Binding its directory later does not automatically replay that reference.
-
-One hour is an eligibility threshold. Collection, the next check, model execution and index refresh take additional time. The agent can also decide to leave the summary unchanged.
+Two sessions in one project can contribute three and two references to the same group. Separate projects wait independently. The project agent acknowledges and skips unmatched turns during grouping. Binding a directory later does not replay them.
 
 ## Why can five references produce several batches?
 
-The [inbox](../../reme/components/inbox/batch.py) groups eligible references by destination and freezes a snapshot for this run. It then expands references into the items the model must read. Arrivals during processing wait for the next run. Two counts matter.
+The [inbox](../../reme/components/inbox/batch.py) fixes the input list at the start of a run. New arrivals wait for the next run.
 
-- `min_items` counts queued references when determining eligibility for each directory.
-- `batch_size` and `batch_max_bytes` control packing for the model. Defaults are five input items and 32 KiB of serialized data. One turn reference can expand into several items.
+- `min_items` counts references to determine eligibility.
+- `batch_size` and `batch_max_bytes` bound each model batch. Defaults are five items or 32 KiB encoded, whichever comes first.
 
-An oversized delivery runs separately. When needed, [InboxParts](../../reme/components/context_agent/parts.py) provides read-only commands for the complete input in parts. If the last admitted batch fails, it can run again without waiting for five fresh entries.
+A long turn can produce several items. An oversized item runs alone, with [InboxParts](../../reme/components/context_agent/parts.py) supplying read commands for chunks when needed. If a later batch fails, the remaining inputs stay eligible without waiting for five more references.
 
 ## Which progress survives independently?
 
-The [run step](../../reme/steps/context_agent/run.py) invokes a [Context Agent](./context_agent.md). After the model reads all required evidence and completes the task, the agent acknowledges the batch. Acknowledged references leave the queue. If only acknowledgement fails, remaining attempts retry that step alone to avoid repeating completed writes.
+The collector cursor, each agent’s progress and saved notes persist independently. The [scheduled step](../../reme/steps/context_agent/run.py) acknowledges a batch after model completion and all required reads. If only acknowledgement fails, [remaining retries](./context_agent.md#retry) repeat just that step.
 
-On a service running `default`, compare queue state, execution and available results.
+On a `default` service, check agent status, bindings and the project summary.
 
 ```bash
 reme manage_agent action=list agent_name=auto-project
@@ -50,10 +46,8 @@ reme manage_agent action=list_projects
 reme list_context type=project project_name=mailer
 ```
 
-`has_pending` indicates queued input. `running` indicates active execution. If only the first is true, check the [project bindings](./project_memory.md) and thresholds above. The last command reads published summaries and cannot tell you whether a turn was queued.
+`has_pending` indicates queued input and `running` indicates active work. `list_context` only shows published summaries.
 
 ## When should you investigate? {#check}
 
-Suppose the first input for `mailer` arrives at 10:00. At 10:20 there are four. The agent can keep waiting despite checking every minute. A fifth input at 10:25 would meet the count threshold. Without another input, the oldest one would reach the one-hour threshold at 11:00.
-
-These are eligibility times. If nothing appears, [check the agent switch](./manage_agent.md#status) and the service log for [model errors](./model_config.md). If the note changed but the listing did not, [check the summary and index](./context.md#empty).
+If the first item arrives at 10:00 and the fifth at 10:25, the group qualifies at 10:25. With only four items, it qualifies at 11:00. Scheduling, inference and indexing still take time. For delays, check [agent status](./manage_agent.md#status), [model errors](./model_config.md) and [summary indexing](./context.md#empty).

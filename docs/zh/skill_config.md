@@ -1,18 +1,11 @@
 # Skill 配置
 
-Skill 是一份给助手看的操作说明。比如你希望助手整理评审记录时，每项待办都写清楚谁负责，就可以把这条规则放进 Skill。它能教助手怎么做，能不能读写某个文件仍由[权限](./runtime.md)决定。
-
-**如果只想让一个项目多记一件事**，比如“每次改重试次数，都记下谁确认、是否测过重启”，可以直接[改这个项目的整理任务](./manage_agent.md#task)。如果好几个助手都要用同一套评审步骤，再写成 Skill，日后只需改一份说明。
+多个后台助手需要遵循同一套操作步骤时，把步骤写成 Skill。只想给某个项目补一条规则，直接[修改项目任务](./manage_agent.md#task)。工具和文件权限由[服务配置](./runtime.md)控制。
 
 ## 先分清给谁用
 
-| Skill | 用途 | 谁会用到 |
-| --- | --- | --- |
-| [`reme-cli`](https://reme.agentscope.io/zh/prompts/skills#skill/reme-cli) | 教助手用 `reme` 命令查笔记、写文件、看服务状态 | 外部 Agent |
-| [`reme-fs-mcp`](https://reme.agentscope.io/zh/prompts/skills#skill/reme-fs-mcp) | 教后台助手用已有工具读文件、看图片和改笔记 | `auto_memory`、`auto-project`、`auto-dream`、`auto-finance` 插件 |
-| [`reme-record`](https://reme.agentscope.io/zh/prompts/skills#skill/reme-record) | 教助手写摘要、整理主题笔记、留下原文出处 | `auto_memory`、`auto-project`、`auto-dream`、`auto-finance` 插件 |
-
-如果你想让正在聊天的 Codex 或 Claude Code 调用 ReMe，按[接入你的 Agent](./quick_start_agent.md#skill)把 `reme-cli` 装进项目即可。下面改的是 ReMe 自己在后台整理会话的助手 `auto_memory`。
+- 正在聊天的助手需要通过终端操作 ReMe，在项目里[安装 `reme-cli`](./quick_start_agent.md#skill)。
+- ReMe 的后台助手用 [`reme-fs-mcp`](https://reme.agentscope.io/zh/prompts/skills#skill/reme-fs-mcp) 操作文件，用 [`reme-record`](https://reme.agentscope.io/zh/prompts/skills#skill/reme-record) 整理摘要和出处。下面给会话助手 `auto_memory` 增加一份评审说明。
 
 ## 1. 先写一份团队说明
 
@@ -45,10 +38,10 @@ components:
       skills: [reme-fs-mcp, reme-record, custom/team-review]
 ```
 
-如果平时用 `default_as` 或 `default_cc`，就把第一行改成继承对应的预设。先[配好模型](./model_config.md)，确认允许处理的[会话目录](./configuration.md#roots)，再停止旧服务并启动新配置。
+按[模型配置](./model_config.md)选择继承的预设（`default`、`default_as` 或 `default_cc`）。停止旧服务后，下面的命令只采集 Codex 新对话。如需只采集 Claude Code，把 `watch_claude` 换成 `watch_codex`。启动前确认[允许采集的目录](./connector.md#start)。
 
 ```bash
-reme start config=review.yaml workspace_dir=.reme-review
+reme start config=review.yaml workspace_dir=.reme-review jobs.watch_claude.enabled=false
 ```
 
 ## 3. 看助手有没有用上新规则

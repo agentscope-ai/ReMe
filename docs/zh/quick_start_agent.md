@@ -24,7 +24,7 @@ reme version
 reme health_check
 ```
 
-记下 `reme` 的绝对路径。使用本教程的源码时，后两条命令应返回 `0.5.0` 和 `healthy`。如果结果不符，先[检查连接](#troubleshooting)。
+记下 `reme` 的绝对路径。确认服务端属于 `0.5` 系列，健康检查返回 `healthy`。如果结果不符，先[检查连接](#troubleshooting)。
 
 ## 3. 给助手安装 `reme-cli` Skill {#skill}
 

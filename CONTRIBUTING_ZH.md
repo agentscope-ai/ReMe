@@ -2,26 +2,21 @@
 
 [English](CONTRIBUTING.md) · 简体中文
 
-从一个别人能复现的例子开始。一条能暴露问题的测试、一处命令修正，或两条能说明日志格式的模拟消息，都可以成为第一次贡献。
+从一个别人能复现的例子开始。文档改动可以直接跳到[文档验证](#文档验证)。
 
 | 你想做什么 | 从这里开始 |
 | --- | --- |
 | 反馈问题或提出需求 | 先[搜索已有讨论](https://github.com/agentscope-ai/ReMe/issues)，再[提交 Issue](https://github.com/agentscope-ai/ReMe/issues/new/choose)。附上命令、最小配置、预期结果、实际结果和运行环境。提出新功能时，给出一个使用示例。 |
 | 改进文档 | 在空工作区走一遍[快速开始](docs/zh/quick_start.md)，补齐第一个无法复现的步骤，写出预期结果。 |
-| 长期跟踪某个领域的变化 | 开发[领域 Context Agent](docs/zh/plugins/domain_context_agent.md)，决定新证据何时值得记笔记、何时需要提醒。 |
-| 接入其他编码助手的会话 | 实现 [Harness Connector](docs/zh/plugins/harness_connector.md)，先用一小段模拟日志验证。 |
-| 让现有 Agent 访问笔记 | 按 [Skill 和 CLI 接入指南](docs/zh/integration.md)操作即可，无需开发插件。 |
 
-如果你已经有明确的改动方向，可以直接从[给多个客户端加一条命令](docs/zh/plugins/job_step.md)或[接入存储后端](docs/zh/plugins/storage_backend.md)开始。还不确定要改哪一层，先看[开发者导览](docs/zh/developers.md#extensions)。
+想扩展 ReMe，先按[开发者导览](docs/zh/developers.md#extensions)选择会话、领域助手、存储或命令示例。只想让现有助手读写笔记，直接[接入 Skill 和 CLI](docs/zh/integration.md)。
 
 ## 准备开发环境
 
-先在 GitHub 上 Fork [ReMe](https://github.com/agentscope-ai/ReMe)，把自己的仓库克隆到本地，再从最新的 `main` 创建工作分支。以下命令默认在仓库根目录执行。只修改文档时，可以直接看[文档验证](#文档验证)。
-
-使用 Python 3.11 或更高版本。以下示例适用于 Bash 和 Zsh。使用 PowerShell 时，改用 `.venv\Scripts\Activate.ps1` 激活环境。
+Fork [ReMe](https://github.com/agentscope-ai/ReMe)，克隆自己的仓库，从最新的 `main` 创建分支。在仓库根目录使用 Python 3.11+。示例适用于 Bash 和 Zsh，PowerShell 用 `.venv\Scripts\Activate.ps1` 激活环境。
 
 ```bash
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ".[core,dev]"
 python -m pip check
@@ -37,22 +32,21 @@ python -m pip check
 reme start config=file_system workspace_dir=.reme-shell-demo/contributing
 ```
 
-在第二个终端激活同一个 Python 环境，执行以下命令。
+在终端二进入同一仓库，执行以下命令。
 
 ```bash
+source .venv/bin/activate
 reme health_check
 reme shell cmd="mkdir -p remefs://project/demo"
 reme shell cmd="echo hello > remefs://project/demo/note.md"
 reme shell cmd="cat remefs://project/demo/note.md"
 ```
 
-健康检查应显示服务正常，最后一条命令应输出 `hello`。回到第一个终端按 Ctrl+C 停止服务。只想在本地执行一次 Job 时，可以用 `reme start config=file_system job=version workspace_dir=.reme-shell-demo/contributing`，无需启动服务。
+看到 `healthy` 和 `hello` 后，在终端一按 Ctrl+C 停止服务。
 
 ## 找到代码和相关测试
 
-沿着一次用户操作阅读[系统架构](docs/zh/architecture.md)。以上面的 `cat` 为例，[文件系统预设](reme/builtin/config/file_system.yaml) 将 `shell` 交给 `fs_shell_step`。[ShellStep](reme/steps/file_system/execution.py) 确定工作区访问范围，再由 [FileSystem](reme/components/file_system/service.py) 使用存储后端。[默认预设](reme/builtin/config/default.yaml) 还会覆盖 Shell 的 Step 配置，修改时一起核对。
-
-实现指南包括[服务与权限](docs/zh/runtime.md)、[虚拟 Shell 与管道](docs/zh/shell_engine.md)、[四类索引](docs/zh/memory_search.md#indexes)和[新增存储后端](docs/zh/plugins/storage_backend.md)。
+跟着上面的 `cat` 看一次调用。[文件系统预设](reme/builtin/config/file_system.yaml)把 `shell` 交给 `fs_shell_step`。[ShellStep](reme/steps/file_system/execution.py)确定可访问的路径，[FileSystem](reme/components/file_system/service.py)通过存储后端读取笔记。[默认预设](reme/builtin/config/default.yaml)继承这条命令。
 
 | 改动方向 | 代码入口 | 怎么验证 |
 | --- | --- | --- |
@@ -62,7 +56,7 @@ reme shell cmd="cat remefs://project/demo/note.md"
 | [记忆检索](docs/zh/memory_search.md) | `reme/components/index/` | 用两篇笔记复现漏检。重启、重建索引后再核对原文和行号。工作区文件是事实来源。 |
 | 性能评测 | [Shell 用例](benchmark/performance/shell/cases.py)、[已发布的实测结果](benchmark/performance/README_ZH.md) | 先对照 Bash、Local 和 SQLite 的输出、退出码及文件变化，再报告环境、重复次数、中位数和 P95。 |
 
-先运行与改动直接相关的测试。例如，下面的用例通过 HTTP 写入文件，再通过 MCP 读取。
+先跑与改动直接相关的测试。这个用例通过 HTTP 写入文件，再用 MCP 读回同一份内容。
 
 ```bash
 python -m pytest tests/unit/test_file_system.py::test_http_and_mcp_share_workspace -q
@@ -80,9 +74,7 @@ python -m pytest tests/unit/test_file_system.py::test_http_and_mcp_share_workspa
 
 ## 贡献插件
 
-注册和配置方式见[插件开发指南](docs/zh/plugins/index.md)。测试时使用独立工作区，用模拟数据替代外部服务。只安装和校验可信代码。
-
-如果改了插件入口、清单或任务模板，请按[插件测试与打包](docs/zh/plugins/testing.md)在仓库外安装一次 wheel。开发环境能读到源码目录里的 YAML，用户安装的包里也得有它。
+按[插件开发指南](docs/zh/plugins/index.md)注册和配置插件，只安装和校验可信代码。在独立工作区用模拟数据测试。改过入口、清单或任务模板后，在仓库外[安装并验证 wheel](docs/zh/plugins/testing.md)，检查包里是否包含所需的 YAML。
 
 ### 领域 Context Agent
 
@@ -105,7 +97,7 @@ python -m pytest plugins/auto-finance/tests -q --tb=short
 
 ### Harness Connector
 
-对照 [Codex](reme/components/connector/harness/codex.py) 和 [Claude Code](reme/components/connector/harness/claude_code.py) 的解析器。用 `start_at: beginning` 回放两轮模拟会话，追加第三轮，再重启并轮询。每轮都应只出现一次。模拟写入失败，再检查恢复、脱敏、授权读取、[上下文查询](docs/zh/context.md)和资源清理。Connector 上的 `agent_names` 决定会话发给哪些收件箱。
+对照 [Codex](reme/components/connector/harness/codex.py) 和 [Claude Code](reme/components/connector/harness/claude_code.py) 的解析器，用前面的重启用例验证去重。再模拟写入失败，检查恢复、脱敏和权限。核对 `agent_names` 指定的收件箱是否收到了消息。
 
 ```bash
 python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inbox.py -q
@@ -120,6 +112,8 @@ python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inb
 | 指南和教程 | `docs/zh/` 和 `docs/en/` 下的对应文件 |
 | 项目概览和贡献指南 | `README_ZH.md`、`README.md`、`CONTRIBUTING_ZH.md` 和 `CONTRIBUTING.md` |
 | Auto Finance | 中文用 `plugins/auto-finance/README.md`，英文用 `docs/en/plugins/auto-finance.md` |
+| Shell 性能评测 | `benchmark/performance/README_ZH.md` 和 `benchmark/performance/README.md` |
+| 智能体与工具 | [提示词生成脚本](github-pages/scripts/agent-reference.mjs)读取的助手模板和工具定义 |
 | Job 和 Skill 参考 | `reme/builtin/config/` 和 `reme/builtin/skills/` |
 
 使用 Node.js 22.13 或更高版本。测试和构建共用生成目录，请按顺序运行[站点检查](github-pages/README.md)。

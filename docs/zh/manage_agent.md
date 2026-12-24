@@ -1,6 +1,6 @@
-# 管理 Context Agent
+# 管理后台助手
 
-如果会话一直没出摘要，先查助手有没有在工作。如果摘要把“建议增加重试”写成了“决定增加重试”，先在对话里澄清这一次的决定。要让助手以后每次都区分提议和决定，再改它的整理任务。
+<a id="管理-context-agent"></a>ReMe 用后台助手（Context Agent）把对话整理成会话笔记、项目决定和长期偏好。没看到摘要时，先查助手状态。如果需要长期区分“提出建议”和“确认决定”，可以[修改整理任务](#task)。
 
 ## 谁在整理，谁在等？ {#status}
 
@@ -15,7 +15,7 @@ reme manage_agent action=list agent_name=auto_memory
 [{"agent_name":"auto_memory","enabled":true,"running":false,"has_pending":false}]
 ```
 
-这行表示会话助手已启用，现在空闲，没有待处理的输入。`enabled` 看开关，`running` 看此刻有没有在执行，`has_pending` 看收件箱里还有没有活儿。查不到某个名字时，先看第一条命令列出了什么，注意下划线和连字符。
+这行表示会话助手已启用，现在空闲，没有待处理的输入。`enabled` 看开关，`running` 看此刻有没有在执行，`has_pending` 表示是否还有待处理的输入。查不到某个名字时，先看第一条命令列出了什么，注意下划线和连字符。
 
 | 默认助手 | 负责什么 | 什么时候可以开始 |
 | --- | --- | --- |
@@ -52,14 +52,16 @@ reme manage_agent action=get_task project_name=mailer
 
 看返回的 `source`。`default` 表示正在用内置规则，`workspace` 表示已经有人改过。`task` 是完整模板，执行时才会填入 `{project_name}`、记忆目录 `{memory_dir}` 和摘要路径 `{path}`。保留这些占位符。
 
-**先备份，再编辑。** 以下命令在本机建一个临时目录，只取出任务正文供编辑。后续步骤请在同一终端执行。需要长期留存时，把原件另存到安全的位置。
+**先备份，再编辑。** 下面会把完整回执保存到临时目录的 `backup.json`，打印原来的 `source`，并把正文另存为 `original.md` 和供编辑的 `task.md`。如果没有打印文件路径，先检查报错。后续步骤请留在同一终端。需要长期保留时，请把备份另存到安全的位置。
 
 ```bash
-dir=$(mktemp -d)
-reme manage_agent action=get_task project_name=mailer cli_json=true |
-  python -c 'import json, sys
-sys.stdout.write(json.load(sys.stdin)["answer"]["task"])' > "$dir/original.md"
-cp "$dir/original.md" "$dir/task.md"
+dir=$(mktemp -d) &&
+reme manage_agent action=get_task project_name=mailer cli_json=true > "$dir/backup.json" &&
+python -c 'import json, sys
+saved = json.load(sys.stdin)["answer"]
+print(saved["source"], file=sys.stderr)
+sys.stdout.write(saved["task"])' < "$dir/backup.json" > "$dir/original.md" &&
+cp "$dir/original.md" "$dir/task.md" &&
 echo "$dir/task.md"
 ```
 

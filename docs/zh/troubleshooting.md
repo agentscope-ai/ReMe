@@ -1,6 +1,6 @@
 # 常见问题
 
-先把问题缩小到一步。例如，昨天的笔记今天搜不到，先用 `cat` 打开它。能打开就查搜索条件和索引。打不开就先查服务连到了哪里、数据放在哪儿。先别删索引、清空工作区或重装。
+先定位失败的那一步。笔记搜不到时，先读原文，再查索引。保留工作区和现有数据。
 
 | 看到什么 | 先查哪里 |
 | --- | --- |
@@ -15,32 +15,22 @@
 
 ## 客户端能连接 ReMe 吗？
 
+先找本机实例，再查目标服务的状态、版本和可用命令。
+
 ```bash
 reme find_reme
-reme health_check
+reme health_check cli_json=true
 reme version
 reme help
 ```
 
-若服务使用自定义端口，调用时也要传入对应的 `port=2444`。开启认证后，客户端应使用匹配的 `REME_API_TOKEN`。同一工作区只能由一个进程占用，切换预设前请停止原服务。
-
-- `reme health_check` 返回 `healthy` 表示所有组件都已启动。若返回 `unhealthy`，运行 `reme health_check cli_json=true`，在 `metadata.health.components` 中查找 `is_started=false` 的组件。通过 MCP 调用只会看到状态。
-- `reme version` 显示当前连接的服务端版本。升级后若版本未变，先核对连接的端口和正在运行的服务进程。
-- `reme help` 每行列出一个可见的 Job。`cmd:string*` 表示字符串参数必填，`limit:integer=5` 表示省略时取 5。参数组合规则见[工具说明](https://reme.agentscope.io/zh/prompts#tool/search)。
-
-如果缺少 `list_context`，先检查[启动预设](./configuration.md)。`file_system` 和 `default` 都提供这条命令，服务的 Job 授权列表可能进一步限制它。
-
-如果 CLI 能运行某个命令而 MCP 中没有，先检查 [Job 的可见性和传输方式](./runtime.md)。`read_inbox` 仅供内部批次使用。上传、下载还需要授权的本地传输目录。
+- `unhealthy` 时在 `metadata.health.components` 里找 `is_started=false` 的组件。MCP 只返回状态。
+- 升级后版本没变，核对服务进程和端口。`reme version` 返回服务端版本。
+- 缺命令时核对[预设](./configuration.md)和 [Job 可见范围](./runtime.md)。CLI 可用的命令未必会出现在 MCP 中。
 
 ### 换了端口，怎么确认连对了？
 
-假设服务用 `service.port=2444` 启动，下面三条都要指定 `port=2444`。`find_reme` 查的是本机可发现的实例。要检查容器或远程机器上的服务，直接向目标地址发请求。
-
-```bash
-reme health_check port=2444 cli_json=true
-reme version port=2444
-reme help port=2444
-```
+服务用 `service.port=2444` 启动时，每次调用都加 `port=2444`，例如 `reme health_check port=2444`。`find_reme` 只查本机进程。
 
 | 提示 | 怎么处理 |
 | --- | --- |
@@ -52,17 +42,11 @@ reme help port=2444
 
 ## 容器里能连，宿主机连不上 {#docker}
 
-沿用[部署示例](./deployment.md#docker-compose)的环境变量。在仓库根目录运行下面三条。如果服务反复退出，第二条可能无法执行，直接看第三条的日志。
+先按[部署步骤](./deployment.md#docker-compose)检查 `ps`、容器内的 `health_check` 和最近的日志。
 
-```bash
-docker compose --env-file "$REME_ENV_FILE" ps
-docker compose --env-file "$REME_ENV_FILE" exec -T reme reme health_check
-docker compose --env-file "$REME_ENV_FILE" logs --tail=80 reme
-```
-
-- `ps` 里若是 `127.0.0.1:2444->2333/tcp`，宿主机用 2444，容器内用 2333。默认其他机器无法直接连接。
-- 容器里能查，宿主机返回 401，核对客户端是否读取了同一份令牌。只在宿主机导出变量，不会改变正在运行的容器。
-- 提示 `/data` 读写失败，核对宿主机目录是否存在、挂载路径和 `REME_UID`、`REME_GID`。只给服务需要的目录授权。
+- `127.0.0.1:2444->2333/tcp` 表示宿主机连 2444，容器内连 2333，其他机器无法直接连接。
+- 宿主机返回 401 时，核对两边的 `REME_API_TOKEN`。改动宿主机变量不会更新运行中的容器。
+- `/data` 读写失败时，核对挂载目录和 `REME_UID`、`REME_GID`。
 
 ## 启动时提示引擎缺少能力
 
@@ -84,32 +68,28 @@ python -c "import reme_engine as e; print(e.__file__, e.__version__, e.engine_in
 
 ## 文件能读，为什么搜不到？
 
-用[演示笔记](./quick_start.md#notes)分别测试直接读取、原文匹配和排序检索。
+用[演示笔记](./quick_start.md#notes)依次核对文件、原文匹配和项目内检索。
 
 ```bash
 reme shell cmd="cat remefs://project/mailer/mon.md"
 reme shell cmd="grep -n timeout remefs://project/mailer/mon.md"
-reme search query=timeout
+reme search query=timeout path=remefs://project/mailer
 ```
 
 | 现象 | 下一步 |
 | --- | --- |
-| 直接读取失败 | 核对服务工作区、路径拼写和读权限。客户端路径和服务端 URI 可能指向两台不同的机器。 |
-| `healthy` 但关键词检索提示 `Index rebuilding` | 运行 `reme health_check show_metadata=true`。若 `health.components.keyword_index.default.index_ready=false`，先用 `grep` 查原文，等索引就绪后再检索。 |
-| 能匹配到原文，但检索为空 | 检查文件是否在索引覆盖的 Markdown 目录内，等待一次刷新。若持续为空，查看服务日志。 |
-| 写回时版本冲突 | 重新读取最新版本，合并后再试。重跑多文件脚本前，先确认哪些写入已经完成。 |
-| 链接图缺少一条边 | 检查笔记里是否有指向可索引文件的相对 Markdown 链接。普通文本中的行号不会形成链接。 |
-
-如果 `grep` 能找到 `timeout`，试着只搜它所在的项目。周二笔记里写的是 `timed out`，可以改用 `accepted` 排除措辞差异。`resource/` 里的会话副本不在默认笔记检索范围内。
-
-```bash
-reme search query=accepted path=remefs://project/mailer
-reme health_check cli_json=true
-```
+| `cat` 失败 | 核对工作区、文件路径和读权限 |
+| `grep` 没找到 | 检查拼写。周二写的是 `timed out`，可改搜 `accepted` |
+| `Index rebuilding` | 查看健康检查的 `metadata.health.components.keyword_index.default.index_ready`。等待期间用 `grep` |
+| 只能用 `grep` 找到 | 核对[索引范围和刷新状态](./memory_search.md#refresh)。默认检索不含 `resource/` 里的会话副本 |
+| 缺少引用关系 | 检查是否有指向可索引文件的 [Markdown 链接](./memory_search.md#links) |
+| 写入时版本冲突 | 重读最新版本，合并后重试。多文件操作先核实哪些写入已完成 |
 
 <a id="session"></a>
 
 ## 会话还没有概览
+
+`file_system` 能查已有摘要。要自动整理新对话，请[启动上下文服务](./quick_start_context.md#start)。
 
 ```bash
 reme manage_agent action=list
@@ -117,31 +97,22 @@ reme list_context type=session harness=codex limit=5
 reme manage_agent action=list_projects
 ```
 
-1. **没有会话。** 核对[监听目录和文件名模式](./connector.md)。新建的 Watcher 默认从日志末尾开始，请在启动后完成一轮新对话。
-2. **还没有摘要。** 检查 `auto_memory` 的 `enabled`、`has_pending` 和 `running`。没有值得记录的内容时，处理成功也可以不生成摘要。反复失败时检查模型设置和日志，避免公开会话正文或密钥。
-3. **没有匹配项目。** 将日志里记录的工作目录与[项目根目录](./project_memory.md)比较。多个路径命中时取最深的一项。项目已绑定也可能尚未生成概览。
-4. **只有手写笔记。** 直接读文件或运行 `reme search`。会话列表只收录可读、非空的会话摘要。
-
-**会话摘要有了，项目摘要仍然空着？** 默认项目助手按项目分别等，攒够 5 条输入，或最早一条等满 1 小时才具备开始条件。先确认聊天时的工作目录已经绑定，别把会话日志目录当作项目目录。详见[项目检查步骤](./project_memory.md#verify)。
-
-**没有 `manage_agent` 命令？** 如果启动时选了 `file_system`，能查旧摘要，但不会自动整理新对话。需要[配置模型并启动上下文服务](./quick_start_context.md)。
+1. **没有新输入。** 检查[日志目录](./connector.md#check)，启动后完成一轮新对话。
+2. **有日志，没摘要。** 查看 `auto_memory` 的[处理状态](./manage_agent.md#status)和[模型错误](./model_config.md)。处理成功也可能没有值得写入的内容。手写笔记请直接[搜索](./memory_search.md)。
+3. **只有会话摘要。** 按[项目检查步骤](./project_memory.md#verify)核对对话时的工作目录、绑定和等待条件。
 
 <a id="delivery"></a>
 
 ## 收件箱有提醒，为什么我没收到通知？
 
-运行 `reme manage_reminder action=list status=pending`。有些事件只值得记录。检查发送方任务和收件人配置。如果提醒已在待处理列表中，继续检查[负责通知的个人助手](./reminder.md)。
-
-按提醒编号查一次，把 `NOTICE_ID` 换成真实值。默认列表只显示待处理项，已读和已撤销的记录要按编号或状态查。
+将 `NOTICE_ID` 换成[收件箱](./reminder.md#review)里的编号，按编号也能查到已读和已撤销的提醒。
 
 ```bash
 reme manage_reminder action=list notice_id=NOTICE_ID
 ```
 
-`agent_read_at` 说明接收助手处理过了，`delivered_at` 说明渠道回报已送达，`user_read_at` 才是用户已读回执。后两项为空时，先查客户端有没有接入通知渠道，渠道能不能提供[相应回执](./reminder.md)。
+`read` 表示助手已处理。要确认用户是否收到，检查客户端通知渠道及[送达和用户已读回执](./reminder.md#receipts)。
 
 ## 需要反馈问题时 {#report}
 
-仍未解决时，可到 [GitHub Issues](https://github.com/agentscope-ai/ReMe/issues) 提交 `reme version`、所用预设、脱敏后的复现步骤、预期和实际结果。
-
-贴出一条能复现的最短命令，说明本机还是容器、用哪种存储、上面哪一步开始不符合预期。把真实项目名和路径换成示例值。不要上传整个工作区、`.env`、令牌或私人聊天记录。
+在 [GitHub Issues](https://github.com/agentscope-ai/ReMe/issues) 提供服务版本、预设、运行环境、存储方式、最短复现命令、预期和实际结果。替换真实项目名和路径，勿上传工作区、`.env`、令牌或私人对话。

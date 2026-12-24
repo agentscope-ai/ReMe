@@ -1,10 +1,10 @@
 # HTTP API
 
-Use HTTP from a script, web backend or existing application. These curl examples check the service, query notes and transfer a file without a model.
+Use HTTP to call ReMe from your application. These curl examples check the service, query a project summary and transfer a note without a model.
 
 ## Make your first request
 
-Start `reme start config=file_system` in terminal one as described in [Installation](./installation.md). Run the commands below in terminal two against a local service without a token.
+Keep the [file service](./installation.md#start) running. If you restart it, use the original workspace and storage settings to find the saved decision. Run these commands in the same client terminal so `base` stays defined. If authentication is enabled, [include the header](#token) on every request.
 
 ```bash
 base=http://127.0.0.1:2333
@@ -14,16 +14,18 @@ curl -sS "$base/health_check" -H 'Content-Type: application/json' -d '{}'
 Look for `"success":true` and `"answer":"healthy"`. Send an empty object `{}` even when there are no arguments. Ordinary [jobs](../../reme/services/http/routes.py) accept `POST /job_name` with arguments directly in the JSON body. Curl selects POST when you use `-d`.
 
 ```bash
-curl -sS "$base/shell" -H 'Content-Type: application/json' \
+curl -sS -w '\n' "$base/shell" -H 'Content-Type: application/json' \
   -d '{"cmd":"echo hello"}'
 
-curl -sS "$base/list_context" -H 'Content-Type: application/json' \
+curl -sS -w '\n' "$base/list_context" -H 'Content-Type: application/json' \
   -d '{"type":"project","project_name":"mailer"}'
 ```
 
 The first request returns `hello`. The second reads project summaries from `answer.project.items`. An empty array is expected in a fresh workspace. Check `GET /openapi.json` for available routes and [Job API](./reference/jobs.md) for arguments.
 
-## Send a token
+<a id="send-a-token"></a>
+
+## Send a token {#token}
 
 Set `REME_API_TOKEN` in your terminal. Add the [header](../../reme/services/access.py) explicitly to every curl request, including subsequent examples. Keep the token out of URLs.
 
@@ -59,6 +61,7 @@ For a regular [JSON response](../../reme/schema/response.py), check the HTTP sta
 | 401 | Check for a missing or incorrect token |
 | 403 | Check the service URL, Host and browser origin |
 | 404 or 405 | Check route visibility, spelling and method |
+| 422 | Send a JSON object, including `{}` for a job with no arguments |
 | 200 with `success=false` | Check `answer`, tool diagnostics or `metadata["reme.job_error"]` |
 
 ## Upload and verify a note {#transfer}
@@ -71,7 +74,9 @@ curl -sS "$base/upload?remefs_path=remefs%3A%2F%2Fproject%2Fhttp-demo.md" \
   --data-binary 'Keep one retry'
 ```
 
-Confirm that the upload succeeded and the file was copied. Send JSON to download it. A successful response contains the original bytes. Here the terminal should display `Keep one retry`.
+Check `success` first, then `answer.files_copied` and `answer.files_skipped`. Expect `1` and `0` on the first upload. Repeating it with **identical content** succeeds and skips the file, giving `0` and `1`. Different content at the same path returns `success=false` by default and leaves the original intact. Inspect the file or choose a new path.
+
+Send JSON to download the file. A successful download returns the original bytes. After the first upload, expect `Keep one retry`.
 
 ```bash
 curl -fsS "$base/download" -H 'Content-Type: application/json' \

@@ -1,6 +1,6 @@
-# Manage project memory
+# Bind project directories
 
-You investigate a duplicate delivery of email 42 in the backend repo. In the frontend repo, you decide to temporarily disable the resend button. Each conversation has its own notes. Bind both directories to `mailer` so the project agent can bring the two decisions together.
+<a id="manage-project-memory"></a>Bind the frontend and backend repositories to `mailer` so conversations in either can inform the same project summary. Bindings determine where conversations belong. You can read and edit notes under `remefs://project/mailer` manually without a binding.
 
 ## Which directory goes where? {#directories}
 
@@ -70,11 +70,21 @@ Bind before the conversations you want to include. The agent skips unmatched inp
 
 ## Move or detach a repo {#move}
 
-Inspect bindings first. `replace` replaces **every** directory for the project. Here the backend moves to `/new/mailer` and the frontend stays. To detach only the frontend, use just the last command.
+List the current bindings and keep the result. Choose the operation you need below, then list the bindings again.
 
 ```bash
 reme manage_agent action=list_projects project_name=mailer
+```
+
+**Move the backend and keep the frontend.** `replace` replaces **every** binding for this project. This example moves the backend to `/new/mailer`. Include every other directory you want to keep in `paths`.
+
+```bash
 reme manage_agent action=replace project_name=mailer paths='["/new/mailer","/work/mailer-ui"]'
+```
+
+**Detach just the frontend.** With `unbind`, list only the directories to remove.
+
+```bash
 reme manage_agent action=unbind project_name=mailer paths='["/work/mailer-ui"]'
 ```
 

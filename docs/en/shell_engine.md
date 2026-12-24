@@ -1,7 +1,7 @@
 # Shell execution
 
 <a id="linux-style-shell"></a>
-An agent looking for a single citation can keep the full notes out of its conversation. After creating the [two sample notes](./quick_start.md#notes), run this command.
+To find a single task in the [demo notes](./quick_start.md#notes), `head` can stop the upstream search as soon as it has a line.
 
 ```bash
 reme shell cmd="rg -n '^TODO ' remefs://project/mailer | head -n 1"
@@ -13,9 +13,7 @@ One call returns one matching line with its path and line number, for example `r
 
 ## Where the script runs
 
-Your terminal handles the outer quotes in `cmd="…"`. The virtual shell in the ReMe service interprets the enclosed script. It accepts a subset of commands and options and never forwards the script to host Bash. The storage host needs no installation of `rg`. Each call starts at the workspace root with fresh variables.
-
-The [Python parser](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/file_system/shell/parser.py) builds a syntax tree. Here is a simplified view of this pipeline.
+The service’s virtual shell runs `cmd`. Each call starts at the workspace root with fresh variables. The storage host needs no `rg` installation. The [parser](../../reme/components/file_system/shell/parser.py) builds a syntax tree.
 
 ```text
 Pipeline
@@ -23,28 +21,27 @@ Pipeline
 └─ Command   head  -n  1
 ```
 
-The registry identifies options and path arguments. [Preflight](../../reme/components/file_system/shell/preflight.py) checks the entire program, including substitutions and branches that may never run. It checks static command names, options, known paths and the number of stages. The file system checks actual paths again after variable and glob expansion. See the [Shell guide](./shell.md) for multiline scripts and quoting.
+[Preflight](../../reme/components/file_system/shell/preflight.py) checks static commands, options, known paths and pipeline length across the script, including command substitutions and unused branches. The file system checks paths again after expansion. See the [Shell guide](./shell.md).
 
 ## Where does redirection write?
 
-Moving `>` outside the quotes changes which program performs the write. Compare these forms carefully. Both write files and may overwrite existing contents.
+Compare these two forms. Both can overwrite existing files.
 
 ```text
 reme shell cmd="echo draft > remefs://project/mailer/check.txt"
 reme shell cmd="echo draft" > check.txt
 ```
 
-In the first line the service’s [executor](../../reme/components/file_system/shell/executor.py) requires a single destination after expansion. It checks write access before starting the pipeline and stages the output. Once the pipeline passes error checks, the [file operations layer](../../reme/components/file_system/runtime/operations.py) replaces content for `>` or appends for `>>`. The [memory file system](./memory_fs.md) determines which backend holds the destination.
-
-In the second line your terminal handles `>`. The service sees only `echo draft`. The client’s output goes to `check.txt` in the current directory. When a write lands somewhere unexpected, first check where the quotes end.
+- **Inside the quotes**, the service [resolves the redirection](../../reme/components/file_system/shell/executor.py) to one writable path. After pipeline checks pass, the [file layer](../../reme/components/file_system/runtime/files.py) commits buffered output to the workspace. `>` replaces and `>>` appends.
+- **Outside the quotes**, the local terminal writes `check.txt`. The service receives only `echo draft`.
 
 ## How a pipeline stops early
 
 **Inside a command**, Storage supplies authorized content. Rust’s `RemeEngine.open()` creates a [`RemeStream`](../../rust/src/runtime/stream.rs) for one operation. The driver advances by the bytes actually consumed and collects events or output. Search preserves file boundaries. Python formats match events into paths, line numbers and text.
 
-**Between commands**, a Python [Pipe](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/file_system/runtime/engine.py) transfers bounded chunks. A producer waits for the consumer to finish a chunk. Once the consumer closes its input, the producer can stop before reading more files. An ordinary Shell call returns one collected result.
+**Between commands**, a Python [Pipe](../../reme/components/file_system/runtime/engine.py) transfers bounded chunks. A producer waits for the consumer to finish a chunk. Once the consumer closes its input, the producer can stop before reading more files. An ordinary Shell call returns one collected result.
 
-The [small-file test](https://github.com/agentscope-ai/ReMe/blob/main/tests/unit/test_shell_batching.py) creates 67 files with exactly one matching line each on both Local and SQLite.
+The [small-file test](../../tests/unit/test_shell_batching.py) creates 67 files with exactly one matching line each on both Local and SQLite.
 
 | Operation | Observed storage calls |
 | --- | --- |
@@ -57,7 +54,7 @@ These counts measure calls to the storage interface. Matches near the end may st
 reme shell cmd="cat remefs://project/mailer/*.md | grep '^TODO ' | sort -u | wc -l"
 ```
 
-Defaults allow eight stages per pipeline, 8 MiB of cumulative pipe traffic per invocation and 64 KiB of displayed output. Check `truncated` for clipped output. Python stages stream bytes under the pipe budget and stop the sandbox when a downstream reader closes early. See [limits](https://github.com/agentscope-ai/ReMe/blob/main/reme/schema/shell.py), [engine protocol](https://github.com/agentscope-ai/ReMe/blob/main/rust/README.md) and [small-file benchmarks](../../benchmark/performance/README.md).
+[Defaults](../../reme/schema/shell.py) allow eight stages per pipeline, 8 MiB of cumulative pipe traffic per call and 64 KiB of displayed output. Check `truncated` for omitted output. Piped Python shares the traffic limit and its sandbox closes when downstream stops early. See the [engine protocol](../../rust/README.md) and [small-file measurements](../../benchmark/performance/README.md).
 
 ## Why a failed script can leave a file behind
 

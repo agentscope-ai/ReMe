@@ -1,6 +1,6 @@
 # 服务与权限
 
-假设你要给同事一个只读服务。他可以查项目笔记，但不能改文件，也不需要运行 Python。分三步检查。**谁能连进来？连上后能用哪些命令？命令能碰哪些文件？**
+给同事开放项目笔记时，先确定谁能连接、能调用哪些命令，以及每条命令能读写哪些目录。下面用一个只读服务演示如何分别设置和验证这三项。
 
 ![一次 Shell 请求从客户端到文件系统](../figure/reme5/request.svg)
 
@@ -17,9 +17,11 @@
 
 [服务](../../reme/services/base.py)在启动时读取令牌。保留 Python Job 并监听非本机地址时，[启动检查](../../reme/services/access.py)要求配置令牌。跨机器传输时使用可信网络和加密连接，别把令牌写进 URL 或提交到仓库。
 
-## 只发布需要的命令
+<a id="只发布需要的命令"></a>
 
-把下面的配置保存为 `reader.yaml`，新开一个终端启动独立演示实例。`service.jobs` 决定客户端能调用哪些命令，`read_only` 禁止这些命令修改文件。
+## 只读项目笔记，禁用 Python {#reader}
+
+把下面的配置保存为 `reader.yaml`。它只开放健康检查、帮助和 Shell。Shell 只能读项目目录，不能写文件，也不能运行 Python。
 
 ```yaml
 extends: file_system
@@ -30,29 +32,9 @@ components:
   file_system:
     default:
       read_only: true
-```
-
-先在本机建好两个空目录。[只读模式](../../reme/components/file_system/service.py)不会替你创建它们。若前面配置文件的示例还占着 2444 端口，先停掉那个服务。
-
-```bash
-mkdir -p .reme-demo-reader/project .reme-demo-reader/session
-reme start config=reader.yaml workspace_dir=.reme-demo-reader
-```
-
-在另一个终端验证。帮助中应只看到上面三个 Job，第二条会输出 `ok`。最后一条写入应被拒绝。
-
-```bash
-reme help port=2444
-reme shell port=2444 cmd="echo ok"
-reme shell port=2444 cmd="echo test > remefs://project/check.md"
-```
-
-## 只让 Shell 读项目目录
-
-上面的 `read_only` 管的是能不能写。要再限制读取范围，在同一份 `reader.yaml` 末尾加上下列内容。`jobs` 要和 `service` 顶格对齐。
-
-```yaml
 jobs:
+  python:
+    enabled: false
   shell:
     steps:
       - backend: fs_shell_step
@@ -60,14 +42,37 @@ jobs:
         write_paths: []
 ```
 
-重启后，试着列出项目目录，再列出会话目录。第一条允许读取项目目录，空目录可能没有输出。第二条应该被拒绝。
+这里有两个容易混淆的设置。`service.jobs` 决定客户端能直接调用哪些 Job。**只隐藏 `python` 仍然能在 Shell 里运行 Python。** 在这个预设里，`jobs.python.enabled: false` 会同时关闭独立的 Python Job 和 [Shell 里的 `python`、`python3`](../../reme/steps/file_system/execution.py)。
+
+[文件步骤](../../reme/steps/file_system/_base.py)把 `project_dir` 解析为整个项目根目录，包括里面的**所有项目**。如果只想共享一个项目，请用只包含获准资料的独立工作区。以后开放 `search` 等其他 Job 时，也要分别检查它们能读哪些路径。
+
+在终端一准备两个空目录。[只读模式](../../reme/components/file_system/service.py)不会代你创建它们。确认 2444 端口空闲后启动。
 
 ```bash
-reme shell port=2444 cmd="ls remefs://project"
-reme shell port=2444 cmd="ls remefs://session"
+mkdir -p .reme-demo-reader/project .reme-demo-reader/session
+reme start config=reader.yaml workspace_dir=.reme-demo-reader
 ```
 
-这里用的是配置里的目录名 `project_dir`。[文件步骤](../../reme/steps/file_system/_base.py)会把它换成工作区路径。它允许读取整个项目根目录下的内容，包括其他项目。这个例子只改了 Shell，如果以后再开放 `search` 或 `python`，也要分别检查它们的范围。
+<a id="只让-shell-读项目目录"></a>
+
+## 验证权限 {#verify}
+
+在终端二运行。帮助里应只有 `health_check`、`help` 和 `shell`，第二条可以列出项目。空目录没有输出也正常。
+
+```bash
+reme help port=2444
+reme shell port=2444 cmd="ls remefs://project"
+```
+
+下面三条逐条执行，**都应该失败**。依次检查读取会话、写入项目和启动 Python。写入测试用 `--create-only`，即使连错服务也不会覆盖已有文件。
+
+```bash
+reme shell port=2444 cmd="ls remefs://session"
+reme shell port=2444 cmd="echo test | tee --create-only remefs://project/check.md"
+reme shell port=2444 cmd="python -c 'print(42)'"
+```
+
+看退出码和报错判断结果。若出现 `42` 或成功写入，先核对端口、启动时加载的 YAML 和 `jobs` 的缩进。改完配置后重启服务再验证。
 
 ## 为什么帮助里有命令，助手却用不了？
 

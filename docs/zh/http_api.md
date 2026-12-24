@@ -1,10 +1,10 @@
 # HTTP API
 
-如果你在写脚本、做网页后端，或者想把 ReMe 接进已有服务，可以直接发 HTTP 请求。下面用 curl 试一次，从检查服务到下载笔记，全程不需要配置模型。
+从应用里调用 ReMe，可以直接发 HTTP 请求。本页用 curl 检查服务、查询项目摘要，再上传和下载一份笔记。整个过程无需模型。
 
 ## 第一次请求
 
-按[安装与启动](./installation.md)在终端一运行 `reme start config=file_system`。下面的命令在终端二执行，假设本机服务没有设置令牌。
+保持[安装与启动](./installation.md#start)中的文件服务运行。重启时请沿用原来的工作区和存储参数，这样才能查到练习里保存的决定。下面的命令都在终端二执行，这样可以沿用第一行设置的 `base`。服务启用了令牌时，每次请求都要[带上请求头](#token)。
 
 ```bash
 base=http://127.0.0.1:2333
@@ -14,16 +14,18 @@ curl -sS "$base/health_check" -H 'Content-Type: application/json' -d '{}'
 找到 `"success":true` 和 `"answer":"healthy"`，说明服务已启动。即使没有参数，也要传空对象 `{}`。普通 [Job](../../reme/services/http/routes.py) 使用 `POST /任务名`，参数直接写进 JSON。curl 的 `-d` 会选择 POST。
 
 ```bash
-curl -sS "$base/shell" -H 'Content-Type: application/json' \
+curl -sS -w '\n' "$base/shell" -H 'Content-Type: application/json' \
   -d '{"cmd":"echo hello"}'
 
-curl -sS "$base/list_context" -H 'Content-Type: application/json' \
+curl -sS -w '\n' "$base/list_context" -H 'Content-Type: application/json' \
   -d '{"type":"project","project_name":"mailer"}'
 ```
 
 第一条返回 `hello`。第二条查项目摘要，结果在 `answer.project.items` 里。新工作区里没有摘要，空数组就是正确结果。要查有哪些接口，用 `GET /openapi.json`。参数怎么填，见 [Job API](./reference/jobs.md)。
 
-## 服务设置了令牌怎么办？
+<a id="服务设置了令牌怎么办"></a>
+
+## 服务设置了令牌怎么办？ {#token}
 
 先在当前终端设置好服务要求的 `REME_API_TOKEN`。curl 需要显式加上[请求头](../../reme/services/access.py)，后面的每个请求也一样。别把令牌放进 URL。
 
@@ -59,6 +61,7 @@ curl -i -sS "$base/shell" -H 'Content-Type: application/json' \
 | 401 | 令牌有没有传，是否与服务一致 |
 | 403 | 核对服务地址、Host 和浏览器请求来源 |
 | 404 或 405 | 查接口是否开放、路径是否正确、是否使用 POST |
+| 422 | 请求体是否为 JSON 对象，无参数时是否传了 `{}` |
 | 200 但 `success=false` | 看 `answer`，再查工具错误或 `metadata["reme.job_error"]` |
 
 ## 上传一份笔记，再下载核对 {#transfer}
@@ -71,7 +74,9 @@ curl -sS "$base/upload?remefs_path=remefs%3A%2F%2Fproject%2Fhttp-demo.md" \
   --data-binary 'Keep one retry'
 ```
 
-确认上传成功且文件没有被跳过，再下载。下载时发送 JSON，成功后拿到的是文件原文。下面直接显示在终端里，应该看到 `Keep one retry`。
+先看 `success`，再看 `answer.files_copied` 和 `answer.files_skipped`。首次上传应为 `1` 和 `0`。重复上传**内容相同**的文件会成功并跳过，两个值变为 `0` 和 `1`。同名文件内容不同时，默认返回 `success=false`，原文件保留。先核对内容，或换个新路径。
+
+下载时发送 JSON，成功后拿到文件原文。首次上传成功后，下面应显示 `Keep one retry`。
 
 ```bash
 curl -fsS "$base/download" -H 'Content-Type: application/json' \

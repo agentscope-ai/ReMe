@@ -1,6 +1,6 @@
-# 读写记忆文件
+# 读写笔记
 
-你刚查出一封邮件为什么发了两次。现在想把原因记下来，等测试做完再把待办划掉。下面从一份空白草稿开始，写完每一步都能读回来检查。
+<a id="读写记忆文件"></a>用一份草稿记录 42 号邮件重复投递的原因。你会先写下待办，查过日志后只改一行，再加上便于搜索的标签。
 
 按[工作区与存储](./file_system.md)启动演示服务。下面的命令都在终端二执行，用独立的 `project/mail-practice/` 目录，不影响后面 Shell 和 Python 用的 `mailer` 笔记。
 
@@ -90,6 +90,10 @@ reme list_frontmatter path=remefs://project/mail-practice
 刚写完就能在这里看到标签。[按标签搜索](./memory_search.md#tags)还要等索引刷新。项目的 `SUMMARY.md` 只写摘要正文，标签放在旁边的主题笔记里。
 
 ## 5. 改名和删除
+
+```bash
+reme shell cmd="ls remefs://project/mail-practice"
+```
 
 想把草稿改成正式记录，先确认目录里没有 `incident.md`。普通文件补丁可能覆盖目标文件。下面在改名的同时把第一句话写得更明确。
 

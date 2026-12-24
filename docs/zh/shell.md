@@ -1,6 +1,6 @@
 # Shell
 
-同事问“哪篇笔记说服务器收到了邮件？”你记得原文里有 `accepted`。用一条 Shell 命令就能拿到文件名、行号和原话，不用先把整本笔记发给助手。
+用 Shell 可以直接读文件、定位原文，再把几条命令连起来处理结果。比如，要核对服务端什么时候收到邮件，先在项目里找包含 `accepted` 的那一行。
 
 先在终端一保持[文件服务](./file_system.md)运行，准备好[周一和周二的笔记](./quick_start.md#notes)。以下命令在终端二执行。只用最初的两份笔记时，行号和下面一致。
 
@@ -45,7 +45,7 @@ TODO trace message 42
 
 ## 这些引号和符号是谁在处理？
 
-`reme shell` 里的命令由服务端的 [ReMe Shell](./shell_engine.md) [执行](../../reme/components/file_system/shell/executor.py)。每次调用都重新从工作区根目录开始。上一次的变量和当前目录不会保留下来。
+本机终端先处理引号，再把 `cmd` 的值交给服务端的 [ReMe Shell](./shell_engine.md)。每次[执行](../../reme/components/file_system/shell/executor.py)都从工作区根目录开始，变量只在这一次调用中有效。
 
 | 写法 | 会发生什么 |
 | --- | --- |
@@ -114,28 +114,21 @@ SH
 
 如果 Python 脚本以非零状态退出，ReMe 会保留退出码，避免把不完整的输出通过 `>`、`>>` 或下游的 `tee` 写入文件。脚本在报错前已完成的写入会保留。只读管道的退出码取最后一条命令的退出码。
 
-## 区分零匹配、文件缺失和读取错误
+<a id="区分零匹配、文件缺失和读取错误"></a>
+
+## 区分零匹配、文件缺失和读取错误 {#exit}
+
+以 `grep -c` 为例，匹配行数和命令是否成功要分开看。在[原始笔记](./quick_start.md#notes)上逐条运行，后两条会返回非零退出码。
 
 ```bash
-reme shell <<'SH'
-for name in mon.md tue.md missing.md; do
-  p="remefs://project/mailer/$name"
-  if [ ! -f "$p" ]; then
-    echo "$name MISSING"
-    continue
-  fi
-  n=$(grep -c '^TODO ' "$p")
-  code=$?
-  if [ "$code" -le 1 ]; then
-    echo "$name ${n:-0}"
-  else
-    echo "$name ERROR"
-  fi
-done
-SH
+reme shell cmd="grep -c '^TODO ' remefs://project/mailer/mon.md"
+reme shell cmd="grep -c '^DONE ' remefs://project/mailer/mon.md"
+reme shell cmd="grep -c '^TODO ' remefs://project/mailer/missing.md" cli_json=true
 ```
 
-`$?` 取得上一条命令或管道的退出码。单文件 `grep -c` 没找到匹配行时打印 `0`，退出码为 `1`。`${n:-0}` 在变量为空或未设置时取默认值。`true` 与 `false` 分别返回 `0` 和 `1`。用 `2>&1` 将标准错误并入当时的标准输出，`2>/dev/null` 丢弃标准错误。
+第一条找到一行，打印 `1`，退出码为 `0`。第二条没匹配到，打印 `0`，退出码为 `1`。第三条读不到文件，退出码为 `2`。检查 `metadata.reme_shell.error.code` 是否为 `not_found`，其他读取错误也可能返回 `2`。
+
+在脚本里用 `$?` 取上一条命令的退出码。`2>&1` 将标准错误并入标准输出，`2>/dev/null` 丢弃标准错误。要按结果分别处理，见 [Python 示例](./python.md#counts)。
 
 `od -c` 逐字节显示字符、换行和不可打印字节，左侧是八进制偏移量。连续重复的完整行会折叠成 `*`，加 `-v` 可以展开。检查行尾时可直接读取原始文件。
 

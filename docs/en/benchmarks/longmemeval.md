@@ -1,41 +1,36 @@
 # LongMemEval
 
-In March the user asks for deliveries in Hangzhou. In June they move to Suzhou. A July question about where to send a parcel calls for Suzhou. A question about the March delivery calls for the old address.
-
-This example illustrates why LongMemEval tests both retrieval across conversations and the ability to use a fact at the right time.
+In March a user ships a parcel to Hangzhou. In June they move to Suzhou. In July, the current address is in Suzhou, but the March parcel still went to Hangzhou. LongMemEval tests whether an assistant can retrieve earlier conversations and apply facts to the right time.
 
 ## How is one question graded?
 
-1. Create a separate workspace for the case and ingest sessions in order. Isolate the next case so records cannot leak across users.
-2. Let the assistant search and read before answering. If it finds both cities, it must decide when the change took effect.
-3. A judge model compares the answer with a reference. Accuracy is the fraction marked correct.
+Each question gets its own workspace. Sessions are ingested in order, the assistant searches memory and a judge compares its answer with a reference. Accuracy is the fraction marked correct.
 
 ## Why are there three scores?
 
-The [archived report](#code) gives **89.4%** on all 500 cleaned-s questions. A separate experiment used 250 questions for optimization and reserved another 250 for testing. Both rows below refer only to that held-out set.
+The [archived report](#code) gives **89.4%** on all 500 cleaned-s questions. HoMe used 250 questions in groups 1–5 for optimization. Both rows below use only the other 250 questions.
 
 | Same 250 questions | Correct | Accuracy | Average query tokens |
 | --- | ---: | ---: | ---: |
 | Original ReMe | 222 | 88.8% | 43.9K |
 | After [HoMe](../papers/home.md) | 229 | 91.6% | 17.9K |
 
-That is seven additional correct answers and about 26,000 fewer tokens per query. The token count excludes preparing the histories. Comparing 91.6% directly with 89.4% mixes different question sets.
+Accuracy rose by 2.8 percentage points, or seven more correct answers. Queries used about 26,000 fewer tokens each, excluding memory construction.
 
 ## What should I check first?
 
-Run from the [historical checkout](../research.md#reproduce) after following the [setup guide](#code) for dependencies and models. Place the [cleaned-s data](https://huggingface.co/datasets/agentscope-ai/ReMe_longmemeval_clean_s_v2) at the configured path. The default runs 500 cases. Start with `dataset.num_items` set to `1`.
+From the [archived checkout at `02256ff1`](../research.md#reproduce), follow the [setup guide](#code) for dependencies and models. Set `dataset.path` to the [cleaned-s data](https://huggingface.co/datasets/agentscope-ai/ReMe_longmemeval_clean_s_v2) file. For a trial, change `dataset.num_items` from `500` to `1`.
 
 ```bash
 python benchmark/longmemeval/run.py --config benchmark/longmemeval/config.yaml
 ```
 
-This runs the standard evaluation. For a wrong answer, inspect ingestion, retrieved evidence and the final response in order. The HoMe comparison additionally uses `run_home_eval.py`. Check that test IDs do not overlap the optimization set.
+This runs the standard evaluation. For a wrong answer, check ingestion, retrieval and the response in order. For the HoMe comparison, run `run_home_eval.py` separately with the optimized commit. Keep `exclude_training_cases: true` and verify that the evaluation IDs exclude the optimization set.
 
 ## Code references {#code}
 
-The links below use historical revision `02256ff1`.
-
 - [Experiment guide](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/longmemeval/README.md)
+- [config.yaml](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/longmemeval/config.yaml)
 - Run the benchmark · [run.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/longmemeval/run.py)
 - Retrieve evidence · [search_v2.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/lme/src/reme_lme/search_v2.py)
 - Judge answers · [llm_judge.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/lme-judge/src/judge_lme/llm_judge.py)

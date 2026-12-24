@@ -4,7 +4,7 @@
 
 <p align="center" class="reme-badges">
   <a href="https://pypi.org/project/reme-ai/"><img src="https://img.shields.io/badge/python-3.11+-blue" alt="Python Version"></a>
-  <a href="https://pypi.org/project/reme-ai/"><img src="https://img.shields.io/pypi/v/reme-ai.svg?logo=pypi" alt="PyPI Version"></a>
+  <a href="https://pypi.org/project/reme-ai/"><img src="https://img.shields.io/badge/PyPI-reme--ai-blue?logo=pypi" alt="reme-ai on PyPI"></a>
   <a href="https://pepy.tech/project/reme-ai/"><img src="https://img.shields.io/pypi/dm/reme-ai" alt="PyPI Downloads"></a>
   <a href="https://github.com/agentscope-ai/ReMe"><img src="https://img.shields.io/github/commit-activity/m/agentscope-ai/ReMe?style=flat-square" alt="GitHub commit activity"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-black" alt="License"></a>
@@ -29,7 +29,7 @@ AI 助手往往缺少完整且及时更新的上下文。换工具或开启新�
 
 ReMe 5 基于你授权的对话和外部数据构建**个人上下文层（Personal Context Layer）**。Context Agent 持续更新笔记和摘要，让你的助手能继续上次的工作，也让团队能追溯决策依据。
 
-- **管理什么**（[统一上下文层](https://reme.agentscope.io/zh/principles/context_agent)） — ReMe 把分散在对话中的信息整理成持续更新的上下文。通过可扩展的数据连接器，它可以汇集多个 Agent（`Claude Code`、`Codex`、`OpenClaw` 等）的会话，接入对话之外的信息（会议、屏幕内容、新闻、日历和 GitHub 动态），并处理多种形式的内容（文本、图片和视频字幕）。
+- **管理什么**（[统一上下文层](https://reme.agentscope.io/zh/principles/context_agent)） — 内置连接器可读取已授权的 Codex 和 Claude Code 会话。屏幕截图需单独启用。你还可以通过插件接入 OpenClaw 日志、会议记录、视频字幕、新闻、日历和 GitHub 动态。
 - **如何操作**（[记忆基础设施 · ReMeFS](https://reme.agentscope.io/zh/principles/memory_fs)） — ReMe 5 延续了 ReMe 4 的 *Memory as File* 理念，让 Agent 能用代码管理记忆。通过 [Shell](https://reme.agentscope.io/zh/guide/shell) 命令和 [Python](https://reme.agentscope.io/zh/guide/python) 代码，Agent 可以读取、搜索、分析和更新 `remefs://` 路径下的 Markdown 文件。
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe 架构图。remefs:// 路径下的存储后端可以替换，Shell 和 Python 可操作记忆文件，索引可从文件重建。数据连接器接入多种来源，Context Agent 主动更新上下文，多个 AI Agent 共享访问。">
@@ -57,24 +57,15 @@ ReMe 5 基于你授权的对话和外部数据构建**个人上下文层（Perso
 
 ### 安装
 
-需要 Python 3.11+。
+使用 Python 3.11+ 和 ReMe 5（`reme-ai` 0.5）。[下载匹配的源码](https://github.com/agentscope-ai/ReMe/archive/b1ce7acc9af47572e41a9cbf0e64518ea242b6e4.zip)并解压，或使用已有的 ReMe 5 源码。在包含 `pyproject.toml` 的目录打开两个终端，在终端一运行以下命令。
 
 ```bash
-python -m pip install "reme-ai[core]"
-```
-
-<details>
-<summary>从源码安装</summary>
-
-可编辑安装会自动使用项目指定版本的 `reme-engine`，修改 Python 代码无需重新编译 Rust。
-
-```bash
-git clone https://github.com/agentscope-ai/ReMe.git
-cd ReMe
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -e ".[core]"
 ```
 
-</details>
+当 PyPI 提供 0.5 或更新版本时，也可按[安装指南](https://reme.agentscope.io/zh/start/installation#install)从 PyPI 安装或升级。
 
 ### 启动 ReMe 服务
 
@@ -84,7 +75,7 @@ python -m pip install -e ".[core]"
 reme start config=file_system
 ```
 
-如果还想自动生成新会话的摘要，请先[配置模型并授权读取会话日志](https://reme.agentscope.io/zh/start/quick_start_context)，再改用以下命令启动**完整服务**。
+若要自动整理新会话，先停止文件服务，[配置模型并授权读取会话日志](https://reme.agentscope.io/zh/start/quick_start_context)，再改用以下命令启动**完整服务**。
 
 ```bash
 reme start
@@ -92,7 +83,7 @@ reme start
 
 ### 5 分钟 ReMe Demo
 
-周一记下了“追踪 42 号邮件”。周二这件事还没做完，又多了一项“测试重试”。在**终端二**运行下面的命令，把两天的待办去重后写入一份模拟会话摘要。
+周一记下了“追踪 42 号邮件”。周二这件事还没做完，又多了一项“测试重试”。在**终端二**先用 `source .venv/bin/activate` 激活同一环境，再把两天的待办去重，写入一份模拟会话摘要。
 
 **1. 用 [`reme shell`](https://reme.agentscope.io/zh/guide/reference/jobs#shell) 写两份笔记**
 
@@ -218,8 +209,8 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 | 快速开始 | [安装与启动](https://reme.agentscope.io/zh/start/installation) · [体验记忆](https://reme.agentscope.io/zh/start/quick_start) · [接入你的 Agent](https://reme.agentscope.io/zh/start/quick_start_agent) · [体验上下文](https://reme.agentscope.io/zh/start/quick_start_context) |
 | 工作原理 | [设计与架构](https://reme.agentscope.io/zh/principles/architecture) · [记忆文件系统](https://reme.agentscope.io/zh/principles/memory_fs) · [索引架构](https://reme.agentscope.io/zh/principles/indexes/overview) · [Context Agent](https://reme.agentscope.io/zh/principles/context_agent) |
 | 接入与 API | [CLI](https://reme.agentscope.io/zh/guide/integration) · [MCP](https://reme.agentscope.io/zh/guide/mcp) · [HTTP API](https://reme.agentscope.io/zh/guide/http_api) · [Job API](https://reme.agentscope.io/zh/guide/reference/jobs) |
-| 文件与记忆 | [工作区与存储](https://reme.agentscope.io/zh/guide/file_system) · [读写记忆文件](https://reme.agentscope.io/zh/guide/memory_files) · [搜索记忆](https://reme.agentscope.io/zh/guide/memory_search) · [Shell](https://reme.agentscope.io/zh/guide/shell) · [Python CodeAct](https://reme.agentscope.io/zh/guide/python) |
-| 上下文管理 | [查询上下文](https://reme.agentscope.io/zh/guide/context) · [采集会话](https://reme.agentscope.io/zh/guide/connector) · [管理项目记忆](https://reme.agentscope.io/zh/guide/project_memory) · [管理 Context Agent](https://reme.agentscope.io/zh/guide/manage_agent) · [主动提醒](https://reme.agentscope.io/zh/guide/reminder) |
+| 文件与记忆 | [工作区与存储](https://reme.agentscope.io/zh/guide/file_system) · [读写笔记](https://reme.agentscope.io/zh/guide/memory_files) · [搜索笔记](https://reme.agentscope.io/zh/guide/memory_search) · [Shell](https://reme.agentscope.io/zh/guide/shell) · [Python CodeAct](https://reme.agentscope.io/zh/guide/python) |
+| 上下文管理 | [查询摘要](https://reme.agentscope.io/zh/guide/context) · [采集会话](https://reme.agentscope.io/zh/guide/connector) · [绑定项目目录](https://reme.agentscope.io/zh/guide/project_memory) · [管理后台助手](https://reme.agentscope.io/zh/guide/manage_agent) · [主动提醒](https://reme.agentscope.io/zh/guide/reminder) |
 | 配置与部署 | [配置文件](https://reme.agentscope.io/zh/guide/configuration) · [模型配置](https://reme.agentscope.io/zh/guide/model_config) · [部署服务](https://reme.agentscope.io/zh/guide/deployment) · [备份与恢复](https://reme.agentscope.io/zh/guide/backup) · [常见问题](https://reme.agentscope.io/zh/guide/troubleshooting) |
 | 开发者 | [跑通第一个插件](https://reme.agentscope.io/zh/developers/plugins/) · [自定义 Job 与 Step](https://reme.agentscope.io/zh/developers/plugins/job_step) · [插件测试与打包](https://reme.agentscope.io/zh/developers/plugins/testing) |
 | 提示词 | [Agent 模板](https://reme.agentscope.io/zh/prompts) · [内置 Skills](https://reme.agentscope.io/zh/prompts/skills) · [工具说明](https://reme.agentscope.io/zh/prompts#tool/shell) |

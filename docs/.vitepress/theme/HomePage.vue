@@ -90,8 +90,15 @@ const scope = computed(() => ({ ...examples[selected.value], ...home.value.scope
           </div>
         </article>
         <p class="footnote">
-          <span>{{ home.setup }}</span>
-          <a class="more" :href="url('quick_start_context')">{{ text.pages.quick_start_context }}</a>
+          <template v-if="selected === 'plugin'">
+            <span>{{ home.pluginSetup }}</span>
+            <a class="more" :href="url('plugins/auto-finance')">{{ text.pages['plugins/auto-finance'] }}</a>
+          </template>
+          <template v-else>
+            <span>{{ home.setup }}</span>
+            <a class="more" :href="url('quick_start_context')">{{ text.pages.quick_start_context }}</a>
+            <a v-if="selected === 'project'" class="more" :href="url('project_memory') + '#bind'">{{ text.pages.project_memory }}</a>
+          </template>
         </p>
       </div>
     </section>

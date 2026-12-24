@@ -1,18 +1,34 @@
-# Query context
+# Query summaries
 
-For “Where did testing stop?” open a session summary. For “How many retries does the project allow?” open the project summary. For “Which note mentions email 42?” [search memory](./memory_search.md).
+<a id="query-context"></a>`reme list_context` reads saved `SUMMARY.md` files. For the next step in a conversation, check its session summary. For the agreed retry count, check the project summary. To verify the evidence, [search the notes](./memory_search.md).
+
+## Retrieve a summary from the examples {#examples}
+
+Choose the exercise you completed. Connect to the service and workspace you used for it.
+
+::: code-group
+
+```bash [README · Session]
+reme list_context type=session harness=demo session_id=mail-42
+```
+
+```bash [Quick start · Project]
+reme list_context type=project project_name=mailer
+```
+
+:::
+
+The [README](../../README.md) saves two tasks in `session/demo/mail-42/SUMMARY.md`. Look in `session.items`. [Explore memory](./quick_start.md#summary) saves the retry decision in `project/mailer/SUMMARY.md`. Look in `project.items`. If you tried only one example, the other category may be empty.
 
 ## Start with three recent sessions {#recent}
 
-Both `file_system` and `default` can read existing summaries without a model call. Start with the first command. Use the others for a specific project or cross-project preferences.
+Both `file_system` and `default` read saved summaries without calling a model. To find a recent conversation, start with the three latest summaries.
 
 ```bash
 reme list_context type=session limit=3
-reme list_context type=project project_name=mailer
-reme list_context type=global
 ```
 
-Look at `session.items` in the first result. The **most recently updated summary** comes first. It could describe an older conversation processed today. Keep `harness` and `session_id` for direct lookup.
+Look at `session.items`. The **most recently updated summary** comes first. It could describe an older conversation processed today. Keep `harness` and `session_id` for direct lookup.
 
 ## Choose parameters by task {#list-context}
 
@@ -85,8 +101,6 @@ With 12 Codex summaries and three Claude Code summaries, grouping yields `sessio
 
 ## Optional project mapping
 
-Session queries work without bindings. To combine decisions across repos, see [Manage project memory](./project_memory.md). For a bound project without a summary, [check processing](./project_memory.md#verify).
+Session queries work without bindings. To combine decisions across repos, see [Bind project directories](./project_memory.md). For a bound project without a summary, [check processing](./project_memory.md#verify).
 
 See the [query implementation](../../reme/steps/context/list_context.py), [generation checks](../../reme/components/connector/harness/sessions.py) and [Shell reader](../../reme/steps/file_system/execution.py).
-
-For a decision you wrote yourself, skip the session lookup and [read the project summary](./quick_start.md#summary). Then [inspect its links](./memory_search.md#links) to find the supporting notes.

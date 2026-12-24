@@ -2,15 +2,13 @@
 
 [中文](README_ZH.md) · [Raw samples](small.json) · [Reproduce](#reproduce)
 
-How long does it take to open one note or search dozens of notes? Bash works directly on Linux files. The other two runs use ReMe Shell with ordinary local files or a SQLite database.
+Bash reads Linux files directly. ReMe Shell runs the same commands on ordinary files (Local) and a SQLite database. The tables compare latency and result consistency separately.
 
 ## How to read the table
 
-Start with `rg-16`, a search across 16 notes. The Local cell reads `3.74 / 3.83`. Sort the 100 timings from fastest to slowest. The mean of the middle two is 3.74 milliseconds (median). The 95th result is 3.83 milliseconds (P95).
+For Local `rg-16`, sort the 100 times from fastest to slowest. The mean of the middle two is 3.74 ms (median), and the 95th time is 3.83 ms (P95). Searching 64 notes takes a median of 8.40 ms.
 
-For `rg-64`, the same Local median rises to 8.40 milliseconds. Pick the row closest to your file sizes and counts. These timings exclude model reasoning and response generation.
-
-Persistent workers ran each task 100 times after warm-up. `cat` reads one note from 128 B to 64 KiB. `rg` searches 4, 16, 32 or 64 notes of 1 KiB each, with one matching line per note. Times include output transfer and exclude startup.
+Each persistent worker ran 100 trials after warm-up. `cat` reads one note of 128 B to 64 KiB. `rg` searches 4, 16, 32 or 64 notes of 1 KiB each, with one match per note. Timings include output transfer and exclude startup and model calls.
 
 | Task (median / P95, ms) | Bash | ReMe Local | ReMe SQLite |
 | --- | ---: | ---: | ---: |
@@ -37,25 +35,30 @@ Persistent workers ran each task 100 times after warm-up. `cat` reads one note f
 
 ## Do the results match?
 
-Each column of the second table compares two runners. The first `10/10` means all ten read and search cases matched. All three pairs agreed across the 22 tested cases. Check untested commands separately.
+All three pairs agreed on exit status, output and file changes in the 22 cases tested. For designated path listings, the check strips `remefs://` and sorts the lines before comparing.
 
-The three workers rotated on the same four physical cores of an Intel Xeon Platinum 8369B server with local ext4, glibc 2.35, Python 3.12.14 and reme-engine 0.1.3.
+The three workers rotated on the same four physical cores of an Intel Xeon Platinum 8369B server with local ext4, glibc 2.35, Python 3.12 and reme-engine 0.1.
 
 ## Reproduce
 
-From the repository root on Linux, with Python 3.11+, Git, Bash, GNU coreutils, grep, sed and ripgrep installed, run
+To verify the tables, use Python 3.11+ at the repository root to render the published samples.
 
 ```bash
-python3 -m pip install -e ".[core,dev]"
+python3 -m benchmark.performance report benchmark/performance/small.json
+```
+
+For new timings on Linux, install Git, Bash, GNU coreutils, grep, sed and ripgrep. The [script](run.sh) uses `--published` to export `reme/` from [402a032a](https://github.com/agentscope-ai/ReMe/commit/402a032ae85ff3cb10d363b9488e7f17b1ceee13). It uses the current benchmark scripts and active environment. Install that revision in a separate environment to match the engine.
+
+```bash
+git worktree add --detach ../reme-perf 402a032ae85ff3cb10d363b9488e7f17b1ceee13
+python3 -m venv ../reme-perf/.venv
+source ../reme-perf/.venv/bin/activate
+python3 -m pip install -e "../reme-perf[core,dev]"
 bash benchmark/performance/run.sh --published
 ```
 
-The [script](run.sh) exports the [published revision](https://github.com/agentscope-ai/ReMe/commit/402a032ae85ff3cb10d363b9488e7f17b1ceee13) from local Git history into a temporary directory without switching branches. Omit `--published` to test the current checkout. For a single trial, run `bash benchmark/performance/run.sh --repeats 1`.
+The results directory contains `small.json`, the full `report.md` and summaries `zh.md` and `en.md`. The script runs all 13 cases together. The published 64 KiB read and 64-note search were measured separately on the same host.
 
-The script prints the results directory containing raw samples (`small.json`), full tables (`report.md`) and summary tables (`en.md` and `zh.md`). The 64 KiB read and 64-note search were measured separately on the same host. The script runs all 13 tasks together.
+To benchmark this checkout, switch back to its Python environment and omit `--published`. Add `--repeats 1` for a single trial.
 
-To rebuild the tables from published samples, run `python3 -m benchmark.performance report benchmark/performance/small.json`.
-
-[Workloads](shell/small.py) · [Consistency checks](shell/cases.py) · [Timing and validation](shell/suite.py)
-
-To verify a number, inspect individual [timings](small.json), compute the [median and P95](common.py) and compare them with the [rendered table](report.py).
+[Workloads](shell/small.py) · [Consistency checks](shell/cases.py) · [Timing and validation](shell/suite.py) · [Statistics](common.py) · [Report generation](report.py)

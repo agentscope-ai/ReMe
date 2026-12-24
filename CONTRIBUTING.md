@@ -2,26 +2,21 @@
 
 English · [简体中文](CONTRIBUTING_ZH.md)
 
-A useful contribution starts with an example someone else can reproduce. A failing test, a corrected command or two synthetic log entries can be enough.
+Start with an example someone else can reproduce. For a docs-only change, go to [Documentation](#documentation).
 
 | I want to… | Start here |
 | --- | --- |
 | Report a problem or suggest a feature | [Search existing issues](https://github.com/agentscope-ai/ReMe/issues), then [open a report](https://github.com/agentscope-ai/ReMe/issues/new/choose). Include the command, minimal config, expected result, actual result and environment. For a feature, show how someone would use it. |
 | Improve a guide | Try the [quick start](docs/en/quick_start.md) in a fresh workspace. Fix the first step you cannot reproduce and show the expected output. |
-| Track changes in a domain | Build a [Context Agent](docs/en/plugins/domain_context_agent.md) that decides when new evidence warrants a note or reminder. |
-| Import sessions from another coding assistant | Implement a [Harness Connector](docs/en/plugins/harness_connector.md) and replay a short synthetic log. |
-| Give an existing agent access to notes | Follow the [Skill and CLI guide](docs/en/integration.md). This integration needs no plugin. |
 
-If you know what to build, start with [a shared command](docs/en/plugins/job_step.md) or [a storage backend](docs/en/plugins/storage_backend.md). If you are choosing an approach, see the [developer overview](docs/en/developers.md#extensions).
+Use the [developer guide](docs/en/developers.md#extensions) to choose a connector, domain agent, storage backend or command. To give an existing agent access to notes, [use a Skill and the CLI](docs/en/integration.md).
 
 ## Set up a checkout
 
-Fork [ReMe](https://github.com/agentscope-ai/ReMe), clone your fork and create a branch from the latest `main`. Run the commands below from the repository root. For a documentation-only change you can go straight to [the site checks](#documentation).
-
-Use Python 3.11 or later. The examples use Bash or Zsh. In PowerShell activate the environment with `.venv\Scripts\Activate.ps1`.
+Fork [ReMe](https://github.com/agentscope-ai/ReMe), clone your fork and branch from the latest `main`. From the repository root, use Python 3.11+ with Bash or Zsh. In PowerShell, activate with `.venv\Scripts\Activate.ps1`.
 
 ```bash
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ".[core,dev]"
 python -m pip check
@@ -37,22 +32,21 @@ Start a file service in the first terminal. Use a fresh workspace. The `file_sys
 reme start config=file_system workspace_dir=.reme-shell-demo/contributing
 ```
 
-In a second terminal, activate the same environment and run these commands.
+Open terminal two in the same checkout.
 
 ```bash
+source .venv/bin/activate
 reme health_check
 reme shell cmd="mkdir -p remefs://project/demo"
 reme shell cmd="echo hello > remefs://project/demo/note.md"
 reme shell cmd="cat remefs://project/demo/note.md"
 ```
 
-Expect a healthy service and `hello` from the final command. Stop the service with Ctrl+C in the first terminal. To run just one local job without starting a server, use `reme start config=file_system job=version workspace_dir=.reme-shell-demo/contributing`.
+Expect `healthy` and `hello`. Stop the service with Ctrl+C in terminal one.
 
 ## Find the code and the closest test
 
-Trace one user action through the [architecture](docs/en/architecture.md). For the `cat` example, the [file system preset](reme/builtin/config/file_system.yaml) maps `shell` to `fs_shell_step`. [ShellStep](reme/steps/file_system/execution.py) resolves access to the workspace before the [FileSystem](reme/components/file_system/service.py) uses its storage backend. Check the [default preset](reme/builtin/config/default.yaml) too, since it overrides the Shell step.
-
-Implementation guides cover [jobs and permissions](docs/en/runtime.md), [virtual shell pipelines](docs/en/shell_engine.md), [indexes](docs/en/memory_search.md#indexes) and [storage backends](docs/en/plugins/storage_backend.md).
+Trace the `cat` command above. The [file system preset](reme/builtin/config/file_system.yaml) maps `shell` to `fs_shell_step`. [ShellStep](reme/steps/file_system/execution.py) resolves access and [FileSystem](reme/components/file_system/service.py) reads the note through its storage backend. The [default preset](reme/builtin/config/default.yaml) inherits this command.
 
 | Change | Where to look | What to test |
 | --- | --- | --- |
@@ -62,7 +56,7 @@ Implementation guides cover [jobs and permissions](docs/en/runtime.md), [virtual
 | [Memory search](docs/en/memory_search.md) | `reme/components/index/` | Reproduce a missed match with two notes. Verify text and line numbers after restarting and rebuilding. Workspace files remain the source of truth. |
 | Benchmarks | [Shell cases](benchmark/performance/shell/cases.py) and [published measurements](benchmark/performance/README.md) | Compare output, exit status and changed files across Bash, Local and SQLite before reporting timings. Include environment, repetitions, median and P95. |
 
-Run a focused test first. For example, this checks a write over HTTP followed by a read through MCP.
+Start with a focused test. This one writes a file over HTTP and reads it back through MCP.
 
 ```bash
 python -m pytest tests/unit/test_file_system.py::test_http_and_mcp_share_workspace -q
@@ -80,9 +74,7 @@ Verify the test reproduces the issue before changing the code. After fixing it, 
 
 ## Contribute a plugin
 
-Follow the [plugin guide](docs/en/plugins/index.md) for registration and configuration. Use isolated workspaces and mock external providers. Only install and validate trusted code.
-
-When changing an entry point, manifest or task template, [test a wheel](docs/en/plugins/testing.md) outside the repository. Verify the YAML files visible in development also ship in the package.
+Follow the [plugin guide](docs/en/plugins/index.md) to register and configure a trusted plugin. Use an isolated workspace and mock external providers. After changing an entry point, manifest or task template, [test the wheel](docs/en/plugins/testing.md) outside the repository and check that the YAML files ship with it.
 
 ### Domain Context Agent
 
@@ -105,7 +97,7 @@ python -m pytest plugins/auto-finance/tests -q --tb=short
 
 ### Harness Connector
 
-Compare the [Codex](reme/components/connector/harness/codex.py) and [Claude Code](reme/components/connector/harness/claude_code.py) parsers. Replay two synthetic turns with `start_at: beginning`, append a third, restart and poll again. Each turn should appear once. Simulate a failed write, then check recovery, redaction, authorized reads, [context queries](docs/en/context.md) and cleanup. Connector `agent_names` selects the inboxes that receive sessions.
+Compare the [Codex](reme/components/connector/harness/codex.py) and [Claude Code](reme/components/connector/harness/claude_code.py) parsers. Reuse the restart case above, simulate a failed write and check recovery, redaction and permissions. Verify delivery to the inboxes selected by `agent_names`.
 
 ```bash
 python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inbox.py -q
@@ -120,6 +112,8 @@ Edit the source that owns the page. The site regenerates `github-pages/.generate
 | Guides and tutorials | Matching files under `docs/en/` and `docs/zh/` |
 | Overview and contributing | `README.md`, `README_ZH.md`, `CONTRIBUTING.md` and `CONTRIBUTING_ZH.md` |
 | Auto Finance | `plugins/auto-finance/README.md` (Chinese) and `docs/en/plugins/auto-finance.md` (English) |
+| Shell benchmarks | `benchmark/performance/README.md` and `benchmark/performance/README_ZH.md` |
+| Agents and tools | Agent templates and tool definitions read by the [reference generator](github-pages/scripts/agent-reference.mjs) |
 | Job and Skill references | `reme/builtin/config/` and `reme/builtin/skills/` |
 
 Use Node.js 22.13 or later. Run the [site checks](github-pages/README.md) in order. The tests and build share generated files.

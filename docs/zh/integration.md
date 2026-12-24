@@ -1,29 +1,24 @@
 # CLI
 
-如果助手能运行终端命令，先用 CLI。保持 ReMe 服务运行，按[接入你的 Agent](./quick_start_agent.md#skill)给 Harness 安装 `reme-cli` Skill。助手就能根据任务选择命令，通过 Bash 等终端工具执行。
+在终端里用 `reme` 给运行中的服务发命令。自己操作时，安装 ReMe 就可以。想让助手也能通过终端查笔记，再给它[安装 `reme-cli` Skill](./quick_start_agent.md#skill)。
 
 <a id="tasks"></a><a id="choose"></a>
 可以按任务[查找操作步骤](./guide.md#tasks)，也可以看看[如何用 CLI、MCP 和 HTTP 查询同一份摘要](./guide.md#choose)。
 
 ## 先确认连的是哪个服务
 
-[安装 ReMe](./installation.md) 后，在终端一启动文件服务。已经启动过就直接用它。下面的检查不需要模型，也不用准备笔记。
+保持[文件服务](./installation.md#start)运行，在终端二激活同一个 Python 环境。第一条命令列出本机发现的服务地址、端口和进程 ID。
 
 ```bash
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
-```
-
-在终端二激活同一个 Python 环境，依次执行下面三条命令。
-
-```bash
+reme find_reme
 reme health_check
 reme help job=shell
 reme shell cmd="echo hello"
 ```
 
-看到 `healthy`，说明服务已启动。第二条列出当前服务对 `shell` 的说明和参数。最后一条打印 `hello`，说明服务确实执行了命令。要看所有开放的命令，运行 `reme help`。
+看到 `healthy`，说明服务已启动。`reme help job=shell` 列出当前服务对 `shell` 的说明和参数。最后一条打印 `hello`，说明服务确实执行了命令。要看所有开放的命令，运行 `reme help`。
 
-默认地址是 `127.0.0.1:2333`。如果电脑上有多个服务，把地址写在每次调用里。服务设置了令牌时，先在客户端环境设置相同的 [`REME_API_TOKEN`](./runtime.md#token)。
+本机有多个服务时，每次调用都要指定目标地址和端口。服务设置了令牌时，先在客户端环境设置相同的 [`REME_API_TOKEN`](./runtime.md#token)。
 
 ```bash
 reme health_check host=127.0.0.1 port=2333
@@ -67,9 +62,9 @@ reme apply_patch < changes.patch
 reme shell cmd="echo hello" cli_json=true
 ```
 
-平时只看到 `hello`。加上 `cli_json=true`，普通命令会返回完整 JSON。先看 `success`，再看 `answer`。Shell 的退出码、错误和输出是否截短，分别在 `metadata.reme_shell` 的 `exit_code`、`stderr` 和 `truncated` 里。
+默认只打印 `hello`。使用默认 HTTP 连接并加上 `cli_json=true`，就能看到完整的响应。先看 `success`，再看 `answer`。Shell 的退出码、错误和输出是否截短分别在 `metadata.reme_shell` 的 `exit_code`、`stderr` 和 `truncated` 里。
 
-[CLI](../../reme/services/cli/output.py) 遇到执行失败时仍会返回非零退出码。即使开启 JSON 输出，脚本也要处理失败分支。[HTTP API](./http_api.md#response) 有一份文件不存在的返回示例。
+[CLI](../../reme/services/cli/output.py) 会把执行结果反映在进程退出码上。比如 `grep` 没匹配到时返回 `1`，文件不存在时返回 `2`。**两种情况的 `success` 都是 `false`**。脚本要区分这两种结果时，保留失败分支的 JSON，再看 [Shell 的诊断信息](./shell.md#exit)。连接失败时可能只有标准错误。
 
 ## 上传和下载文件 {#file-transfers}
 
@@ -84,7 +79,7 @@ reme download remefs_path=remefs://project/cli-demo.md local_path="$dir/copy.md"
 diff "$dir/note.md" "$dir/copy.md"
 ```
 
-`local_path` 是运行 CLI 的电脑上的绝对路径。`remefs_path` 是服务工作区里的路径。先看回执中的 `files_copied` 和 `files_skipped`，确认没有跳过文件。`diff` 成功且没有输出，说明内容一致。确定要替换旧文件时才加 `overwrite=true`。
+`local_path` 是 CLI 所在电脑的绝对路径，`remefs_path` 是服务工作区里的路径。首次传输时，两份回执都应是 `files_copied=1`、`files_skipped=0`。同名文件内容相同时会跳过，内容不同时默认拒绝覆盖。`diff` 成功且无输出表示两份内容一致。确定要替换旧文件时才加 `overwrite=true`。
 
 ## 什么时候用本地命令？
 

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Narrow the problem down to one step. If yesterday’s note disappears from search, try `cat` first. If it opens, check filters and indexes. Otherwise, check the service and storage location. Leave the workspace, indexes and installation intact while investigating.
+Start with the first failing step. If search misses a note, open it directly before checking the index. Keep the workspace intact.
 
 | Symptom | Start here |
 | --- | --- |
@@ -15,32 +15,22 @@ Narrow the problem down to one step. If yesterday’s note disappears from searc
 
 ## Can the client reach ReMe?
 
+Discover local instances, then check the target service’s health, version and available commands.
+
 ```bash
 reme find_reme
-reme health_check
+reme health_check cli_json=true
 reme version
 reme help
 ```
 
-For a custom port, pass the same `port=2444` to each service call. Check that the client has the matching `REME_API_TOKEN` if authentication is enabled. Only one process can own a workspace. Stop the previous service before restarting with a different preset.
-
-- `reme health_check` returns `healthy` when all components have started. On `unhealthy`, run `reme health_check cli_json=true` and look for `is_started=false` under `metadata.health.components`. MCP returns the status alone.
-- `reme version` shows the connected server's version. If the version is unchanged after an upgrade, check the port and the running service process.
-- `reme help` lists one visible job per line. `cmd:string*` marks a required string and `limit:integer=5` shows a default of 5. Check the [tool description](https://reme.agentscope.io/en/prompts#tool/search) for rules about combining parameters.
-
-If `list_context` is missing, check the [preset](./configuration.md). It is available with both `file_system` and `default`. A service job allowlist can restrict it further.
-
-If a command works from the CLI but is missing from MCP, check [job visibility and transport](./runtime.md). The private `read_inbox` belongs to an agent batch. Local file transfers require an approved directory.
+- For `unhealthy`, look for `is_started=false` in `metadata.health.components`. MCP returns only the status.
+- After an upgrade, verify the process and port. `reme version` reports the server version.
+- For missing commands, check the [preset](./configuration.md) and [job visibility](./runtime.md). CLI and MCP can expose different jobs.
 
 ### How do I check a different port?
 
-For a server started with `service.port=2444`, specify `port=2444` on all three calls. `find_reme` discovers local instances. Probe a container or remote host through its actual endpoint.
-
-```bash
-reme health_check port=2444 cli_json=true
-reme version port=2444
-reme help port=2444
-```
+For a service started with `service.port=2444`, pass `port=2444` on each call, such as `reme health_check port=2444`. `find_reme` only discovers local processes.
 
 | Message | What to do |
 | --- | --- |
@@ -52,17 +42,11 @@ reme help port=2444
 
 ## Works inside Docker but fails on the host {#docker}
 
-Keep the [deployment example](./deployment.md#docker-compose) environment variables and run these from the checkout root. For a restart loop, skip the second command and inspect logs.
+Follow the [deployment checks](./deployment.md#docker-compose) for `ps`, the in-container `health_check` and recent logs.
 
-```bash
-docker compose --env-file "$REME_ENV_FILE" ps
-docker compose --env-file "$REME_ENV_FILE" exec -T reme reme health_check
-docker compose --env-file "$REME_ENV_FILE" logs --tail=80 reme
-```
-
-- For `127.0.0.1:2444->2333/tcp`, use 2444 on the host and 2333 inside the container. Other machines cannot connect directly by default.
-- If the internal probe works but the host gets 401, check the client token. Exporting a variable on the host does not update a running container.
-- For `/data` failures, check the host directory, mount and `REME_UID` and `REME_GID`. Limit access to the directories the service needs.
+- With `127.0.0.1:2444->2333/tcp`, use port 2444 on the host and 2333 inside. Other machines cannot connect directly.
+- For a host-side 401, check `REME_API_TOKEN` on both sides. Changing a host variable leaves a running container unchanged.
+- For `/data` errors, check the mount, `REME_UID` and `REME_GID`.
 
 ## The engine reports missing capabilities at startup
 
@@ -84,32 +68,28 @@ File computation requires `file_computation` and `resolved_limits`. Session capt
 
 ## I can read a file but cannot find it
 
-Use the [demo note](./quick_start.md#notes) to compare a direct read, a text match and a ranked search.
+Use the [demo notes](./quick_start.md#notes) to compare a direct read, a literal match and a project search.
 
 ```bash
 reme shell cmd="cat remefs://project/mailer/mon.md"
 reme shell cmd="grep -n timeout remefs://project/mailer/mon.md"
-reme search query=timeout
+reme search query=timeout path=remefs://project/mailer
 ```
 
-| Observation | Next check |
+| Symptom | Next check |
 | --- | --- |
-| Direct read fails | Verify the service workspace, path spelling and read grants. A client path and a service URI can point to different machines. |
-| `healthy` but keyword search reports `Index rebuilding` | Run `reme health_check show_metadata=true`. If `health.components.keyword_index.default.index_ready=false`, use `grep` on the source and retry the search once the index is ready. |
-| Exact text matches but search is empty | Check the indexed Markdown roots and wait for the refresh. Inspect service logs if the index still lags. |
-| A write conflicts | Reopen the latest version, reconcile and retry. Verify earlier edits before replaying a multi-file script. |
-| A link is missing | Confirm that the note has a relative Markdown link to an indexed file. Plain text line numbers are not links. |
-
-If `grep` finds `timeout`, limit search to that project. Tuesday’s note says `timed out`, so try `accepted` to rule out wording differences. Captured files under `resource/` fall outside the default note index.
-
-```bash
-reme search query=accepted path=remefs://project/mailer
-reme health_check cli_json=true
-```
+| `cat` fails | Check workspace, path and read access |
+| `grep` misses | Check spelling. Tuesday says `timed out`, so try `accepted` |
+| `Index rebuilding` | Inspect `metadata.health.components.keyword_index.default.index_ready` in the health response. Use `grep` while waiting |
+| Only `grep` finds it | Check [coverage and refresh](./memory_search.md#refresh). Session copies in `resource/` are outside default note search |
+| Missing reference | Check for a [Markdown link](./memory_search.md#links) to an indexed file |
+| Write conflict | Read the latest version, merge and retry. Check which files were already written first |
 
 <a id="session"></a>
 
 ## My session has no overview yet
+
+`file_system` can read existing summaries. [Start the context service](./quick_start_context.md#start) to process new conversations.
 
 ```bash
 reme manage_agent action=list
@@ -117,31 +97,22 @@ reme list_context type=session harness=codex limit=5
 reme manage_agent action=list_projects
 ```
 
-1. **No session.** Verify the [watcher directory and file pattern](./connector.md). New watchers begin at the end of the log. Finish a new turn after startup.
-2. **No summary yet.** Check `enabled`, `has_pending` and `running` for `auto_memory`. A successful batch can leave no file when nothing merits recording. For repeated failures, check the model and logs without sharing transcripts or credentials.
-3. **No project.** Compare the working directory recorded by the harness with the [project roots](./project_memory.md). The deepest match wins. A mapped project can exist before its first overview.
-4. **Only a hand-written note.** Read it directly or use `reme search`. The session list includes only accessible, nonempty summaries.
-
-**Session summary present but project empty?** Each project becomes eligible at five inputs or one hour for its oldest input by default. Check that the conversation’s working directory was bound. The log directory serves a different purpose. See [project checks](./project_memory.md#verify).
-
-**Missing `manage_agent`?** The `file_system` preset can read existing summaries but does not process new conversations. [Configure a model and start the context service](./quick_start_context.md).
+1. **No new input.** Check the [log root](./connector.md#check) and finish a new turn after startup.
+2. **Logs without a summary.** Check `auto_memory` [status](./manage_agent.md#status) and [model errors](./model_config.md). A successful run may find nothing worth saving. [Search handwritten notes](./memory_search.md) directly.
+3. **Session summary only.** Check the working directory at conversation time, bindings and waiting conditions in the [project checklist](./project_memory.md#verify).
 
 <a id="delivery"></a>
 
 ## A reminder did not reach me
 
-Check `reme manage_reminder action=list status=pending`. A note can be useful without requiring an alert. Check the sending agent's task and recipient. If the message is pending, inspect the [personal assistant that delivers it](./reminder.md).
-
-Replace `NOTICE_ID` with the actual identifier. The default list shows pending items. Look up read and cancelled items by ID or status.
+Replace `NOTICE_ID` with the [inbox](./reminder.md#review) ID. Lookup by ID includes read and cancelled reminders.
 
 ```bash
 reme manage_reminder action=list notice_id=NOTICE_ID
 ```
 
-`agent_read_at` records agent handling. `delivered_at` records channel delivery. `user_read_at` records a user read. If the latter two are empty, check whether a notification channel is connected and whether it supplies [receipts](./reminder.md).
+`read` means the agent handled the reminder. Check the client channel and [delivery and user-read receipts](./reminder.md#receipts) to confirm what reached the user.
 
 ## Reporting a problem {#report}
 
-Still stuck? [Report an issue](https://github.com/agentscope-ai/ReMe/issues) with `reme version`, the preset, a sanitized reproduction and the expected and actual results.
-
-Include a minimal command, local or container setup, storage type and the first unexpected result. Substitute example names and paths. Keep the workspace, `.env`, tokens and private conversations out of reports.
+Include server version, preset, environment, storage, minimal commands, expected and actual results in a [GitHub issue](https://github.com/agentscope-ai/ReMe/issues). Replace real names and paths. Omit the workspace, `.env`, tokens and private conversations.

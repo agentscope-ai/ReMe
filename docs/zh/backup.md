@@ -1,6 +1,6 @@
 # 备份与恢复
 
-如果明天换台电脑，只有一份 `SUMMARY.md`，能继续干活吗？你能看到当时的结论，但可能不知道证据在哪儿、哪些消息还没处理、哪个仓库属于哪个项目。**要让 ReMe 从上次停下来的地方继续，先备份整个工作区，再核对外部存储和配置。**
+换机器时，想保留笔记、项目绑定和处理进度，需要备份整个工作区。若使用远端存储，还要在同一次停写期间备份远端目录。
 
 ## 第一步，找到真正存数据的地方 {#scope}
 
@@ -24,13 +24,12 @@
 
 ## 第二步，停写并打包 {#archive}
 
-下面用 Bash 演练默认 Local 工作区。先在运行中的服务上选一份熟悉的笔记，记下文件路径、里面的一句话和项目名。后面用[快速开始的周一笔记](./quick_start.md#notes)举例。
+先记下一份笔记的路径、关键词和项目名。下面用 Bash 备份[快速开始的演示工作区](./quick_start.md#notes)。请把 `src` 换成实际路径。默认工作区是 `$PWD/.reme`，SQLite 练习用 `$PWD/.reme-shell-demo/db`。
 
-1. 暂停写入的客户端、导入脚本和同步任务。本机服务按 Ctrl+C，Compose 按[部署步骤](./deployment.md#docker-compose)执行 `down`。等服务完全退出，备份期间先别重启。
-2. 进入工作区的上一级目录。把 `src` 改成真实路径，先确认里面的文件眼熟。下面每次新建一个备份目录，不覆盖上一次。
+暂停写入和同步任务。本机服务按 Ctrl+C，Compose 按[部署步骤](./deployment.md#docker-compose)执行 `down`。等服务退出后，在原启动目录检查备份来源。
 
 ```bash
-src="$PWD/.reme"
+src="$PWD/.reme-shell-demo/mailer"
 ls -la "$src"
 ```
 
@@ -38,10 +37,10 @@ ls -la "$src"
 
 ```bash
 umask 077
-mkdir -p "$HOME/reme-backups"
-backup=$(mktemp -d "$HOME/reme-backups/copy.XXXXXXXX")
-tar -czf "$backup/workspace.tar.gz" -C "$src" .
-tar -tzf "$backup/workspace.tar.gz" | head
+mkdir -p "$HOME/reme-backups" &&
+backup=$(mktemp -d "$HOME/reme-backups/copy.XXXXXXXX") &&
+tar -czf "$backup/workspace.tar.gz" -C "$src" . &&
+tar -tzf "$backup/workspace.tar.gz" > /dev/null &&
 echo "$backup"
 ```
 
@@ -49,12 +48,18 @@ echo "$backup"
 
 ## 第三步，在新目录解包 {#restore}
 
-只解压自己信任的备份。另一天操作时，先把 `backup` 设为当时打印的目录。原工作区还在并且没有继续写入时，可以直接比较两份内容。
+只解压可信的备份。换过终端时，先把 `backup` 设为上一步打印的目录。下面的解压命令只在成功时打印新目录。
 
 ```bash
-restored=$(mktemp -d "$HOME/reme-backups/check.XXXXXXXX")
-tar -xzf "$backup/workspace.tar.gz" -C "$restored"
+mkdir -p "$HOME/reme-backups" &&
+restored=$(mktemp -d "$HOME/reme-backups/check.XXXXXXXX") &&
+tar -xzf "$backup/workspace.tar.gz" -C "$restored" &&
 echo "$restored"
+```
+
+原目录仍在且保持停写时，确认 `src` 和 `restored` 两个路径无误，再比较文件。
+
+```bash
 diff -qr "$src" "$restored"
 ```
 

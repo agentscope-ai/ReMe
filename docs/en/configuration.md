@@ -1,17 +1,11 @@
 # Configuration files
 
-Use `file_system` to edit notes and query saved summaries. Choose `default` or a model variant to process new conversations in the background. Start with two visible changes. Use a different port and show command help in Chinese.
+Keep recurring settings in YAML and pass one-off overrides at startup. This example moves ReMe to port `2444` and switches `reme help` to Chinese.
 
 ## Pick a preset
 
-| Goal | Command | Model required by ReMe? |
-| --- | --- | --- |
-| Edit files, search and read summaries | `reme start config=file_system` | No |
-| Process conversations with Codex | `reme start` | Yes |
-| Process with AgentScope | `reme start config=default_as` | Yes |
-| Process with Claude Code | `reme start config=default_cc` | Yes |
-
-The [file preset](../../reme/builtin/config/file_system.yaml) already supports `list_context`. The [default preset](../../reme/builtin/config/default.yaml) adds capture, background processing and reminders. Before enabling it, check [Model configuration](./model_config.md) and decide which conversations the model may receive.
+- [`file_system`](../../reme/builtin/config/file_system.yaml) provides file operations, search and saved summaries without a model.
+- [`default`](../../reme/builtin/config/default.yaml) adds capture, automatic summaries and reminders. Choose a [model backend](./model_config.md) and review [log sources](#roots) before startup.
 
 ## Create your own configuration
 
@@ -57,16 +51,7 @@ Put one setting per line in `.env`, such as `LLM_MODEL_NAME=your-model-name`. Us
 
 ## Choose session directories {#roots}
 
-With `reme start`, Codex defaults to `~/.codex/sessions` and Claude Code to `~/.claude/projects`. Selected content goes to the configured model. To restrict collection to specific directories, override both sources at startup.
-
-```bash
-mkdir -p .reme-demo/codex .reme-demo/claude
-reme start workspace_dir=.reme-demo/workspace \
-  components.connector.local_codex.root="$PWD/.reme-demo/codex" \
-  components.connector.local_claude.root="$PWD/.reme-demo/claude"
-```
-
-This example uses two fresh directories. Replace each `root` with the absolute path to an allowed log directory. CLI options take precedence over `REME_CODEX_SESSIONS` and `REME_CLAUDE_PROJECTS`. When switching roots, use a fresh workspace to avoid reusing the previous source’s cursor. See [Explore context](./quick_start_context.md#start).
+The full service captures new Codex and Claude Code conversations by default. **Changing one path leaves the other source enabled.** See [Capture sessions](./connector.md#start) to set roots or disable a source. Startup flags override environment variables. The workspace stores reading progress.
 
 ## Configure skills {#skills}
 
@@ -86,9 +71,7 @@ components:
       commands: [cat, grep, rg, python]
 ```
 
-**Give an agent just Shell.** Set `service.jobs: [shell]` or the agent's `job_tools` to `[shell]`. Shell still accepts `python` and `python3` by default. Both use the `python` permission. Without a Python Job the sandbox inherits Shell grants. When a Python Step is configured on the same file system, its restrictions also apply even if the Job is hidden. To disable only the Shell entry point, omit both spellings from the Shell Step's command allowlist.
-
-The default preset allows all registered commands. Omit `commands` to inherit the parent setting. With `commands: []`, no commands are available, but the standalone `reme python` job can still run computations. Set `jobs.python.enabled` to `false` to disable both the Python job and `python -c` in Shell.
+Omitting `commands` inherits the parent setting. With `commands: []`, the standalone `reme python` job can still perform calculations. Shell treats `python` and `python3` as one permission. To disable Python entirely, see the [read-only example](./runtime.md#reader).
 
 To limit Python to reading and searching the project directory, append this block to the same file. Shell retains the commands listed above.
 
@@ -108,28 +91,7 @@ When upgrading, remove `python.exposed_ops` and Step `ops`. For Python-only rest
 
 ### Tool descriptions and language
 
-Built-in tool descriptions are available in English (the default) and Chinese. Set `language` to select descriptions for `reme help`, MCP and agents. Tool and parameter names stay unchanged.
-
-Use `description` for the default text and `description_<language>` for translations on Jobs and parameter schemas. ReMe uses the lowercase primary language code, so both `zh-CN` and `ZH_cn` select `description_zh`. Missing or blank translations fall back to the default. Tools expose only the selected `description`.
-
-A Job with a single Step can use that Step's default description and parameter schema. The `manage_agent` parameter schema lives in `reme/steps/context_agent/manage.yaml`. Job configuration can override the Step's parameter defaults.
-
-```yaml
-extends: default
-language: zh
-jobs:
-  manage_agent:
-    description: Check agent status and manage agents, project bindings and recording tasks.
-    description_zh: 查看和启停 Agent，管理项目绑定和整理任务。
-```
-
-Prompts and built-in Skills follow the same lookup order. ReMe selects `task_zh` before `task`, and `reme-cli_zh/SKILL.md` before `reme-cli/SKILL.md`.
-
-For a dynamic description, omit the Job description and implement `get_description(scope)` on its single Step. The Step uses `self.prompt.prompt_format()` to render a template from the YAML file beside its Python module. For workflows with several Steps, describe the overall task on the Job.
-
-[Shell](https://reme.agentscope.io/en/prompts#tool/shell) and [Python](https://reme.agentscope.io/en/prompts#tool/python) use the Job's description for all callers. Write operations require authorization. Context Agents can write to their assigned directory after reading the batch.
-
-[apply_patch](https://reme.agentscope.io/en/prompts#tool/apply_patch) uses the same patch syntax for all callers. See the [multi-file example](./memory_files.md#multiple). For Context Agents, `reme-record` explains the note editing rules and the file system protects YAML headers and `SUMMARY.md`.
+`language` selects the descriptions used by CLI help, MCP and agents. Names and parameters stay the same. Both `zh-CN` and `ZH_cn` select `description_zh`, falling back to `description` if the translation is missing or empty. A single-step job can use its [step description and parameters](../../reme/steps/context_agent/manage.yaml). Override the corresponding field on the job to customize it.
 
 ### Prompt conditions
 
@@ -159,18 +121,10 @@ components:
       native_tools: false
 ```
 
-Context Agents start a fresh session for each batch with `components.context_agent.<name>.job_tools` and native tools disabled. They inherit `system_prompt` from `reme/components/context_agent/base.yaml` independently of the wrapper’s `base_system_prompt`. A subclass can replace the role in [its own YAML](./plugins/domain_context_agent.md).
+[Background agents](./context_agent.md) start a new session per batch with `components.context_agent.<name>.job_tools` and native tools disabled. They use their own [`system_prompt`](../../reme/components/context_agent/base.yaml), independent of the wrapper’s `base_system_prompt`. The [task](./manage_agent.md#task) becomes a separate user message.
 
-Even if a shared wrapper enables `native_tools` for ordinary sessions, Context Agents use only the ReMe tools authorized for their batch. `reme-fs-mcp` covers direct tool calls without a separate `/mcp` connection. AgentScope registers functions, Codex registers dynamic tools and Claude Code uses an in-process MCP server.
-
-The “Available ReMe skills” section after the role lists only the current agent's selected Skills, showing `name`, `description` and `path` in configuration order. The agent runs `cat <path>` in ReMe Shell to read the full `SKILL.md` when needed. The task template supplies the user message. Editing `TASK.md` leaves the system prompt unchanged.
-
-Stable prompts and tool definitions help reuse the KV cache. The `reply`, `reply_stream` and `create_session` methods reject per-call overrides. ReMe checks current tool permissions on every turn and stores no extra configuration snapshot. AgentScope and Claude Code build requests from the current configuration. Codex retains the original system prompt on resume and fork. Start a new session if the ReMe tool definitions have changed or if you need to toggle native tools on a live empty thread.
+`reply`, `reply_stream` and `create_session` reject per-call prompt and tool overrides. Codex keeps the original system prompt when resuming or forking a session. Start a fresh session to verify changes.
 
 ## Verify the active preset
 
-Run `reme help` in a second terminal. With `file_system`, look for `shell`, `python` and `list_context`. With `default`, look for `manage_agent` as well. A service allowlist can narrow the visible commands.
-
-- To connect multiple checkouts, [map their working directories](./project_memory.md).
-- To check whether an agent is busy, [inspect its status](./manage_agent.md#status). To verify what it recorded, [look up the session ID](./context.md#list-context).
-- For missing commands or empty results, [check the service and permissions](./troubleshooting.md).
+[`reme help`](../../reme/steps/system/help.py) lists jobs available on the running service. Use `reme help port=2555` for the temporary port above. For missing jobs, check [service permissions](./runtime.md).

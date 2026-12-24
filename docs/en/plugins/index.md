@@ -1,33 +1,26 @@
 # Run your first plugin
 
-Use the repository’s [Auto Finance](./auto-finance.md) plugin. It normally reviews news and calendar updates to decide what to remember. First run it with test data, then start a service and check whether the plugin loaded.
-
-**You won’t need model credentials or personal chat logs.** Installation downloads dependencies. Tests use simulated data, and the demo service disables session capture and scheduled finance collection.
+Follow the bundled [Auto Finance plugin](./auto-finance.md) from installation to loading. Tests use fixtures and the demo disables chat capture and scheduled collection. Installing dependencies requires network access. The exercise needs no model key.
 
 <a id="run-an-example"></a>
 
-If you just want an existing agent to search notes, see [Connect your agent](../quick_start_agent.md). Here you will install a separate Python package that adds a new agent to ReMe.
+To give an existing assistant access to notes, see [Connect your agent](../quick_start_agent.md).
 
-## 1. Install ReMe and the plugin together {#install}
+## 1. Install the plugin {#install}
 
-Open two terminals at the [ReMe repository](https://github.com/agentscope-ai/ReMe) root. Check for `pyproject.toml` and `plugins/auto-finance/`. These examples use Bash or Zsh and Python 3.11 or later.
-
-Create a virtual environment in terminal one. If you already have a development environment for this checkout, activate it and run the last command. Installation and validation execute package code, so use trusted sources.
+[Prepare the ReMe environment](../developers.md#next) and open two terminals at the repository root. Install the plugin in terminal one.
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[core,dev]"
 reme plugins install --editable ./plugins/auto-finance
 ```
 
-The first install command sets up ReMe and its development tools. The second installs the plugin and dependencies including `finance-mcp`. With `--editable`, Python uses the source directory. Restart after editing Python code. Reinstall after changing package entry points.
+This installs dependencies including `finance-mcp`. With `--editable`, restart after code edits and reinstall after entry-point changes.
 
 <a id="from-package-to-running-agent"></a>
 
 ## 2. Check discovery in this environment {#verify}
 
-Stay in terminal one. The `reme plugins` commands run locally without a ReMe server.
+These commands run locally without a service.
 
 ```bash
 reme plugins list
@@ -41,26 +34,21 @@ reme plugins validate auto-finance
 | `show` | `Entry point` is `reme_auto_finance` and `Default jobs` includes `run_auto_finance` | The package and its declared tasks are discoverable |
 | `validate` | `Valid ReMe plugin: auto-finance` | The declared classes import and pass validation with the default preset |
 
-The distribution is `reme-auto-finance` and the Python import is `reme_auto_finance`. **Use `auto-finance` to select the plugin in ReMe commands and configuration.** The mapping lives in [pyproject.toml](../../../plugins/auto-finance/pyproject.toml).
+Use the entry-point name `auto-finance` in commands and configuration. See [the manifest](./manifest.md#entry) for distribution and import names.
 
 ## 3. Exercise the plugin with test data {#test}
 
-Validation does not fetch news or process messages. Run the bundled tests to exercise the actual workflow.
+Run the [plugin tests](../../../plugins/auto-finance/tests/test_auto_finance.py) to check feed isolation, duplicate delivery and revisions.
 
 ```bash
 python -m pytest plugins/auto-finance/tests -q
 ```
 
-Continue when the tests pass without failures. Search the [test file](../../../plugins/auto-finance/tests/test_auto_finance.py) for these examples.
-
-- `test_one_failed_feed_does_not_block_the_other` checks whether a healthy feed still delivers messages when another fails.
-- `test_same_source_revision_is_new_but_same_version_is_consumed_once` checks that a repeated version is handled once and a revision is processed again.
-
 <a id="declare-and-override-settings"></a>
 
 ## 4. Load the plugin in a service {#start}
 
-Create `finance-demo.yaml` at the checkout root. This exercise selects the plugin while disabling both chat watchers and the scheduled finance Job.
+Create `finance-demo.yaml` in the repository root to load the plugin with collection and its scheduled job disabled.
 
 ```yaml
 extends: default
@@ -71,14 +59,14 @@ jobs:
   run_auto_finance: {enabled: false}
 ```
 
-In terminal one, look for `yes` under `ENABLED` on the `auto-finance` row, then start the server. Use a fresh workspace to avoid processing queued data from another run. If the default port is busy, [choose another port](../troubleshooting.md#connection).
+In terminal one, check for `ENABLED=yes` on `auto-finance`. Use an empty workspace to avoid processing prior messages. [Change ports](../troubleshooting.md#connection) if needed.
 
 ```bash
 reme plugins list --config finance-demo.yaml
 reme start config=finance-demo.yaml workspace_dir=.reme-shell-demo/finance
 ```
 
-Leave the service running. In terminal two, activate the same environment and check the server and agent.
+Leave the service running. Check health, agent status and the task template in terminal two.
 
 ```bash
 source .venv/bin/activate
@@ -87,7 +75,7 @@ reme manage_agent action=list agent_name=auto-finance
 reme manage_agent action=get_task agent_name=auto-finance
 ```
 
-The health check should return `healthy`. A fresh workspace normally reports the following agent state. The final command displays the instructions, including when the agent should send a reminder.
+Expect `healthy` and the following agent state in a new workspace.
 
 ```json
 [
@@ -100,9 +88,7 @@ The health check should return `healthy`. A fresh workspace normally reports the
 ]
 ```
 
-**Why is the agent enabled but idle?** `enabled` means it can accept work. `running` reports current execution. We switched off the Job that supplies work, so idle is the expected result.
-
-The `ENABLED=yes` in `reme plugins list --config finance-demo.yaml` only means the configuration selects the plugin. The agent's own switch and the job schedule are independent.
+`ENABLED=yes` selects the plugin. `enabled=true` enables the agent. With `run_auto_finance.enabled=false`, no scheduled run starts, so the agent can stay idle.
 
 ## 5. Stop after the exercise {#stop}
 

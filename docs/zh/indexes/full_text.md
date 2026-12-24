@@ -34,16 +34,14 @@ reme search 'query=mail accepted' path=remefs://project/mailer limit=2 context_l
 ```
 
 ## Rust 怎么排出第一名
-建索引时，[ReMe](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/index/keyword/bm25.py) 把 Markdown 正文交给 Rust，列出一张按词查文件的表，叫作“倒排表”。比如查 `accepted`，表里就记着哪些文件有这个词、各出现几次、分别在第几行。这样每次搜索就不用从头读完所有笔记。
-建索引时，[全文索引组件](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/index/keyword/bm25.py)把 Markdown 正文交给 Rust。倒排表记录每个词出现在哪些文件、出现多少次、分布在哪些行。查询时可以从词找到候选文件，节省逐篇扫描的工作。
 
-1. **先看你能查哪些文件。** [ReMe](https://github.com/agentscope-ai/ReMe/blob/main/reme/steps/index/search.py) 只在你指定的路径和有权读取的文件里找。如果还选了[标签](./tags.md)，先核对标签和文件版本。
-2. **再看哪段话最符合你的问题。** 比如搜 `mail accepted`，两个词出现在相邻几行，比只反复出现 `mail` 更有用。[搜索引擎](https://github.com/agentscope-ai/ReMe/blob/main/rust/src/fulltext/search.rs)默认每次看连续 8 行，给每篇笔记找出得分最高的一段。同一个搜索词在这段里只算一次，越少见的词分量越大。段落得分相同时，再比较整篇笔记的 BM25 分数。这个分数会考虑词出现了几次、有多少篇笔记用过这个词，以及笔记有多长。
-3. **最后核对原文还在不在。** Rust 边查边留下排名靠前的结果，省去给全部文件排序的时间。Python 再检查文件版本。碰到过期的记录，就先跳过，安排更新，必要时再多找几篇补上。
+1. **筛选候选。** [查询步骤](../../../reme/steps/index/search.py)限定可读路径。有[标签条件](./tags.md)时，先核对标签和文件版本。[全文索引](../../../reme/components/index/keyword/bm25.py)按词查找候选文件。
+2. **比较命中。** [Rust](../../../rust/src/fulltext/search.rs) 默认按连续 8 行计算查询词覆盖度。每个词在窗口内只算一次，越少见权重越高。先比较每篇笔记最好的窗口，再用整篇的 BM25 分数打破平局。BM25 考虑词频、稀有程度和文档长度。
+3. **核对版本。** Rust 只保留排名靠前的结果。Python 跳过已过期的记录，安排刷新，必要时继续取候选文件。
 
 ## 为什么还要读原文件
 
-`limit` 控制返回的文件数。`context_lines` 决定[回读片段](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/index/keyword/lines.py)时保留多少行上下文。将它改为 `1`，还能看到紧接着的待办。
+`limit` 控制返回的文件数。`context_lines` 决定[回读片段](../../../reme/components/index/keyword/lines.py)时保留多少行上下文。将它改为 `1`，还能看到紧接着的待办。
 
 ```bash
 reme search query=accepted path=remefs://project/mailer limit=1 context_lines=1

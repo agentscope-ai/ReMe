@@ -6,8 +6,12 @@ sidebar: false
 outline: false
 ---
 
+<main>
+
 # ReMe Blog
 
 ## [ReMe 5 — From Memory Infrastructure to a Context Layer](./reme5.md)
 
-Tuesday’s retry test passed. On Wednesday, two copies arrived. Both records are accurate. Which sentence in the project summary should an agent change?
+The same message ID produces one delivery on Tuesday and two on Wednesday. How should an agent revise the project summary while preserving both results?
+
+</main>

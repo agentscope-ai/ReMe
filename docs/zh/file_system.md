@@ -1,6 +1,6 @@
 # 工作区与存储
 
-昨天写的笔记，今天换个终端就找不到了？先看你连的是哪个服务，再看它把笔记存在哪儿。**决定笔记位置的是启动服务时选的工作区和存储方式。** 你在另一个终端里切换目录，不会把服务里的笔记带走。
+**服务启动时选定工作区和存储方式。** 工作区保存笔记、项目绑定和整理进度。默认使用 Local 存储，笔记就是工作区里的 Markdown 文件。在调用 `reme` 的终端切换目录，不会改变服务正在读写的位置。
 
 ## 第一次运行，先用本机文件
 
@@ -20,7 +20,9 @@ reme health_check
 reme shell cmd="ls remefs://project"
 ```
 
-## 同一份笔记有两个地址
+<a id="同一份笔记有两个地址"></a>
+
+## 同一份笔记有两个地址 {#paths}
 
 以[快速开始](./quick_start.md#notes)里的周二笔记为例。用默认的 Local 存储，你可以从两个地方打开它。
 
@@ -68,41 +70,9 @@ reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').splitline
 | 把笔记放到有远程命令行的服务器上 | [SSH](../../reme/components/storage/ssh.py) | 能登录，远端有 Shell 和常用 Unix 命令 |
 | 远端只提供文件传输服务 | [SFTP](../../reme/components/storage/sftp.py) | SFTP 可用，目标目录可写 |
 
-在终端一按 Ctrl+C 停止演示服务。下面只选一种启动。远端示例中的登录地址和目录要换成自己的，第一次试用请选已有的空目录。
+停止当前服务，按[安装页的存储示例](./installation.md#start)选择启动命令。SSH 和 SFTP 需要 [`core` 依赖](./installation.md#install)和已有的可写远端目录。SQLite 示例中的 `notes` 实例把数据写到新工作区的 `storage/sqlite/notes.db`。
 
-::: code-group
-
-```bash [Local]
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
-```
-
-```bash [SQLite]
-reme start config=file_system workspace_dir=.reme-shell-demo/db \
-  components.storage.notes.backend=sqlite \
-  components.file_system.default.storage=notes
-```
-
-```bash [SSH]
-reme start config=file_system workspace_dir=.reme-shell-demo/ssh \
-  components.storage.remote.backend=ssh \
-  components.storage.remote.host=user@example.com \
-  components.storage.remote.path=/srv/notes \
-  components.file_system.default.storage=remote
-```
-
-```bash [SFTP]
-reme start config=file_system workspace_dir=.reme-shell-demo/sftp \
-  components.storage.remote.backend=sftp \
-  components.storage.remote.host=user@example.com \
-  components.storage.remote.path=/srv/notes \
-  components.file_system.default.storage=remote
-```
-
-:::
-
-上面的 SQLite 示例把笔记放在新工作区的 `storage/sqlite/notes.db` 里。命令仍用 `remefs://` 路径，不用自己打开数据库。
-
-**切换存储不会自动迁移笔记。** 切到 SQLite 后看不到 Local 的笔记，先停掉服务，回到原来的启动目录，用原来的配置重新启动。想转移少量笔记，可以先从旧服务下载，再上传到新服务，逐一核对内容。要保留会话进度等数据，先看[备份与恢复](./backup.md)。
+**切换存储不会迁移笔记。** 要找回原有数据，按原配置和路径重启。少量笔记可[下载后重新上传](./integration.md#file-transfers)。要保留项目绑定和会话进度，先[备份工作区](./backup.md)。
 
 ## 避免覆盖并发修改
 

@@ -1,10 +1,8 @@
 # 接入新 Harness
 
-你的编程助手把“查一下 42 号邮件”和“服务器已接收”写进了日志。怎样让 ReMe 知道这是同一轮问答？怎么保证第二次打开日志时，不会再记一遍？这篇用两行日志演示，全程不用模型。
+Harness 是承载对话的工具，如 Codex 和 Claude Code。这里用四条模拟消息接入一个新来源，验证重启后每条只采集一次，无需模型。
 
-Harness 是承载 Agent 会话的工具，例如 Codex 和 Claude Code。让 ReMe 读取另一种日志时，先把来源事件转换成统一消息。可参考 [Codex](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/connector/harness/codex.py) 对重复事件的处理和 [Claude Code](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/connector/harness/claude_code.py) 对交错轮次的关联。
-
-先在 ReMe 仓库根目录用独立的 Python 3.11+ 环境运行 `python -m pip install -e ".[core]"`。再到仓库外创建一个示例工程，后续命令都在 `mail-sample/` 下运行。
+激活[开发环境](../developers.md#next)，在仓库外运行以下命令。后续都在 `mail-sample/` 下操作。
 
 ```bash
 mkdir -p mail-sample/mail_plugin mail-sample/sessions
@@ -14,18 +12,16 @@ touch mail_plugin/__init__.py
 
 ## 先约定一小段输入
 
-假设每个 JSONL 文件只记录一个会话，轮次顺序执行，一条用户消息对应一条最终回复。把以下合成数据保存到示例根目录下的 `sessions/mail.jsonl`。
+本例假设每个文件只含一个会话，每轮各有一条提问和最终回复。保存为 `sessions/mail.jsonl`，保留末尾换行。
 
 ```jsonl
 {"sessionId":"s1","turn":"t1","cwd":"/work/mailer","id":"m1","role":"user","text":"Trace mail 42","time":"2026-01-02T09:00:00Z"}
 {"sessionId":"s1","turn":"t1","cwd":"/work/mailer","id":"m2","role":"assistant","text":"Accepted before timeout","time":"2026-01-02T09:00:02Z"}
 ```
 
-首行的 `sessionId` 决定会话身份，所以 `mail.jsonl` 可以存放会话 `s1`。如果日志没有这个字段，ReMe 会用文件名里的 `mail`。那种格式也要改下面的解析器，因为示例直接读取 `record["sessionId"]`。解析器写回的 `state["session_id"]` 必须与这一身份一致，否则该文件会计入 `failed_files`。保存时保留末尾换行。
+首行 `sessionId` 决定会话编号 `s1`。[采集器](../../../reme/components/connector/harness/journal.py)要求 `state["session_id"]` 与它一致。来源若没有这个字段，采集器会回退到文件名 `mail`，示例解析器也要相应调整。
 
 ## 哪些记录要留下？ {#parse}
-
-把 [parse](../../../reme/components/connector/harness/base.py) 当成逐行翻译。读到用户的问题，先记下这轮的编号。读到助手的回复，核对编号再把它和问题放在一起。
 
 | 日志字段 | 用来回答什么问题 | 本例 |
 | --- | --- | --- |
@@ -34,7 +30,7 @@ touch mail_plugin/__init__.py
 | `id` | 具体是哪一条消息？ | `m1` / `m2` |
 | `cwd` | 当时在哪个项目目录？ | `/work/mailer` |
 
-在 `mail_plugin/watcher.py` 中实现下面的类。`content` 处理文本，`message` 生成带身份和工作目录的消息。
+在 `mail_plugin/watcher.py` 实现 [`parse`](../../../reme/components/connector/harness/base.py)。先保存用户消息的轮次编号，再匹配同一轮的最终回复。
 
 ```python
 from reme.components.connector import BaseHarnessAgentWatcher
@@ -54,13 +50,11 @@ class MailWatcher(BaseHarnessAgentWatcher):
                        phase="final_answer" if record["role"] == "assistant" else None)
 ```
 
-真实日志里，助手可能先说“正在查”，调用工具后才说“已接收”。这两句都标成 `assistant` 时，上面的简单规则就不够了。先按客户端的结束标记找出最终回复。遇到不同轮次交错的情况，要按轮次分别保存状态，参考[内置采集测试](../../../tests/unit/test_harness_watchers.py)。
+真实日志中，`assistant` 还可能表示进度或工具调用。按来源的结束标记识别最终回复。参考 [Codex](../../../reme/components/connector/harness/codex.py) 的事件处理和 [Claude Code](../../../reme/components/connector/harness/claude_code.py) 的交错轮次处理。
 
 ## 采集任务怎么找到日志？ {#watch}
 
-从下往上看清单。`watch_mail` 调用[采集步骤](../../../reme/steps/connector/harness_watch.py)，指定的 `mail_source` 决定去哪里找文件，`mail_log` 决定用哪个类读文件。默认从文件末尾开始，只收新内容。本例要读已经写好的两行，所以改成从头读。
-
-将清单保存为 `mail_plugin/plugin.yaml`。稍后用 `MAIL_SAMPLE_ROOT` 指定示例工程的绝对路径。`start_at: beginning` 让新工作区读到现有样例。`agent_names` 选定接收会话的收件箱。
+保存为 `mail_plugin/plugin.yaml`。`watch_mail` 通过[采集步骤](../../../reme/steps/connector/harness_watch.py)选中 `mail_source`，它用 `mail_log` 解析日志。`start_at: beginning` 让新工作区读取已有样例，`agent_names` 指定收件箱。
 
 ```yaml
 backends:
@@ -81,7 +75,7 @@ application_defaults:
         - {backend: harness_watch_step, connector: mail_source}
 ```
 
-将以下内容保存为 `pyproject.toml`。
+将入口和打包规则写入 `pyproject.toml`。
 
 ```toml
 [build-system]
@@ -90,7 +84,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reme-mail-plugin"
-version = "0.1.0"
+version = "0.1"
 dependencies = ["reme-ai[core]"]
 
 [project.entry-points."reme.plugins"]
@@ -127,7 +121,7 @@ reme start config=mail.yaml job=watch_mail workspace_dir=./workspace
 
 ## 追加一轮，看看重启后从哪里接着读 {#resume}
 
-每条 `reme start … job=watch_mail` 都是新进程。保持刚才的工作区，在同一个终端执行一次下面的命令。
+每次 `reme start … job=watch_mail` 都是新进程。仍在同一个终端和工作区，追加第二轮并验证。
 
 ```bash
 cat >> sessions/mail.jsonl <<'JSONL'
@@ -144,12 +138,12 @@ print(ids)
 PY
 ```
 
-这次又是 `files=1`，因为变动的是一个文件。打印出来的四个编号各出现一次。[进度文件](../../../reme/components/connector/harness/journal.py)像书签，记录读到了哪里。换工作区就换了书签。若能看到原文却没有摘要，先检查有没有运行整理任务。这里单独跑了采集。
+再次返回 `files=1`，四个编号应各出现一次。`s1.cursor.json` 记录进度。这里仅执行采集，不会生成摘要。
 
 ## 接真实日志前还要检查什么？
 
 1. 首轮检查 `resource/mail_log/` 和 auto_memory 的待处理批次，确认工作目录与消息身份。追加第二轮、重启、再次轮询，旧轮次不能重复。
 2. 模拟写入失败和原日志截断，核对游标恢复、脱敏和长度限制。同一组采集器和收件箱应使用同一个文件系统。
-3. 继续验证 Agent 对新来源的授权读取、上下文查询和清理。目前 [默认配置](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml) 的会话路径与[资源清理代码](https://github.com/agentscope-ai/ReMe/blob/main/reme/steps/connector/cleanup_resource.py) 显式列出了两个内置来源。以上清单只演示采集，新来源上线前需要补齐这些入口及测试。
+3. 继续验证 Agent 对新来源的授权读取、上下文查询和清理。目前 [默认配置](../../../reme/builtin/config/default.yaml) 的会话路径与[资源清理代码](../../../reme/steps/connector/cleanup_resource.py) 显式列出了两个内置来源。以上清单只演示采集，新来源上线前需要补齐这些入口及测试。
 
 如果日志里只有投递状态，没有用户和助手的一问一答，直接按[业务事件](./domain_context_agent.md)处理。准备把采集器交给同事时，先[检查安装包](./testing.md#wheel)，再用安装后的版本重跑上面的两轮日志。

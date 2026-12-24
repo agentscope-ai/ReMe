@@ -91,7 +91,7 @@ python -m pip install reme-engine
 
 Maturin reads the engine version from `rust/Cargo.toml`. After publishing an engine release to PyPI, update the `reme-engine` dependency in the root `pyproject.toml` when ReMe is ready to use it.
 
-To build from this repository, install Rust 1.100.1 with a native linker, then run from the repository root:
+To build from source, install the [pinned Rust toolchain](rust-toolchain.toml) and a native linker. Run the following command from the repository root.
 
 ```bash
 python -m pip install ./rust
@@ -267,13 +267,17 @@ Each stream call shares one cooperative work budget across input and pending VM/
 
 ## Development and release
 
-Run from the repository root, with the toolchain pinned by `rust/rust-toolchain.toml`:
+Start at the repository root. The commands in parentheses run in `rust/` so rustup picks up the toolchain pinned there.
 
 ```bash
-rustup component add --toolchain 1.100.1 rustfmt clippy
-cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all -- --check
-cargo +1.100.1 clippy --locked --manifest-path rust/Cargo.toml --all-targets --features python -- -D warnings
-cargo +1.100.1 test --locked --manifest-path rust/Cargo.toml
+(
+  set -e
+  cd rust
+  rustup component add rustfmt clippy
+  cargo fmt --all -- --check
+  cargo clippy --locked --all-targets --features python -- -D warnings
+  cargo test --locked
+)
 pre-commit run --all-files
 
 python -m pip install build pytest
@@ -282,7 +286,7 @@ python -m pip install --force-reinstall rust/dist/reme_engine-*.whl
 python -I -m pytest -c rust/pyproject.toml rust/python_tests -q
 ```
 
-The build first creates an sdist, then builds the wheel from that sdist. Rust tests cover operation behavior, stream lifecycle, budgets, independent BM25 scoring, tokenization, transactional updates, and cache validation. Python tests exercise the installed extension, package metadata/types, and threaded use. Engine CI checks rustfmt and Clippy. Run `cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all` to apply formatting.
+The build first creates an sdist, then builds the wheel from that sdist. Rust tests cover operation behavior, stream lifecycle, budgets, independent BM25 scoring, tokenization, transactional updates, and cache validation. Python tests exercise the installed extension, package metadata/types, and threaded use. Engine CI checks rustfmt and Clippy. Run `cargo fmt --all` in `rust/` to apply formatting.
 
 See [small-file read and search benchmarks](https://github.com/agentscope-ai/ReMe/tree/main/benchmark/performance).
 
@@ -298,4 +302,4 @@ See [small-file read and search benchmarks](https://github.com/agentscope-ai/ReM
 | `tests/`, `python_tests/` | Rust tests and installed Python extension tests. |
 | `reme_engine.pyi` | Python public type declarations, included by Maturin. |
 
-The crate declares its dependencies in [Cargo.toml](Cargo.toml). Builds use Rust 1.100.1 and the versions in [Cargo.lock](Cargo.lock). Dependency licenses are listed in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
+[Cargo.toml](Cargo.toml) declares dependencies and [Cargo.lock](Cargo.lock) pins their versions. Dependency licenses are listed in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).

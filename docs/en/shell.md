@@ -1,6 +1,6 @@
 # Shell
 
-A teammate wants the exact line confirming the server accepted an email. If you remember the word `accepted`, one Shell command can return the file, line number and original text.
+Use Shell to read files, locate exact lines and combine commands. To check when the server accepted an email, find the line containing `accepted` in the project notes.
 
 Keep the [file service](./file_system.md) running in terminal one and prepare the [Monday and Tuesday notes](./quick_start.md#notes). Use terminal two below. Line numbers assume the original files.
 
@@ -45,7 +45,7 @@ Piping the text from `cat` leaves filenames out of the matches. `uniq` merges on
 
 ## Which shell handles the quotes?
 
-Commands inside `reme shell` run in the service’s [ReMe Shell](./shell_engine.md) through its [executor](../../reme/components/file_system/shell/executor.py). Each call starts at the workspace root with fresh variables.
+Your terminal processes the quotes first, then passes the value of `cmd` to [ReMe Shell](./shell_engine.md) on the service. Each [call](../../reme/components/file_system/shell/executor.py) starts at the workspace root with fresh variables.
 
 | Syntax | Effect |
 | --- | --- |
@@ -114,28 +114,21 @@ You can swap `python` and `python3` in either example. A script cannot start ano
 
 If a Python script exits with a nonzero status, ReMe preserves that status and prevents `>`, `>>` and downstream `tee` from writing incomplete output. Writes already completed by the script stay in place. Read-only pipelines use the status of the last command.
 
-## Distinguish zero matches from missing files and read failures
+<a id="distinguish-zero-matches-from-missing-files-and-read-failures"></a>
+
+## Distinguish zero matches from missing files and read failures {#exit}
+
+With `grep -c`, check both the count and the exit status. Run these individually against the [original notes](./quick_start.md#notes). The last two commands return a nonzero status.
 
 ```bash
-reme shell <<'SH'
-for name in mon.md tue.md missing.md; do
-  p="remefs://project/mailer/$name"
-  if [ ! -f "$p" ]; then
-    echo "$name MISSING"
-    continue
-  fi
-  n=$(grep -c '^TODO ' "$p")
-  code=$?
-  if [ "$code" -le 1 ]; then
-    echo "$name ${n:-0}"
-  else
-    echo "$name ERROR"
-  fi
-done
-SH
+reme shell cmd="grep -c '^TODO ' remefs://project/mailer/mon.md"
+reme shell cmd="grep -c '^DONE ' remefs://project/mailer/mon.md"
+reme shell cmd="grep -c '^TODO ' remefs://project/mailer/missing.md" cli_json=true
 ```
 
-`$?` gives the status of the last command or pipeline. For one file, `grep -c` prints `0` and exits with `1` when no lines match. `${n:-0}` supplies a default for an empty or unset variable. `true` and `false` return `0` and `1` respectively. Use `2>&1` to send stderr to the current stdout destination or `2>/dev/null` to discard stderr.
+The first finds one line, prints `1` and exits with `0`. The second finds no matches, prints `0` and exits with `1`. The third cannot read the file and exits with `2`. Check for `not_found` in `metadata.reme_shell.error.code` because other errors can also return `2`.
+
+In a script, use `$?` for the previous exit status. `2>&1` sends stderr to the current stdout destination. `2>/dev/null` discards stderr. See the [Python example](./python.md#counts) for handling each case.
 
 `od -c` shows characters, line endings and nonprinting bytes with octal offsets. It collapses repeated full rows into `*` unless you add `-v`. Read the file directly to inspect its original bytes.
 

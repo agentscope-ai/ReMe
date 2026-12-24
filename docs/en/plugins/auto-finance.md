@@ -1,12 +1,10 @@
 # Auto Finance
 
-Suppose a meeting moves from Wednesday to Friday. You want the new date recorded. An alert about a decision would be premature. Once an official statement arrives, the agent can assess what changed.
-
-Auto Finance is an optional ReMe plugin. It checks news, calendars and prices, maintains topic notes and sends relevant reminders to the `remy` inbox. Select the installed plugin when starting ReMe.
+A meeting moves from Wednesday to Friday. Update the date now and assess the decision when it is published. Auto Finance is an optional ReMe plugin that checks news, calendars and prices, maintains topic notes and sends reminders to the `remy` inbox.
 
 ## Follow a rescheduled meeting
 
-Start at the repository root in a Python 3.11+ virtual environment. The tests use simulated time and data without a model key or market account. Installing dependencies needs network access. No separate Finance MCP service is needed.
+Run these commands from the repository root in a Python 3.11+ virtual environment. Installation needs a network connection. Tests use simulated time and data without a model key, market account or Finance MCP service.
 
 ```bash
 python -m pip install -e ".[core,dev]" -e ./plugins/auto-finance
@@ -15,7 +13,7 @@ python -m pytest plugins/auto-finance/tests -q \
   -k "schedule_times_and_rescheduled_events or same_source_revision"
 ```
 
-Look for `2 passed`. The [first scenario](../../../plugins/auto-finance/tests/test_auto_finance.py) checks the changed date in the agent's input. The second repeats a bulletin and then supplies a correction. The old version should appear only once and the correction should still get through.
+Look for `2 passed`. The [two tests](../../../plugins/auto-finance/tests/test_auto_finance.py) check that a rescheduled date and a corrected bulletin reach the agent, and that the same revision arrives only once. Inspect generated notes separately to evaluate the model.
 
 | Where to look | What happens |
 | --- | --- |
@@ -24,17 +22,15 @@ Look for `2 passed`. The [first scenario](../../../plugins/auto-finance/tests/te
 | [Markets](../../../plugins/auto-finance/src/reme_auto_finance/market.py) and [agent](../../../plugins/auto-finance/src/reme_auto_finance/agent.py) | Combine available prices and events. Prices can update even without fresh news. |
 | [Default task](../../../plugins/auto-finance/src/reme_auto_finance/agent.yaml) | Ask the model to distinguish plans from outcomes, revise related notes and alert only when warranted. |
 
-**The tests establish that the updated date reaches the agent.** Inspect generated notes separately to check the model's edits. For a packaging exercise, continue to [plugin testing and packaging](./testing.md).
+If you only need the packaging steps, skip to [testing and packaging](./testing.md).
 
 ## Start Auto Finance
 
-If you just finished [the first plugin exercise](./index.md#start), stop the practice server and keep `finance-demo.yaml`. Create `finance-live.yaml` separately. Both disable chat collection. Only the live configuration polls external providers.
+Stop the [practice service](./index.md#start) and keep `finance-demo.yaml`. Save the configuration below as `finance-live.yaml`. It polls live sources and sends selected material to the model. Codex and Claude Code session collection stays off.
 
 > Upgrading from `finance-watch`? Stop the service and back up the workspace. Change the plugin name to `auto-finance` and the agent name from `finance_watch` to `auto-finance`. Task overrides, enablement and inbox state do not migrate automatically. Review custom tasks and pauses before restarting to avoid duplicate collection or reminders.
 
-For live data, set `LLM_API_KEY` and `LLM_BASE_URL` in the environment or project `.env`. The default Codex backend needs a Responses API endpoint. Choose a model with `LLM_MODEL_NAME`. For service use alone, replace `[core,dev]` with `[core]` during installation.
-
-Save this configuration as `finance-live.yaml`. Selected material goes to the model. Choose an empty workspace to avoid any pending messages.
+Set `LLM_API_KEY` and `LLM_BASE_URL` in the environment or the project `.env`. The default Codex backend needs a Responses API endpoint. Use `LLM_MODEL_NAME` to select the model.
 
 ```yaml
 extends: default
@@ -44,17 +40,17 @@ jobs:
   watch_claude: {enabled: false}
 ```
 
-Start the service in terminal one and leave it running. If the port is taken, stop the previous instance or choose a different port.
+Start with a fresh workspace in terminal one. Leave the service running.
 
 ```bash
 reme start config=finance-live.yaml workspace_dir=.reme-shell-demo/finance-live
 ```
 
-To also collect new Codex and Claude Code conversations, use `reme start 'plugins=["auto-finance"]'` instead. The default preset sends selected session content to the model.
+For an existing configuration extending `default`, append `auto-finance` to `plugins`, check which sessions it collects and restart. See [plugin management](./index.md) to unload or uninstall it.
 
 ## Verify and manage the agent
 
-Open a second terminal in the same Python environment. The plugin and its agent share the name `auto-finance`.
+Use the same Python environment in terminal two. Check the agent and active task, then inspect its summary and pending reminders.
 
 ```bash
 reme manage_agent action=list
@@ -63,22 +59,13 @@ reme list_context type=plugin agent_name=auto-finance
 reme manage_reminder action=list status=pending
 ```
 
-The list should contain `auto-finance` and the three built-in agents. A new workspace starts with `enabled` set to `true`. The job runs every five minutes, so `running` can be `false` between batches.
+In a new workspace, expect `auto-finance` alongside three built-in agents. Look for `enabled=true`. Summaries and reminders may be empty before the first run.
 
-Pause collection and processing with `disable`. The agent stays listed and can be enabled again.
-
-```bash
-reme manage_agent action=disable agent_name=auto-finance
-reme manage_agent action=enable agent_name=auto-finance
-```
-
-For a custom configuration extending `default`, add `auto-finance` to the existing `plugins` list, keep other entries and restart. The `manage_agent` job discovers all Context Agents loaded in this application. To unload the plugin, remove it from the startup arguments or configuration and restart.
-
-Inspect the [manifest](https://github.com/agentscope-ai/ReMe/blob/main/plugins/auto-finance/src/reme_auto_finance/plugin.yaml) for the schedule and allowed tools. A failed batch keeps unread news for the next attempt. Price snapshots are sampled, so a change between samples can go unseen.
+To pause collection and review, run `reme manage_agent action=disable agent_name=auto-finance`. Change `disable` to `enable` when ready to resume.
 
 ### Check a running service
 
-Check the active instructions with `get_task` and inspect the summary with `list_context`. A fresh workspace may be empty. For a reschedule, check whether the summary separates plans from results. An empty reminder list can be appropriate.
+For the rescheduled meeting, check that the summary gives the new date and keeps the decision open. A schedule change alone may warrant no alert.
 
 | Symptom | What to check |
 | --- | --- |
@@ -89,11 +76,11 @@ Check the active instructions with `get_task` and inspect the summary with `list
 
 ## Data and storage
 
-The plugin imports `cls` and `rolling` from `finance_mcp.components.news` and `binance` and `commodities` from `finance_mcp.components.market`. These providers return data in memory. ReMe runs the schedule, tracks cursors and retries, and saves state via its configured file system. It needs no Finance MCP service, scheduled jobs or data directory.
+Every five minutes `run_auto_finance` collects news and calendar changes, then passes them to the agent with available prices. It calls `finance_mcp` providers directly. ReMe owns the schedule, cursors, retries and storage. Times below use Beijing time.
 
 - CLS runs every five minutes. Fed and China News run every ten minutes, ECB and CoinDesk every fifteen, HKMA every thirty. NBS runs hourly and every five minutes within ten minutes of a scheduled release.
 - NBS and FOMC calendars refresh at 06:05 Shanghai time. The agent sees upcoming dates through seven days ahead and changes to watched events. Date-only items and calendars cannot trigger breaking-news alerts.
-- A rolling window of 1,441 consecutive BTCUSDT minute closes supplies five-minute and 24-hour changes. The previous two closed Shanghai days refresh at 00:05. Only the live change from the current Shanghai day’s open is used for the default BTC alert, strictly outside ±5% once per day.
+- A rolling window of 1,441 consecutive BTCUSDT minute closes supplies five-minute and 24-hour changes. The previous two closed Shanghai days refresh at 00:05. The live daily candle supplies the change since today's open.
 - WTI and optional gold and silver daily prices refresh at 08:05 and 20:05. Set `FINANCE_METALS_ENABLED=1` for five-minute XAU and XAG snapshots and supply `GOLD_API_KEY` for UTC daily candles. The limit is ten history attempts per hour per ReMe workspace, including retries.
 
 Collection normally queues up to 20 changes at a time. If providers return 23, the next poll takes the remaining three from `backlog` first. The inbox separately retains unacknowledged messages and admits new ones. Review batches default to at most five items, subject to a byte limit.
@@ -102,14 +89,10 @@ The initial rolling feed window covers the last hour or today for date-only noti
 
 ### Use SQLite
 
-To use SQLite for the whole host in a fresh workspace, save the following as `finance.yaml`. Existing data stays on its original backend.
+To use SQLite for the entire service, create `finance.yaml` beside `finance-live.yaml` and extend that file.
 
 ```yaml
-extends: default
-plugins: [auto-finance]
-jobs:
-  watch_codex: {enabled: false}
-  watch_claude: {enabled: false}
+extends: finance-live.yaml
 components:
   storage:
     finance_db:
@@ -119,23 +102,28 @@ components:
       storage: finance_db
 ```
 
-Start the service with `reme start config=finance.yaml workspace_dir=.reme-shell-demo/finance-sqlite`.
+Stop the previous service. Run `reme start config=finance.yaml workspace_dir=.reme-shell-demo/finance-sqlite`. Existing data stays on its original backend.
 
 ## Customize the task
 
-Use `get_task` to read the effective instructions. The source is `default` for the packaged task or `workspace` for an override in `remefs://agents/plugin/auto-finance/TASK.md`. The template replaces the entire user message. The inherited system prompt already requires `read_inbox`. Keep the other rules and use `{memory_dir}` for the assigned directory, `{path}` for its summary or `{agent_name}` for the plugin instance. Save the full edited task in a local `finance.md` and submit it from the second terminal.
+In `get_task`, `source=default` selects the packaged task and `source=workspace` selects `TASK.md`. To edit a threshold, save the complete task as `finance.md`. Keep the other rules and placeholders. `{memory_dir}` is the memory directory, `{path}` the summary path and `{agent_name}` the plugin instance.
+
+Submit the full replacement from terminal two. It takes effect on the next batch.
 
 ```bash
 reme manage_agent action=update_task agent_name=auto-finance < finance.md
 ```
 
-The next batch uses the new task. To delete the override and follow the packaged task again, back it up first, then run `reme manage_agent action=reset_task agent_name=auto-finance`.
+To return to the packaged task, back up the override first. Delete it with `reme manage_agent action=reset_task agent_name=auto-finance`.
 
 ## Default reminders and workspace files
 
-The [packaged task](https://github.com/agentscope-ai/ReMe/blob/main/plugins/auto-finance/src/reme_auto_finance/agent.yaml) asks the model to consider confirmed, broadly consequential financial or AI news published in the last hour. The agent recalculates `age_seconds` when preparing a batch. An edit leaves the original publication time in effect. Calendar entries, date-only notices and closed candles provide context. The BTC rule uses the current Shanghai day’s open as described above.
+The [packaged task](../../../plugins/auto-finance/src/reme_auto_finance/agent.yaml) asks the model to write notes in Chinese and consider P1 reminders with a time and source for two kinds of events.
 
-For qualifying events, the agent uses `manage_reminder(action="list", include_read_hours=24)` to check its pending reminders and those handled in the last 24 hours. The task asks the model to skip syndicated news and limit BTC alerts to one per Shanghai day. ReMe handles identical retries. Check delivery and read receipts separately.
+- Confirmed events affecting markets broadly or changing the AI industry, with `0 ≤ age_seconds ≤ 3600`. The agent measures age from first publication. Edits do not reset it. Calendar entries, date-only notices, closed candles and metal quotes provide background.
+- An absolute BTCUSDT change strictly above 5% from the current Beijing day’s open. Exactly 5% does not qualify.
+
+Before sending, the model should use `manage_reminder(action="list", include_read_hours=24)` to compare pending reminders and those handled in the last 24 hours. It should skip syndicated stories and send at most one price alert per Beijing day, even on reversals. ReMe handles identical retries. Check delivery and read receipts separately.
 
 | Logical path | Contents |
 | --- | --- |

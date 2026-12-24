@@ -1,6 +1,6 @@
 # Memory file system
 
-A project note can be edited by hand, checked with Shell and summarized with Python. All three work from **the same workspace file**. ReMe identifies the file by a logical path, checks access in the service and delegates I/O to the selected storage backend.
+How can Python read a note that Shell just wrote? Both use the same `remefs://` path. The service checks access and reads or writes through the configured storage backend.
 
 ## Three ways to find a note
 
@@ -15,13 +15,7 @@ Keep one retry until we verify deduplication.
 See the [server record](./tue.md).
 ```
 
-| Question | Evidence in the file | Mechanism |
-| --- | --- | --- |
-| What did we decide? | The body says to keep one retry | The [full-text index](./indexes/full_text.md) finds passages |
-| Which notes discuss retries? | The YAML header contains `memory_tags` | The [tag index](./indexes/tags.md) filters by `retry` |
-| What supports the decision? | A relative link points to `tue.md` in the same folder | The [link graph](./indexes/links.md) records the reference |
-
-The [Markdown parser](../../reme/components/index/markdown.py) separates metadata from the body. The [link resolver](../../reme/components/index/resolver.py) interprets relative paths from the source note. A direct read sees a completed write immediately. Indexes need time to process the change. An ordinary note also stays out of `list_context`, which reads [summaries in recognized directories](./indexes/context.md).
+The [Markdown parser](../../reme/components/index/markdown.py) separates the body from the header. [Text search](./indexes/full_text.md) uses the body. [Tag filters](./indexes/tags.md) use `memory_tags`. The [link index](./indexes/links.md) resolves `./tue.md` relative to this note so you can also find incoming links.
 
 ## From a logical path to a stored file
 
@@ -46,20 +40,18 @@ The server accepted mail 42 before the client timed out.
 | [SSH](../../reme/components/storage/ssh.py) | Under a configured remote directory | Runs remote file operations over SSH |
 | [SFTP](../../reme/components/storage/sftp.py) | Under a configured remote directory | Uses the SFTP subsystem |
 
-A shared path convention does not migrate data between backends. To share a newly written note, connect both agents to the same service with the appropriate access. See [Workspace and storage](./file_system.md) for configuration examples.
+The same path shares data only when it points to the same storage. Switching backends leaves existing notes in place. See [Workspace and storage](./file_system.md).
 
 ## Concurrent reads and writes on Local
 
-Suppose two agents read the same retry policy. One saves a new decision while the other still holds the old version. Two separate questions matter.
+Two agents editing the same note face two different risks.
 
-- **Can readers see a partially written replacement?** Local writes and syncs a temporary file in the destination directory before replacing the target atomically. It enumerates directories in batches and guards against following symbolic links. After a read, it checks the open file and the current path against the original version. A detected change produces `file_conflict`.
-- **Can the second writer overwrite the first decision?** Atomic replacement alone cannot tell whether a writer relied on stale data. Supply the original `expected_version` to have Local check the condition before writing and again before publication. On conflict, reread and merge. Use `create_only` when the target must be new.
+- **Partial reads.** Local finishes a temporary file in the same directory, then atomically replaces the original. After a read, it checks the open file against the current path and reports `file_conflict` on a version change.
+- **Stale edits.** An atomic replacement can still overwrite a newer decision. Pass the original `expected_version` for checks before writing and publishing. On conflict, read again and merge. Use `create_only` for new files.
 
 This is optimistic concurrency control for one file. Earlier writes can survive a later failure in the same script. See `_read_small`, `_verify_read` and `write_bytes` in [LocalStorage](../../reme/components/storage/local.py) and the [write operations](../../reme/components/file_system/runtime/operations.py).
 
 ## What does Rust accelerate in a small-file search?
-
-When `rg` scans a directory, the service selects authorized files and passes their contents to Rust. Two optimizations apply at different stages.
 
 **Reduce I/O scheduling overhead.** For a full scan, the [file access layer](../../reme/components/file_system/runtime/files.py) authorizes each path before grouping up to 32 small files with a combined limit of 64 KiB. The remaining read budget can reduce this further. [Storage](../../reme/components/storage/base.py) schedules the group together. Local still opens each file individually. SQLite also supports this interface. For large files or backends without bulk reads, the [text reader](../../reme/components/file_system/runtime/text.py) can stream individual files.
 
