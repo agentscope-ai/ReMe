@@ -1,22 +1,15 @@
 # Install and run ReMe
 
-Pick a guide first. The table shows the basic commands. Install ReMe before starting the service for your guide.
+Start with the **file service**. Keep it running in one terminal and send commands from another. If it is already running, [check the connection](#verify).
 
-| Goal | Start command | Model for ReMe | Skill |
-| --- | --- | --- | --- |
-| [Explore memory](./quick_start.md) | `reme start config=file_system workspace_dir=.reme-shell-demo/mailer` | No | No |
-| [Connect your agent](./quick_start_agent.md) | `reme start config=file_system workspace_dir=.reme-shell-demo/mailer` | No | Yes, for this guide |
-| [Explore context](./quick_start_context.md) | `reme start` | Yes | No |
-
-For memory or agent access, follow all four steps to start one shared file service. For automatic session summaries, finish step 2 and go straight to [model setup](./quick_start_context.md#model).
-
-The first two commands use the same demo folder, separate from your default workspace. Step 3 also covers other storage options. **If the service is already running, [check the connection](#verify) first.** To switch from file access to automatic processing, press Ctrl+C in the original terminal and wait for shutdown before restarting.
+- **File service** (`reme start config=file_system`). Read, write and search notes, run Shell and Python, and look up existing summaries without a model. [Explore memory](./quick_start.md) and [Connect your agent](./quick_start_agent.md) can share this service.
+- **Full service** (`reme start`). This also collects conversations, updates summaries and supports reminders. To [explore context](./quick_start_context.md), finish step 2, then [configure a model and choose which logs to share](./quick_start_context.md#model) before you start the service.
 
 ## 1. Prepare a Python environment
 
-ReMe requires Python 3.11 or later. These examples use Bash or Zsh. Open two terminals in the same directory. Terminal 1 runs the service and terminal 2 sends commands.
+This tutorial uses **ReMe 5 (`reme-ai` 0.5.0)**. The 0.4.x releases lack the `file_system` preset and the `reme-cli` skill used here. [Download the matching source ZIP](https://github.com/agentscope-ai/ReMe/archive/b1ce7acc9af47572e41a9cbf0e64518ea242b6e4.zip) and extract it, or use an existing ReMe 5 checkout.
 
-If you already have a suitable virtual environment, activate it in both terminals and [skip to installation](#install). To create a new environment, run these commands in terminal 1.
+Open two terminals in the repository root, the directory containing `pyproject.toml`. The examples use Bash or Zsh and require Python 3.11 or later. Create an environment in terminal 1. If you already have one, activate it in both terminals and [skip to step 2](#install).
 
 ```bash
 python3 --version
@@ -24,41 +17,52 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-## 2. Install ReMe {#install}
+## 2. Terminal 1 · Install ReMe {#install}
 
-In terminal 1, install the `reme-ai` Python package. It provides the `reme` command. We recommend the `core` extras so you can use the same environment for automatic context updates later.
-
-```bash
-python -m pip install "reme-ai[core]"
-```
-
-::: details Already have a source checkout?
-Run this command at the root of the [ReMe repository](https://github.com/agentscope-ai/ReMe) instead of the installation command above. An editable install uses your checkout directly.
+The base package supports the file service with Local or SQLite storage. For automatic summaries, SSH or SFTP, use the `core` installation below instead.
 
 ```bash
-python -m pip install -e ".[core]"
-```
-
-If you also changed the Rust engine, install Rust 1.100.1 and a system linker, then replace the last command with `python -m pip install ./rust -e ".[core]"` to build the engine and install `reme-ai` together.
-:::
-
-Check that the package is installed in the current Python environment.
-
-```bash
+python -m pip install -e .
 python -m pip show reme-ai
 ```
 
-Look for the installation directory under `Location`. If pip finds the package but your shell cannot find `reme`, check that you activated the corresponding environment in this terminal.
+The `reme-ai` package provides the `reme` command. Check the `Version` field. This checkout should report `0.5.0`.
 
-## 3. Terminal 1 · Choose storage and start the service {#start}
+::: details Install the core extras for the full service or remote storage
+Run these commands in the same environment and source directory. This also works if you already installed the base package.
 
-Start with **Local** to open Markdown files directly in the workspace. Run one of the commands below and **leave terminal 1 open**.
+```bash
+python -m pip install -e ".[core]"
+python -m pip show reme-ai
+```
+:::
 
-::: code-group
+::: details Install or upgrade from PyPI
+Once [PyPI](https://pypi.org/project/reme-ai/) offers 0.5.0 or later, you can use this command in your environment in place of the source install. If no matching release is available, use the source instructions above. Stop the old service before upgrading and restart it afterward.
+
+```bash
+python -m pip install --upgrade "reme-ai[core]>=0.5.0"
+```
+:::
+
+::: details Working on the Rust engine?
+The normal installation includes the pinned `reme-engine` package. To compile your own changes, install Rust 1.100.1 and a system linker, then run `python -m pip install ./rust -e ".[core]"` from the repository root.
+:::
+
+## 3. Terminal 1 · Start the file service {#start}
+
+The default **Local** backend saves Markdown files that you can open directly. This command gives the tutorial its own workspace so you can return to the same notes later.
 
 ```bash [Local]
 reme start config=file_system workspace_dir=.reme-shell-demo/mailer
 ```
+
+When the service starts listening on `127.0.0.1:2333`, **leave terminal 1 open** and switch to terminal 2. You only pass `workspace_dir` at startup. It defaults to `.reme` inside the launch directory.
+
+:::: details Use SQLite, SSH or SFTP
+Choose one of these commands in place of the Local command above. Stop a running service with Ctrl+C before switching. For SSH and SFTP, install the `core` extras in [step 2](#install) first.
+
+::: code-group
 
 ```bash [SQLite]
 reme start config=file_system workspace_dir=.reme-shell-demo/db \
@@ -84,55 +88,31 @@ reme start config=file_system workspace_dir=.reme-shell-demo/sftp \
 
 :::
 
-**SQLite** stores notes in a database inside the workspace. For remote files, choose **SSH** for a host with a shell and standard Unix tools, or **SFTP** for a host with only the SFTP subsystem. Replace `user@example.com` and `/srv/notes` with your login and an existing, empty, writable directory. See [File system](./file_system.md).
-
-The default HTTP address is `127.0.0.1:2333`. Switch to terminal 2 once the service is listening.
-
-| Option | Tutorial setting | If omitted |
-| --- | --- | --- |
-| `config` | `file_system` supports file operations, search and queries for existing summaries | `default` also starts session collection and model processing |
-| `workspace_dir` | Each example uses a separate local workspace | Uses `.reme` under the directory where you start the service |
-
-**The service selects the workspace.** With local storage, the client path `remefs://project/mailer/mon.md` refers to `project/mailer/mon.md` inside that workspace. Later commands can access the same note by connecting to the same service. You only pass `workspace_dir` at startup.
+SQLite saves notes in a database inside the workspace. SSH requires a remote shell and standard Unix tools. SFTP requires only the SFTP subsystem. Replace `user@example.com` and `/srv/notes` with your login and an existing, empty, writable directory. Switching backends leaves your notes in the original store. See [Workspaces and storage](./file_system.md).
+::::
 
 ## 4. Terminal 2 · Verify the service {#verify}
 
-If you created `.venv` in step 1, activate it in terminal 2. For another environment, substitute its activation command.
+Activate the environment in the same directory. If you use another environment, replace the first line.
 
 ```bash
 source .venv/bin/activate
+reme version
 reme health_check
 ```
 
-A response of `healthy` means the components have started. Run two commands to check ReMe Shell and the Python sandbox without changing any notes.
+With the source above you should see `0.5.0` and `healthy`. The first command after activation checks the connected server’s version. The second confirms that the components have started.
 
 ```bash
 reme shell cmd="echo Hello from ReMe"
 reme python code="print(6 * 7)"
 ```
 
-You should see these two lines in order.
-
-```text
-Hello from ReMe
-42
-```
-
-Both the service and the client are ready. Leave the service running and continue in terminal 2 with [Explore memory](./quick_start.md) or [Connect your agent](./quick_start_agent.md).
+If you see `Hello from ReMe` followed by `42`, Shell and Python both work. Keep the service running and continue with [Explore memory](./quick_start.md) or [Connect your agent](./quick_start_agent.md).
 
 ## Service management and troubleshooting
 
-Press Ctrl+C in terminal 1 to stop the service. Notes stay in the selected store. Changing backends does not migrate them. To restart, return to the original directory and repeat the [start command](#start). If you start from another directory, pass the absolute path of the original workspace as `workspace_dir`.
-
-::: details How do I upgrade ReMe?
-
-If you installed the release with pip, stop the service, run the upgrade and start the service again.
-
-```bash
-python -m pip install --upgrade "reme-ai[core]"
-```
-
-:::
+Press Ctrl+C in terminal 1 to stop the service. To restart, return to the original directory and repeat the same [start command](#start). From another directory, pass the original workspace’s absolute path as `workspace_dir`.
 
 ::: details Why does the version look unchanged?
 

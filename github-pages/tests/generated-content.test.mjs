@@ -35,6 +35,7 @@ test("generates every required bilingual guide", async () => {
     "file_system.md",
     "shell.md",
     "python.md",
+    "guide.md",
     "integration.md",
     "connector.md",
     "data_collection.md",
@@ -60,19 +61,65 @@ test("generates every required bilingual guide", async () => {
   }
 });
 
-test("quick start headings match the sidebar and both session sources can be configured", async () => {
+test("quick start headings match the sidebar and readers can opt into either session source", async () => {
+  const defaults = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/default.yaml"), "utf8"));
+  for (const name of ["watch_codex", "watch_claude"]) {
+    assert.equal(defaults.jobs[name].backend, "cron");
+  }
   for (const lang of ["zh", "en"]) {
     for (const slug of ["introduction", ...tutorials]) {
       const article = await readFile(path.join(generatedDir, lang, slug + ".md"), "utf8");
       assert.equal(article.split("\n")[0], "# " + messages[lang].pages[slug]);
       if (slug === "quick_start_context") {
         const starts = [...article.matchAll(/^```bash \[.+?\]\n([\s\S]*?)\n```$/gm)].map(match => match[1]);
-        assert.equal(starts.length, 2);
-        assert.ok(starts[1].includes('components.connector.local_codex.root=/data/codex/sessions'));
-        assert.ok(starts[1].includes('components.connector.local_claude.root=/data/claude/projects'));
-        assert.equal(starts[0], "reme start");
-        assert.match(article, /^reme list_context type=session limit=3$/m);
+        assert.equal(starts.length, 4);
+        assert.deepEqual(starts.slice(0, 3), [
+          "reme start jobs.watch_claude.enabled=false",
+          "reme start jobs.watch_codex.enabled=false",
+          "reme start",
+        ]);
+        assert.ok(starts[3].includes('components.connector.local_codex.root=/data/codex/sessions'));
+        assert.ok(starts[3].includes('components.connector.local_claude.root=/data/claude/projects'));
+        const [first, update] = article.split("{#check}");
+        assert.match(first, /^reme list_context type=session limit=3$/m);
+        assert.match(update, /^reme list_context type=session harness=codex session_id=mail-42$/m);
+        assert.doesNotMatch(update, /type=session limit=3/);
       }
+    }
+  }
+});
+
+test("the introduction offers each tutorial before the overview diagram", async () => {
+  for (const lang of ["zh", "en"]) {
+    const page = await readFile(path.join(generatedDir, lang, "introduction.md"), "utf8");
+    const diagram = page.indexOf("![");
+    assert.ok(diagram > 0);
+    const beforeDiagram = page.slice(0, diagram);
+    const anchor = lang === "zh" ? "开始使用-reme" : "get-started-with-reme";
+    assert.ok(beforeDiagram.includes(`id="${anchor}"`));
+    for (const slug of tutorials) assert.ok(beforeDiagram.includes(`(./${slug}.md)`), `${lang}/${slug}`);
+    assert.ok(page.includes("(./connector.md#history)"));
+  }
+});
+
+test("the manual and execution pages keep distinct titles and existing anchors", async () => {
+  for (const lang of ["zh", "en"]) {
+    const read = slug => readFile(path.join(generatedDir, lang, slug + ".md"), "utf8");
+    const { pages } = messages[lang];
+    const guide = await read("guide");
+    const cli = await read("integration");
+    assert.equal(guide.split("\n")[0], "# " + pages.guide);
+    for (const id of ["tasks", "choose"]) {
+      assert.ok(guide.includes(`{#${id}}`));
+      assert.ok(cli.includes(`id="${id}"`));
+      assert.ok(cli.includes(`(./guide.md#${id})`));
+    }
+    for (const [tool, anchor] of [["shell", "linux-style-shell"], ["python", "python-codeact"]]) {
+      const engine = tool + "_engine";
+      const page = await read(engine);
+      assert.notEqual(pages[tool], pages[engine]);
+      assert.equal(page.split("\n")[0], "# " + pages[engine]);
+      assert.ok(page.includes(`id="${anchor}"`));
     }
   }
 });
@@ -102,6 +149,7 @@ test("harness setup links and installation commands agree with both READMEs", as
       const dest = script.match(/^dest=(\.[\w-]+\/skills\/reme-cli)$/m)?.[1];
       assert.ok(dest && row.includes(dest + "/SKILL.md"), name);
       assert.ok(script.includes(`cp -n "$pkg/builtin/skills/${skill}/SKILL.md" "$dest/SKILL.md"`));
+      assert.ok(script.includes(`cmp "$dest/SKILL.md" "$pkg/builtin/skills/${skill}/SKILL.md"`));
     }
   }
 });
@@ -406,19 +454,43 @@ test("the product demo uses the three bilingual tutorial results in order", asyn
   ]);
 });
 
-test("storage and model tabs keep the default first and share bilingual examples", async () => {
+test("the Local command is visible and alternative storage and model examples match across languages", async () => {
   for (const [guide, labels] of [
-    ["installation", ["Local", "SQLite", "SSH", "SFTP"]],
+    ["installation", ["SQLite", "SSH", "SFTP"]],
     ["quick_start_context", ["Codex", "AgentScope", "Claude Code"]],
   ]) {
     const tabs = async (lang) => {
       const page = await readFile(path.join(generatedDir, lang, guide + ".md"), "utf8");
+      if (guide === "installation") {
+        const start = page.split("{#start}")[1].split("{#verify}")[0];
+        const [visible, other] = start.split(":::: details");
+        assert.match(visible, /^```bash \[Local\]\nreme start config=file_system workspace_dir=\.reme-shell-demo\/mailer$/m);
+        assert.ok(other.includes("::: code-group") && other.includes("[SFTP]"));
+      }
       const group = page.split("::: code-group")[1].split(":::")[0];
       return [...group.matchAll(/^```(?:bash|ini) \[(.+?)\]\n([\s\S]*?)\n```$/gm)].map(m => m.slice(1));
     };
     const zh = await tabs("zh");
     assert.deepEqual(zh.map(([label]) => label), labels);
     assert.deepEqual(await tabs("en"), zh);
+  }
+});
+
+test("the memory tutorial saves a project decision and a second client can trace it to the note", async () => {
+  const query = "reme list_context type=project project_name=mailer";
+  for (const lang of ["zh", "en"]) {
+    const read = slug => readFile(path.join(generatedDir, lang, slug + ".md"), "utf8");
+    const summary = (await read("quick_start")).split("{#summary}")[1];
+    const parts = summary.split(query);
+    assert.equal(parts.length, 3);
+    assert.ok(parts[1].includes('tee --create-only "$dir/SUMMARY.md"'));
+    const item = JSON.parse(parts[2].match(/^```json\n([\s\S]*?)\n```$/m)[1]);
+    assert.equal(item.project_name, "mailer");
+    assert.equal(item.path, "remefs://project/mailer");
+    assert.ok(parts[1].includes(`echo '${item.summary}'`));
+    assert.ok(item.summary.includes("(tue.md)"));
+    const handoff = (await read("quick_start_agent")).split("{#handoff}")[1];
+    assert.ok(handoff.includes(query) && handoff.includes(`${item.path}/tue.md`));
   }
 });
 

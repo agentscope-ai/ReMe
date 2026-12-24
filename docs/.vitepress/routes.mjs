@@ -4,18 +4,18 @@ export const sections = {
     first: ["introduction", "installation"],
     handsOn: ["quick_start", "quick_start_agent", "quick_start_context"],
   },
+  guide: {
+    connect: ["guide", "integration", "mcp", "http_api"],
+    files: ["file_system", "memory_files", "shell", "python", "memory_search"],
+    context: ["connector", "context", "project_memory", "manage_agent", "reminder"],
+    api: ["configuration", "model_config", "skill_config", "runtime", "reference/jobs"],
+    operations: ["deployment", "backup", "troubleshooting"],
+  },
   principles: {
     foundations: ["architecture"],
     memoryInfrastructure: ["memory_fs", "shell_engine", "python_engine"],
     indexes: ["indexes/overview", "indexes/full_text", "indexes/tags", "indexes/links", "indexes/context"],
     contextLayer: ["memory", "data_collection", "inbox_scheduling", "context_agent", "proactive"],
-  },
-  guide: {
-    connect: ["integration", "mcp", "http_api"],
-    files: ["file_system", "memory_files", "shell", "python", "memory_search"],
-    context: ["connector", "context", "project_memory", "manage_agent", "reminder"],
-    api: ["configuration", "model_config", "skill_config", "runtime", "reference/jobs"],
-    operations: ["deployment", "backup", "troubleshooting"],
   },
   developers: {
     developerStart: ["developers", "plugins/", "plugins/manifest"],

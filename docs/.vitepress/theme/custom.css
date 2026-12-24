@@ -207,12 +207,22 @@
   gap: 6px 4px;
 }
 
-.vp-doc h1 {
-  margin-bottom: 28px;
+/* The copy button sits in VitePress's doc-before slot, just outside the heading. */
+.vp-doc h1,
+.copy-markdown-wrap {
   font-size: clamp(34px, 4vw, 46px);
-  line-height: 1.16;
-  letter-spacing: -0.045em;
+  line-height: max(38px, 1.16em);
 }
+
+.vp-doc h1 {
+  display: flow-root;
+  margin-bottom: 28px;
+  letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
+}
+
+/* Keep the README wordmark centered across the full column. */
+.vp-doc h1:has(> img) { clear: both; }
 
 .vp-doc h2 {
   margin-top: 52px;
@@ -251,14 +261,20 @@
 }
 
 .copy-markdown-wrap {
+  position: relative;
+  z-index: 1;
+  float: right;
   display: flex;
-  justify-content: flex-end;
-  margin-bottom: 18px;
+  align-items: center;
+  min-height: 1lh;
+  margin-inline-start: 20px;
 }
 
 .copy-markdown {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  line-height: 24px;
   gap: 7px;
   min-height: 34px;
   padding: 6px 12px;
@@ -269,6 +285,14 @@
   cursor: pointer;
   font-size: 13px;
   font-weight: 650;
+}
+
+/* Reserve the normal label width so copying never reflows the title. */
+.copy-markdown.copied span::before {
+  content: attr(data-copy-label);
+  display: block;
+  height: 0;
+  visibility: hidden;
 }
 
 .copy-markdown:hover,
@@ -316,16 +340,19 @@ html:has(dialog[open]) { overflow: hidden; }
 .vp-doc a { text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .vp-doc strong { font-weight: 650; }
 .vp-doc :is(h1, h2, h3) { text-wrap: balance; }
-:lang(zh) .vp-doc h1 { letter-spacing: -.025em; line-height: 1.3; }
+:lang(zh) .vp-doc h1 { letter-spacing: -.025em; }
+:lang(zh) .vp-doc h1,
+:lang(zh) .copy-markdown-wrap { line-height: max(38px, 1.3em); }
 @media (max-width: 767px) {
   .VPNav .VPNavBar .wrapper { padding-left: var(--reme-gutter); }
   .VPLocalNav :is(.menu, .VPLocalNavOutlineDropdown) { padding-inline: var(--reme-gutter); }
-  .vp-doc h1 { margin-bottom: 18px; font-size: clamp(27px, 7.5vw, 32px); }
+  .vp-doc h1, .copy-markdown-wrap { font-size: clamp(27px, 7.5vw, 32px); }
+  .vp-doc h1 { display: block; margin-bottom: 18px; }
   .vp-doc h2 { margin-top: 40px; font-size: 24px; }
   .vp-doc > div > h1 + p { font-size: 17px; }
   .vp-doc :is(th, td) { padding: 9px 10px; }
-  .copy-markdown-wrap { position: relative; z-index: 1; float: right; margin: 0 0 8px 12px; }
-  .copy-markdown { width: 38px; height: 38px; justify-content: center; padding: 0; }
+  .copy-markdown-wrap { margin-inline-start: 12px; }
+  .copy-markdown { width: 38px; height: 38px; padding: 0; }
   .copy-markdown span { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -376,12 +403,9 @@ html:has(dialog[open]) { overflow: hidden; }
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-:lang(zh) .blog-post .vp-doc h1 {
+:lang(zh) .blog-post .vp-doc h1,
+:lang(zh) .blog-post .copy-markdown-wrap {
   font-size: clamp(23px, 7.25vw, 40px);
-  line-height: max(38px, 1.3em);
-}
-@media (max-width: 767px) {
-  :lang(zh) .blog-post .copy-markdown-wrap { margin-bottom: 0; }
 }
 
 .blog-index .VPPage {

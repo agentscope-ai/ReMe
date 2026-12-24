@@ -1,5 +1,6 @@
-# Python CodeAct
+# Python execution
 
+<a id="python-codeact"></a>
 A [shell pipeline](./shell_engine.md) can reduce three task entries to two distinct tasks. Now ask **which task appears in notes from different days, and on which lines?** Deduplicating the text first loses the sources. Python lets an agent keep the evidence for each match and return just the relevant result.
 
 ## One call, two citations

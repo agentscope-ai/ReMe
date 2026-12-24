@@ -90,7 +90,8 @@ ReMe 如何从记忆基础设施发展为上下文层，让 Agent 知道发生�
 
 | 阅读任务 | 入口和后续页面 | 读完可验证的结果 |
 | --- | --- | --- |
-| 快速开始 | introduction → installation → quick_start → quick_start_agent → quick_start_context | 能从项目笔记核实原文，理解模型边界，能选择接入方式 |
+| 快速开始 | introduction → installation → 从 quick_start、quick_start_agent、quick_start_context 中任选一篇 | 能从项目笔记核实原文，理解模型边界，能选择接入方式 |
+| 使用手册 | guide → 按任务选择操作步骤，或选择 CLI、MCP、HTTP API | 能接入服务、核对操作结果并找到排查入口 |
 | 理解设计 | architecture，串起工作区、服务和两条记忆路径 | 能从工具调用追到文件，再从概览追到证据 |
 | ReMe File System | file_system → shell → python → memory_search | 能区分原文匹配、排名检索、标签和链接，处理版本冲突 |
 | Unified Context Layer | connector → context_agent → memory → context → reminder | 能判断会话有没有被采集、项目是否命中、提醒谁来送达 |
@@ -106,7 +107,7 @@ ReMe 如何从记忆基础设施发展为上下文层，让 Agent 知道发生�
 
 ### 七个 Tab 的文档目录树
 
-目录按[站点导航](../docs/.vitepress/config.mts)和[中文标题](../docs/.vitepress/i18n/zh.json)排列，反映当前本地构建。页面名右侧为相对路径，前面加 `/zh/` 或 `/en/` 即可访问。首页由 Logo 打开，[站点统计](../docs/zh/traffic.md)独立于七个 Tab。
+目录按[站点导航](../docs/.vitepress/config.mts)和[中文标题](../docs/.vitepress/i18n/zh.json)排列，反映当前本地构建。页面名右侧是[路由表](../docs/.vitepress/routes.mjs)中的页面标识。使用手册从 `/zh/guide` 或 `/en/guide` 进入，子页按栏目组织，例如 `/zh/guide/shell`。首页由 Logo 打开，[站点统计](../docs/zh/traffic.md)独立于七个 Tab。
 
 ```text
 ReMe
@@ -118,13 +119,41 @@ ReMe
 │       ├── 体验记忆  quick_start
 │       ├── 接入你的 Agent  quick_start_agent
 │       └── 体验上下文  quick_start_context
+├── 使用手册
+│   ├── 导览与接入
+│   │   ├── 使用导览  guide
+│   │   ├── CLI  integration
+│   │   ├── MCP  mcp
+│   │   └── HTTP API  http_api
+│   ├── 操作记忆
+│   │   ├── 工作区与存储  file_system
+│   │   ├── 读写记忆文件  memory_files
+│   │   ├── Shell  shell
+│   │   ├── Python CodeAct  python
+│   │   └── 搜索记忆  memory_search
+│   ├── 使用上下文
+│   │   ├── 采集会话  connector
+│   │   ├── 查询上下文  context
+│   │   ├── 管理项目记忆  project_memory
+│   │   ├── 管理 Context Agent  manage_agent
+│   │   └── 主动提醒  reminder
+│   ├── 配置与参考
+│   │   ├── 配置文件  configuration
+│   │   ├── 模型配置  model_config
+│   │   ├── Skill 配置  skill_config
+│   │   ├── 服务与权限  runtime
+│   │   └── Job API  reference/jobs
+│   └── 部署与维护
+│       ├── 部署服务  deployment
+│       ├── 备份与恢复  backup
+│       └── 常见问题  troubleshooting
 ├── 工作原理
 │   ├── 整体架构
 │   │   └── 设计与架构  architecture
 │   ├── 记忆基础设施
 │   │   ├── 记忆文件系统  memory_fs
-│   │   ├── Linux-style Shell  shell_engine
-│   │   └── Python CodeAct  python_engine
+│   │   ├── Shell 执行原理  shell_engine
+│   │   └── Python 执行原理  python_engine
 │   ├── 索引与检索
 │   │   ├── 索引架构  indexes/overview
 │   │   ├── 全文索引  indexes/full_text
@@ -137,25 +166,6 @@ ReMe
 │       ├── 消息与调度  inbox_scheduling
 │       ├── Context Agent  context_agent
 │       └── 主动感知与提醒  proactive
-├── 使用手册
-│   ├── 接入 Agent
-│   │   └── CLI、MCP 与 HTTP  integration
-│   ├── 操作记忆
-│   │   ├── 工作区与存储  file_system
-│   │   ├── Shell  shell
-│   │   ├── Python CodeAct  python
-│   │   └── 索引与检索  memory_search
-│   ├── 使用上下文
-│   │   ├── 会话采集  connector
-│   │   ├── 查询上下文  context
-│   │   └── 主动提醒  reminder
-│   ├── API 与配置
-│   │   ├── Job API  reference/jobs
-│   │   ├── 配置与授权  configuration
-│   │   └── 服务与权限  runtime
-│   └── 运行与排障
-│       ├── 部署与恢复  deployment
-│       └── 问题排查  troubleshooting
 ├── 开发者
 │   ├── 开发入门
 │   │   ├── 开发者导览  developers
@@ -204,7 +214,7 @@ ReMe
 
 **维护说明**
 
-- 快速开始、工作原理、使用手册、开发者分别有 5、14、21、11 个页面。使用手册的 `reference/jobs` 由 Job 配置生成。[自定义项目整理任务](../docs/zh/context_agent.md#project-task)和[配置 Skill](../docs/zh/configuration.md#skills)是已有页面的章节。
+- 快速开始、使用手册、工作原理、开发者分别有 5、22、14、11 个页面。使用手册的 `reference/jobs` 由 Job 配置生成。[自定义项目整理任务](../docs/zh/context_agent.md#project-task)和[配置 Skill](../docs/zh/configuration.md#skills)是已有页面的章节。
 - 提示词的 `prompts` 和 `reference/skills` 共用[交互浏览器](../docs/.vitepress/theme/AgentExplorer.vue)。树中列出当前的智能体、技能和工具，选择条目时通过页内锚点定位。
 - 评测与研究共 10 页。[总览](../docs/zh/research.md)链接到 3 篇论文、5 项历史评测和 [Shell 实测](../benchmark/performance/README_ZH.md)。博客从[文章列表](../docs/zh/blog/index.md)进入正文，不另设侧栏。
 - [目录讨论稿](./DOCS_DISCUSSION.md)按 Tab 记录每篇的写作重点和候选标题。候选改名、拆页和新增内容在确定后再同步到导航和本树。
@@ -215,7 +225,7 @@ Tool 按用途分组，默认展开文件操作。各组独立折叠，跳转时
 
 「参数」从 Job 的参数定义生成表格，在窄屏上按字段分组。有条件必填项时可以按操作查看，嵌套字段按需展开。复制 JSON 会复制完整的 Job 参数定义。
 
-文档和提示词页共用自适应页边距。VitePress 负责收起侧栏和页内目录，正文按剩余空间伸缩。含图示、表格或代码块的文档可用更宽的版面，纯文字页限制行长。手机上将复制按钮收进标题行，长代码和宽表格只在自身区域内横向滚动。
+文档和提示词页共用自适应页边距。VitePress 负责收起侧栏和页内目录，正文按剩余空间伸缩。含图示、表格或代码块的文档可用更宽的版面，纯文字页限制行长。文档标题首行与右侧的「复制 Markdown」按钮垂直居中。手机上按钮只显示图标，长代码和宽表格只在自身区域内横向滚动。
 
 每篇指南保留一个正式路径，中英共享一份分组定义。站点统计是独立仪表盘。点击顶栏的语言图标可直接切换当前页面的中英文版本。桌面和手机共用同一个入口。教程交代前提、输入、可观察结果和下一步，诊断页用「现象 → 检查 → 处理」。两种语言中的示例和路径必须一致。
 
@@ -232,7 +242,7 @@ Tool 按用途分组，默认展开文件操作。各组独立折叠，跳转时
 
 **正文结构**。教程从要完成的事开始，依次交代前提、命令、标明的输出、如何验证和失败时去哪看。概念页先用一个具体问题引出图，再解释权衡和实现边界。运行参考保留精确标识符。示例共用 `mailer`、`mail-42` 和同一组文件名。中文解释和英文界面标签保持对应。
 
-**页面分工**。`introduction` 介绍从记忆基础设施到上下文层的演进，用邮件重试解释证据如何改变结论，`architecture` 讲组件关系与数据归属，`quick_start` 只演示文件操作。采集页讲日志与游标，Agent 页讲任务和确认，记忆页讲范围，查询页讲如何筛选和核实，提醒页讲谁应采取行动。博客保留完整故事，参考页便于按名称查阅。
+**页面分工**。`introduction` 介绍从记忆基础设施到上下文层的演进，用邮件重试解释证据如何改变结论，`architecture` 讲组件关系与数据归属，`quick_start` 演示如何从两份笔记提取证据、写入并读回项目摘要。采集页讲日志与游标，Agent 页讲任务和确认，记忆页讲范围，查询页讲如何筛选和核实，提醒页讲谁应采取行动。博客保留完整故事，参考页便于按名称查阅。
 
 <a id="home"></a>
 
@@ -242,8 +252,8 @@ Tool 按用途分组，默认展开文件操作。各组独立折叠，跳转时
 
 | 滚动顺序 | 读者看到什么 | 可以做什么 |
 | --- | --- | --- |
-| ① 从记忆基础设施到上下文层 | 左侧是 ReMe 5、标题、简介与 GitHub 统计，右侧是展开的书页和 ReMe 标志 | 「查看示例」在页内跳到上下文演示，「快速开始」进入本地试用 |
-| ② Context Layer | 以 42 号邮件重复送达为例，展示原来的计划、新证据、修订后的判断和下一步 | 切换项目决策、会话进展、个人偏好、领域事件。卡片底部直接显示摘要路径和查询命令，可复制当前命令 |
+| ① 从记忆基础设施到上下文层 | 左侧是 ReMe 5、标题、简介与 GitHub 统计，右侧是展开的书页和 ReMe 标志 | 「查看示例」在页内跳到上下文演示，「快速开始」首屏可选体验记忆、接入你的 Agent 或体验上下文 |
+| ② Context Layer | 以 42 号邮件重复送达为例，展示原来的计划、新证据、修订后的判断和下一步 | 切换项目决策、会话进展、个人偏好、领域事件。卡片底部直接显示摘要路径和查询命令，可复制当前命令或点击「体验上下文」进入教程 |
 | ③ Memory Infrastructure | 回到同一个邮件项目，用多行 Shell 脚本核对两天的笔记，再用 Python 去重 | 切换「读原文、找待办、去重」，看到原始记录、三条匹配和两项不同的任务 |
 | ④ Agent Integrations | 编程助手补齐测试，个人助手准备周报，领域 Agent 跟踪日历变化 | 按场景了解接入方式，进入快速开始或 GitHub 仓库 |
 

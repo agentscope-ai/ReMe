@@ -10,17 +10,17 @@ From Memory Infrastructure to a Context Layer for AI Agents
 
 **已定｜顶栏去掉「首页」Tab，保留首页。** 桌面和手机上都可以点击左上角 ReMe Logo 回到当前语言的首页，中文为 `/zh/`，英文为 `/en/`。
 
-**中文顶栏**　快速开始 ｜ 工作原理 ｜ 使用手册 ｜ 开发者 ｜ 提示词 ｜ 评测与研究 ｜ 博客
+**中文顶栏**　快速开始 ｜ 使用手册 ｜ 工作原理 ｜ 开发者 ｜ 提示词 ｜ 评测与研究 ｜ 博客
 
-**英文顶栏**　Quick Start ｜ How it works ｜ Guides ｜ Developers ｜ Prompts ｜ Benchmarks & Research ｜ Blog
+**英文顶栏**　Quick Start ｜ Guides ｜ How it works ｜ Developers ｜ Prompts ｜ Benchmarks & Research ｜ Blog
 
 「使用手册」合并实践指南、已有 Agent 接入、API 与配置。「开发者」独立收录扩展开发和参与贡献。
 
 | Tab | 读者打开它想解决什么 | 侧栏分组 |
 | --- | --- | --- |
 | **快速开始** | ReMe 能帮我做什么，怎样试一次？ | 开始使用、动手实践 |
+| **使用手册** | 怎样接入并使用 ReMe，在哪里查参数和配置？ | 导览与接入、操作记忆、使用上下文、配置与参考、部署与维护 |
 | **工作原理** | 记忆如何支持 Agent 对当前任务的判断？ | 整体架构、记忆基础设施、索引与检索、上下文层 |
-| **使用手册** | 怎样接入并使用 ReMe，在哪里查参数和配置？ | 接入 Agent、操作记忆、使用上下文、配置与参考、部署与维护 |
 | **开发者** | 怎样为 ReMe 增加能力？ | 开发入门、扩展能力、测试与打包、领域示例、开源项目 |
 | **提示词** | 各个 Agent 收到什么任务，可以用哪些 Skill 和工具？ | 智能体、技能、工具 |
 | **评测与研究** | ReMe 在哪些任务上做过验证？怎样复现结果、引用论文？ | 评测与研究、性能评测 |
@@ -34,9 +34,9 @@ From Memory Infrastructure to a Context Layer for AI Agents
 
 | Tab | 示例 |
 | --- | --- |
-| 快速开始 | `/zh/start/installation` |
+| 快速开始 | `/zh/start/` 跳转到 `/zh/start/introduction` |
+| 使用手册 | `/zh/guide`、`/zh/guide/memory_search` |
 | 工作原理 | `/zh/principles/memory` |
-| 使用手册 | `/zh/guide/memory_search` |
 | 开发者 | `/zh/developers` |
 | 提示词 | `/zh/prompts`、`/zh/prompts/skills` |
 | 评测与研究 | `/zh/research`、`/zh/research/performance` |
@@ -64,15 +64,48 @@ From Memory Infrastructure to a Context Layer for AI Agents
 
 | 分组 | 文档 | 主要内容 |
 | --- | --- | --- |
-| 开始使用 | [认识 ReMe](../docs/zh/introduction.md) | 产品定位、从 Memory 到 Context Layer 的演进、记忆基础设施、持续更新、适用范围、主动提醒和实践入口。 |
-| 开始使用 | [安装与启动](../docs/zh/installation.md) | 安装方式、启动文件服务、验证连接。 |
-| 动手实践 | [体验记忆](../docs/zh/quick_start.md) | 无需模型，使用 Markdown、检索、Shell 和 Python。 |
-| 动手实践 | [接入你的 Agent](../docs/zh/quick_start_agent.md) | 验证 CLI，按 Harness 安装 Skill，让助手保存项目约定并在新会话中读回。 |
-| 动手实践 | [体验上下文](../docs/zh/quick_start_context.md) | 配置模型，在同一会话中补充证据，观察摘要如何更新。 |
+| 开始使用 | [认识 ReMe](../docs/zh/introduction.md) | 首屏提供安装和三篇实践教程入口，用重复邮件说明新证据如何改变决定。 |
+| 开始使用 | [安装与启动](../docs/zh/installation.md) | 区分文件服务与完整服务，默认用 Local 验证版本、连接和命令。 |
+| 动手实践 | [体验记忆](../docs/zh/quick_start.md) | 无需模型，检索两份笔记，用 Shell 和 Python 核对证据，保存并读回项目摘要。 |
+| 动手实践 | [接入你的 Agent](../docs/zh/quick_start_agent.md) | 安装并核对 Skill，在新会话中读回约定，换客户端验证项目决定。 |
+| 动手实践 | [体验上下文](../docs/zh/quick_start_context.md) | 选择模型与会话来源，根据会话编号核对更新，区分各类摘要的处理条件。 |
 
 三篇教程可以独立开始。前两篇可共用文件服务。第三篇默认使用独立工作区，读取授权目录里的新对话，也支持通过 Skill 主动查询。
 
-### 02　工作原理
+### 02　使用手册
+
+按用户要做的事分成 5 组，共 22 篇。先写最常见的用法，再说明怎样验证和排查。每篇完成后，把源码链接放到对应段落，删除临时大纲并更新本表。拆分原文时保留旧链接和章节锚点。
+
+| 顺序 | 分组 | 中文 | English | 进度 |
+| --- | --- | --- | --- | --- |
+| 01 | 导览与接入 | [使用导览](../docs/zh/guide.md) | [Find a guide](../docs/en/guide.md) | 正文已完成 |
+| 02 | 导览与接入 | [CLI](../docs/zh/integration.md) | [CLI](../docs/en/integration.md) | 正文已完成 |
+| 03 | 导览与接入 | [MCP](../docs/zh/mcp.md) | [MCP](../docs/en/mcp.md) | 正文已完成 |
+| 04 | 导览与接入 | [HTTP API](../docs/zh/http_api.md) | [HTTP API](../docs/en/http_api.md) | 正文已完成 |
+| 05 | 操作记忆 | [工作区与存储](../docs/zh/file_system.md) | [Workspace and storage](../docs/en/file_system.md) | 正文已完成 |
+| 06 | 操作记忆 | [读写记忆文件](../docs/zh/memory_files.md) | [Read and edit memory files](../docs/en/memory_files.md) | 正文已完成 |
+| 07 | 操作记忆 | [Shell](../docs/zh/shell.md) | [Shell](../docs/en/shell.md) | 正文已完成 |
+| 08 | 操作记忆 | [Python CodeAct](../docs/zh/python.md) | [Python CodeAct](../docs/en/python.md) | 正文已完成 |
+| 09 | 操作记忆 | [搜索记忆](../docs/zh/memory_search.md) | [Search memory](../docs/en/memory_search.md) | 正文已完成 |
+| 10 | 使用上下文 | [采集会话](../docs/zh/connector.md) | [Capture sessions](../docs/en/connector.md) | 正文已完成 |
+| 11 | 使用上下文 | [查询上下文](../docs/zh/context.md) | [Query context](../docs/en/context.md) | 正文已完成 |
+| 12 | 使用上下文 | [管理项目记忆](../docs/zh/project_memory.md) | [Manage project memory](../docs/en/project_memory.md) | 正文已完成 |
+| 13 | 使用上下文 | [管理 Context Agent](../docs/zh/manage_agent.md) | [Manage Context Agents](../docs/en/manage_agent.md) | 正文已完成 |
+| 14 | 使用上下文 | [主动提醒](../docs/zh/reminder.md) | [Reminders](../docs/en/reminder.md) | 正文已完成 |
+| 15 | 配置与参考 | [配置文件](../docs/zh/configuration.md) | [Configuration files](../docs/en/configuration.md) | 正文已完成 |
+| 16 | 配置与参考 | [模型配置](../docs/zh/model_config.md) | [Model configuration](../docs/en/model_config.md) | 正文已完成 |
+| 17 | 配置与参考 | [Skill 配置](../docs/zh/skill_config.md) | [Skill configuration](../docs/en/skill_config.md) | 正文已完成 |
+| 18 | 配置与参考 | [服务与权限](../docs/zh/runtime.md) | [Services and permissions](../docs/en/runtime.md) | 正文已完成 |
+| 19 | 配置与参考 | [Job API](../docs/zh/reference/jobs.md) | [Job API](../docs/en/reference/jobs.md) | 导读已完成，参数表自动生成 |
+| 20 | 部署与维护 | [部署服务](../docs/zh/deployment.md) | [Deploy the service](../docs/en/deployment.md) | 正文已完成 |
+| 21 | 部署与维护 | [备份与恢复](../docs/zh/backup.md) | [Backup and recovery](../docs/en/backup.md) | 正文已完成 |
+| 22 | 部署与维护 | [常见问题](../docs/zh/troubleshooting.md) | [Troubleshooting](../docs/en/troubleshooting.md) | 正文已完成 |
+
+Job API 的 Markdown 源文件维护查询示例和读表说明。参数表、示例和可见范围由[生成脚本](./scripts/generate-content.mjs)读取内置配置后补齐。
+
+使用导览按任务链接到其余 21 篇。CLI、MCP 和 HTTP API 分别介绍三种接入方式。采集会话讲允许 ReMe 读取哪些聊天记录。模型配置讲用哪个模型整理记录。这三件事可以分别设置。
+
+### 03　工作原理
 
 四组共 14 篇，中英文正文均已完成。设计与架构串联其余 13 篇，正文中的源码链接用于核对具体实现。
 
@@ -80,8 +113,8 @@ From Memory Infrastructure to a Context Layer for AI Agents
 | --- | --- | --- | --- | --- |
 | 01 | 整体架构 | [设计与架构](../docs/zh/architecture.md) | [Architecture](../docs/en/architecture.md) | 正文已完成 |
 | 02 | 记忆基础设施 | [记忆文件系统](../docs/zh/memory_fs.md) | [Memory file system](../docs/en/memory_fs.md) | 正文已完成 |
-| 03 | 记忆基础设施 | [Linux-style Shell](../docs/zh/shell_engine.md) | [Linux-style Shell](../docs/en/shell_engine.md) | 正文已完成 |
-| 04 | 记忆基础设施 | [Python CodeAct](../docs/zh/python_engine.md) | [Python CodeAct](../docs/en/python_engine.md) | 正文已完成 |
+| 03 | 记忆基础设施 | [Shell 执行原理](../docs/zh/shell_engine.md) | [Shell execution](../docs/en/shell_engine.md) | 正文已完成 |
+| 04 | 记忆基础设施 | [Python 执行原理](../docs/zh/python_engine.md) | [Python execution](../docs/en/python_engine.md) | 正文已完成 |
 | 05 | 索引与检索 | [索引架构](../docs/zh/indexes/overview.md) | [Index architecture](../docs/en/indexes/overview.md) | 正文已完成 |
 | 06 | 索引与检索 | [全文索引](../docs/zh/indexes/full_text.md) | [Full-text index](../docs/en/indexes/full_text.md) | 正文已完成 |
 | 07 | 索引与检索 | [标签索引](../docs/zh/indexes/tags.md) | [Tag index](../docs/en/indexes/tags.md) | 正文已完成 |
@@ -92,38 +125,6 @@ From Memory Infrastructure to a Context Layer for AI Agents
 | 12 | 上下文层 | [消息与调度](../docs/zh/inbox_scheduling.md) | [Messages and scheduling](../docs/en/inbox_scheduling.md) | 正文已完成 |
 | 13 | 上下文层 | [Context Agent](../docs/zh/context_agent.md) | [Context Agents](../docs/en/context_agent.md) | 正文已完成 |
 | 14 | 上下文层 | [主动感知与提醒](../docs/zh/proactive.md) | [Proactive monitoring and reminders](../docs/en/proactive.md) | 正文已完成 |
-
-### 03　使用手册
-
-按用户要做的事分成 5 组，共 21 篇。先写最常见的用法，再说明怎样验证和排查。每篇完成后，把源码链接放到对应段落，删除临时大纲并更新本表。拆分原文时保留旧链接和章节锚点。
-
-| 顺序 | 分组 | 中文 | English | 进度 |
-| --- | --- | --- | --- | --- |
-| 01 | 接入 Agent | [CLI](../docs/zh/integration.md) | [CLI](../docs/en/integration.md) | 正文已完成 |
-| 02 | 接入 Agent | [MCP](../docs/zh/mcp.md) | [MCP](../docs/en/mcp.md) | 正文已完成 |
-| 03 | 接入 Agent | [HTTP API](../docs/zh/http_api.md) | [HTTP API](../docs/en/http_api.md) | 正文已完成 |
-| 04 | 操作记忆 | [工作区与存储](../docs/zh/file_system.md) | [Workspace and storage](../docs/en/file_system.md) | 正文已完成 |
-| 05 | 操作记忆 | [读写记忆文件](../docs/zh/memory_files.md) | [Read and edit memory files](../docs/en/memory_files.md) | 正文已完成 |
-| 06 | 操作记忆 | [Shell](../docs/zh/shell.md) | [Shell](../docs/en/shell.md) | 正文已完成 |
-| 07 | 操作记忆 | [Python CodeAct](../docs/zh/python.md) | [Python CodeAct](../docs/en/python.md) | 正文已完成 |
-| 08 | 操作记忆 | [搜索记忆](../docs/zh/memory_search.md) | [Search memory](../docs/en/memory_search.md) | 正文已完成 |
-| 09 | 使用上下文 | [采集会话](../docs/zh/connector.md) | [Capture sessions](../docs/en/connector.md) | 正文已完成 |
-| 10 | 使用上下文 | [查询上下文](../docs/zh/context.md) | [Query context](../docs/en/context.md) | 正文已完成 |
-| 11 | 使用上下文 | [管理项目记忆](../docs/zh/project_memory.md) | [Manage project memory](../docs/en/project_memory.md) | 正文已完成 |
-| 12 | 使用上下文 | [管理 Context Agent](../docs/zh/manage_agent.md) | [Manage Context Agents](../docs/en/manage_agent.md) | 正文已完成 |
-| 13 | 使用上下文 | [主动提醒](../docs/zh/reminder.md) | [Reminders](../docs/en/reminder.md) | 正文已完成 |
-| 14 | 配置与参考 | [配置文件](../docs/zh/configuration.md) | [Configuration files](../docs/en/configuration.md) | 正文已完成 |
-| 15 | 配置与参考 | [模型配置](../docs/zh/model_config.md) | [Model configuration](../docs/en/model_config.md) | 正文已完成 |
-| 16 | 配置与参考 | [Skill 配置](../docs/zh/skill_config.md) | [Skill configuration](../docs/en/skill_config.md) | 正文已完成 |
-| 17 | 配置与参考 | [服务与权限](../docs/zh/runtime.md) | [Services and permissions](../docs/en/runtime.md) | 正文已完成 |
-| 18 | 配置与参考 | [Job API](../docs/zh/reference/jobs.md) | [Job API](../docs/en/reference/jobs.md) | 导读已完成，参数表自动生成 |
-| 19 | 部署与维护 | [部署服务](../docs/zh/deployment.md) | [Deploy the service](../docs/en/deployment.md) | 正文已完成 |
-| 20 | 部署与维护 | [备份与恢复](../docs/zh/backup.md) | [Backup and recovery](../docs/en/backup.md) | 正文已完成 |
-| 21 | 部署与维护 | [常见问题](../docs/zh/troubleshooting.md) | [Troubleshooting](../docs/en/troubleshooting.md) | 正文已完成 |
-
-Job API 的 Markdown 源文件维护查询示例和读表说明。参数表、示例和可见范围由[生成脚本](./scripts/generate-content.mjs)读取内置配置后补齐。
-
-接入 Agent 讲怎样让助手调用 ReMe。采集会话讲允许 ReMe 读取哪些聊天记录。模型配置讲用哪个模型整理记录。这三件事可以分别设置。
 
 ### 04　开发者
 
@@ -193,4 +194,4 @@ Job API 的 Markdown 源文件维护查询示例和读表说明。参数表、�
 
 ## 4. 后续讨论
 
-「工作原理」已覆盖记忆基础设施、索引与检索和上下文层。「使用手册」的 5 组、21 篇已补齐。「开发者」5 组、11 篇中英文正文已补齐。
+「工作原理」已覆盖记忆基础设施、索引与检索和上下文层。「使用手册」的 5 组、22 篇已补齐。「开发者」5 组、11 篇中英文正文已补齐。

@@ -53,7 +53,7 @@ const principles = [
   ["memory", "data_collection", "inbox_scheduling", "context_agent", "proactive"],
 ];
 const manual = [
-  ["integration", "mcp", "http_api"],
+  ["guide", "integration", "mcp", "http_api"],
   ["file_system", "memory_files", "shell", "python", "memory_search"],
   ["connector", "context", "project_memory", "manage_agent", "reminder"],
   ["configuration", "model_config", "skill_config", "runtime", "reference/jobs"],
@@ -76,6 +76,9 @@ const research = [
 ];
 const quickStart = ["introduction", "installation", "quick_start", "quick_start_agent", "quick_start_context"];
 const aliases = new Map();
+for (const lang of languages) {
+  aliases.set(`${lang}/start/index.html`, `/${lang}/start/introduction`);
+}
 function canonicalHtml(file) {
   const html = publicPath(file + ".md").replace(/\.md$/, ".html");
   if (html !== file + ".html") aliases.set(file + ".html", pageUrl(html));
@@ -98,6 +101,7 @@ const requiredFiles = [
     "plugins/auto-finance", "contributing", "blog/index", "blog/reme5", "reference/skills", "prompts",
   ].map((page) => canonicalHtml(`${lang}/${page}`))),
   ...languages.map(lang => `${lang}/guide/configuration/llms.txt`),
+  ...languages.map(lang => `${lang}/start/index.html`),
 ];
 
 for (const relativePath of requiredFiles) await access(path.join(outputDir, relativePath));
@@ -134,6 +138,8 @@ for (const lang of languages) {
   }
   const bodyLinks = (html) => links(html.match(/<main\b[^>]*>(.*?)<\/main>/s)?.[1] ?? "");
   const homeLinks = bodyLinks(home);
+  const context = home.match(/<section id="context"[^>]*>(.*?)<\/section>/s)?.[1] ?? "";
+  assert.ok(links(context).includes(`/${lang}/start/quick_start_context`), `missing context tutorial in ${lang}`);
   for (const guide of ["introduction", "quick_start", "quick_start_agent", "reminder", "plugins/"]) {
     assert.ok(homeLinks.includes(`/${lang}/${tabRoute(guide)}`), `missing home link to ${lang}/${guide}`);
   }
@@ -154,12 +160,12 @@ for (const lang of languages) {
     assert.ok(links(performance).includes(`https://github.com${sourcePrefix}benchmark/performance/${file}`));
   }
   const nav = home.match(/<nav [^>]*VPNavBarMenu[^>]*>(.*?)<\/nav>/s)?.[1] ?? "";
-  const sections = ["introduction", "architecture", "integration", "developers"];
+  const sections = ["introduction", "guide", "architecture", "developers"];
   const routes = [...sections, "prompts", "research", "blog/"].map((slug) => `/${lang}/${tabRoute(slug)}`);
   assert.deepEqual(links(nav), routes, `unexpected navigation for ${lang}`);
   const tabLabels = [...nav.matchAll(/<a\b[^>]*>.*?<span\b[^>]*>([^<]+)<\/span>.*?<\/a>/gs)]
     .map(([, label]) => label.replaceAll("&amp;", "&"));
-  assert.deepEqual(tabLabels, ["start", "principles", "guide", "developers", "prompts", "research", "blog"]
+  assert.deepEqual(tabLabels, ["start", "guide", "principles", "developers", "prompts", "research", "blog"]
     .map(key => text.nav[key]), `unexpected tab labels for ${lang}`);
 
   const grouped = [];
@@ -174,7 +180,14 @@ for (const lang of languages) {
     if (entry === "introduction") {
       assert.deepEqual(links(sidebar), quickStart.map((slug) => `/${lang}/${tabRoute(slug)}`));
     }
-    const expected = { architecture: principles, integration: manual, developers, research }[entry];
+    if (entry === "guide") {
+      const targets = bodyLinks(html).map(href => href.split("#")[0]);
+      for (const slug of manual.flat().slice(1)) {
+        assert.ok(targets.includes(`/${lang}/${tabRoute(slug)}`), `missing guide link to ${lang}/${slug}`);
+      }
+      assert.ok(sitemap.includes(`/${lang}/guide<`));
+    }
+    const expected = { guide: manual, architecture: principles, developers, research }[entry];
     if (expected) {
       const groups = sidebar.split(/<h2\b/).slice(1).map(links);
       assert.deepEqual(groups, expected.map(group => group.map(slug => `/${lang}/${tabRoute(slug)}`)));
@@ -274,7 +287,8 @@ for (const relativePath of [...outputFiles].filter((file) => file.endsWith(".htm
   const html = await readFile(path.join(outputDir, relativePath), "utf8");
   if (aliases.has(relativePath)) {
     const target = aliases.get(relativePath);
-    await access(path.join(outputDir, pageUrl(relativePath), "llms.txt"));
+    const textAt = route => readFile(path.join(outputDir, route, "llms.txt"), "utf8");
+    assert.equal(await textAt(pageUrl(relativePath)), await textAt(target), relativePath);
     assert.ok(html.includes(`location.replace("${target}" + location.search + location.hash)`), relativePath);
     assert.ok(!sitemap.includes(`.io${pageUrl(relativePath)}<`), relativePath);
     continue;

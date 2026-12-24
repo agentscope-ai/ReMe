@@ -1,5 +1,6 @@
-# Linux-style Shell
+# Shell execution
 
+<a id="linux-style-shell"></a>
 An agent looking for a single citation can keep the full notes out of its conversation. After creating the [two sample notes](./quick_start.md#notes), run this command.
 
 ```bash

@@ -6,7 +6,7 @@
 
 ## 1. 终端一 · 安装并启动 ReMe {#connect}
 
-服务已经在运行就直接进入[第 2 步](#cli)。第一次用 ReMe，先按[安装与启动](./installation.md#install)装好，再在终端一运行下面的命令。
+服务已经在运行就直接进入[第 2 步](#cli)。第一次用 ReMe，先按[安装与启动](./installation.md)装好，再在终端一运行下面的命令。
 
 ```bash
 reme start config=file_system workspace_dir=.reme-shell-demo/mailer
@@ -16,18 +16,23 @@ reme start config=file_system workspace_dir=.reme-shell-demo/mailer
 
 ## 2. 终端二 · 手动验证 CLI {#cli}
 
-打开第二个终端，激活同一个 Python 环境。使用 Codex CLI 或 Claude Code 时，先进入项目根目录。使用 QwenPaw 时，请在运行 QwenPaw 的环境中检查以下命令。
+在终端二激活刚才安装 ReMe 的环境。如果使用 Codex CLI 或 Claude Code，再进入你想让助手工作的项目根目录。
 
 ```bash
 command -v reme
+reme version
 reme health_check
 ```
 
-第一条应打印 `reme` 的可执行文件路径，第二条应返回 **`healthy`**。如果没有看到这两个结果，先[排查连接](#troubleshooting)。
+记下 `reme` 的绝对路径。使用本教程的源码时，后两条命令应返回 `0.5.0` 和 `healthy`。如果结果不符，先[检查连接](#troubleshooting)。
 
-## 3. 给 Harness 安装 `reme-cli` Skill {#skill}
+## 3. 给助手安装 `reme-cli` Skill {#skill}
 
-三个客户端使用[同一份中文 `SKILL.md`](https://reme.agentscope.io/zh/prompts/skills#skill/reme-cli/source)。选择表格下方对应的标签页，在终端二运行安装命令。
+三个客户端使用[同一份中文 Skill](https://reme.agentscope.io/zh/prompts/skills#skill/reme-cli/source)。在终端二选择对应的标签页。要让两个客户端接力，请分别安装。
+
+::: details QwenPaw 和 ReMe 在不同的 Python 环境里？
+保留 QwenPaw 自己的依赖。下面的 `python` 用来定位 **ReMe 5** 的 Skill，因此在 ReMe 环境里执行。如果找不到 `qwenpaw`，把两处 `qwenpaw` 换成其所在环境的可执行文件绝对路径。将 `default` 换成目标 Agent 的 ID。让 Agent 使用第 2 步得到的 `reme` 绝对路径，确认它能从自己的终端连上同一个服务。
+:::
 
 | Harness（官方安装说明） | 如何安装 `reme-cli` |
 | --- | --- |
@@ -44,7 +49,7 @@ mkdir -p "$dest"
 if [ ! -e "$dest/SKILL.md" ]; then
   cp -n "$pkg/builtin/skills/reme-cli_zh/SKILL.md" "$dest/SKILL.md"
 fi
-head -n 4 "$dest/SKILL.md"
+cmp "$dest/SKILL.md" "$pkg/builtin/skills/reme-cli_zh/SKILL.md" && head -n 4 "$dest/SKILL.md"
 ```
 
 ```bash [Claude Code]
@@ -54,11 +59,11 @@ mkdir -p "$dest"
 if [ ! -e "$dest/SKILL.md" ]; then
   cp -n "$pkg/builtin/skills/reme-cli_zh/SKILL.md" "$dest/SKILL.md"
 fi
-head -n 4 "$dest/SKILL.md"
+cmp "$dest/SKILL.md" "$pkg/builtin/skills/reme-cli_zh/SKILL.md" && head -n 4 "$dest/SKILL.md"
 ```
 
 ```bash [QwenPaw]
-agent_id=default  # 使用其他 Agent 时，换成它的 ID
+agent_id=default
 pkg=$(python -c 'import reme; print(reme.__path__[0])')
 qwenpaw skills install "$pkg/builtin/skills/reme-cli_zh" --agent-id "$agent_id"
 qwenpaw skills list --agent-id "$agent_id" --status enabled
@@ -66,9 +71,7 @@ qwenpaw skills list --agent-id "$agent_id" --status enabled
 
 :::
 
-使用 Codex CLI 或 Claude Code 时，检查输出的文件头是否包含 `name: reme-cli` 和 `description`。使用 QwenPaw 时，确认已启用的技能列表中有 `reme-cli`。
-
-其他支持 Skill 和终端命令的 Harness 也可以使用这份文件。手动复制时，请保留开头的名称和描述。
+Codex CLI 和 Claude Code 的脚本只创建缺少的文件。`cmp` 确认安装内容与当前软件包一致后，会显示包含 `name: reme-cli` 和 `description` 的文件头。若提示文件不同，请先比较差异，保留自己的修改，再更新项目中的 `SKILL.md`。QwenPaw 用户请确认已启用列表里出现了 `reme-cli`。
 
 ## 4. 开两次对话，看看助手能不能读回笔记 {#verify}
 
@@ -90,13 +93,21 @@ qwenpaw skills list --agent-id "$agent_id" --status enabled
 
 **验证成功**时，你能看到助手实际调用 `reme` 读取笔记，并引用“每次发布前都要在预览环境试发一封邮件。”来源路径应与第一次写入的一致。
 
-想让助手也能查到自动整理的会话摘要？按[体验上下文](./quick_start_context.md)启动服务后，沿用已安装的 Skill，让助手执行 `reme list_context type=session limit=3`。
+你也可以在终端二直接核对助手保存的原文。
 
-::: details 已完成「体验记忆」？再试一次跨文件查询
-> 请用 ReMe 检查 `remefs://project/mailer/` 下的 `mon.md` 和 `tue.md`。哪项待办出现了两次？列出原文、文件名和行号，保留原文件不变。
+```bash
+reme shell cmd="cat remefs://project/mailer/release.md"
+```
 
-两份笔记的第 2 行都是 `TODO trace message 42`。
-:::
+## 换个客户端，接着排查邮件问题 {#handoff}
+
+完成[体验记忆](./quick_start.md#summary)后，项目里已经有了一份决定。假设之前用 Codex 排查邮件问题，现在改用 Claude Code 接手。保持同一服务运行，在另一个客户端里[安装 Skill](#skill)，新开会话问它下面的问题。只用一个客户端时，直接开新会话也可以。
+
+> 请用 ReMe 查看 mailer 项目的摘要。现在应该把重试次数加到三次吗？沿摘要中的链接核对依据，引用原文和文件路径。哪些事还没验证？请保持文件不变。
+
+检查工具记录，确认助手运行了 `reme list_context type=project project_name=mailer`，再读了 `remefs://project/mailer/tue.md`。它应该能说清楚，服务端在超时前已经收到了邮件，目前保留一次重试，复用消息 ID 的去重效果还没验证。
+
+要让 ReMe 自动整理新对话，继续看[体验上下文](./quick_start_context.md)。
 
 ## 接入遇到问题？ {#troubleshooting}
 

@@ -1,5 +1,6 @@
-# Linux-style Shell
+# Shell 执行原理
 
+<a id="linux-style-shell"></a>
 如果你只想知道第一条待办写在哪儿，没必要让助手先读完所有笔记。在[快速开始](./quick_start.md#notes)里写好两份笔记后，试试这条命令。
 
 ```bash

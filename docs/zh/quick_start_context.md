@@ -6,7 +6,7 @@ ReMe 会在后台读取你允许的目录里的新对话。你不用安装 Skill
 
 ## 1. 终端一 · 配置模型 {#model}
 
-按[安装与启动](./installation.md#install)安装 ReMe，在同一目录打开两个终端并激活同一个 Python 环境。如果上一个文件服务仍在运行，先在终端一按 Ctrl+C 停止它。
+按[安装与启动](./installation.md)安装带 `core` 依赖的 ReMe，在同一目录打开两个终端并激活同一个 Python 环境。如果文件服务仍在运行，先在终端一按 Ctrl+C 停止它。之前只装了基础包的读者，可以在源码根目录运行 `python -m pip install -e ".[core]"` 补齐依赖。
 
 **这里选的是用哪个模型整理对话。** 看看你的模型服务支持哪种接口，再选下面对应的[模型后端](./model_config.md)。模型要能调用工具。无论选哪一种，你都可以继续用 Codex 或 Claude Code 聊天。
 
@@ -39,19 +39,27 @@ CC_LLM_API_KEY=your-api-key
 
 基础地址无需附加 `/responses`、`/chat/completions` 或 `/v1/messages`。终端里已导出的同名变量优先。请勿提交密钥。
 
-## 2. 终端一 · 启动服务 {#start}
+## 2. 终端一 · 选择会话来源并启动 {#start}
 
-默认监听 `~/.codex/sessions` 和 `~/.claude/projects` 中的新消息。选中的会话内容会发送给配置的模型。确认允许处理这些目录后，选择一种方式启动。
+**选中的对话内容会发送给上一步配置的模型。** 默认同时读取 `~/.codex/sessions` 和 `~/.claude/projects` 里的新对话。第一次体验，建议只开启你要用的客户端。下面的单来源命令会关闭另一个客户端的采集任务。
 
-下方以 Codex 为例。使用 AgentScope 时，将 `reme start` 换成 `reme start config=default_as`。使用 Claude Code 后端时，换成 `reme start config=default_cc`。
+按日志来源选一条命令。示例使用默认模型后端。使用 AgentScope 时，把开头的 `reme start` 换成 `reme start config=default_as`。使用 Claude Code 模型后端时，换成 `reme start config=default_cc`。保留其余参数。
 
 ::: code-group
 
-```bash [默认目录]
+```bash [只读 Codex 日志]
+reme start jobs.watch_claude.enabled=false
+```
+
+```bash [只读 Claude Code 日志]
+reme start jobs.watch_codex.enabled=false
+```
+
+```bash [两个默认目录]
 reme start
 ```
 
-```bash [自定义目录]
+```bash [两个自定义目录]
 reme start \
   components.connector.local_codex.root=/data/codex/sessions \
   components.connector.local_claude.root=/data/claude/projects
@@ -59,35 +67,49 @@ reme start \
 
 :::
 
-使用自定义目录时，把示例路径换成客户端实际写入日志的绝对路径。只改一个来源时，另一个仍沿用原配置。详见[会话采集](./connector.md)。
+自定义目录要换成客户端写日志的绝对路径。只改一个目录时，另一个仍会启用。更换日志目录时请用新工作区，详见[会话采集](./connector.md#start)。
 
-**之前写的笔记在哪里？** 直接运行 `reme start` 默认使用启动目录下的 `.reme`。前两篇教程的 Local 示例使用 `.reme-shell-demo/mailer`，原笔记仍保存在那里。要沿用这些笔记，在同一目录启动并追加 `workspace_dir=.reme-shell-demo/mailer`。使用其他存储时，还需沿用[原来的存储参数](./installation.md#start)。
+::: details 继续使用之前的演示笔记
+默认工作区是启动目录下的 `.reme`。要沿用前两篇的 Local 工作区，在原目录启动并追加 `workspace_dir=.reme-shell-demo/mailer`。如果使用了其他存储，还要保留[原来的存储参数](./installation.md#start)。
+:::
 
-## 3. 和助手讨论一个方案 {#chat}
+## 3. 讨论一个方案，查看第一份摘要 {#chat}
 
-保持 ReMe 运行，打开 Codex 或 Claude Code。首次启动时，ReMe 默认从已有日志的末尾开始读取。可以继续自己的任务，也可以在新会话里试试下面的问题。
+保持服务运行，在刚才选中的客户端里开一个新会话。首次启动默认从已有日志末尾读起。需要整理过去的对话时，见[导入历史记录](./connector.md#history)。
 
 > 邮件发送超时后，我们计划把自动重试从一次增加到三次。请分析重复投递的风险，列出做决定前还要确认的事实。暂时不要改代码。
 
-等助手完成回复。ReMe 默认每分钟检查一次日志，把新完成的对话交给 `auto_memory`，由它判断是否需要更新摘要。
-
-在终端二查看最近更新的三份会话摘要。
+等助手回复结束。ReMe 默认每分钟检查一次日志，`auto_memory` 会判断是否需要更新会话摘要。模型处理和索引刷新也需要时间。在终端二查看最近更新的三份摘要。
 
 ```bash
 reme list_context type=session limit=3
 ```
 
-在 `session.items` 里找到刚才那次对话。先看 `summary`。你们只是讨论了“三次重试”，还没决定要改。摘要有没有把这点说清楚？
+找到 `session.items` 中的这次讨论，记下 `harness` 和 `session_id`。看一下 `summary` 有没有把“三次重试”保留为**待评估的方案**。`path` 指向这次对话的记忆目录。
 
-记下客户端名称 `harness` 和会话编号 `session_id`。下一步用这两个值找到同一次对话。`path` 是这次对话的记忆目录。
+::: details 暂时没看到第一份摘要？
+稍等再查。如果同时有很多会话，可以加 `page=2` 翻页。也可以查看整理任务的状态。
 
-## 4. 补充证据，查看结论如何变化 {#check}
+```bash
+reme manage_agent action=list agent_name=auto_memory
+```
+
+`has_pending` 表示还有待处理的输入，`running` 表示任务正在执行。一直没有结果时，先[检查采集进度](./connector.md#check)，再看终端一是否有模型调用错误。只有你有权读取且正文非空的摘要才会返回。
+:::
+
+## 4. 补充证据，核对同一次会话 {#check}
 
 看到第一份摘要后，回到**同一个会话**，补充刚确认的事实和决定。
 
 > 刚确认服务端在第一次请求时已经接收了邮件，客户端只是等待响应超时。我们决定暂时保留一次重试，等验证同一消息 ID 能否去重后再考虑增加次数。请帮我整理下一步的测试计划。
 
-等本轮结束并完成采集后，在终端二再次运行 `reme list_context type=session limit=3`。按相同的 `harness` 和 `session_id` 找到更新后的摘要。模型措辞会有差异，可以对照这三点。
+等本轮结束后，在终端二直接查询刚才那次会话。把 `codex` 和 `mail-42` 换成上一步返回的 `harness` 和 `session_id`。Claude Code 的来源名是 `claude_code`。这样即使同时有其他会话在更新，也能找到同一份摘要。
+
+```bash
+reme list_context type=session harness=codex session_id=mail-42
+```
+
+如果仍看到旧内容，请等采集和整理完成后再查。模型的措辞会有差异，重点核对这三处变化。
 
 | 关注点 | 第一次讨论 | 补充证据后 |
 | --- | --- | --- |
@@ -95,23 +117,28 @@ reme list_context type=session limit=3
 | 依据 | 尚不清楚服务端是否接收 | 已确认服务端接收，重发可能重复投递 |
 | 下一步 | 核对服务端记录 | 验证复用同一消息 ID 能否去重 |
 
-::: details 暂时没看到摘要？
-采集、模型处理和索引刷新都需要时间。稍后再查，或运行 `reme manage_agent action=list agent_name=auto_memory` 查看任务状态。如果一直没有结果，检查[会话日志目录](./connector.md)和终端一的模型调用日志。只有正文非空且有权读取的摘要才会返回。
-:::
+## 会话更新了，项目摘要也会变吗？ {#scope}
 
-## 会话里已经记住了，项目里也有吗？ {#scope}
+本次练习只需验证会话摘要。[默认配置](../../reme/builtin/config/default.yaml)下，各个助手会分开判断何时开始整理。
 
-这次练习查的是一次会话。换个会话再问“重试几次”，你可能希望助手参考整个项目的决定。可以在终端二再查两项。
+| 范围 | 助手 | 何时可以开始 |
+| --- | --- | --- |
+| 会话 | `auto_memory` | 同一会话有 1 条完成的对话输入 |
+| 项目 | `auto-project` | 同一已绑定项目积累 5 条输入，或最早一条已等 1 小时 |
+| 全局 | `auto-dream` | 全局积累 5 条输入，或最早一条已等 1 小时 |
+
+满足[处理条件](./inbox_scheduling.md)后，助手仍会判断是否值得更新。一小时是等待条件，实际写入和索引刷新还需要时间。
+
+要查项目，先看看这次对话的工作目录绑定到了哪里。
 
 ```bash
 reme manage_agent action=list_projects
+```
+
+如果没有匹配的目录（包括返回 `[]`），请先[绑定工作目录](./project_memory.md#bind)，后续讨论才能按项目整理。已有匹配目录时，把下面的 `mailer` 换成它对应的项目名。
+
+```bash
 reme list_context type=project project_name=mailer
 ```
 
-第一条看聊天时的工作目录归哪个项目。第二条看 `mailer` 有没有项目摘要，项目名请换成第一条返回的实际名字。两条结果可以不同。
-
-- **没有绑定。** 你仍然可以[按会话查](./context.md#list-context)。想汇总接下来的讨论，先[绑定工作目录](./project_memory.md#bind)。
-- **已绑定，摘要还没变。** 项目助手会等同一项目积累几轮输入，或等到约定时间。按[整理进度](./project_memory.md#verify)检查。
-- **已经有摘要。** 如果你做过[手写摘要实验](./quick_start.md#summary)，读一遍内容，看看有没有这次对话新增的证据。单凭文件存在，无法判断是谁更新了它。
-
-想让助手自己查记忆，继续看[接入你的 Agent](./quick_start_agent.md)。
+之前[手写的项目摘要](./quick_start.md#summary)也会出现在这里。核对其中是否真的出现了新证据，再判断它有没有更新。更多检查方法见[整理进度](./project_memory.md#verify)。

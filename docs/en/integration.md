@@ -2,30 +2,8 @@
 
 If your assistant can run terminal commands, start with the CLI. Keep ReMe running and [install the `reme-cli` skill](./quick_start_agent.md#skill) in your harness. Your assistant can then choose commands for the task and run them through Bash or another terminal tool.
 
-## Find a task in the manual {#tasks}
-
-| Goal | Start here | Check the result |
-| --- | --- | --- |
-| Save a project convention | [Connect your agent](./quick_start_agent.md) and ask again in a new session | Check the wording and the saved path |
-| Save a note and find it later | [Choose a workspace](./file_system.md) → [write a note](./memory_files.md) → [search](./memory_search.md) | Open the match and find the original sentence |
-| Deduplicate tasks across many notes | Find the lines in [Shell](./shell.md), then group them by text in [Python](./python.md) | Trace each task to its files |
-| Summarize real conversations | [Set up a model](./model_config.md) → [choose session folders](./connector.md#start) → [query summaries](./context.md#recent) | Trace the latest decision back to the conversation |
-| Share a decision across sessions | [Bind the project](./project_memory.md#bind) and [check progress](./manage_agent.md#status) | Find the new decision in the [project summary](./project_memory.md#verify) |
-| Move to another machine | [Test a restore](./backup.md) before [deployment](./deployment.md) | Read a saved note and check access permissions |
-
-For a failed command, start with [troubleshooting](./troubleshooting.md). For parameters, see the [Job API](./reference/jobs.md).
-
-## Choose a client {#choose}
-
-Suppose three clients need the current `mailer` decision. Start the service once, then choose the row that matches your client.
-
-| Client | Request the same summary | Check the result |
-| --- | --- | --- |
-| Terminal | `reme list_context type=project project_name=mailer` | Look for `project.items` in the output |
-| [MCP client](./mcp.md) | Ask it to call `reme_list_context` with `{"type":"project","project_name":"mailer"}` | Open the tool call and verify the summary and path |
-| [Your application](./http_api.md) | POST the same JSON body to `/list_context` | Check `success`, then `answer.project.items` |
-
-A fresh workspace has no project summaries. An empty list is expected. The `echo hello` check below works without notes.
+<a id="tasks"></a><a id="choose"></a>
+[Find a guide by task](./guide.md#tasks) or [compare CLI, MCP and HTTP](./guide.md#choose) queries for the same summary.
 
 ## Check the connection
 

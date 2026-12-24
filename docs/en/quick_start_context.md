@@ -4,7 +4,7 @@ Once ReMe is running, keep working in a supported harness such as Codex or Claud
 
 ## 1. Terminal 1 · Configure the model {#model}
 
-[Install ReMe](./installation.md#install), open two terminals in the same directory and activate the same Python environment in both. If the previous file service is still running, stop it with Ctrl+C in terminal 1.
+[Install ReMe](./installation.md) with the `core` extras. Open two terminals in the same directory and activate the same Python environment in both. If the file service is still running, stop it with Ctrl+C in terminal 1. If you installed only the base package, run `python -m pip install -e ".[core]"` in the source root to add the dependencies.
 
 Choose a [model backend](./model_config.md) that matches your provider’s API. The model must support tool calling. All three backends can process sessions from both Codex and Claude Code, so you can keep using your usual client.
 
@@ -37,19 +37,27 @@ CC_LLM_API_KEY=your-api-key
 
 Leave `/responses`, `/chat/completions` or `/v1/messages` off the base URL. Shell variables take precedence over `.env`. Keep keys out of version control.
 
-## 2. Terminal 1 · Start the service {#start}
+## 2. Terminal 1 · Choose session sources and start ReMe {#start}
 
-By default, ReMe watches for new messages in `~/.codex/sessions` and `~/.claude/projects`. Selected content goes to your configured model. Confirm which directories you want to share, then choose one option.
+**Selected conversation content goes to the model you configured.** By default, ReMe reads new conversations in both `~/.codex/sessions` and `~/.claude/projects`. For a first run, consider enabling just the client you plan to use. Each single-source command disables collection from the other client.
 
-The examples use Codex. For AgentScope, replace `reme start` with `reme start config=default_as`. For the Claude Code backend, use `reme start config=default_cc`.
+Pick one command by log source. These examples use the default model backend. For AgentScope, replace the initial `reme start` with `reme start config=default_as`. For the Claude Code backend, use `reme start config=default_cc`. Keep the remaining options.
 
 ::: code-group
 
-```bash [Default directories]
+```bash [Codex logs only]
+reme start jobs.watch_claude.enabled=false
+```
+
+```bash [Claude Code logs only]
+reme start jobs.watch_codex.enabled=false
+```
+
+```bash [Both default directories]
 reme start
 ```
 
-```bash [Custom directories]
+```bash [Two custom directories]
 reme start \
   components.connector.local_codex.root=/data/codex/sessions \
   components.connector.local_claude.root=/data/claude/projects
@@ -57,33 +65,49 @@ reme start \
 
 :::
 
-For custom directories, replace the examples with the absolute paths where your clients actually write logs. Overriding one source leaves the other unchanged. See [Session collection](./connector.md).
+For custom directories, use the absolute paths where the clients write logs. Changing one path leaves the other source enabled. Choose a fresh workspace when switching log directories. See [Session collection](./connector.md#start).
 
-**Where are my notes?** By default, `reme start` uses `.reme` in the launch directory. The Local examples in the other guides keep notes in `.reme-shell-demo/mailer`. To reuse them, start from the same directory and append `workspace_dir=.reme-shell-demo/mailer`. For other backends, also keep your [storage options](./installation.md#start).
+::: details Reuse your demo notes
+The default workspace is `.reme` in the launch directory. To reuse the Local workspace from the previous tutorials, start from the same directory and append `workspace_dir=.reme-shell-demo/mailer`. For other backends, also keep your [storage options](./installation.md#start).
+:::
 
-## 3. Discuss a proposal in your harness {#chat}
+## 3. Discuss a proposal and read the first summary {#chat}
 
-Keep ReMe running and open Codex or Claude Code. On first startup, ReMe starts at the end of existing logs by default. Continue your own work or try this prompt in a new session.
+Leave the service running and open a new conversation in the client you selected. The first run starts at the end of existing logs by default. To process earlier conversations, see [Import session history](./connector.md#history).
 
 > We plan to increase automatic retries from one to three when sending email times out. Assess the risk of duplicate delivery and list the facts we need before deciding. Leave the code unchanged.
 
-Wait for the assistant to finish. ReMe checks logs once a minute by default and sends completed turns to `auto_memory`, which decides whether to update the summary.
-
-In terminal 2, check the three most recently updated session summaries.
+Wait for the assistant to finish. ReMe checks logs once a minute by default. The `auto_memory` agent decides whether to update the session summary. Model processing and indexing also take time. In terminal 2, list the three most recently updated summaries.
 
 ```bash
 reme list_context type=session limit=3
 ```
 
-Find the conversation in `session.items` and note its `harness` and `session_id`. Read `summary` to see whether it treats three retries as **a proposal under review**. The `path` field points to the session’s memory directory.
+Find the discussion in `session.items` and save its `harness` and `session_id`. Check whether `summary` describes three retries as **a proposal under review**. The `path` field points to the session’s memory directory.
 
-## 4. Add evidence and compare the decision {#check}
+::: details No first summary yet?
+Wait a little and retry. If several sessions are active, add `page=2` to see more results. You can also check the agent’s status.
+
+```bash
+reme manage_agent action=list agent_name=auto_memory
+```
+
+The `has_pending` field indicates waiting input and `running` indicates an active task. If results stay empty, [check session collection](./connector.md#check) and look for model errors in terminal 1. Only accessible summaries with a nonempty body appear in the results.
+:::
+
+## 4. Add evidence and check the same session {#check}
 
 Once you see the first summary, return to **the same conversation** and send this update.
 
 > We confirmed that the server accepted the email on the first request. The client timed out waiting for the response. We decided to keep one retry until we test deduplication with the same message ID. Help me plan that test.
 
-After the turn ends and ReMe collects it, run `reme list_context type=session limit=3` again in terminal 2. Match the same `harness` and `session_id`. The wording will vary. Look for these changes.
+After the turn ends, query that session directly in terminal 2. Replace `codex` and `mail-42` with the `harness` and `session_id` from step 3. Claude Code uses `claude_code`. These filters keep you on the same conversation even as other summaries change.
+
+```bash
+reme list_context type=session harness=codex session_id=mail-42
+```
+
+If you still see the previous text, retry once collection and processing finish. The wording can vary. Check for three changes.
 
 | What to check | First discussion | After the update |
 | --- | --- | --- |
@@ -91,23 +115,28 @@ After the turn ends and ReMe collects it, run `reme list_context type=session li
 | Evidence | Server acceptance unknown | Server accepted the email, so resending risks duplicates |
 | Next step | Check the server record | Test deduplication with the same message ID |
 
-::: details No summary yet?
-Allow time for collection, model processing and indexing. Retry shortly or run `reme manage_agent action=list agent_name=auto_memory` to check the task status. If results stay empty, verify the [session log directories](./connector.md) and check terminal 1 for model errors. Only readable, nonempty summaries appear in the results.
-:::
+## Does the project summary change too? {#scope}
 
-## Did this also update the project? {#scope}
+This exercise checks the session summary. Under the [default configuration](../../reme/builtin/config/default.yaml), the agents process input independently.
 
-This exercise checked one conversation. In another session you might want the project-wide retry policy. Run these two checks in terminal two.
+| Scope | Agent | When processing can start |
+| --- | --- | --- |
+| Session | `auto_memory` | One completed turn from that session |
+| Project | `auto-project` | Five inputs for the same bound project, or its oldest input has waited one hour |
+| Global | `auto-dream` | Five inputs across sessions, or the oldest input has waited one hour |
+
+Once the [scheduling conditions](./inbox_scheduling.md) are met, the agent still decides whether an update is useful. The one-hour threshold applies to waiting input. Processing and indexing take additional time.
+
+To check a project, first find the binding for your conversation’s working directory.
 
 ```bash
 reme manage_agent action=list_projects
+```
+
+If there is no matching directory, including an empty result of `[]`, [bind the working directory](./project_memory.md#bind) for future discussions. If you find a match, replace `mailer` below with its project name.
+
+```bash
 reme list_context type=project project_name=mailer
 ```
 
-The first command shows directory bindings. The second reads the summary for `mailer`. Replace it with the actual project name from the first result. The two results can differ.
-
-- **No binding.** You can still [query the session](./context.md#list-context). [Bind a working directory](./project_memory.md#bind) before the discussions you want to combine.
-- **Bound, but no change.** The project agent can wait for more input or a time threshold. [Check project progress](./project_memory.md#verify).
-- **Summary present.** If you [wrote one by hand](./quick_start.md#summary), look for the new evidence. The file’s existence alone cannot tell you who updated it.
-
-To let your assistant look up memory, see [Connect your agent](./quick_start_agent.md).
+A [summary you wrote by hand](./quick_start.md#summary) can already appear here. Look for new evidence in the text to tell whether it changed. For more checks, see [Project progress](./project_memory.md#verify).

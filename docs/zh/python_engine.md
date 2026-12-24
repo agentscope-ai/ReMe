@@ -1,5 +1,6 @@
-# Python CodeAct
+# Python 执行原理
 
+<a id="python-codeact"></a>
 [Shell 管道](./shell_engine.md)可以把三条待办去重成两项。现在换一个问题，**哪项待办在不同日期的笔记里都出现过，证据在哪几行？** 如果先把文本去重，来源就丢了。用 Python 可以在处理每条匹配时保留出处，最后只把需要的结果交给 Agent。
 
 ## 一次调用，保留两处证据

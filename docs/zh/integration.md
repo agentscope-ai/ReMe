@@ -2,30 +2,8 @@
 
 如果助手能运行终端命令，先用 CLI。保持 ReMe 服务运行，按[接入你的 Agent](./quick_start_agent.md#skill)给 Harness 安装 `reme-cli` Skill。助手就能根据任务选择命令，通过 Bash 等终端工具执行。
 
-## 想用 ReMe 做什么？ {#tasks}
-
-| 手头的事 | 从哪里开始 | 怎么知道做对了 |
-| --- | --- | --- |
-| 让助手记住项目约定 | [接入 Agent](./quick_start_agent.md)，在新会话里让它读回原文 | 能给出约定和保存路径 |
-| 写一份笔记，过几天再找回来 | [选工作区](./file_system.md) → [写笔记](./memory_files.md) → [搜索](./memory_search.md) | 打开命中的文件，能看到刚写的那句话 |
-| 从几百份笔记里找出重复待办 | 用 [Shell](./shell.md) 找到原文，再用 [Python](./python.md) 按任务内容去重 | 能说清每项任务来自哪些文件 |
-| 自动整理真实对话 | [配置模型](./model_config.md) → [选择会话目录](./connector.md#start) → [查询最近的摘要](./context.md#recent) | 在摘要里找到刚才的决定，能回到原始对话 |
-| 让多个会话共用项目决定 | [绑定项目目录](./project_memory.md#bind)，再看[整理进度](./manage_agent.md#status) | [项目摘要](./project_memory.md#verify)里出现新决定 |
-| 把服务搬到另一台机器 | 先[备份和试恢复](./backup.md)，再[部署](./deployment.md) | 能读回一份旧笔记，原来的权限仍然生效 |
-
-已有服务但命令报错？从[常见问题](./troubleshooting.md)查起。只想查参数？直接看 [Job API](./reference/jobs.md)。
-
-## 先选一个入口 {#choose}
-
-假设三个客户端都要查 `mailer` 的项目决定。服务只需启动一次。根据你在哪里提问，选下面一行就行。
-
-| 在哪里用 | 怎样查同一份摘要 | 去哪里看结果 |
-| --- | --- | --- |
-| 自己的终端 | `reme list_context type=project project_name=mailer` | 在输出里找 `project.items` |
-| [支持 MCP 的助手](./mcp.md) | 让它调用 `reme_list_context`，传入 `{"type":"project","project_name":"mailer"}` | 展开工具调用，核对返回的摘要和路径 |
-| [自己的应用](./http_api.md) | 向 `/list_context` 发送 POST 请求，正文用上面同一份 JSON | 先检查 `success`，再读 `answer.project.items` |
-
-新工作区还没有项目摘要，看到空列表很正常。想先验证命令能跑通，下面的 `echo hello` 不依赖任何笔记。
+<a id="tasks"></a><a id="choose"></a>
+可以按任务[查找操作步骤](./guide.md#tasks)，也可以看看[如何用 CLI、MCP 和 HTTP 查询同一份摘要](./guide.md#choose)。
 
 ## 先确认连的是哪个服务
 

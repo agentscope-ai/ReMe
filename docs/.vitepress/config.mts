@@ -40,8 +40,18 @@ const pages = collectMarkdown(sourceRoot).filter((page) => page !== "index.md");
 const rewrites = Object.fromEntries(pages.filter(file => publicPath(file) !== file).map(file => [file, publicPath(file)]));
 const sources = new Map(pages.map(file => [publicPath(file), file]));
 
+function pageRoute(file: string) {
+  return file.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
+}
+
 function guideRoute(relativePath: string) {
-  return publicPath(relativePath).replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
+  return pageRoute(publicPath(relativePath));
+}
+
+// Serve section bookmarks and legacy links identically in development and on Pages.
+const redirects = new Map(Object.keys(rewrites).map(file => [pageRoute(file), guideRoute(file)]));
+for (const lang of languages) {
+  redirects.set(`${lang}/start/`, `${lang}/${tabRoute(tabs.start.first[0])}`);
 }
 
 // The site, clipboard and text exports share one mapping from source files to public URLs.
@@ -102,13 +112,9 @@ function buildLlmsFiles(outDir: string) {
   for (const relativePath of guides) {
     const source = portableMarkdown(relativePath);
     full.push(`<!-- source: ${sourcePathFor(relativePath)} -->`, "", source, "", "---", "");
-    // Existing tools can keep fetching the original per-page text URL.
-    const original = relativePath.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
-    for (const route of new Set([guideRoute(relativePath), original])) {
-      const pageDir = path.join(outDir, route);
-      fs.mkdirSync(pageDir, { recursive: true });
-      fs.writeFileSync(path.join(pageDir, "llms.txt"), source, "utf8");
-    }
+    const pageDir = path.join(outDir, guideRoute(relativePath));
+    fs.mkdirSync(pageDir, { recursive: true });
+    fs.writeFileSync(path.join(pageDir, "llms.txt"), source, "utf8");
   }
   fs.writeFileSync(path.join(outDir, "llms-full.txt"), full.join("\n"), "utf8");
 }
@@ -247,12 +253,14 @@ export default defineConfig({
       name: "reme-legacy-docs",
       configureServer(server) {
         server.middlewares.use((req, res, next) => {
-          if (!req.url || !req.headers.accept?.includes("text/html")) return next();
+          // Browsers can request the fallback icon before the dev client mounts the page head.
+          if (req.url === "/favicon.ico") req.url = base + "reme-icon.svg";
+          if (!req.url?.startsWith(base) || (req.method !== "GET" && req.method !== "HEAD")) return next();
           const url = new URL(req.url, "http://localhost");
-          const slug = url.pathname.slice(base.length).replace(/\.html$/, "");
-          const file = slug + (slug.endsWith("/") ? "index.md" : ".md");
-          if (!Object.hasOwn(rewrites, file)) return next();
-          res.writeHead(302, { Location: base + guideRoute(file) + url.search });
+          const slug = url.pathname.slice(base.length).replace(/\/index\.html$/, "/").replace(/\.html$/, "");
+          const target = redirects.get(slug) ?? redirects.get(slug + "/");
+          if (!target) return next();
+          res.writeHead(302, { Location: base + target + url.search });
           res.end();
         });
       },
@@ -308,10 +316,12 @@ export default defineConfig({
   buildEnd(siteConfig) {
     buildLlmsFiles(siteConfig.outDir);
     // GitHub Pages has no server-side redirect rules. Preserve query strings and anchors.
-    for (const file of Object.keys(rewrites)) {
-      const target = base + guideRoute(file);
-      const alias = path.join(siteConfig.outDir, file.replace(/\.md$/, ".html"));
-      fs.mkdirSync(path.dirname(alias), { recursive: true });
+    for (const [route, destination] of redirects) {
+      const target = base + destination;
+      const dir = path.join(siteConfig.outDir, route);
+      const alias = route.endsWith("/") ? path.join(dir, "index.html") : dir + ".html";
+      fs.mkdirSync(dir, { recursive: true });
+      fs.copyFileSync(path.join(siteConfig.outDir, destination, "llms.txt"), path.join(dir, "llms.txt"));
       fs.writeFileSync(alias, `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex">
 <link rel="canonical" href="https://reme.agentscope.io${target}">
 <script>location.replace(${JSON.stringify(target)} + location.search + location.hash)</script>

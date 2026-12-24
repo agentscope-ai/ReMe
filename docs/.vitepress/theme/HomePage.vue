@@ -89,7 +89,10 @@ const scope = computed(() => ({ ...examples[selected.value], ...home.value.scope
             </div>
           </div>
         </article>
-        <p class="footnote">{{ home.setup }}</p>
+        <p class="footnote">
+          <span>{{ home.setup }}</span>
+          <a class="more" :href="url('quick_start_context')">{{ text.pages.quick_start_context }}</a>
+        </p>
       </div>
     </section>
 

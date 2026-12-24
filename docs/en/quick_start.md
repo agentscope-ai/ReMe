@@ -1,22 +1,20 @@
 # Explore memory
 
-Email 42 arrived twice. Should the team increase retries from one to three? Check two Markdown notes with Shell, deduplicate tasks with Python and optionally save your decision as a project summary. **No model or session logs required.**
+Email 42 arrived twice. Is it safe to raise the retry limit from one to three? Investigate two project notes and leave a decision for the next agent. **No model or personal session logs required.**
 
 ## Before you start
 
-Follow [Install and run ReMe](./installation.md#start) to start the `file_system` service in terminal 1 with a separate demo workspace. Leave it running and use terminal 2 for the commands below.
-
-The same `remefs://` paths and commands work with Local, SQLite, SSH and SFTP. For remote storage, check that the demo directory is empty.
+[Install and run ReMe](./installation.md) in terminal 1 using the separate demo workspace. Keep the file service running. Use terminal 2 for the commands below. Copy each multiline block in full, including the closing `SH` or `PY` on its own line.
 
 ```bash
 reme health_check
 ```
 
-Once you see `healthy`, continue. Copy each multiline command in full, including the closing `SH` or `PY` on its own line.
+Once you see `healthy`, continue. Local, SQLite, SSH and SFTP all use the same `remefs://` paths. Start with an empty demo directory to reproduce the results.
 
 ## 1. Write two project notes {#notes}
 
-This tutorial expands on the README example in a separate demo workspace. Monday's note records the duplicate delivery. Tuesday's note adds what the server observed.
+In the `mailer` project, Monday’s note records the recipient’s report. Tuesday’s adds the server’s observation.
 
 ```bash
 reme shell <<'SH'
@@ -32,9 +30,9 @@ mkdir -p "$dir"
 SH
 ```
 
-`[ -f ... ]` checks for an existing file. Only missing notes are written, and `tee --create-only` refuses to overwrite an existing file. A second run can be silent. To edit an existing note, see [change one line with `reme apply_patch`](./memory_files.md#patch).
+The script skips existing files, and `tee --create-only` also refuses to overwrite a file. A repeat run can be silent. To edit a note, see [change one line with `reme apply_patch`](./memory_files.md#patch).
 
-Read Tuesday’s note back. The first line should contain the server observation, followed by two tasks. If the contents differ, use a fresh demo workspace so the search results and line numbers match.
+Read Tuesday’s note back. If the contents differ, use a fresh demo workspace.
 
 ```bash
 reme shell cmd="cat remefs://project/mailer/tue.md"
@@ -46,11 +44,11 @@ TODO trace message 42
 TODO test retry with the same message ID
 ```
 
-`remefs://` identifies the root of the ReMe workspace. Other agents connected to the same service with read access can use this path to check the note.
+With the Local command from the installation guide, you can open `.reme-shell-demo/mailer/project/mailer/tue.md` directly. Any agent connected to the same service with read access can use the `remefs://` path above.
 
 ## 2. Find evidence by keyword {#search}
 
-Suppose you remember that the server accepted the message but have forgotten the date. Search the project for `accepted`. The `path` option limits the scope and `context_lines=0` shows just the matching line.
+Suppose you only remember the word “accepted.” Search for it across the project. The `cat` command reads a file directly. The `search` command uses a [full-text index](./indexes/full_text.md) that updates in the background. **If a search returns nothing just after a write, retry the same command shortly.**
 
 ```bash
 reme search query=accepted path=remefs://project/mailer context_lines=0
@@ -61,15 +59,11 @@ remefs://project/mailer/tue.md
 [1-1] The server accepted mail 42 before the client timed out.
 ```
 
-Two details tell you where to verify the result. The file is `tue.md`, and `[1-1]` means the passage starts and ends on line 1 of the original file.
-
-**The server may already have accepted the email when the client times out.** More retries could deliver more copies. We still need to check whether the server recognizes duplicate requests.
-
-Can `cat` read the note while search returns nothing? The former reads the file directly. Search uses a [full-text index](./indexes/full_text.md) that refreshes asynchronously. Retry shortly or continue with Shell.
+Line 1 of `tue.md` gives the key evidence. The server had already accepted the email when the client timed out. Sending it again could produce another delivery.
 
 ## 3. Find all tasks with Shell
 
-Look for every line that starts with `TODO `. Use the [Linux-style Shell](./shell.md) to scan the notes and keep each match’s location.
+Use [Shell](./shell.md) to find lines beginning with `TODO ` and keep each match’s filename and line number.
 
 <!-- home-demo -->
 
@@ -89,13 +83,11 @@ tue.md:2:TODO trace message 42
 tue.md:3:TODO test retry with the same message ID
 ```
 
-`grep -n` keeps file names and line numbers, `sed` removes the shared directory prefix, and `sort` orders the results by file name. The first entry, `mon.md:2`, points to line 2 of Monday’s note.
-
-Both days mention `trace message 42`. Deduplicating entire output lines would still count that task twice because the file names differ.
+Both `mon.md:2` and `tue.md:2` mention `trace message 42`. Comparing entire output lines would count that task twice because the filenames differ.
 
 ## 4. Count distinct tasks by their text
 
-[Python CodeAct](./python.md) runs the same command as the shell. Calling `reme.grep("^TODO ", p)` is equivalent to `grep '^TODO ' "$p"`. Searching one file at a time returns just the matching text. Use `splitlines()` and add the lines to a set to count each task once.
+With [Python CodeAct](./python.md), read matching text from each file, trim surrounding whitespace and use a `set` to merge identical strings. The original notes stay unchanged.
 
 <!-- home-demo -->
 
@@ -118,11 +110,11 @@ PY
 2
 ```
 
-Two tasks remain. Trace message 42 and test a retry with the same message ID. The call to `strip()` trims surrounding whitespace, and `set` collapses identical strings. Different wording still counts separately. Both notes stay unchanged.
+The three entries represent two tasks. Trace email 42 and test a retry with the same message ID.
 
-## 5. Check the original observations
+## 5. Check the observations and decide
 
-Read the first mention of email 42 in each note. The `-i` flag ignores case and `head -n 1` keeps one line per note. Every ReMe Shell call starts fresh, so define `dir` again.
+Each ReMe Shell call starts fresh, so define `dir` again. Read the first mention of email 42 in each note.
 
 <!-- home-demo -->
 
@@ -143,9 +135,9 @@ Mail 42 arrived twice after a timeout.
 The server accepted mail 42 before the client timed out.
 ```
 
-Monday confirms a duplicate delivery. Tuesday establishes when the server accepted the email. Neither note reports what happens when a retry uses the same message ID. A reasonable recommendation is to **keep one retry until the team tests deduplication**.
+Monday confirms a duplicate delivery. Tuesday establishes when the server accepted the email. Neither note reports a deduplication test. We decide to **keep one retry until the team tests whether reusing the message ID prevents duplicates**.
 
-## Optional · Save the decision for another agent {#summary}
+## 6. Save the decision and read the project summary {#summary}
 
 First, query the project summary for `mailer`.
 
@@ -153,37 +145,39 @@ First, query the project summary for `mailer`.
 reme list_context type=project project_name=mailer
 ```
 
-With only the two notes above, `project.items` is empty. The `search` command finds evidence in notes, while `list_context` reads summaries that have already been written.
+With only the two notes above, `project.items` is empty. The `search` command found the original evidence. The project summary that `list_context` reads has yet to be written.
 
-Save your decision in `SUMMARY.md` in the project directory. Include a relative link to Tuesday’s evidence. The `--create-only` flag tells `tee` to refuse to overwrite an existing summary.
+Create `SUMMARY.md` in the project directory with a relative link to Tuesday’s evidence. The command preserves any existing summary.
 
 ```bash
 reme shell <<'SH'
 dir=remefs://project/mailer
-echo 'Keep one retry until we test deduplication. See [evidence](tue.md).' |
-  tee --create-only "$dir/SUMMARY.md"
+if [ ! -f "$dir/SUMMARY.md" ]; then
+  echo 'Keep one retry until we test deduplication. See [evidence](tue.md).' |
+    tee --create-only "$dir/SUMMARY.md"
+fi
 SH
 ```
 
-Wait for the [index to refresh](./memory_search.md#refresh), then repeat the same query.
+Repeat the same query after the [index refreshes](./memory_search.md#refresh). If `project.items` is still empty, retry shortly.
 
 ```bash
 reme list_context type=project project_name=mailer
 ```
 
-Find `mailer` in `project.items`. Its `summary` contains the decision you wrote and its `path` points to `remefs://project/mailer`. Another agent can read the decision first and follow the link to verify the evidence.
+In a fresh workspace, `project.items[0]` should now look like this.
 
-## Check your results {#check}
+```json
+{
+  "project_name": "mailer",
+  "path": "remefs://project/mailer",
+  "summary": "Keep one retry until we test deduplication. See [evidence](tue.md)."
+}
+```
 
-| Check | Expected result | If it differs |
-| --- | --- | --- |
-| Did both files persist? | You can open `mon.md` and `tue.md`. | Check the [service workspace](./file_system.md). |
-| Why do three lines give two tasks? | Both notes contain `TODO trace message 42`. | If you see more, look for extra practice files in that directory. |
-| Can another agent find the decision? | After the optional exercise, `summary` says to keep one retry. | Read `SUMMARY.md` and [check the query](./context.md#empty). |
+The `summary` field contains your decision. The `path` field points to the directory where an agent can follow the link to `tue.md` and verify the evidence. If the result differs, check the existing `SUMMARY.md` and [troubleshoot the query](./context.md#empty).
 
-You recorded a point-in-time decision. If later tests overturn it, the file service alone leaves the summary unchanged. [Edit it yourself](./memory_files.md) or let ReMe process new conversations.
+## How can another agent pick up the work? {#check}
 
-## Next steps
-
-- **Try a coding assistant.** Keep the service running and [connect your agent](./quick_start_agent.md). Ask it to find the repeated task in the original two notes.
-- **Let ReMe update a conclusion.** Press Ctrl+C in terminal 1 to stop the file service, then configure a model in [Explore context](./quick_start_context.md). Work in your usual harness and check the latest session summaries. Your notes remain in their original workspace.
+- **Read the decision in another client.** Keep the service running, [connect your agent](./quick_start_agent.md#handoff) and ask it to quote Tuesday’s note.
+- **Update a decision as evidence changes.** The file service preserves the decision you wrote. [Edit the note yourself](./memory_files.md) or [explore context](./quick_start_context.md) to see how a model updates a session summary from a new conversation.

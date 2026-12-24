@@ -1,22 +1,15 @@
 # 安装与启动
 
-第一次用 ReMe，建议从“体验记忆”开始。装好后就能写笔记、搜原文。先用下表选好要试的功能，等装好 ReMe 再运行对应的命令。
+准备两个终端，一个运行服务，另一个发命令。第一次用，建议先启动**文件服务**。如果服务已经在运行，直接[验证连接](#verify)。
 
-| 想做什么 | 启动命令 | ReMe 需要模型 | 需要 Skill |
-| --- | --- | --- | --- |
-| [体验记忆](./quick_start.md) | `reme start config=file_system workspace_dir=.reme-shell-demo/mailer` | 否 | 否 |
-| [接入你的 Agent](./quick_start_agent.md) | `reme start config=file_system workspace_dir=.reme-shell-demo/mailer` | 否 | 是，本教程使用 |
-| [体验上下文](./quick_start_context.md) | `reme start` | 是 | 否 |
-
-体验记忆和接入 Agent 可以共用同一个文件服务，按本页完成四步即可。想自动整理会话，完成第 2 步后直接去[配置模型](./quick_start_context.md#model)。
-
-前两行用同一个演示目录，练习不会混进默认工作区。第 3 步还可以选别的存储方式。**服务已经在运行时，直接去[第 4 步](#verify)检查连接。** 要从文件服务切到自动整理，先在原终端按 Ctrl+C，等服务退出后再启动。
+- **文件服务**用 `reme start config=file_system` 启动。无需模型就能读写和搜索笔记、运行 Shell 和 Python、查询已有摘要。[体验记忆](./quick_start.md)和[接入你的 Agent](./quick_start_agent.md)可以共用它。
+- **完整服务**用 `reme start` 启动。它还会采集对话、自动整理摘要，并支持提醒。要[体验上下文](./quick_start_context.md)，完成第 2 步后先[配置模型并选择允许采集的日志](./quick_start_context.md#model)，再启动服务。
 
 ## 1. 准备 Python 环境
 
-ReMe 需要 Python 3.11 或更新版本。以下命令使用 Bash 或 Zsh。打开两个终端，进入同一个目录。终端一负责运行服务，终端二用来发送命令。
+本教程使用 **ReMe 5（`reme-ai` 0.5.0）**。0.4.x 缺少这里用到的 `file_system` 预设和 `reme-cli` Skill。可以[下载与教程匹配的源码 ZIP](https://github.com/agentscope-ai/ReMe/archive/b1ce7acc9af47572e41a9cbf0e64518ea242b6e4.zip) 并解压，或使用已有的 ReMe 5 源码。
 
-如果已有合适的虚拟环境，在两个终端分别激活它，直接进入[安装步骤](#install)。新建环境时，在终端一运行以下命令。
+在包含 `pyproject.toml` 的仓库根目录打开两个终端。以下命令使用 Bash 或 Zsh，需要 Python 3.11 或更新版本。在终端一创建虚拟环境。如果已有合适的环境，在两个终端分别激活它，直接进入[第 2 步](#install)。
 
 ```bash
 python3 --version
@@ -24,41 +17,52 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-## 2. 安装 ReMe {#install}
+## 2. 终端一 · 安装 ReMe {#install}
 
-在终端一运行下面的命令。安装时用包名 `reme-ai`，装好后输入 `reme` 就能用。这里把 `core` 一起装上，以后想让 ReMe 自动整理对话，就能沿用这个环境。
-
-```bash
-python -m pip install "reme-ai[core]"
-```
-
-::: details 已经下载了源码？
-在 [ReMe 仓库](https://github.com/agentscope-ai/ReMe)根目录用下面的命令替代上面的安装命令。可编辑安装会让当前环境直接使用这份源码。
+用 Local 或 SQLite 体验文件服务，安装基础包就够了。如果准备自动整理对话，或使用 SSH、SFTP，请直接安装下方带 `core` 的版本。
 
 ```bash
-python -m pip install -e ".[core]"
-```
-
-如果同时修改了 Rust 引擎，准备好 Rust 1.100.1 和链接工具，把最后一条命令换成 `python -m pip install ./rust -e ".[core]"`，即可在编译引擎的同时安装 `reme-ai`。
-:::
-
-可以先检查当前终端使用的 Python 环境是否已安装 ReMe。
-
-```bash
+python -m pip install -e .
 python -m pip show reme-ai
 ```
 
-输出中的 `Location` 是安装位置。如果能查到包，但运行 `reme` 时提示找不到命令，先确认当前终端已激活对应环境。
+安装包名是 `reme-ai`，命令名是 `reme`。检查输出中的 `Version`，这份源码应显示 `0.5.0`。
 
-## 3. 终端一 · 选择存储并启动服务 {#start}
+::: details 安装完整服务或远程存储所需的 core 依赖
+在同一个环境和源码目录中运行。已经装过基础包也可以直接补装。
 
-**第一次用，选 Local 就行。** 它把笔记保存成电脑上的 Markdown 文件，可以直接用编辑器打开。下面四种方式只选一种。启动后，**保持终端一打开**。
+```bash
+python -m pip install -e ".[core]"
+python -m pip show reme-ai
+```
+:::
 
-::: code-group
+::: details 从 PyPI 安装或升级
+当 [PyPI](https://pypi.org/project/reme-ai/) 提供 0.5.0 或更新版本时，可以在虚拟环境中用下面的命令代替源码安装。若找不到符合条件的版本，请用上面的源码方式。升级前先停止旧服务，升级后再启动。
+
+```bash
+python -m pip install --upgrade "reme-ai[core]>=0.5.0"
+```
+:::
+
+::: details 同时修改了 Rust 引擎？
+通常会自动安装项目指定版本的 `reme-engine`。需要编译自己的修改时，准备好 Rust 1.100.1 和链接工具，在仓库根目录运行 `python -m pip install ./rust -e ".[core]"`。
+:::
+
+## 3. 终端一 · 启动文件服务 {#start}
+
+默认使用 **Local**，笔记是可以直接打开的 Markdown 文件。这里指定独立的演示工作区，方便你随时回到这批笔记。
 
 ```bash [Local]
 reme start config=file_system workspace_dir=.reme-shell-demo/mailer
 ```
+
+看到服务开始监听 `127.0.0.1:2333` 后，**保持终端一打开**，切到终端二。只在启动时指定 `workspace_dir`。省略时，工作区为启动目录下的 `.reme`。
+
+:::: details 改用 SQLite、SSH 或 SFTP
+下面三种启动方式任选一种，替代上面的 Local 命令。切换前请按 Ctrl+C 停止旧服务。SSH 和 SFTP 需要先在[第 2 步](#install)安装 `core` 依赖。
+
+::: code-group
 
 ```bash [SQLite]
 reme start config=file_system workspace_dir=.reme-shell-demo/db \
@@ -84,55 +88,31 @@ reme start config=file_system workspace_dir=.reme-shell-demo/sftp \
 
 :::
 
-**SQLite** 把笔记存入工作区里的数据库。远程存储可选 **SSH**（需要远程 Shell 和常用 Unix 工具）或 **SFTP**（只需 SFTP 子系统）。请将 `user@example.com` 和 `/srv/notes` 换成自己的登录地址和已有的可写空目录。详见[文件系统](./file_system.md)。
+SQLite 将笔记保存在工作区的数据库中。SSH 需要远端提供 Shell 和常用 Unix 工具，SFTP 只需要 SFTP 子系统。请把 `user@example.com` 和 `/srv/notes` 换成自己的登录地址和已有的可写空目录。切换存储不会自动迁移笔记。详见[工作区与存储](./file_system.md)。
+::::
 
-默认 HTTP 地址为 `127.0.0.1:2333`。看到服务开始监听后，切换到终端二。
+## 4. 终端二 · 验证连接 {#verify}
 
-| 参数 | 这次选择 | 省略时的行为 |
-| --- | --- | --- |
-| `config` | `file_system` 提供文件操作、检索和已有摘要查询 | `default` 还会启动会话采集和模型处理 |
-| `workspace_dir` | 每个示例使用独立的本地工作区 | 使用启动目录下的 `.reme` |
-
-**笔记存在哪儿，启动服务时就定好了。** 比如用 Local 时，命令里的 `remefs://project/mailer/mon.md` 就是工作区里的 `project/mailer/mon.md`。终端二连上同一个服务后，不用再填 `workspace_dir`。
-
-## 4. 终端二 · 验证服务 {#verify}
-
-如果按第一步创建了 `.venv`，先在终端二激活它。使用其他环境时，换成对应的激活命令。
+在同一目录激活刚才的环境。如果使用其他环境，请替换第一行。
 
 ```bash
 source .venv/bin/activate
+reme version
 reme health_check
 ```
 
-看到 `healthy` 表示各组件已启动。再发两条不会改动笔记的命令，分别验证 ReMe Shell 和 Python 沙箱。
+使用上面的源码启动时，应依次看到 `0.5.0` 和 `healthy`。前者是当前连接的服务端版本，后者表示各组件已启动。
 
 ```bash
 reme shell cmd="echo Hello from ReMe"
 reme python code="print(6 * 7)"
 ```
 
-两条命令应依次输出以下内容。
-
-```text
-Hello from ReMe
-42
-```
-
-至此，服务和客户端都已就绪。可以保持服务运行，在终端二继续[体验记忆](./quick_start.md)，或查看[接入你的 Agent](./quick_start_agent.md)。
+依次看到 `Hello from ReMe` 和 `42`，说明 Shell 和 Python 都能运行。保持服务运行，继续[体验记忆](./quick_start.md)或[接入你的 Agent](./quick_start_agent.md)。
 
 ## 服务管理与排查
 
-在终端一按 Ctrl+C 停止服务。笔记保留在所选存储中，切换后端不会自动迁移数据。重启时回到原目录，重新执行[启动命令](#start)。如果换了启动目录，给 `workspace_dir` 传入原工作区的绝对路径。
-
-::: details 如何升级 ReMe？
-
-通过 pip 安装的用户可以在停止服务后升级，再重新启动。
-
-```bash
-python -m pip install --upgrade "reme-ai[core]"
-```
-
-:::
+在终端一按 Ctrl+C 停止服务。重启时回到原目录，执行同一条[启动命令](#start)。换了目录时，用 `workspace_dir` 指定原工作区的绝对路径。
 
 ::: details 为什么安装后看到的版本没变？
 

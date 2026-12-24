@@ -6,7 +6,7 @@ Test the connection in two sessions. Ask your agent to save a project convention
 
 ## 1. Terminal 1 · Install and start ReMe {#connect}
 
-If your service is running, skip to [step 2](#cli). On a first run, [install ReMe](./installation.md#install), then run this command in terminal 1.
+If your service is running, skip to [step 2](#cli). On a first run, [install ReMe](./installation.md), then run this command in terminal 1.
 
 ```bash
 reme start config=file_system workspace_dir=.reme-shell-demo/mailer
@@ -16,18 +16,23 @@ Leave terminal 1 open. This uses the local workspace from [Explore memory](./qui
 
 ## 2. Terminal 2 · Verify the CLI manually {#cli}
 
-Open a second terminal and activate the same Python environment. For Codex CLI or Claude Code, go to the project root. For QwenPaw, run these checks in the environment where QwenPaw runs.
+In terminal 2, activate the environment where you installed ReMe. For Codex CLI or Claude Code, then go to the root of the project where the agent will work.
 
 ```bash
 command -v reme
+reme version
 reme health_check
 ```
 
-The first command should print the path to `reme`. The second should return **`healthy`**. If either check fails, [troubleshoot the connection](#troubleshooting) first.
+Note the absolute path to `reme`. With this tutorial’s source, the last two commands should return `0.5.0` and `healthy`. If they differ, [troubleshoot the connection](#troubleshooting) first.
 
 ## 3. Install the `reme-cli` skill {#skill}
 
-Choose your harness below and run the commands in terminal 2 to install the [English `SKILL.md`](https://reme.agentscope.io/en/prompts/skills#skill/reme-cli/source) from your ReMe package.
+All three clients use the [same English skill](https://reme.agentscope.io/en/prompts/skills#skill/reme-cli/source). Choose your client’s tab and run the commands in terminal 2. To hand work between two clients, install the skill in each.
+
+::: details Running QwenPaw and ReMe in separate Python environments?
+Keep QwenPaw’s own dependencies intact. Run the commands below in the ReMe environment so `python` locates the **ReMe 5** skill. If `qwenpaw` is unavailable there, replace both occurrences with the absolute path to its executable in the QwenPaw environment. Replace `default` with the target agent ID. Give the agent the absolute path to `reme` from step 2 and check that its terminal can reach the same service.
+:::
 
 | Harness (official setup guide) | How to install `reme-cli` |
 | --- | --- |
@@ -44,7 +49,7 @@ mkdir -p "$dest"
 if [ ! -e "$dest/SKILL.md" ]; then
   cp -n "$pkg/builtin/skills/reme-cli/SKILL.md" "$dest/SKILL.md"
 fi
-head -n 4 "$dest/SKILL.md"
+cmp "$dest/SKILL.md" "$pkg/builtin/skills/reme-cli/SKILL.md" && head -n 4 "$dest/SKILL.md"
 ```
 
 ```bash [Claude Code]
@@ -54,11 +59,11 @@ mkdir -p "$dest"
 if [ ! -e "$dest/SKILL.md" ]; then
   cp -n "$pkg/builtin/skills/reme-cli/SKILL.md" "$dest/SKILL.md"
 fi
-head -n 4 "$dest/SKILL.md"
+cmp "$dest/SKILL.md" "$pkg/builtin/skills/reme-cli/SKILL.md" && head -n 4 "$dest/SKILL.md"
 ```
 
 ```bash [QwenPaw]
-agent_id=default  # Replace with your agent's ID if different
+agent_id=default
 pkg=$(python -c 'import reme; print(reme.__path__[0])')
 qwenpaw skills install "$pkg/builtin/skills/reme-cli" --agent-id "$agent_id"
 qwenpaw skills list --agent-id "$agent_id" --status enabled
@@ -66,9 +71,7 @@ qwenpaw skills list --agent-id "$agent_id" --status enabled
 
 :::
 
-For Codex CLI and Claude Code, check the first lines of the file for `name: reme-cli` and `description`. For QwenPaw, check that `reme-cli` appears in the list of enabled skills.
-
-Other harnesses that support skills and terminal commands can use the same file. If you copy it by hand, include the name and description at the top.
+For Codex CLI and Claude Code, the scripts create only missing files. Once `cmp` confirms that the files match, you should see the header with `name: reme-cli` and `description`. If the files differ, review the differences and preserve your customizations when updating the project’s `SKILL.md`. For QwenPaw, check that `reme-cli` appears in the enabled list.
 
 ## 4. Verify ReMe in a conversation {#verify}
 
@@ -90,13 +93,21 @@ Keep ReMe running and start a fresh session with the same agent. This time, give
 
 **The check passes** when you see the assistant read the note with `reme` and quote “Send a test email in staging before every release.” The path should match the first conversation.
 
-To query automatic session summaries, start the service in [Explore context](./quick_start_context.md). Use the installed skill to ask your assistant to run `reme list_context type=session limit=3`.
+You can also check the saved text directly in terminal 2.
 
-::: details Finished Explore memory? Try a question across files
-> Use ReMe to check `mon.md` and `tue.md` under `remefs://project/mailer/`. Which task appears twice? Give the original text, filenames and line numbers. Leave both files unchanged.
+```bash
+reme shell cmd="cat remefs://project/mailer/release.md"
+```
 
-Line 2 of both notes reads `TODO trace message 42`.
-:::
+## Hand the email investigation to another client {#handoff}
+
+If you finished [Explore memory](./quick_start.md#summary), the project already contains a decision. Imagine you used Codex to investigate the duplicate email and now want Claude Code to take over. Keep the same ReMe service running, [install the skill](#skill) in the second client and open a new session. If you only use one client, a fresh session works too.
+
+> Use ReMe to read the mailer project summary. Should we increase the retry limit to three? Follow the link in the summary and quote the evidence and file path. What do we still need to verify? Leave the files unchanged.
+
+Check that the agent ran `reme list_context type=project project_name=mailer` and read `remefs://project/mailer/tue.md`. It should explain that the server accepted the email before the timeout, that the limit stays at one retry, and that deduplication with the same ID remains untested.
+
+To let ReMe maintain summaries of new conversations, continue with [Explore context](./quick_start_context.md).
 
 ## Having trouble? {#troubleshooting}
 
