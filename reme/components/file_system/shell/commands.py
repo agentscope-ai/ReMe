@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import operator
 import re
 import time
 from datetime import datetime, timezone
@@ -15,6 +16,17 @@ from ..runtime.operations import copy, remove
 from .listing import human_size
 from .parser import argument_error, integer
 
+COMPARISONS = {
+    "=": operator.eq,
+    "!=": operator.ne,
+    "-eq": operator.eq,
+    "-ne": operator.ne,
+    "-lt": operator.lt,
+    "-le": operator.le,
+    "-gt": operator.gt,
+    "-ge": operator.ge,
+}
+
 
 def validate(command):
     name, opts = command.name, command.options
@@ -26,8 +38,10 @@ def validate(command):
         date_format(command)
     if command.name == "sleep":
         sleep_seconds(command)
-    if command.name in ("test", "["):
-        test_arguments(command)
+    if name == "python" and not opts.get("c", "").strip():
+        raise argument_error("Use python -c CODE or a literal here-document")
+    if name == "od" and "c" not in opts:
+        raise argument_error("od requires -c for character output")
     if name == "tee":
         if "create-only" in opts and ("a" in opts or "expected-version" in opts):
             raise argument_error("tee --create-only cannot be combined with -a or --expected-version")
@@ -36,15 +50,7 @@ def validate(command):
 
 
 async def run_python(command, call, stdin, emit, plan):
-    from ....schema.python_execution import PythonRequest
-    from ..python.rpc import inside_python
-
-    if inside_python.get() or call.scope.ops is not None and "python" not in call.scope.ops:
-        raise FileSystemError("permission_denied", "Python is unavailable in this scope")
-    result = await call.fs._python_runner.run(
-        PythonRequest(code=command.options.get("c")), call, stdin=stdin, emit=emit
-    )
-    return result.exit_code
+    return await call.fs._python_runner.run(command.options["c"], call, stdin=stdin, emit=emit)
 
 
 async def execute(command, call, stdin, emit, plan):
@@ -178,6 +184,8 @@ async def execute(command, call, stdin, emit, plan):
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
                 return 0
+    if name in ("true", "false"):
+        return int(name == "false")
     if name == "echo":
         await emit((" ".join(args) + ("" if "n" in opts else "\n")).encode())
         return 0
@@ -188,41 +196,32 @@ async def execute(command, call, stdin, emit, plan):
             value = value[: -len(args[1])]
         await emit((value + "\n").encode())
         return 0
-    files = ScopedFileOps(call)
     if name in ("test", "["):
-        args = test_arguments(command)
         if len(args) == 2:
-            operator, value = args
-            if operator in ("-n", "-z"):
-                result = bool(value) if operator == "-n" else not value
+            op, value = args
+            if op in ("-n", "-z"):
+                result = bool(value) if op == "-n" else not value
             else:
                 info = await files.exists(value)
                 result = info is not None and (
-                    operator == "-e"
-                    or operator == "-s"
+                    op == "-e"
+                    or op == "-s"
                     and bool(info.size)
-                    or operator == "-f"
+                    or op == "-f"
                     and info.kind == "file"
-                    or operator == "-d"
+                    or op == "-d"
                     and info.kind == "directory"
                 )
         elif len(args) == 3:
-            left, operator, right = args
-            if operator.startswith("-"):
-                left, right = int(left), int(right)
-            result = {
-                "=": lambda: left == right,
-                "!=": lambda: left != right,
-                "-eq": lambda: left == right,
-                "-ne": lambda: left != right,
-                "-lt": lambda: left < right,
-                "-le": lambda: left <= right,
-                "-gt": lambda: left > right,
-                "-ge": lambda: left >= right,
-            }[operator]()
+            left, op, right = args
+            if op.startswith("-"):
+                left, right = integer(left, minimum=None), integer(right, minimum=None)
+            result = COMPARISONS[op](left, right)
         else:
             result = bool(args and args[0])
-        return 0 if result else 1
+        if opts["negate"]:
+            result = not result
+        return int(not result)
     if name == "tee":
         for path in args:
             call.scope.require(path, write=True)
@@ -268,22 +267,3 @@ def sleep_seconds(command):
         if not math.isfinite(total):
             raise argument_error("sleep duration must be finite")
     return total
-
-
-def test_arguments(command):
-    args = list(command.operands)
-    if command.name == "[":
-        if not args or args.pop() != "]":
-            raise argument_error("[ requires a closing ]")
-    if len(args) == 2 and args[0] in ("-e", "-f", "-d", "-s", "-n", "-z"):
-        return args
-    if len(args) == 3 and args[1] in ("=", "!=", "-eq", "-ne", "-lt", "-le", "-gt", "-ge"):
-        if args[1].startswith("-"):
-            try:
-                int(args[0]), int(args[2])
-            except ValueError as exc:
-                raise argument_error("test requires integer operands") from exc
-        return args
-    if len(args) <= 1:
-        return args
-    raise argument_error("unsupported test expression")

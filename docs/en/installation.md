@@ -38,6 +38,8 @@ Run this command at the root of the [ReMe repository](https://github.com/agentsc
 ```bash
 python -m pip install -e ".[core]"
 ```
+
+If you also changed the Rust engine, install Rust 1.100.1 and a system linker, then replace the last command with `python -m pip install ./rust -e ".[core]"` to build the engine and install `reme-ai` together.
 :::
 
 Check that the package is installed in the current Python environment.

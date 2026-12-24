@@ -65,12 +65,6 @@ test("quick start headings match the sidebar and both session sources can be con
     for (const slug of ["introduction", ...tutorials]) {
       const article = await readFile(path.join(generatedDir, lang, slug + ".md"), "utf8");
       assert.equal(article.split("\n")[0], "# " + messages[lang].pages[slug]);
-      if (slug === "quick_start_agent") {
-        const skill = lang === "zh" ? "reme-cli_zh" : "reme-cli";
-        await access(path.join(repoDir, "reme/builtin/skills", skill, "SKILL.md"));
-        assert.ok(article.includes("builtin/skills/" + skill + "/SKILL.md"));
-        for (const folder of [".agents", ".claude"]) assert.ok(article.includes("dest=" + folder + "/skills/reme-cli"));
-      }
       if (slug === "quick_start_context") {
         const starts = [...article.matchAll(/^```bash \[.+?\]\n([\s\S]*?)\n```$/gm)].map(match => match[1]);
         assert.equal(starts.length, 2);
@@ -79,6 +73,35 @@ test("quick start headings match the sidebar and both session sources can be con
         assert.equal(starts[0], "reme start");
         assert.match(article, /^reme list_context type=session limit=3$/m);
       }
+    }
+  }
+});
+
+test("harness setup links and installation commands agree with both READMEs", async () => {
+  for (const lang of ["zh", "en"]) {
+    const skill = lang === "zh" ? "reme-cli_zh" : "reme-cli";
+    await access(path.join(repoDir, "reme/builtin/skills", skill, "SKILL.md"));
+    const guide = await readFile(path.join(generatedDir, lang, "quick_start_agent.md"), "utf8");
+    const overview = await readFile(path.join(generatedDir, lang, "overview.md"), "utf8");
+    assert.ok(overview.includes(`(/${lang}/start/quick_start_agent#skill)`));
+    const setup = guide.split("{#skill}")[1].split("{#verify}")[0];
+    const tabs = [...setup.matchAll(/^```bash \[(.+?)\]\n([\s\S]*?)\n```$/gm)];
+    const harnesses = ["Codex CLI", "Claude Code", "QwenPaw"];
+    assert.deepEqual(tabs.map(([, name]) => name), harnesses);
+    const rows = [...setup.matchAll(/^\| \[([^\]]+)\]\(https:\/\/.+$/gm)];
+    assert.deepEqual(rows.map(([, name]) => name), harnesses);
+    assert.ok(overview.includes(rows.map(([row]) => row).join("\n")));
+    for (const [, name, script] of tabs) {
+      const [row] = rows.find(([, harness]) => harness === name);
+      if (name === "QwenPaw") {
+        assert.ok(row.includes(`https://qwenpaw.agentscope.io/docs/skills/?lang=${lang}`));
+        assert.ok(script.includes(`qwenpaw skills install "$pkg/builtin/skills/${skill}" --agent-id "$agent_id"`));
+        assert.ok(script.includes('qwenpaw skills list --agent-id "$agent_id" --status enabled'));
+        continue;
+      }
+      const dest = script.match(/^dest=(\.[\w-]+\/skills\/reme-cli)$/m)?.[1];
+      assert.ok(dest && row.includes(dest + "/SKILL.md"), name);
+      assert.ok(script.includes(`cp -n "$pkg/builtin/skills/${skill}/SKILL.md" "$dest/SKILL.md"`));
     }
   }
 });
@@ -370,6 +393,9 @@ test("the product demo uses the three bilingual tutorial results in order", asyn
     "tue.md:3:TODO test retry with the same message ID",
   ]);
   assert.match(count.command, /^reme python <<'PY'\n/);
+  assert.ok(count.command.includes('reme.grep("^TODO ", p)'));
+  assert.ok(count.command.includes("for row in hits.splitlines():"));
+  assert.ok(count.command.includes("tasks.add(row.strip())"));
   assert.equal(count.output, "2");
   assert.ok(count.command.includes("remefs://project/mailer"));
   assert.match(verify.command, /^reme shell <<'SH'\n/);
@@ -435,7 +461,14 @@ test("all technical diagrams use the shared source, accessible labels and adapti
     const file = "figure/" + name;
     const svg = await readFile(path.join(generatedDir, file), "utf8");
     assert.equal(svg, source, `Run npm run figures to refresh ${file}`);
-    assert.match(svg, /viewBox="0 0 960 \d+"/);
+    if (name === "reme-overview-animated.svg") {
+      assert.match(svg, /viewBox="0 0 1152 480"/);
+      for (const action of ["list_context", "shell", "python"]) {
+        assert.ok(svg.includes(`>reme ${action}</text>`), `Missing CLI label for ${action}`);
+      }
+    } else {
+      assert.match(svg, /viewBox="0 0 960 \d+"/);
+    }
     assert.match(svg, /role="img" aria-labelledby="title desc"/);
     assert.match(svg, /<title id="title">[^<]+<\/title>/);
     assert.match(svg, /<desc id="desc">[^<]+<\/desc>/);
@@ -692,22 +725,31 @@ test("tool parameter views preserve types, defaults, nested fields and action ru
   assert.match(field("list_context", "type").hints[0], /harness.*session_id.*group_by.*session/);
 });
 
-test("the README and memory tutorial create the same notes without replacing existing files", async () => {
+test("the README demonstrates shell redirection and the memory tutorial preserves existing notes", async () => {
   for (const lang of ["en", "zh"]) {
     const read = slug => readFile(path.join(generatedDir, lang, slug + ".md"), "utf8");
     const [overview, tutorial, installation, agent] = await Promise.all(
       ["overview", "quick_start", "installation", "quick_start_agent"].map(read)
     );
     const start = "reme start config=file_system workspace_dir=.reme-shell-demo/mailer";
-    for (const article of [overview, installation, agent]) assert.ok(article.includes(start));
-    const setup = tutorial.match(/^reme shell <<'SH'\n[\s\S]+?^SH$/m)[0];
-    assert.ok(overview.includes(setup));
+    assert.match(overview, /^```bash\nreme start$/m);
+    for (const article of [installation, agent]) assert.ok(article.includes(start));
+    const firstShell = (page) => page.match(/^reme shell <<'SH'\n[\s\S]+?^SH$/m)[0];
+    const demo = firstShell(overview);
+    const setup = firstShell(tutorial);
     const home = JSON.parse(await readFile(path.join(generatedDir, ".vitepress/project-setup.json"), "utf8"));
     assert.deepEqual(home, { start, notes: setup });
     for (const day of ["mon", "tue"]) assert.ok(setup.includes(`tee --create-only "$dir/${day}.md"`));
     assert.doesNotMatch(setup, />/);
+    assert.ok(demo.includes("for file in mon.md tue.md; do"));
+    assert.ok(demo.includes(`echo 'TODO trace mail 42' > "remefs://project/mailer/$file"`));
+    assert.ok(demo.includes("echo 'TODO test retries' >> remefs://project/mailer/tue.md"));
+    assert.ok(demo.includes("grep -rn '^TODO ' remefs://project/mailer | head -n 5"));
+    assert.ok(overview.includes("remefs://project/mailer/mon.md:1:TODO trace mail 42"));
+    assert.ok(overview.includes('reme.grep("-h", "^TODO ", mon, tue)'));
+    assert.ok(overview.includes("tasks = set(hits.splitlines())"));
     const [find] = JSON.parse(await readFile(path.join(generatedDir, ".vitepress/project-demo.json"), "utf8"));
-    assert.ok(overview.includes(find.command));
-    assert.ok(overview.includes(find.output));
+    assert.ok(tutorial.includes(find.command));
+    assert.ok(tutorial.includes(find.output));
   }
 });

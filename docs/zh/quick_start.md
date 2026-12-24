@@ -18,7 +18,7 @@ reme health_check
 
 ## 1. 写入两份项目笔记 {#notes}
 
-这一步和项目 README 用同一组笔记。周一记下收到两封邮件，周二补上服务端的记录。已经跑过 README 的话，直接在下面核对原文。
+这里沿用 README 中的邮件示例，在独立的演示工作区里补充两条排查线索。周一记下收到两封邮件，周二补上服务端的记录。
 
 ```bash
 reme shell <<'SH'
@@ -99,19 +99,19 @@ tue.md:3:TODO test retry with the same message ID
 
 周一和周二各写了一次“追查 42 号邮件”。如果连文件名和行号一起比较，它们就会被算成两项。所以这里只比较待办的文字。
 
-[Python CodeAct](./python.md) 已经准备好了 `reme` 对象。`iter_grep` 每次给出一条匹配，包含文件路径、行号和正文。下面用 Python 集合保存正文 `hit.text`，相同的文字只会留下一个。
+[Python CodeAct](./python.md) 中的 `reme.grep("^TODO ", p)` 和 Shell 的 `grep '^TODO ' "$p"` 使用同一条命令。每次只搜一个文件，返回的字符串里就只有匹配的正文。用 `splitlines()` 分行，再放进集合去重。
 
 <!-- home-demo -->
 
 ```bash
 reme python <<'PY'
 root = "remefs://project/mailer"
-hits = reme.iter_grep(
-    "^TODO ", root, glob="*.md"
-)
 tasks = set()
-for hit in hits:
-    tasks.add(hit.text.strip())
+for day in ("mon", "tue"):
+    p = f"{root}/{day}.md"
+    hits = reme.grep("^TODO ", p)
+    for row in hits.splitlines():
+        tasks.add(row.strip())
 print(len(tasks))
 PY
 ```

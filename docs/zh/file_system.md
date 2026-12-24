@@ -39,7 +39,7 @@ reme shell cmd="ls remefs://project"
 
 ```bash
 reme shell cmd="cat remefs://project/mailer/mon.md"
-reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').text.splitlines()))"
+reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').splitlines()))"
 ```
 
 如果得到的数字更大，先看文件开头有没有 `---`。给笔记加过标签后，标签所在的文件头也占行数。

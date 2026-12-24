@@ -1,8 +1,8 @@
 # Connect your agent
 
-Ask Codex or Claude Code to save a project convention, then open a new session and have it read the original note from ReMe. You can start with an empty workspace.
+We recommend **Skill + CLI**. Keep the ReMe service running and [install the `reme-cli` skill](#skill) in your agent’s harness. The skill shows your agent how to run `reme` commands through Bash or another terminal tool to read and write notes and look up context.
 
-This guide uses **Skill + CLI**. Your harness reads the `reme-cli` skill to learn how to use ReMe. The agent runs `reme` commands in its own terminal and the service reads and writes notes. The assistant uses its own model. You can leave model processing and session collection off in ReMe.
+Test the connection in two sessions. Ask your agent to save a project convention, then open a new session and have it read the original note. You can start with an empty workspace. The agent uses its own model, so you can leave model processing and session capture off in ReMe.
 
 ## 1. Terminal 1 · Install and start ReMe {#connect}
 
@@ -16,26 +16,34 @@ Leave terminal 1 open. This uses the local workspace from [Explore memory](./qui
 
 ## 2. Terminal 2 · Verify the CLI manually {#cli}
 
-Open a second terminal, activate the same Python environment and go to the root of the project you want your assistant to open. Run these checks yourself.
+Open a second terminal and activate the same Python environment. For Codex CLI or Claude Code, go to the project root. For QwenPaw, run these checks in the environment where QwenPaw runs.
 
 ```bash
 command -v reme
 reme health_check
 ```
 
-The first command should print the path to `reme`. The second should return **`healthy`**. If either check fails, [troubleshoot the connection](#troubleshooting) first. Use terminal 2 to install the skill and launch your assistant.
+The first command should print the path to `reme`. The second should return **`healthy`**. If either check fails, [troubleshoot the connection](#troubleshooting) first.
 
-## 3. Install the skill for your harness {#skill}
+## 3. Install the `reme-cli` skill {#skill}
 
-Choose your client. These commands copy the English `SKILL.md` from the installed ReMe package into the current project. `cp -n` preserves any existing file.
+Choose your harness below and run the commands in terminal 2 to install the [English `SKILL.md`](https://reme.agentscope.io/en/prompts/skills#skill/reme-cli/source) from your ReMe package.
+
+| Harness (official setup guide) | How to install `reme-cli` |
+| --- | --- |
+| [Codex CLI](https://developers.openai.com/codex/skills/) | Save the file at `.agents/skills/reme-cli/SKILL.md` relative to the project root. |
+| [Claude Code](https://code.claude.com/docs/en/skills) | Save the file at `.claude/skills/reme-cli/SKILL.md` relative to the project root. |
+| [QwenPaw](https://qwenpaw.agentscope.io/docs/skills/?lang=en) | Run `qwenpaw skills install` to install and enable the skill in the target agent’s workspace. |
 
 ::: code-group
 
-```bash [Codex]
+```bash [Codex CLI]
 pkg=$(python -c 'import reme; print(reme.__path__[0])')
 dest=.agents/skills/reme-cli
 mkdir -p "$dest"
-cp -n "$pkg/builtin/skills/reme-cli/SKILL.md" "$dest/SKILL.md"
+if [ ! -e "$dest/SKILL.md" ]; then
+  cp -n "$pkg/builtin/skills/reme-cli/SKILL.md" "$dest/SKILL.md"
+fi
 head -n 4 "$dest/SKILL.md"
 ```
 
@@ -43,24 +51,30 @@ head -n 4 "$dest/SKILL.md"
 pkg=$(python -c 'import reme; print(reme.__path__[0])')
 dest=.claude/skills/reme-cli
 mkdir -p "$dest"
-cp -n "$pkg/builtin/skills/reme-cli/SKILL.md" "$dest/SKILL.md"
+if [ ! -e "$dest/SKILL.md" ]; then
+  cp -n "$pkg/builtin/skills/reme-cli/SKILL.md" "$dest/SKILL.md"
+fi
 head -n 4 "$dest/SKILL.md"
+```
+
+```bash [QwenPaw]
+agent_id=default  # Replace with your agent's ID if different
+pkg=$(python -c 'import reme; print(reme.__path__[0])')
+qwenpaw skills install "$pkg/builtin/skills/reme-cli" --agent-id "$agent_id"
+qwenpaw skills list --agent-id "$agent_id" --status enabled
 ```
 
 :::
 
-Check the output for `name: reme-cli` and `description`. The project holds the skill instructions. The ReMe service stores the notes.
+For Codex CLI and Claude Code, check the first lines of the file for `name: reme-cli` and `description`. For QwenPaw, check that `reme-cli` appears in the list of enabled skills.
 
-| Harness | Project skill directory | Launch in terminal 2 | Invoke in chat |
-| --- | --- | --- | --- |
-| [Codex CLI](https://developers.openai.com/codex/skills/) | `.agents/skills/reme-cli/` | `codex` | Type `$` to select `reme-cli` or find it with `/skills` |
-| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/reme-cli/` | `claude` | Type `/reme-cli` followed by the task |
-
-For another harness that supports skills and terminal commands, save the [full skill](https://reme.agentscope.io/en/prompts/skills#skill/reme-cli/source) as `SKILL.md` in its skills directory. Keep the name and description at the top.
+Other harnesses that support skills and terminal commands can use the same file. If you copy it by hand, include the name and description at the top.
 
 ## 4. Verify ReMe in a conversation {#verify}
 
-Launch your installed client from the project root. Select the skill as shown above and send this message.
+Run `codex` and type `$` to select `reme-cli`, or run `claude` and type `/reme-cli`. In the QwenPaw console, select the agent where you installed the skill and start a new chat.
+
+Ask your agent to use `reme-cli` to run `reme health_check` in its terminal. Once it returns `healthy`, try writing and reading a note.
 
 ### First conversation · Save a convention
 
@@ -70,7 +84,7 @@ Check the assistant’s tool calls for successful `reme` commands that write and
 
 ### New session · Read the original note
 
-Keep ReMe running and start a fresh session in the same project. Select the skill again. This time, give the assistant only the path.
+Keep ReMe running and start a fresh session with the same agent. This time, give the assistant only the path.
 
 > Use ReMe to read `remefs://project/mailer/release.md`. What should we do before a release? Quote the note and give its source path. If you cannot find it, say so.
 
@@ -88,7 +102,7 @@ Line 2 of both notes reads `TODO trace message 42`.
 
 | Symptom | First check |
 | --- | --- |
-| The client cannot find `reme-cli` | Check the project root, skills directory and `SKILL.md` file name. Start a fresh session in that project. |
+| The client cannot find `reme-cli` | Check the `SKILL.md` path in your project. For QwenPaw, check that the current agent has the skill enabled. Start a fresh session. |
 | Your terminal finds `reme` but the assistant cannot | Ask it to run `command -v reme` and check which Python environment it inherited. |
 | The command runs but cannot connect | Check access to the service. For a custom port, tell the assistant to include the actual port on every call, for example `port=2444`. |
 | The service responds but the notes are missing | Verify the service launch directory, `workspace_dir` and permissions. Inside a container or remote terminal, `127.0.0.1` refers to that environment. |

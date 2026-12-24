@@ -1,10 +1,8 @@
 # 接入你的 Agent
 
-让 Codex 或 Claude Code 记下一条项目约定，再开一个新会话，请它从 ReMe 读回原文。空工作区就能完成这次验证。
+推荐用 **Skill + CLI** 接入。保持 ReMe 服务运行，给你的 Agent 客户端（Harness）安装 [`reme-cli` Skill](#skill)。Agent 就能通过 Bash 等终端工具运行 `reme` 命令，读写笔记、查询上下文。
 
-这里用 **Skill + CLI**。Skill 是一份给助手看的操作说明，告诉它怎样在终端里用 `reme` 命令写笔记、读笔记。
-
-这次用的是助手自己的模型。ReMe 只负责保存和读取笔记，不用给它配模型，也不用让它读取聊天记录。
+先让 Agent 保存一条项目约定，再开一个新会话读回原文。空工作区就能完成这次验证。Agent 使用自己的模型，无需给 ReMe 配置模型或授权读取会话日志。
 
 ## 1. 终端一 · 安装并启动 ReMe {#connect}
 
@@ -18,26 +16,34 @@ reme start config=file_system workspace_dir=.reme-shell-demo/mailer
 
 ## 2. 终端二 · 手动验证 CLI {#cli}
 
-打开第二个终端，激活同一个 Python 环境，进入准备让助手打开的项目根目录。先自己运行一次检查。
+打开第二个终端，激活同一个 Python 环境。使用 Codex CLI 或 Claude Code 时，先进入项目根目录。使用 QwenPaw 时，请在运行 QwenPaw 的环境中检查以下命令。
 
 ```bash
 command -v reme
 reme health_check
 ```
 
-第一条应打印 `reme` 的可执行文件路径，第二条应返回 **`healthy`**。如果没有看到这两个结果，先[排查连接](#troubleshooting)。接下来的安装和启动助手都在终端二完成。
+第一条应打印 `reme` 的可执行文件路径，第二条应返回 **`healthy`**。如果没有看到这两个结果，先[排查连接](#troubleshooting)。
 
-## 3. 给你的助手安装 Skill {#skill}
+## 3. 给 Harness 安装 `reme-cli` Skill {#skill}
 
-选择你使用的客户端。下面的命令从当前 ReMe 安装包里复制中文 `SKILL.md`，安装范围是当前项目。`cp -n` 会保留已有文件。
+三个客户端使用[同一份中文 `SKILL.md`](https://reme.agentscope.io/zh/prompts/skills#skill/reme-cli/source)。选择表格下方对应的标签页，在终端二运行安装命令。
+
+| Harness（官方安装说明） | 如何安装 `reme-cli` |
+| --- | --- |
+| [Codex CLI](https://developers.openai.com/codex/skills/) | 保存到项目根目录下的 `.agents/skills/reme-cli/SKILL.md` |
+| [Claude Code](https://code.claude.com/docs/zh-CN/skills) | 保存到项目根目录下的 `.claude/skills/reme-cli/SKILL.md` |
+| [QwenPaw](https://qwenpaw.agentscope.io/docs/skills/?lang=zh) | 用 `qwenpaw skills install` 在目标 Agent 的工作区安装并启用 |
 
 ::: code-group
 
-```bash [Codex]
+```bash [Codex CLI]
 pkg=$(python -c 'import reme; print(reme.__path__[0])')
 dest=.agents/skills/reme-cli
 mkdir -p "$dest"
-cp -n "$pkg/builtin/skills/reme-cli_zh/SKILL.md" "$dest/SKILL.md"
+if [ ! -e "$dest/SKILL.md" ]; then
+  cp -n "$pkg/builtin/skills/reme-cli_zh/SKILL.md" "$dest/SKILL.md"
+fi
 head -n 4 "$dest/SKILL.md"
 ```
 
@@ -45,24 +51,30 @@ head -n 4 "$dest/SKILL.md"
 pkg=$(python -c 'import reme; print(reme.__path__[0])')
 dest=.claude/skills/reme-cli
 mkdir -p "$dest"
-cp -n "$pkg/builtin/skills/reme-cli_zh/SKILL.md" "$dest/SKILL.md"
+if [ ! -e "$dest/SKILL.md" ]; then
+  cp -n "$pkg/builtin/skills/reme-cli_zh/SKILL.md" "$dest/SKILL.md"
+fi
 head -n 4 "$dest/SKILL.md"
+```
+
+```bash [QwenPaw]
+agent_id=default  # 使用其他 Agent 时，换成它的 ID
+pkg=$(python -c 'import reme; print(reme.__path__[0])')
+qwenpaw skills install "$pkg/builtin/skills/reme-cli_zh" --agent-id "$agent_id"
+qwenpaw skills list --agent-id "$agent_id" --status enabled
 ```
 
 :::
 
-确认输出中包含 `name: reme-cli` 和 `description`。项目目录里只需放操作说明，笔记由 ReMe 服务保存。
+使用 Codex CLI 或 Claude Code 时，检查输出的文件头是否包含 `name: reme-cli` 和 `description`。使用 QwenPaw 时，确认已启用的技能列表中有 `reme-cli`。
 
-| 客户端（Harness） | 项目内的 Skill 目录 | 在终端二启动 | 在对话框中调用 |
-| --- | --- | --- | --- |
-| [Codex CLI](https://developers.openai.com/codex/skills/) | `.agents/skills/reme-cli/` | `codex` | 输入 `$` 选择 `reme-cli`，或用 `/skills` 查找 |
-| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/reme-cli/` | `claude` | 输入 `/reme-cli`，后面接上任务 |
-
-其他支持 Skill 和终端命令的 Harness 也可以使用[同一份 Skill](https://reme.agentscope.io/zh/prompts/skills#skill/reme-cli/source)。将完整内容保存为客户端要求的 `SKILL.md`，保留开头的名称和描述。
+其他支持 Skill 和终端命令的 Harness 也可以使用这份文件。手动复制时，请保留开头的名称和描述。
 
 ## 4. 开两次对话，看看助手能不能读回笔记 {#verify}
 
-在项目根目录启动已安装的客户端。按上表选中 Skill，把下面的话发给助手。
+运行 `codex` 后输入 `$` 选择 `reme-cli`，或运行 `claude` 后输入 `/reme-cli`。使用 QwenPaw 时，在控制台选择刚刚安装了 Skill 的 Agent，新开对话。
+
+先让 Agent 使用 `reme-cli` 在终端执行 `reme health_check`。看到 `healthy` 后，再试着写入和读取笔记。
 
 ### 第一次对话 · 写入约定
 
@@ -72,7 +84,7 @@ head -n 4 "$dest/SKILL.md"
 
 ### 新会话 · 读回原文
 
-保持 ReMe 服务运行，在同一个项目中新开会话。再次选中 Skill，这次只给路径。
+保持 ReMe 服务运行，用同一个 Agent 新开会话。这次只给路径。
 
 > 请用 ReMe 读取 `remefs://project/mailer/release.md`。这个项目发布前要做什么？请引用原文并列出来源路径。找不到就告诉我，不要猜。
 
@@ -90,7 +102,7 @@ head -n 4 "$dest/SKILL.md"
 
 | 现象 | 先检查什么 |
 | --- | --- |
-| 助手找不到 `reme-cli` | 检查项目根目录、技能目录和 `SKILL.md` 的文件名，再从该项目打开新会话。 |
+| 助手找不到 `reme-cli` | 检查项目里的 `SKILL.md` 路径。使用 QwenPaw 时，确认当前 Agent 已启用该 Skill。再开一个新会话。 |
 | 你的终端能运行，助手却找不到 `reme` | 让助手执行 `command -v reme`，检查它是否继承了正确的 Python 环境。 |
 | 命令存在，但连接失败 | 确认客户端可以访问服务地址。使用自定义端口时，告诉助手每条命令都带上实际端口，例如 `port=2444`。 |
 | 服务正常，却找不到笔记 | 核对服务启动目录、`workspace_dir` 和读取权限。使用容器或远程终端时，`127.0.0.1` 指向客户端所在的环境。 |

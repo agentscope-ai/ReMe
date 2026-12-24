@@ -9,9 +9,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from ....schema.file_system import FileSystemError
-from ....schema.shell import ShellResult
 from ....utils.concurrency import finish_cleanup
-from ..runtime.engine import OutputCollector, captured_output
 from .rpc import RemeBridge
 from .worker import HEADER, Message, packet
 
@@ -63,44 +61,39 @@ class PythonRunner:
         await asyncio.gather(*(self._dispose(process) for process in self._idle))
         self._idle.clear()
 
-    def check_request(self, request, call):
-        if not call.scope.python_enabled:
-            raise FileSystemError("permission_denied", "Python orchestration is disabled")
-        if len(request.code.encode()) > self.fs.python_config.max_code_bytes:
+    def check_code(self, code, call):
+        call.scope.require_python()
+        if "\0" in code:
+            raise FileSystemError("invalid_arguments", "Python source cannot contain NUL")
+        if len(code.encode()) > self.fs.python_config.max_code_bytes:
             raise FileSystemError("limit_exceeded", "max_code_bytes exceeded")
 
-    async def run(self, request, call, *, stdin=None, emit=None):
-        self.check_request(request, call)
+    async def run(self, code, call, *, stdin=None, emit=None):
         if self._active >= call.limits.max_concurrent_calls:
             raise FileSystemError("busy", "too many active Python sandboxes")
         self._active += 1
         try:
-            return await self._execute(request.code, call, stdin, emit)
+            return await self._execute(code, call, stdin, emit)
         finally:
             self._active -= 1
 
     async def _execute(self, code, call, stdin, emit):
         display_limit = call.limits.display_bytes
         output_limit = call.limits.max_pipe_bytes
-        standalone = emit is None
-        scope = call.scope
         input_data = bytearray()
-        if standalone:
-            call.stdout = OutputCollector(display_limit)
-            call.stderr = OutputCollector(display_limit, keep_tail=True)
-            emit = call.stdout
+        if emit is None:
+            emit = call.invocation.stdout
         if stdin is not None:
-            if scope.nested_python is not None:
-                scope = scope.intersect(scope.nested_python)
             async for chunk in stdin:
                 if len(input_data) + len(chunk) > call.limits.max_pipe_bytes:
                     raise FileSystemError("limit_exceeded", "Python stdin exceeds max_pipe_bytes")
                 input_data.extend(chunk)
-        bridge = RemeBridge(call, scope)
+        bridge = RemeBridge(call)
         # JSON escaping can use six bytes per source byte, plus the method's envelope.
         message_bytes = 6 * max(call.limits.max_file_bytes, output_limit, display_limit) + 65536
         config = dict(
             code=code,
+            commands=sorted(bridge.scope.commands),
             message_bytes=message_bytes,
             memory_bytes=self.fs.python_config.max_memory_bytes,
             output_bytes=output_limit,
@@ -127,12 +120,7 @@ class PythonRunner:
                     await process.stdin.drain()
                 elif kind == Message.EXIT:
                     reusable = True
-                    output = captured_output(call.stdout, call.stderr, display_limit) if standalone else {}
-                    return ShellResult(
-                        exit_code=int(data),
-                        **output,
-                        images=call.images,
-                    )
+                    return int(data)
                 elif kind == Message.LIMIT:
                     raise FileSystemError("limit_exceeded", data.decode())
                 else:
@@ -145,14 +133,10 @@ class PythonRunner:
         ) as exc:
             raise FileSystemError("sandbox_error", "Python sandbox stopped unexpectedly") from exc
         finally:
-            try:
-                if bridge.iterators.active:
-                    await finish_cleanup(bridge.iterators.aclose())
-            finally:
-                if reusable:
-                    self._idle.append(process)
-                else:
-                    await finish_cleanup(self._dispose(process))
+            if reusable:
+                self._idle.append(process)
+            else:
+                await finish_cleanup(self._dispose(process))
 
     @staticmethod
     async def _spawn():

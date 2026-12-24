@@ -8,7 +8,7 @@ from jsonschema import Draft202012Validator
 
 from reme.components.client.transfer import TransferTool
 from reme.core.job_scope import agent_tool_definition, agent_tools, visible_jobs
-from reme.schema.python_execution import FILE_METHODS
+from reme.components.file_system.shell.registry import PYTHON_COMMANDS
 from reme.services import create_service
 from reme.utils.prompt import PromptHandler, localized_schema
 
@@ -121,7 +121,9 @@ async def test_shell_prompt_example(make_app, tmp_path, language, read_only):
     (directory / "done.md").write_text("DONE\n")
     async with make_app(language=language, components={"file_system": {"default": {"read_only": read_only}}}) as app:
         description = app.context.jobs["shell"].description
-        assert "python -c" not in description
+        assert "COMMAND --help" not in description
+        for hint in ("python -c", "python3 - <<'PY'", "tee --expected-version", "od -c", "2>&1", "$?"):
+            assert hint in description
         for hint in (">>", "sed -i", "tee --create-only"):
             assert hint in description
         script = description.split("```sh\n")[1].split("\n```")[0]
@@ -152,8 +154,9 @@ async def test_python_prompt_example(make_app, tmp_path, language, read_only):
     async with make_app(language=language, components={"file_system": {"default": {"read_only": read_only}}}) as app:
         description = app.context.jobs["python"].description
         methods = set(re.findall(r"reme\.(\w+)\(", description))
-        assert methods == FILE_METHODS
-        assert "in_place=True" in description
+        assert {"grep", "rg", "cat", "tee", "stat"} <= methods <= PYTHON_COMMANDS
+        assert "--expected-version" in description and "exit_code" in description
+        assert ".stdout" not in description and "hits.splitlines()" in description
         script = description.split("```python\n")[1].split("\n```")[0]
         result = await app.run_job("python", code=script)
         assert result.success, result.answer
@@ -166,10 +169,13 @@ async def test_python_prompt_example(make_app, tmp_path, language, read_only):
             "  remefs://project/mailer/tue.md:1",
         ]
         assert "defaultdict" not in (await app.run_job("help")).answer
-        for args in argument_examples(description):
+        outputs = ["Title", "1", "remefs://project/mailer/report.md"]
+        for args, expected in zip(argument_examples(description), outputs, strict=True):
             result = await app.run_job("python", **args)
             writes = "reme.tee(" in args["code"]
             assert result.success is not (read_only and writes), result.answer
+            if result.success:
+                assert result.answer.strip() == expected
         assert (directory / "report.md").exists() is not read_only
 
 
@@ -241,7 +247,7 @@ async def test_static_override_and_scoped_definition(make_app):
                     assert "expected_generation" not in parameters["properties"]
                 if name == "python":
                     assert text == jobs[name].description
-                    assert "reme.view_image" in text and "reme.tee" in text
+                    assert "reme.rg" in text and "reme.tee" in text
                 if name == "read_inbox":
                     assert "reme_shell" in text and "reme_view_image" in text and "published_at" not in text
                     assert all(f"`{tool}`" in text for tool in ("read_inbox", "shell", "view_image"))

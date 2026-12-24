@@ -147,6 +147,7 @@ reme shell cmd="sed -n '1,5p' < remefs://project/mailer/tue.md"
 | 定位和查看属性 | `ls`、`tree`、`find`、`stat`、`du` |
 | 读取和比较 | `cat`、`head`、`tail`、`sed`、`nl`、`diff` |
 | 搜索 | `rg` 递归查目录，`rg -o` 提取匹配片段，`grep` 查单文件 |
+| 检查字节和换行 | `od -c`、`xxd`、`base64` |
 | 提取和统计 | `awk`、`cut`、`jq`、`wc`、`sort`、`uniq`，`jq -s` 汇总多个 JSON 值 |
 | 管理可写文件 | `mkdir`、`cp`、`mv`、`rm` |
 
@@ -164,9 +165,9 @@ fi
 SH
 ```
 
-显式 `rg -g '*.md'` 或 Python 的 `glob='*.md'` 可能包含匹配的隐藏路径。Shell 用 `-g '!**/.*'` 排除；Python 可用 `reme.iter_find(..., kind="file", hidden=False)` 选择可见文件，或过滤匹配结果的路径。`jq '."503"'` 读取数字键，`jq -s 'length'` 统计 JSONL 中的 JSON 值数量。
+显式指定 `rg -g '*.md'` 时可能匹配隐藏文件。用 `-g '!**/.*'` 排除，Python 里传 `"-g", "!**/.*"`。`jq '."503"'` 读取数字键，`jq -s 'length'` 统计 JSONL 中的 JSON 值数量。
 
-Python Job 可用时，Shell 可以把数据直接交给 WASI 中的 `python -c`。中间数据按管道预算处理，最终展示受显示预算限制。
+只开放 Shell 时，`python` 和 `python3` 默认仍可用。两者都在 WASI 沙箱中预置 `reme`，无需导入。`-c` 接收代码，管道传数据。多行脚本可用 `python3 - <<'PY'` 开始，`PY` 单独一行结束。中间数据按管道预算处理，最终展示受显示预算限制。
 
 ```bash
 reme shell <<'SH'
@@ -174,34 +175,41 @@ rg -o 'message [0-9]+' remefs://project/mailer | python -c 'import sys; from col
 SH
 ```
 
-### Python 操作速查
+### Python 命令速查
 
-在 WASI 沙箱中使用内置的 `reme` 对象，无法访问宿主文件或网络。完整方法和参数见 `reme help python`。
+在 WASI 沙箱中使用预置的 `reme` 对象。每个方法执行一条同名 ReMe Shell 命令。Shell 和 Python 共用命令白名单，各自的步骤可进一步限制可用命令。用 `print(sorted(vars(reme)))` 查看当前脚本可用的方法。参数逐个传入字符串，包括选项和数字。用 `stdin=` 传文本或字节。管道和路径展开等语法交给 `reme shell`。用 `reme help python` 查看示例，给命令传 `--help` 查看选项。
 
-| 场景 | 方法 |
+| 场景 | 命令 |
 | --- | --- |
-| 查找和查看属性 | `reme.ls(path)`、`reme.stat(path)`、`reme.iter_find(path, name="*.md", kind="file")` |
-| 读取短文本和字节 | `reme.cat(path).text`、`reme.head(path, n=10).text`、`reme.read_bytes(path)` |
-| 大文件和搜索 | `reme.iter_lines(path)`、`reme.grep(pattern, path, limit=10)`、`reme.iter_grep(pattern, path)` |
-| 安全新建 | `reme.mkdir(path, parents=True)`、`reme.tee(path, stdin=text, create_only=True)` |
-| 更新已有文件 | 先取 `v = reme.stat(path).version`，读取并修改后用 `reme.tee(path, stdin=text, expected_version=v)` |
+| 列目录和找文件 | `reme.ls(path).splitlines()`、`reme.find(root, "-type", "f", "-name", "*.md")` |
+| 读取文本 | `reme.cat(path).splitlines()`、`reme.head("-n", "1", path).rstrip()` |
+| 搜索 | `reme.grep("-n", pattern, path)`、`reme.rg("-g", "*.md", pattern, root)` |
+| 安全新建 | `reme.mkdir("-p", root)`、`reme.tee("--create-only", path, stdin=text)` |
+| 更新已有文件 | 导入 `json`，读正文前取 `v = json.loads(reme.stat(path))["version"]`，写回用 `reme.tee("--expected-version", v, path, stdin=text)` |
 
-`reme.tee` 的回显可能被截断。检查 `exit_code` 和文件内容或大小来确认实际写入结果。下面统计 TODO 行数并找出重复任务。
+单文件 `grep -c` 零匹配时输出 `0`，退出码为 `1`。只有 `(result.error or {}).get('code') == 'not_found'` 表示文件缺失。命令直接返回标准输出字符串，用 `result.splitlines()` 分行。先在原始返回值上检查 `result.exit_code`、`result.stderr` 和 `result.truncated`。命令返回非零不会自动抛出异常。grep 和 rg 返回 1 表示没有匹配。普通 tee 默认覆盖，写后核对退出码和 `changed_paths`。处理大量数据时可用 `grep -c` 直接计数，或在管道预算内接入 `python -c`。
+
+查找多份笔记提到的同一项待办。`rg -0` 用空字符分隔路径与正文。把路径放入集合，同一篇笔记中重复出现的待办只算一次。
 
 ```bash
-reme python code="print(sum(1 for _ in reme.iter_grep('^TODO ', 'remefs://project/mailer', glob='*.md')))"
-
 reme python <<'PY'
-locations = {}
-for hit in reme.iter_grep("^TODO ", "remefs://project/mailer", glob="*.md"):
-    locations.setdefault(hit.text.strip(), []).append((hit.path, hit.line))
-for task, sources in locations.items():
-    if len(sources) > 1:
-        print(task, sources)
+from collections import defaultdict
+
+root = "remefs://project/mailer"
+hits = reme.rg("-0", "-g", "*.md", "^TODO ", root)
+if hits.exit_code not in (0, 1) or hits.truncated:
+    raise RuntimeError(hits.stderr or "Incomplete search")
+
+notes = defaultdict(set)
+for row in hits.splitlines():
+    path, task = row.split("\0", 1)
+    notes[task.strip()].add(path)
+
+for task, paths in sorted(notes.items()):
+    if len(paths) > 1:
+        print(task, *sorted(paths), sep="\n  ")
 PY
 ```
-
-用 `reme.grep` 预览时检查 `truncated`。完整统计要遍历完自动翻页的 `reme.iter_grep`、`reme.iter_lines` 或 `reme.iter_find`。回看上下文，确认是否确为同一任务。
 
 ## 6. 获取和处理提醒
 

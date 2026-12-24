@@ -4,10 +4,10 @@ from dataclasses import replace
 
 from ...components.context_agent import ContextRun
 from ...components.file_system import FileSystem, CallScope
+from ...components.file_system.shell.registry import validate_commands
 from ...core.dependencies import Ref
 from ...enumeration import ComponentEnum
 from ...schema.file_system import FileSystemError
-from ...schema.python_execution import python_commands
 from ..base_step import BaseStep
 
 
@@ -34,6 +34,9 @@ class FileSystemStep(ScopedStep):
 
     @classmethod
     def prepare_options(cls, context, options):
+        if "ops" in options:
+            raise ValueError("Step ops has been removed. Use commands with ReMe Shell command names.")
+        validate_commands(options.get("commands"))
         for key in options:
             if key in ("read_paths", "write_paths"):
                 options[key] = tuple(context.app_config.workspace_path(p) for p in options[key])
@@ -47,28 +50,19 @@ class FileSystemStep(ScopedStep):
             read_paths=options.get("read_paths", []),
             write_paths=options.get("write_paths", []),
             commands=options.get("commands"),
-            ops=options.get("ops"),
         )
 
     async def file_scope(self, allowed_paths):
         scope = self.configured_scope(self.kwargs)
-        return await self.restrict(scope, allowed_paths, self.operation)
+        return await self.restrict(scope, allowed_paths)
 
-    async def restrict(self, scope, allowed_paths, operation):
+    async def restrict(self, scope, allowed_paths):
         fs = self.file_system
         scope = scope.restrict(await fs.map_workspace_paths(allowed_paths))
         if fs.read_only:
             scope = replace(scope, write_paths=())
-        if operation in ("shell", "python"):
-            commands = fs.command_names
-            if scope.commands is not None:
-                commands &= scope.commands
-            ops = fs.exposed_ops
-            if scope.ops is not None:
-                ops &= scope.ops
-            if operation == "python":
-                commands &= python_commands(ops)
-            scope = replace(scope, commands=commands, ops=ops)
+        if self.operation in ("shell", "python"):
+            scope = replace(scope, commands=scope.allowed_commands(fs.command_names))
         return scope
 
     async def request_scope(self):

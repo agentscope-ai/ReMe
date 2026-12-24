@@ -1,6 +1,6 @@
 # CLI
 
-If your assistant can run terminal commands, start with the CLI. Try a command yourself, then give it to the assistant. Follow [Connect your agent](./quick_start_agent.md) to install the `reme-cli` skill so Codex or Claude Code can choose commands on their own.
+If your assistant can run terminal commands, start with the CLI. Keep ReMe running and [install the `reme-cli` skill](./quick_start_agent.md#skill) in your harness. Your assistant can then choose commands for the task and run them through Bash or another terminal tool.
 
 ## Find a task in the manual {#tasks}
 

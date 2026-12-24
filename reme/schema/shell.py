@@ -9,6 +9,11 @@ from .common import PositiveInt, StrictModel, Timeout
 from .file_path import RemeUri
 
 
+def command_name(name: str) -> str:
+    """Both interpreter spellings refer to one sandbox and one permission."""
+    return "python" if name == "python3" else name
+
+
 class ViewImageRequest(StrictModel):
     path: RemeUri
     detail: Literal["high", "original"] = "high"

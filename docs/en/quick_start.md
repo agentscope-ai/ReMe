@@ -16,7 +16,7 @@ Once you see `healthy`, continue. Copy each multiline command in full, including
 
 ## 1. Write two project notes {#notes}
 
-These are the same notes as in the project README. Monday records the duplicate delivery. Tuesday adds the server observation. If you ran the README example, go straight to the check below.
+This tutorial expands on the README example in a separate demo workspace. Monday's note records the duplicate delivery. Tuesday's note adds what the server observed.
 
 ```bash
 reme shell <<'SH'
@@ -95,19 +95,19 @@ Both days mention `trace message 42`. Deduplicating entire output lines would st
 
 ## 4. Count distinct tasks by their text
 
-The [Python CodeAct](./python.md) sandbox provides a preloaded `reme` object. Each result from `iter_grep` has separate fields for the file path, line number and text. Add just `hit.text` to a set to ignore differences in location.
+[Python CodeAct](./python.md) runs the same command as the shell. Calling `reme.grep("^TODO ", p)` is equivalent to `grep '^TODO ' "$p"`. Searching one file at a time returns just the matching text. Use `splitlines()` and add the lines to a set to count each task once.
 
 <!-- home-demo -->
 
 ```bash
 reme python <<'PY'
 root = "remefs://project/mailer"
-hits = reme.iter_grep(
-    "^TODO ", root, glob="*.md"
-)
 tasks = set()
-for hit in hits:
-    tasks.add(hit.text.strip())
+for day in ("mon", "tue"):
+    p = f"{root}/{day}.md"
+    hits = reme.grep("^TODO ", p)
+    for row in hits.splitlines():
+        tasks.add(row.strip())
 print(len(tasks))
 PY
 ```

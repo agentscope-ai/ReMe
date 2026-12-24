@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 390" role="img" aria-labelledby="title desc">
-<title id="title">One workspace, two ways to build memory</title>
-<desc id="desc">An agent edits notes directly. With capture enabled, a Context Agent maintains overviews from authorized sessions. Search and context queries both lead back to files.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1152 480" role="img" aria-labelledby="title desc">
+<title id="title">ReMe: from memory infrastructure to a shared context layer</title>
+<desc id="desc">AI agents query summaries with reme list_context and work with files on ReMeFS using reme shell and reme python. Data connectors bring in authorized conversations, financial news and video transcripts. Context Agents compare these inputs with notes on ReMeFS, update summaries and can send reminders to a personal assistant.</desc>
 <defs><style>
 :root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
 @media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
@@ -19,19 +19,197 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
 @media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
 @keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
 </style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
-<text x="25" y="37" class="cap blue" style="text-anchor:start">INPUT</text>
-<text x="480" y="37" class="cap teal" style="text-anchor:middle">REME FILE SYSTEM</text>
-<text x="692" y="37" class="cap blue" style="text-anchor:start">LOOKUP</text>
-<g class="blue" transform="translate(57 117) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-20-16h40v32h-40z M-12-6l6 6-6 6M1 6h10"/></g><text x="107" y="114" class=" ink" style="text-anchor:start">Agent tools</text><text x="107" y="143" class="sub blue" style="text-anchor:start">Shell · Python</text>
-<g class="blue" transform="translate(57 270) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-19-12q0-6 6-6h26q6 0 6 6v18q0 6-6 6H-3l-11 8v-8q-5 0-5-6zM-10-7h20M-10 1H3"/></g><text x="107" y="267" class=" ink" style="text-anchor:start">Session logs</text><text x="107" y="296" class="sub blue" style="text-anchor:start">Context Agent</text>
-<path class="wire" d="M259 117H352"/><path class="signal blue" pathLength="100" d="M259 117H352"/>
-<path class="wire" d="M259 270H352"/><path class="signal blue" pathLength="100" d="M259 270H352"/>
-<path class="wire" d="M605 117H665"/><path class="signal teal" pathLength="100" d="M605 117H665"/>
-<path class="wire" d="M605 270H665"/><path class="signal teal" pathLength="100" d="M605 270H665"/>
-<g class="teal" transform="translate(480 187) scale(1)"><path class="ghost" d="M-94-109h177q10 0 10 10v213q0 10-10 10H-94Z"/><path d="M-92-109H81q12 0 12 12v199q0 12-12 12H-92q-12 0-12-12V-97q0-12 12-12ZM-91 115v9H81q12 0 12-12M-77-109v222M-113-73h19m-19 42h19m-19 42h19m-19 42h19m-19 42h19M-52-45H60M-52-30h77M-52-2h109M-52 14h70M-52 30h98M-52 46h63M-52 62h81"/><path style="fill:currentColor" d="M37 79h23v55l-12-10-11 10Z"/></g>
-<text x="485" y="120" class="mono teal" style="text-anchor:middle">remefs://</text>
-<g class="teal" transform="translate(721 117) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M10 10l10 10M14-3a16 16 0 1 1-32 0 16 16 0 1 1 32 0M-9-3h14"/></g><text x="771" y="114" class=" ink" style="text-anchor:start">search</text><text x="771" y="143" class="sub teal" style="text-anchor:start">Text &amp; tags</text>
-<g class="teal" transform="translate(721 270) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-21-9 0-20 21-9 0 2zM-21 0 0 11 21 0M-21 9 0 20 21 9"/></g><text x="771" y="267" class=" ink" style="text-anchor:start">list_context</text><text x="771" y="296" class="sub teal" style="text-anchor:start">Summaries</text>
-<path d="M25 345H935" class="rule"/>
-<text x="480" y="377" class="mono subtone" style="text-anchor:middle">Local     ·     SQLite     ·     SSH     ·     SFTP</text>
+<style>
+    /* Some Markdown views draw a light-scheme image over a dark editor. */
+    :root{
+      --ink:#58738c;--sub:#657b90;--blue:#396fce;--teal:#008473;--amber:#b26a0f;
+      --edge:#889eb4;--hair:#a7bacb;--context-line:#7597c6;--file-line:#539c96;
+    }
+    @media(prefers-color-scheme:dark){
+      :root{
+        --ink:#e3edf9;--sub:#a9bdd1;--blue:#85b5ff;--teal:#4edcc3;--amber:#ffbf69;
+        --edge:#748ba6;--hair:#536c83;--context-line:#779ac9;--file-line:#52aaa2;
+      }
+    }
+    text{text-rendering:geometricPrecision}
+    .band{fill:none;stroke-opacity:.43}
+    .route{stroke-width:1.65;marker-end:url(#tip-blue)}
+    .route.teal{marker-end:url(#tip-teal)}
+    .route.blue,.tip.blue{color:var(--context-line)}
+    .route.teal,.tip.teal{color:var(--file-line)}
+    .tip{stroke-width:1.1}
+    .route.branch{marker-end:none}
+    .exchange{stroke:var(--edge);marker-start:url(#tip-blue);marker-end:url(#tip-teal)}
+    .ghost{fill-opacity:.09}
+    .layer{font-size:21px;font-weight:700;fill:currentColor}
+    .connectors{font-size:17px;font-weight:650;fill:currentColor}
+    .label,.agent-title{font-size:19px;font-weight:650}
+    .sub{font-size:15.5px;font-weight:450}
+    .frame{stroke:var(--hair);stroke-width:1.6}
+    .tool-title{font-size:22px;font-weight:650}
+    .tool-icon{stroke-width:3}
+    .tool-name{font-size:15px}
+    .tool-name,.code tspan{font-weight:600}
+    .code{font-size:18px;white-space:pre}
+    .code tspan{fill:currentColor}
+    .dir,.root{font-size:20px}
+    .root{font-weight:700}
+    .file{font-size:19px}
+    .backend{font-size:21px;fill:currentColor}
+    .database{font-size:18px}
+    .disk .icon{stroke-width:2.55}
+    /* Match stroke widths and arrowheads inside the 0.75-scale file group. */
+    .files .route{stroke-width:2.2}
+    .pulse,.cursor,.hit,.orbit{opacity:0}
+    .pulse{stroke-width:3;stroke-dasharray:15 3 1 105}
+    .cursor rect,.hit{fill:var(--teal);stroke:none}
+    .cursor rect:first-child,.hit{fill-opacity:.12}
+    .orbit{stroke-dasharray:58 313;stroke-width:4}
+    @media(max-width:600px){
+      .label{font-size:20px}
+      .sub{font-size:16px}
+    }
+    @media(prefers-reduced-motion:no-preference){
+      /* All phases share one duration and iteration count. Delays only move the start. */
+      .pulse,.cursor,.hit,.orbit,.bell,.frame,.source .ghost,.disk.active .ghost,.shared .ghost,.eyes{
+        animation-duration:15s;animation-delay:var(--at,0s);animation-iteration-count:2;
+      }
+      .pulse{animation-name:send;animation-timing-function:linear}
+      @keyframes send{
+        0%{opacity:0;stroke-dashoffset:19}
+        1%,5%{opacity:1}
+        6%,100%{opacity:0;stroke-dashoffset:-100}
+      }
+      #shell .frame{animation-name:shellFocus}
+      #python .frame{animation-name:pythonFocus}
+      @keyframes shellFocus{1%,10%{stroke:var(--teal)}12%,100%{stroke:var(--hair)}}
+      @keyframes pythonFocus{1%,19%{stroke:var(--teal)}21%,100%{stroke:var(--hair)}}
+      .cursor{animation-timing-function:steps(var(--rows),end)}
+      #shell .cursor{animation-name:shellScan}
+      #python .cursor{animation-name:pythonScan}
+      @keyframes shellScan{
+        0%{transform:translateY(0)}
+        .6%,10.4%{opacity:1}
+        11%,100%{opacity:0;transform:translateY(var(--travel))}
+      }
+      @keyframes pythonScan{
+        0%{transform:translateY(0)}
+        .6%,19.4%{opacity:1}
+        20%,100%{opacity:0;transform:translateY(var(--travel))}
+      }
+      .source .ghost,.shared .ghost,.disk.active .ghost{animation-name:accent}
+      @keyframes accent{2%,5%{fill-opacity:.24}8%,100%{fill-opacity:.09}}
+      .hit{animation-name:mark}
+      @keyframes mark{1%,6%{opacity:1}8%,100%{opacity:0}}
+      .orbit{animation-name:review}
+      @keyframes review{
+        0%{opacity:0;stroke-dashoffset:58}
+        3%,16%{opacity:.9}
+        20%,100%{opacity:0;stroke-dashoffset:-313}
+      }
+      .bell{transform-box:fill-box;transform-origin:50% 20%;animation-name:ring}
+      @keyframes ring{1%,3%{transform:rotate(11deg)}2%,4%{transform:rotate(-8deg)}5%,100%{transform:none}}
+      .eyes{transform-box:fill-box;transform-origin:center;animation-name:blink}
+      @keyframes blink{1%{transform:scaleY(.15)}2%,100%{transform:scaleY(1)}}
+    }
+  </style>
+  <defs><marker id="tip-blue" orient="auto-start-reverse" markerWidth="6" markerHeight="8" refX="5" refY="4">
+    <path d="M1 1 5 4 1 7" class="tip blue"/>
+  </marker><marker id="tip-teal" orient="auto-start-reverse" markerWidth="6" markerHeight="8" refX="5" refY="4">
+    <path d="M1 1 5 4 1 7" class="tip teal"/>
+  </marker></defs>
+<g class="blue" transform="translate(42 149) scale(1.2)"><rect x="-19" y="-13" width="38" height="27" rx="8"/>
+    <path d="M0-13V-20M-24-4V5M24-4V5"/>
+    <path class="eyes" d="M-7-3V4M7-3V4" style="--at:13.55s"/></g>
+<text x="0" y="195" class="agent-title ink" style="text-anchor:start">AI Agents</text>
+<path class="route blue" d="M193 55H62Q42 55 42 75V113"/><path class="pulse blue" pathLength="100" d="M193 55H62Q42 55 42 75V113" style="--at:12.6s"/>
+<text x="116" y="43" class="mono tool-name blue" style="text-anchor:middle">reme list_context</text>
+<path class="route teal branch" d="M193 241H62Q42 241 42 221"/>
+<path class="pulse teal" pathLength="100" d="M193 241H62Q42 241 42 221V209" style="--at:3.25s"/>
+<text x="116" y="229" class="mono tool-name teal" style="text-anchor:middle">reme shell</text>
+<path class="route teal" d="M193 384H62Q42 384 42 364V209"/><path class="pulse teal" pathLength="100" d="M193 384H62Q42 384 42 364V209" style="--at:7.4s"/>
+<text x="116" y="372" class="mono tool-name teal" style="text-anchor:middle">reme python</text>
+<g transform="translate(96 0)">
+<rect class="band blue" x="105" y="0.8" width="950.2" height="149.2" rx="20"/>
+<text x="580" y="26" class="layer blue" style="text-anchor:middle">Context Layer</text>
+<text x="889" y="24" class="connectors blue" style="text-anchor:middle">Data Connectors</text>
+<g class="source" style="--at:7.2s"><g class="blue" transform="translate(805 48) scale(0.45)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-19-12q0-6 6-6h26q6 0 6 6v18q0 6-6 6H-3l-11 8v-8q-5 0-5-6zM-10-7h20M-10 1H3"/></g><text x="839" y="54" class="label ink" style="text-anchor:start">Conversations</text><path class="route blue branch" d="M773 48H747C715 48 723 87 691 87"/><path class="pulse blue" pathLength="100" d="M773 48H747C715 48 723 87 691 87" style="--at:7.32s"/></g>
+<g class="source" style="--at:7.2s"><g class="blue" transform="translate(805 87) scale(0.45)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-20-17v34h40M-12 5l9-10 8 5 14-16M9-16h10v10"/></g><text x="839" y="93" class="label ink" style="text-anchor:start">Financial news</text><path class="route blue branch" d="M773 87H691"/><path class="pulse blue" pathLength="100" d="M773 87H691" style="--at:7.32s"/></g>
+<g class="source" style="--at:7.2s"><g class="blue" transform="translate(805 126) scale(0.45)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-15-16h30q6 0 6 6v20q0 6-6 6h-30q-6 0-6-6v-20q0-6 6-6zM-5-8L8 0-5 8Z"/></g><text x="839" y="132" class="label ink" style="text-anchor:start">Video transcripts</text><path class="route blue branch" d="M773 126H747C715 126 723 87 691 87"/><path class="pulse blue" pathLength="100" d="M773 126H747C715 126 723 87 691 87" style="--at:7.32s"/></g>
+<path class="route blue" d="M691 87H632"/><path class="pulse blue" pathLength="100" d="M691 87H632" style="--at:8.05s"/>
+<g class="blue" transform="translate(580 87) scale(0.68)"><circle r="59" class="ghost"/>
+    <circle r="59" stroke-opacity=".3"/>
+    <circle r="59" class="orbit" style="--at:8.9s"/>
+    <path d="M-10 26H-24Q-30 26-30 20V-28Q-30-34-24-34H4L18-20V-10M4-33V-20H17M-20-12H1M-20-1H-9M-20 10H-10"/>
+    <g class="teal"><circle cx="14" cy="13" r="18"/><path d="M27 26l11 11M6 13l6 6 11-12"/></g></g>
+<path class="route blue branch" d="M528 87H469"/><path class="route blue" d="M469 87C437 87 445 55 413 55H372"/><path class="pulse blue" pathLength="100" d="M528 87H469C437 87 445 55 413 55H372" style="--at:11.7s"/><path class="route blue" d="M469 87C437 87 445 119 413 119H372"/><path class="pulse blue" pathLength="100" d="M528 87H469C437 87 445 119 413 119H372" style="--at:13.5s"/>
+<g class="shared" style="--at:12.6s"><g class="blue" transform="translate(157 55) scale(0.62)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-21-9 0-20 21-9 0 2zM-21 0 0 11 21 0M-21 9 0 20 21 9"/></g></g>
+<text x="196" y="52" class="label ink" style="text-anchor:start">Shared context</text>
+<text x="196" y="73" class="sub subtone" style="text-anchor:start">Notes &amp; sources</text>
+<g class="bell" style="--at:14.34s"><g class="amber" transform="translate(157 119) scale(0.62)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-17 11q4-5 4-13a13 13 0 1 1 26 0q0 8 4 13ZM-5 17q5 6 10 0M0-15v-4"/></g></g>
+<text x="196" y="116" class="label ink" style="text-anchor:start">Reminders</text>
+<text x="196" y="137" class="sub subtone" style="text-anchor:start">Personal assistant</text>
+<path class="route exchange" d="M580 154V172"/>
+<path class="pulse blue" pathLength="100" d="M580 172V154" style="--at:9.6s"/>
+<path class="pulse teal" pathLength="100" d="M580 154V172" style="--at:10.9s"/>
+<rect class="band teal" x="105" y="176" width="950.2" height="303.2" rx="20"/>
+<g class="ink files" transform="translate(130 190) scale(0.75)"><g id="shell" transform="translate(0 0)" style="--at:1.75s">
+    <rect class="frame" width="552" height="136" rx="15"/>
+    <path class="tool-icon teal" d="M21 16L32 27 21 38M37 38H49"/>
+    <text x="65" y="34" class="tool-title ink" style="text-anchor:start">Linux-style shell</text>
+    <path d="M20 51H532" class="rule"/>
+    <g class="cursor" style="--rows:3;--travel:72px">
+      <rect x="9" y="61" width="534" height="23" rx="5"/>
+      <rect x="9" y="63" width="3" height="19" rx="1.5"/>
+    </g>
+    <text x="20" y="77" class="mono code ink" style="text-anchor:start"><tspan class="teal">ls</tspan> remefs://project</text>
+<text x="20" y="101" class="mono code ink" style="text-anchor:start"><tspan class="teal">cat</tspan> remefs://project/mailer/mon.md</text>
+<text x="20" y="125" class="mono code ink" style="text-anchor:start"><tspan class="teal">grep</tspan> -rn <tspan class="blue">'^TODO '</tspan> remefs://project/mailer</text>
+  </g>
+<g id="python" transform="translate(0 154)" style="--at:4.6s">
+    <rect class="frame" width="552" height="210" rx="15"/>
+    <path class="tool-icon teal" d="M28 19L20 27 28 35M44 19L52 27 44 35M39 15L32 39"/>
+    <text x="65" y="34" class="tool-title ink" style="text-anchor:start">CodeAct</text>
+    <path d="M20 51H532" class="rule"/>
+    <g class="cursor" style="--rows:7;--travel:147px">
+      <rect x="9" y="57" width="534" height="20" rx="5"/>
+      <rect x="9" y="59" width="3" height="16" rx="1.5"/>
+    </g>
+    <text x="20" y="73" class="mono code ink" style="text-anchor:start">root = <tspan class="blue">"remefs://project/mailer"</tspan></text>
+<text x="20" y="94" class="mono code ink" style="text-anchor:start">mon = <tspan class="blue">f"{root}/mon.md"</tspan></text>
+<text x="20" y="115" class="mono code ink" style="text-anchor:start">tue = <tspan class="blue">f"{root}/tue.md"</tspan></text>
+<text x="20" y="136" class="mono code ink" style="text-anchor:start">hits = <tspan class="teal">reme.grep</tspan>(<tspan class="blue">"-h"</tspan>, <tspan class="blue">"^TODO "</tspan>, mon, tue)</text>
+<text x="20" y="157" class="mono code ink" style="text-anchor:start">tasks = set(hits.splitlines())</text>
+<text x="20" y="178" class="mono code ink" style="text-anchor:start"><tspan class="teal">for</tspan> task <tspan class="teal">in</tspan> sorted(tasks):</text>
+<text x="20" y="199" class="mono code ink" style="text-anchor:start">    print(task)</text>
+  </g>
+<path class="route teal branch" d="M658 178H633"/><path class="route teal" d="M633 178Q611 178 611 156V90Q611 68 589 68H564"/><path class="pulse teal" pathLength="100" d="M658 178H633Q611 178 611 156V90Q611 68 589 68H564" style="--at:1s"/><path class="route teal" d="M633 178Q611 178 611 200V237Q611 259 589 259H564"/><path class="pulse teal" pathLength="100" d="M658 178H633Q611 178 611 200V237Q611 259 589 259H564" style="--at:3.85s"/>
+<g id="filesystem" transform="translate(670 0)">
+<rect class="frame" width="270" height="364" rx="15"/>
+<text x="22" y="38" class="mono root teal" style="text-anchor:start">remefs://</text>
+<path d="M22 53V336H35M22 67H35M22 231H35M22 266H35M22 301H35M46 82V199H59M46 100H59M46 133H59M46 166H59" class="rule"/>
+<text x="43" y="73" class="mono dir ink" style="text-anchor:start">global/</text>
+<rect class="hit" x="62" y="85" width="137" height="29" rx="6" style="--at:9.2s"/>
+<rect class="hit" x="62" y="85" width="137" height="29" rx="6" style="--at:11.4s"/>
+<text x="68" y="106" class="mono file blue" style="text-anchor:start">SUMMARY.md</text>
+<text x="68" y="139" class="mono file blue" style="text-anchor:start">preferences.md</text>
+<text x="68" y="172" class="mono file blue" style="text-anchor:start">profile.md</text>
+<text x="68" y="205" class="mono file blue" style="text-anchor:start">DRAFT.md</text>
+<rect class="hit" x="39" y="216" width="109" height="29" rx="6" style="--at:0.92s"/>
+<rect class="hit" x="39" y="216" width="109" height="29" rx="6" style="--at:3.77s"/>
+<text x="45" y="237" class="mono dir ink" style="text-anchor:start">project/</text>
+<text x="45" y="272" class="mono dir ink" style="text-anchor:start">session/</text>
+<text x="45" y="307" class="mono dir ink" style="text-anchor:start">plugin/</text>
+<text x="45" y="342" class="mono dir ink" style="text-anchor:start">resource/</text>
+</g>
+<path class="route teal" d="M1050 58H1023Q1001 58 1001 80V156Q1001 178 979 178H952"/><path class="pulse teal" pathLength="100" d="M1050 58H1023Q1001 58 1001 80V156Q1001 178 979 178H952" style="--at:0.2s"/><path class="pulse teal" pathLength="100" d="M1050 58H1023Q1001 58 1001 80V156Q1001 178 979 178H952" style="--at:3.05s"/>
+<path class="route teal branch" d="M1050 178H979"/>
+<path class="route teal branch" d="M1050 298H1023Q1001 298 1001 276V200Q1001 178 979 178"/>
+<g class="disk active" style="--at:0.2s"><g class="teal" transform="translate(1104 58) scale(0.9)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-21 14v-27q0-4 4-4h11l5 6h18q4 0 4 4v21q0 4-4 4h-34q-4 0-4-4zM-21-4h42M-5 6h10"/></g></g>
+<text x="1104" y="114" class="backend ink" style="text-anchor:middle">Local</text>
+<g class="disk"><g class="teal" transform="translate(1104 178) scale(0.9)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-20-16h40v32h-40z M-12-6l6 6-6 6M1 6h10"/></g></g>
+<text x="1104" y="234" class="backend ink" style="text-anchor:middle">SSH/SFTP</text>
+<g class="disk"><g class="teal" transform="translate(1104 298) scale(0.9)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-18-12a18 7 0 1 0 36 0 18 7 0 1 0-36 0M-18-12v24a18 7 0 0 0 36 0v-24M-18 0a18 7 0 0 0 36 0"/></g></g>
+<text x="1104" y="354" class="backend database ink" style="text-anchor:middle">SQLite/Custom</text></g>
+</g>
 </svg>

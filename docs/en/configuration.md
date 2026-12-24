@@ -74,7 +74,37 @@ For an external assistant, see [Connect your agent](./quick_start_agent.md). To 
 
 ## Advanced settings
 
-Use these options to change tool descriptions or system prompts. For everyday use, the preset, workspace and address usually suffice.
+### Limit Shell and Python commands {#commands}
+
+Set `commands` once on the file system to share an allowlist across Shell and Python. This example allows both to use `cat`, `grep` and `rg`. It also lets Shell run scripts with `python -c`.
+
+```yaml
+extends: file_system
+components:
+  file_system:
+    default:
+      commands: [cat, grep, rg, python]
+```
+
+**Give an agent just Shell.** Set `service.jobs: [shell]` or the agent's `job_tools` to `[shell]`. Shell still accepts `python` and `python3` by default. Both use the `python` permission. Without a Python Job the sandbox inherits Shell grants. When a Python Step is configured on the same file system, its restrictions also apply even if the Job is hidden. To disable only the Shell entry point, omit both spellings from the Shell Step's command allowlist.
+
+The default preset allows all registered commands. Omit `commands` to inherit the parent setting. With `commands: []`, no commands are available, but the standalone `reme python` job can still run computations. Set `jobs.python.enabled` to `false` to disable both the Python job and `python -c` in Shell.
+
+To limit Python to reading and searching the project directory, append this block to the same file. Shell retains the commands listed above.
+
+```yaml
+jobs:
+  python:
+    steps:
+      - backend: fs_python_step
+        commands: [cat, rg]
+        read_paths: [project_dir]
+        write_paths: []
+```
+
+Run `print(sorted(vars(reme)))` in `reme python` to see `['cat', 'rg']`. The `fs_shell_step` also accepts `commands`. When Shell starts Python, both steps' restrictions apply. ReMe checks [paths and write access](./runtime.md) separately from the command allowlist.
+
+When upgrading, remove `python.exposed_ops` and Step `ops`. For Python-only restrictions, set `commands` on `fs_python_step`. Keep the intersection of any existing limits. List `grep` and `rg` separately.
 
 ### Tool descriptions and language
 

@@ -117,7 +117,7 @@ async def test_help_details_respect_visible_jobs(make_app):
         overview = await app.run_job("help")
         assert overview.success and "`python`" in overview.answer
         detail = await app.run_job("help", job="python")
-        assert detail.success and "reme.tee" in detail.answer and "reme.iter_lines" in detail.answer
+        assert detail.success and "reme.tee" in detail.answer and "reme.grep" in detail.answer
         assert detail.metadata["parameters"]["required"] == ["code"]
         with service_tool_scope(["help", "version"]):
             restricted = await app.run_job("help", job="python")

@@ -147,6 +147,7 @@ reme shell cmd="sed -n '1,5p' < remefs://project/mailer/tue.md"
 | Locate and inspect | `ls`, `tree`, `find`, `stat`, `du` |
 | Read and compare | `cat`, `head`, `tail`, `sed`, `nl`, `diff` |
 | Search | `rg` recursively, `rg -o` for matching parts, `grep` per file |
+| Inspect bytes and line endings | `od -c`, `xxd`, `base64` |
 | Extract and count | `awk`, `cut`, `jq`, `wc`, `sort`, `uniq`, and `jq -s` to collect JSON values |
 | Manage writable files | `mkdir`, `cp`, `mv`, `rm` |
 
@@ -164,9 +165,9 @@ fi
 SH
 ```
 
-An explicit `rg -g '*.md'` or Python `glob='*.md'` may match hidden paths. Exclude them with `-g '!**/.*'` in Shell. In Python, select visible files using `reme.iter_find(..., kind="file", hidden=False)` or filter result paths. `jq '."503"'` accesses a numeric key and `jq -s 'length'` counts JSON values in JSONL.
+An explicit `rg -g '*.md'` may match hidden files. Exclude them with `-g '!**/.*'` in Shell or `"-g", "!**/.*"` in Python. `jq '."503"'` accesses a numeric key and `jq -s 'length'` counts JSON values in JSONL.
 
-When the Python Job is available, Shell can pass data directly to WASI `python -c`. Intermediate data uses the pipe budget and the final display uses the display budget.
+With only Shell exposed, `python` and `python3` both run in WASI by default with `reme` preloaded. Pass code with `-c` and pipe in data, or use `python3 - <<'PY'` with the closing `PY` on its own line for multiline code. Intermediate data uses the pipe budget and the final display uses the display budget.
 
 ```bash
 reme shell <<'SH'
@@ -174,34 +175,41 @@ rg -o 'message [0-9]+' remefs://project/mailer | python -c 'import sys; from col
 SH
 ```
 
-### Python method reference
+### Python command reference
 
-Use the built-in `reme` object in the WASI sandbox without host files or network. Run `reme help python` for the full method descriptions and arguments.
+Inside WASI, use the preloaded `reme` object. Each method executes one authorized ReMe Shell command. Shell and Python share a command allowlist. Each step can narrow it. Use `print(sorted(vars(reme)))` to list the methods available in this script. Pass separate string arguments, including flags and numbers. Supply text or bytes via `stdin=`. Shell syntax, including pipes and path expansion, belongs in `reme shell`. Use `reme help python` or a command’s `--help` for details.
 
-| Task | Methods |
+| Task | Command |
 | --- | --- |
-| Locate and inspect | `reme.ls(path)`, `reme.stat(path)`, `reme.iter_find(path, name="*.md", kind="file")` |
-| Read short text and bytes | `reme.cat(path).text`, `reme.head(path, n=10).text`, `reme.read_bytes(path)` |
-| Large files and search | `reme.iter_lines(path)`, `reme.grep(pattern, path, limit=10)`, `reme.iter_grep(pattern, path)` |
-| Safe creation | `reme.mkdir(path, parents=True)`, `reme.tee(path, stdin=text, create_only=True)` |
-| Update existing files | Get `v = reme.stat(path).version`, read and edit, then `reme.tee(path, stdin=text, expected_version=v)` |
+| List and find | `reme.ls(path).splitlines()`, `reme.find(root, "-type", "f", "-name", "*.md")` |
+| Read text | `reme.cat(path).splitlines()`, `reme.head("-n", "1", path).rstrip()` |
+| Search | `reme.grep("-n", pattern, path)`, `reme.rg("-g", "*.md", pattern, root)` |
+| Create safely | `reme.mkdir("-p", root)`, `reme.tee("--create-only", path, stdin=text)` |
+| Update | Import `json`, get `v = json.loads(reme.stat(path))["version"]` before reading, then use `reme.tee("--expected-version", v, path, stdin=text)` |
 
-The echoed output of `reme.tee` may be truncated. Check `exit_code` and the file contents or size to verify the write. Count TODO lines or group repeated tasks by text.
+For one file, `grep -c` prints `0` with status `1` on zero matches. Only `(result.error or {}).get('code') == 'not_found'` indicates a missing file. The result is a string containing standard output. Check `result.exit_code`, `result.stderr` and `result.truncated` on the original result before using `result.splitlines()`. A nonzero exit does not raise. For grep and rg, 1 means no match. Plain tee overwrites. Verify writes with the status and `changed_paths`. For large inputs, aggregate with `grep -c` or pipe to `python -c` within the pipe budget.
+
+Find tasks mentioned in more than one note. `rg -0` separates the path from the text with a NUL character. A set of paths counts each note once even when a task occurs twice in it.
 
 ```bash
-reme python code="print(sum(1 for _ in reme.iter_grep('^TODO ', 'remefs://project/mailer', glob='*.md')))"
-
 reme python <<'PY'
-locations = {}
-for hit in reme.iter_grep("^TODO ", "remefs://project/mailer", glob="*.md"):
-    locations.setdefault(hit.text.strip(), []).append((hit.path, hit.line))
-for task, sources in locations.items():
-    if len(sources) > 1:
-        print(task, sources)
+from collections import defaultdict
+
+root = "remefs://project/mailer"
+hits = reme.rg("-0", "-g", "*.md", "^TODO ", root)
+if hits.exit_code not in (0, 1) or hits.truncated:
+    raise RuntimeError(hits.stderr or "Incomplete search")
+
+notes = defaultdict(set)
+for row in hits.splitlines():
+    path, task = row.split("\0", 1)
+    notes[task.strip()].add(path)
+
+for task, paths in sorted(notes.items()):
+    if len(paths) > 1:
+        print(task, *sorted(paths), sep="\n  ")
 PY
 ```
-
-Check `truncated` on `reme.grep` previews. For full scans, exhaust the automatically paginated `reme.iter_grep`, `reme.iter_lines` or `reme.iter_find`. Verify duplicates in context.
 
 ## 6. Retrieve and handle reminders
 

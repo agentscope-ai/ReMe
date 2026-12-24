@@ -2,9 +2,13 @@
 
 import re
 from dataclasses import dataclass, replace
+from typing import Literal
 
 from ....schema.file_system import FileSystemError
-from .words import HereDocument, Lexer, Word, syntax
+from ....schema.shell import command_name
+from .words import DYNAMIC, HereDocument, Lexer, Part, Word, syntax
+
+Stderr = Literal["discard", "stdout", "original"] | None
 
 
 def argument_error(message):
@@ -12,6 +16,9 @@ def argument_error(message):
 
 
 def integer(value, *, minimum=0):
+    # Preflight needs a valid plan. Execution reparses the actual numeric value.
+    if value == DYNAMIC:
+        return max(1, minimum or 0)
     try:
         result = int(value)
     except (TypeError, ValueError) as exc:
@@ -24,9 +31,9 @@ def integer(value, *, minimum=0):
 @dataclass(frozen=True)
 class Command:
     words: tuple[Word, ...]
-    input: Word | HereDocument | None = None
+    input: Word | HereDocument | bytes | None = None
     output: tuple[str, Word] | None = None
-    discard_stderr: bool = False
+    stderr: Stderr = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +67,9 @@ class Pipeline:
 
 class Parser:
     def parse(self, source, *, max_depth=4):
+        if "\0" in source:
+            raise syntax("shell source cannot contain NUL")
+
         def parse_tokens(tokens):
             return _Parser(tokens).program()
 
@@ -171,7 +181,7 @@ class _Parser:
 
     def command(self):
         words, source, target = [], None, None
-        discard = False
+        stderr = None
         while self.peek() is not None and self.peek() not in (";", "&&", "||", "|"):
             token = self.pop()
             if isinstance(token, Word):
@@ -184,24 +194,38 @@ class _Parser:
                 if target is not None:
                     raise syntax("duplicate output redirection")
                 target = token, self.path()
-            elif token == "2>":
-                sink = self.path()
-                if discard or sink.dynamic or sink.text != "/dev/null":
-                    raise syntax("only 2>/dev/null is supported for stderr")
-                discard = True
+            elif token in ("2>", "2>&1"):
+                if stderr is not None:
+                    raise syntax("duplicate stderr redirection")
+                if token == "2>&1":
+                    # Duplication captures fd 1 at this point, before a possible later >file.
+                    stderr = "stdout" if target else "original"
+                else:
+                    sink = self.path()
+                    if sink.dynamic or sink.text != "/dev/null":
+                        raise syntax("expected 2>/dev/null or 2>&1")
+                    stderr = "discard"
             else:
                 raise syntax("invalid command token")
         if not words:
             raise syntax("missing command")
         first, *rest = words[0].parts
         if first.glob and (match := re.match(r"([A-Za-z_][A-Za-z_0-9]*)=", first.text)):
-            if len(words) != 1 or source or target or discard:
+            if len(words) != 1 or source or target or stderr:
                 raise syntax("expected a standalone variable assignment")
             value = replace(first, text=first.text[match.end() :])
             return Assignment(match[1], Word((value, *rest)))
         if words[0].text in ("if", "then", "else", "elif", "fi", "while", "function", "do", "done", "in"):
             raise syntax("unexpected control keyword")
-        return Command(tuple(words), source, target, discard)
+        # A literal here-document is another spelling of -c. Never interpret
+        # pipe data, file contents, or command substitutions as Python source.
+        if command_name(words[0].text) == "python" and isinstance(source, HereDocument):
+            if len(words) == 1 or len(words) == 2 and words[1].text == "-":
+                if source.body.dynamic:
+                    raise syntax("Python code must be static. Quote the delimiter, e.g. <<'PY'")
+                words = [words[0], Word((Part("-c"),)), source.body]
+                source = None
+        return Command(tuple(words), source, target, stderr)
 
     def path(self):
         token = self.pop()

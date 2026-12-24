@@ -74,7 +74,37 @@ reme start workspace_dir=.reme-demo/workspace \
 
 ## 进阶设置
 
-下面的内容适合需要改工具说明或系统提示词的人。日常使用只需选好预设、工作区和服务地址。
+### 限制 Shell 和 Python 可用的命令 {#commands}
+
+在文件系统的 `commands` 里写一次命令名，Shell 和 Python 就会共用这份白名单。例如，下面的配置允许两边使用 `cat`、`grep` 和 `rg`，也允许 Shell 通过 `python -c` 运行脚本。
+
+```yaml
+extends: file_system
+components:
+  file_system:
+    default:
+      commands: [cat, grep, rg, python]
+```
+
+**只给 Agent 一个 Shell 工具。** 设置 `service.jobs: [shell]`，或把 Agent 的 `job_tools` 设为 `[shell]`。默认仍可在 Shell 脚本里用 `python` 和 `python3`，二者共用 `python` 权限。没有独立 Python Job 时，沙箱继承 Shell 的授权。有同一文件系统上的 Python Step 时，即使该 Job 未对外发布，也要取两边权限的交集。要单独禁止 Shell 启动沙箱，从 Shell Step 的命令白名单中移除两个名字。
+
+默认预设允许所有已注册的命令。省略 `commands` 会沿用上层配置。`commands: []` 禁用所有命令，独立的 `reme python` 仍能做计算。若要关闭 Python 入口，设置 `jobs.python.enabled: false`，Shell 里的 `python -c` 也会随之关闭。
+
+如果希望 Python 只能在项目目录中读取和搜索文件，把下面这段追加到同一份配置中。直接运行的 Shell 仍可使用上面列出的命令。
+
+```yaml
+jobs:
+  python:
+    steps:
+      - backend: fs_python_step
+        commands: [cat, rg]
+        read_paths: [project_dir]
+        write_paths: []
+```
+
+在 `reme python` 中执行 `print(sorted(vars(reme)))`，会看到 `['cat', 'rg']`。Shell 的 `fs_shell_step` 也可以设置 `commands`。从 Shell 调用 Python 时，两边的限制同时生效。命令白名单只决定能运行哪些命令，[路径和写入权限](./runtime.md)另行检查。
+
+升级旧配置时，删除 `python.exposed_ops` 和 Step 的 `ops`。只限制 Python 时，把原来的限制写入 `fs_python_step` 的 `commands`。已有多份限制时保留交集。`grep` 和 `rg` 是两条独立命令。
 
 ### 工具说明与语言
 

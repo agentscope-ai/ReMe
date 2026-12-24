@@ -8,6 +8,8 @@ components:
   file_system:
     default:
       backend: base
+      # Shell and Python share this allowlist. python also grants the python3 alias.
+      commands: null  # null inherits all commands, [] allows none.
 
   keyword_index:
     default:
@@ -33,22 +35,24 @@ jobs:
   shell:
     description: |-
       Execute ReMe Shell commands or multiline scripts.
-      Write only to authorized directories.
+      Shell and Python share a command allowlist. Each step can further restrict it. Write only to authorized directories.
 
-      Use full remefs:// URIs. Each call starts at the workspace root with fresh variables. ReMe supports common Linux commands and a subset of shell syntax. No cd, pwd or host programs. Use COMMAND --help for options and examples.
+      Use full remefs:// URIs. Each call starts at the workspace root with fresh variables. ReMe supports common Linux commands and a subset of shell syntax. No cd, pwd or host programs. Use grep --help or tee --help for options and examples.
 
       Locate files with ls, tree or find. Inspect metadata and sizes with stat and du. Extract names and directories with basename and dirname.
       Read whole files with cat or excerpts with head, tail or sed -n '1,30p'. Number lines with nl and compare files with diff. Search recursively with rg -n or within a file with grep -n.
-      Use rg -o to output each matching part. An explicit glob can select hidden paths; use -g '!**/.*' to exclude them. Put -- before a pattern that starts with a dash.
+      Use -o for individual matches, -x for whole lines and -F or --fixed-strings for literal text. Use grep -h or rg -I to omit filenames. A grep or rg status of 1 means zero matches. For one file grep -c prints 0 in this case. An explicit glob can select hidden paths; use -g '!**/.*' to exclude them. Put -- before a pattern that starts with a dash.
       Count with wc, sort and deduplicate with sort and uniq, transform text with cut, paste, comm, tr, sed or awk, and process JSON with jq. Use jq -s to collect JSON values into an array, and ."key" for quoted keys.
       Print with echo or printf, generate sequences with seq and batch arguments with xargs. Use date +%FT%T%z for application time with UTC offset, date -u +%FT%TZ for UTC and sleep to wait.
-      Use base64 for encoding and decoding, xxd for hex dumps, and md5sum or sha256sum for checksums.
+      Use base64 for encoding and decoding, xxd for hex dumps, od -c for individual bytes, and md5sum or sha256sum for checksums.
       Manage files and directories with mkdir, rmdir, touch, cp, mv and rm. Overwriting files with cp or mv requires --overwrite.
       Use > to replace, >> to append, tee --create-only to create a new file and sed -i to edit in place. After failure, check files listed under [Modified] before retrying.
 
       Pipe output with |, read a file with < or supply multiline input with <<EOF and a closing EOF on its own line. Separate commands with newlines or ;. Use && to continue on success or || on failure.
       Use $name for variables, $(...) for command substitution and * or ? for path globs. Quote paths containing spaces. Use find or rg for recursive searches.
-      Use test or [ ... ] with if/elif/else/fi and for/do/done. Loops support break and continue.
+      Use test or [ ! -f "$p" ] with if/elif/else/fi and for/do/done. Loops support break and continue. $? is the last status. ${n:-0} defaults to 0. Use 2>&1 to merge stderr into stdout or 2>/dev/null to discard stderr.
+      python and python3 share the reme python WASI sandbox, even with only Shell exposed. Pipe data to python -c 'import sys; print(len(sys.stdin.read()))'. For multiline code use python3 - <<'PY' with a closing PY on its own line. The preloaded reme object needs no import. reme.cat(path) returns text. Use reme.cat(path).splitlines() for rows or io.StringIO(reme.cat(path)) for CSV.
+      For a versioned update set p to the file URI. In one script get v=$(stat "$p" | jq -r '.version') before reading "$p". Apply only the requested changes and pipe the full updated content to tee --expected-version "$v" "$p".
 
       - List project files `{"cmd":"ls remefs://project/mailer"}`
       - Read lines 2–4 `{"cmd":"sed -n '2,4p' remefs://project/mailer/mon.md"}`
@@ -73,22 +77,24 @@ jobs:
       ```
     description_zh: |-
       执行 ReMe Shell 命令或多行脚本。
-      仅可写入授权目录。
+      Shell 和 Python 共用命令白名单，各自的步骤可进一步限制可用命令。仅可写入授权目录。
 
-      使用完整的 remefs:// 路径。每次调用都从工作区根目录开始，变量仅在本次调用中有效。支持常用 Linux 命令和部分 Shell 语法，不支持 cd、pwd 或调用宿主机程序。用 COMMAND --help 查看选项和示例。
+      使用完整的 remefs:// 路径。每次调用都从工作区根目录开始，变量仅在本次调用中有效。支持常用 Linux 命令和部分 Shell 语法，不支持 cd、pwd 或调用宿主机程序。用 grep --help、tee --help 等查看选项和示例。
 
       用 ls、tree、find 查找文件，stat、du 查看属性和大小，basename、dirname 提取文件名和目录。
       用 cat 读全文，head、tail 或 sed -n '1,30p' 读片段，nl 标行号，diff 比较文件。用 rg -n 递归搜索原文，grep -n 搜索单个文件。
-      用 rg -o 输出各个匹配片段。显式 glob 也可能匹配隐藏路径，用 -g '!**/.*' 排除。搜索模式以短横线开头时，在模式前加 --。
+      用 -o 提取匹配片段，-x 匹配整行，-F 或 --fixed-strings 搜索字面量。用 grep -h 或 rg -I 去掉文件名前缀。grep 和 rg 退出码 1 表示零匹配，单文件 grep -c 此时输出 0。显式 glob 也可能匹配隐藏路径，用 -g '!**/.*' 排除。搜索模式以短横线开头时，在模式前加 --。
       用 wc 统计，sort 和 uniq 排序去重，cut、paste、comm、tr、sed、awk 处理文本，jq 处理 JSON，jq -s 将多个 JSON 值汇成数组，."key" 读取引号内的字段名。
       用 echo、printf 输出，seq 生成序列，xargs 分批传参。用 date +%FT%T%z 查看应用时间和时区偏移，date -u +%FT%TZ 查看 UTC，sleep 等待。
-      用 base64 编解码，xxd 查看十六进制，md5sum、sha256sum 校验文件。
+      用 base64 编解码，xxd 查看十六进制，od -c 查看字节和换行，md5sum、sha256sum 校验文件。
       用 mkdir、rmdir、touch、cp、mv、rm 管理文件和目录。cp、mv 覆盖已有文件需加 --overwrite。
       用 > 覆盖，>> 追加，tee --create-only 仅新建，sed -i 原地替换。失败后先核对 [Modified] 列出的文件再重试。
 
       用 | 串联管道，< 从文件读入，<<EOF 传入多行文本，结束标记 EOF 单独占一行。用换行或 ; 顺序执行，&& 在成功后继续，|| 在失败后继续。
       支持变量 $name、命令替换 $(...)、路径通配符 * 和 ?。路径含空格时加引号，递归查找用 find 或 rg。
-      用 test 或 [ ... ] 判断条件，配合 if/elif/else/fi 和 for/do/done。循环中可用 break、continue。
+      用 test 或 [ ! -f "$p" ] 判断条件，配合 if/elif/else/fi 和 for/do/done。循环中可用 break、continue。$? 取上一条命令的退出码，${n:-0} 在 n 为空或未设置时取 0。用 2>&1 合并标准错误和标准输出，2>/dev/null 忽略标准错误。
+      即使只开放 Shell，python 和 python3 默认也能使用 reme python 的 WASI 沙箱。管道数据交给 python -c 'import sys; print(len(sys.stdin.read()))'。多行脚本用 python3 - <<'PY' 开始，PY 单独一行结束。沙箱已预置 reme，无需导入。reme.cat(path) 返回字符串，逐行处理用 reme.cat(path).splitlines()，读取 CSV 可用 io.StringIO(reme.cat(path))。
+      带版本更新时，将 p 设为文件路径。在同一段脚本里先用 v=$(stat "$p" | jq -r '.version') 取版本，再读 "$p" 的正文。只修改用户指定的内容，把更新后的全文通过管道交给 tee --expected-version "$v" "$p"。
 
       - 列出项目文件 `{"cmd":"ls remefs://project/mailer"}`
       - 读取第 2 到 4 行 `{"cmd":"sed -n '2,4p' remefs://project/mailer/mon.md"}`
@@ -281,84 +287,80 @@ jobs:
 
   python:
     description: |-
-      Execute Python code in a WASI sandbox for general computation, data processing and ReMe file operations.
-      Write only to authorized directories.
+      Run Python in a fresh WASI sandbox for computation and ReMe file operations.
 
-      Each call runs in a fresh WASI sandbox without host files, host packages or network access. Use the preloaded reme object with full remefs:// URIs. No import reme is needed. Displayed output is bounded by the display budget; Python execution output is bounded by the pipe budget.
+      Use the preloaded reme object with authorized remefs:// paths. No import reme, host files, installed host packages or network. Each method calls the ReMe Shell command of the same name. Use print(sorted(vars(reme))) to see which commands are available in this script. Pass each argument as a separate string, including flags and numbers. Use stdin= for text or bytes. Arguments are literal. Use Shell for pipes, redirection and path expansion. Python cannot start another Python sandbox.
 
-      List a directory with reme.ls(path), inspect kind, size and version with reme.stat(path), and search recursively with reme.find(path, name="*.md", kind="file").
-      Read short text with reme.cat(path).text, preview either end with reme.head(path, n=10).text or reme.tail(path, n=10).text, and read bytes with reme.read_bytes(path). Accessing .text raises on failure or truncated output.
-      Preview matches with reme.grep(pattern, path, glob="*.md", limit=100). Check .matches and .truncated. Use literal=True for plain text or ignore_case=True for case-insensitive matching.
-      For full scans, use reme.iter_grep(pattern, path) for hits with path, line and text, reme.iter_find(path) for entries and reme.iter_lines(path) for lines. All three page automatically. Use page_size to cap items per page.
-      Select lines 2–4 with reme.sed("2,4p", path, quiet=True).text or pass stdin=text instead of a path. Sort and deduplicate with reme.sort(stdin=text, unique=True).text.
-      When authorized, inspect an image with reme.view_image(path).
-      reme.tee(path, stdin=text) overwrites by default. Use create_only=True for new files or append=True to append. Before editing, get v = reme.stat(path).version, then read the file and write with expected_version=v.
-      Edit in place with reme.sed(script, path, in_place=True), apply a patch with reme.apply_patch(patch) or create a binary file with reme.write_bytes(path, data, mode="create").
-      Create directories with reme.mkdir(path, parents=True), create or timestamp files with reme.touch(path), copy with reme.cp(src, dst), move with reme.mv(src, dst) and delete with reme.rm(path). Copying or deleting directories requires recursive=True. Check for partial writes before retrying.
+      Each result is a string containing standard output, including trailing newlines. Use result.splitlines() or print(result, end=""). Check result.exit_code, result.stderr and result.truncated on the original result. Empty output alone does not indicate failure. Nonzero status does not raise a Python exception. For grep and rg, exit code 1 means zero matches. For one file, r = reme.grep("-c", pattern, path) returns "0\n" in this case. Use int(r) for a complete count with status 0 or 1. Only (r.error or {}).get("code") == "not_found" indicates a missing file. Use r.strip() directly. There is no stdout attribute. For large inputs, aggregate with command flags or pipe into python -c in Shell. Print only the final result.
 
-      - Read a short note `{"code":"print(reme.cat('remefs://project/mailer/mon.md').text)"}`
-      - Count matching lines across files `{"code":"print(sum(1 for hit in reme.iter_grep('timeout', 'remefs://project/mailer')))"}`
-      - Save a new report without replacing one `{"code":"reme.tee('remefs://project/mailer/report.md', stdin='Retry verified', create_only=True)"}`
+      Use reme.ls(path), reme.find(root, "-type", "f", "-name", "*.md"), reme.cat(path) or reme.head("-n", "5", path). Search a file with reme.grep("-n", pattern, path) or a directory with reme.rg("-g", "*.md", pattern, root). Get options with reme.rg("--help").
+      Write with reme.tee("--create-only", path, stdin=text) or append with reme.tee("-a", path, stdin=text). Plain tee overwrites. To update safely, read the version from json.loads(reme.stat(path))["version"] before reading the file. Pass it to reme.tee("--expected-version", version, path, stdin=text). Check changed_paths before retrying.
 
-      Multiline code example. Replace root with an authorized directory. Group identical tasks, rank the top five by frequency and show up to three sources per task.
+      - Print the first line of a note `{"code":"print(reme.head('-n', '1', 'remefs://project/mailer/mon.md').rstrip())"}`
+      - Count distinct tasks in one note `{"code":"hits = reme.grep('^TODO ', 'remefs://project/mailer/mon.md')\nif hits.exit_code not in (0, 1) or hits.truncated:\n    raise RuntimeError(hits.stderr or 'Incomplete search')\nprint(len(set(hits.splitlines())))"}`
+      - Create a report and print its path `{"code":"saved = reme.tee('--create-only', 'remefs://project/mailer/report.md', stdin='Retry verified')\nif saved.exit_code:\n    raise RuntimeError(saved.stderr)\nprint(*saved.changed_paths)"}`
+
+      Group repeated tasks and show their sources. With a directory argument, rg -0 separates the path from the numbered line with a NUL byte.
 
       ```python
       from collections import defaultdict
 
       root = "remefs://project/mailer"
-      tasks = defaultdict(list)
-      for hit in reme.iter_grep("^TODO ", root, glob="*.md"):
-          task = hit.text[5:].strip()
-          if task:
-              tasks[task].append(hit.path + ":" + str(hit.line))
+      hits = reme.rg("-0", "-n", "-g", "*.md", "^TODO ", root)
+      if hits.exit_code not in (0, 1) or hits.truncated:
+          raise RuntimeError(hits.stderr or "Incomplete search")
 
-      ranked = sorted(tasks.items(), key=lambda item: (-len(item[1]), item[0]))
-      lines = ["TODO (" + str(len(tasks)) + ")"]
-      for task, refs in ranked[:5]:
-          lines.append(str(len(refs)) + "x " + task)
-          lines.extend("  " + ref for ref in sorted(refs)[:3])
-      report = "\n".join(lines)
-      print(report)
+      sources = defaultdict(list)
+      for row in hits.splitlines():
+          path, match = row.split("\0", 1)
+          number, task = match.split(":TODO ", 1)
+          if task.strip():
+              sources[task.strip()].append(path + ":" + number)
+
+      print("TODO (%d)" % len(sources))
+      ranked = sorted(sources, key=lambda task: (-len(sources[task]), task))
+      for task in ranked[:5]:
+          print("%dx" % len(sources[task]), task)
+          for ref in sources[task][:3]:
+              print("  " + ref)
       ```
     description_zh: |-
-      在 WASI 沙箱中执行 Python 代码，支持通用计算、数据处理和 ReMe 文件操作。
-      仅可写入授权目录。
+      在独立的 WASI 沙箱里运行 Python，处理数据和操作 ReMe 文件。
 
-      每次调用都在全新的 WASI 沙箱中运行，无法访问宿主机文件、宿主机安装的包或网络。用预置的 reme 对象访问完整的 remefs:// 路径，无需 import reme。最终展示受显示预算限制，Python 执行输出受管道预算限制。
+      每次执行都有预置的 reme 对象，无需 import reme。使用获准的 remefs:// 路径。沙箱无法访问宿主机文件、宿主机安装的包或网络。每个方法执行一条同名 ReMe Shell 命令。用 print(sorted(vars(reme))) 查看当前脚本可用的命令。每个参数单独传一个字符串，选项和数字也一样。用 stdin= 传入文本或字节。参数按原样传递。管道、重定向和路径展开请用 Shell。沙箱内不能再启动 Python。
 
-      用 reme.ls(path) 列出当前目录，reme.stat(path) 查看 kind、size 和 version，reme.find(path, name="*.md", kind="file") 递归查找文件。
-      用 reme.cat(path).text 读取短文本，reme.head(path, n=10).text 和 reme.tail(path, n=10).text 读首尾，reme.read_bytes(path) 读取字节。命令失败或输出截断时，访问 .text 会报错。
-      用 reme.grep(pattern, path, glob="*.md", limit=100) 预览匹配，检查 .matches 和 .truncated。按字面搜索可加 literal=True，忽略大小写可加 ignore_case=True。
-      完整遍历用 reme.iter_grep(pattern, path) 逐条获取 path、line、text，reme.iter_find(path) 逐项查找，reme.iter_lines(path) 逐行读取。三者自动翻页，page_size 控制每页条数上限。
-      用 reme.sed("2,4p", path, quiet=True).text 取第 2 到 4 行，或传 stdin=text 代替路径。用 reme.sort(stdin=text, unique=True).text 排序去重。
-      获得图片访问权限后，用 reme.view_image(path) 查看图片。
-      reme.tee(path, stdin=text) 默认覆盖。仅新建用 create_only=True，追加用 append=True。更新已有文件时，先取 v = reme.stat(path).version，再读取内容，写回时传 expected_version=v。
-      用 reme.sed(script, path, in_place=True) 原地替换，reme.apply_patch(patch) 应用补丁，reme.write_bytes(path, data, mode="create") 新建二进制文件。
-      用 reme.mkdir(path, parents=True) 创建目录，reme.touch(path) 创建文件或更新时间，reme.cp(src, dst) 复制，reme.mv(src, dst) 移动，reme.rm(path) 删除。复制或删除目录需传 recursive=True。失败后检查已修改的文件，避免重复写入。
+      返回值是保留原始换行的标准输出字符串。直接用 result.splitlines() 分行，或用 print(result, end="") 原样打印。先在原始返回值上检查 result.exit_code、result.stderr 和 result.truncated。空字符串也可能表示执行成功。非零退出码不会自动抛出 Python 异常。grep 和 rg 退出码 1 表示零匹配，此时单文件 r = reme.grep("-c", pattern, path) 返回 "0\n"。计数完整且退出码为 0 或 1 时直接用 int(r)。只有 (r.error or {}).get("code") == "not_found" 才表示文件缺失。直接用 r.strip()，没有 stdout 属性。大批量统计可用命令自带的计数选项，或在 Shell 中通过管道交给 python -c。只打印最终需要的结果。
 
-      - 读取短笔记 `{"code":"print(reme.cat('remefs://project/mailer/mon.md').text)"}`
-      - 跨文件统计匹配行数 `{"code":"print(sum(1 for hit in reme.iter_grep('timeout', 'remefs://project/mailer')))"}`
-      - 保存新报告，避免覆盖已有文件 `{"code":"reme.tee('remefs://project/mailer/report.md', stdin='Retry verified', create_only=True)"}`
+      用 reme.ls(path) 列目录，reme.find(root, "-type", "f", "-name", "*.md") 找文件，reme.cat(path) 读文本，reme.head("-n", "5", path) 看前五行。搜文件用 reme.grep("-n", pattern, path)，搜目录用 reme.rg("-g", "*.md", pattern, root)。用 reme.rg("--help") 查看选项。
+      用 reme.tee("--create-only", path, stdin=text) 新建文件，用 reme.tee("-a", path, stdin=text) 追加。普通 tee 默认覆盖。修改前先用 json.loads(reme.stat(path))["version"] 取版本，再读正文，用 reme.tee("--expected-version", version, path, stdin=text) 写回。重试前检查 changed_paths。
 
-      多行 code 示例。将 root 换成授权目录。合并相同的待办，按出现次数降序列出前 5 项，每项最多显示 3 处来源。
+      - 显示笔记的第一行 `{"code":"print(reme.head('-n', '1', 'remefs://project/mailer/mon.md').rstrip())"}`
+      - 统计一篇笔记中不重复的待办 `{"code":"hits = reme.grep('^TODO ', 'remefs://project/mailer/mon.md')\nif hits.exit_code not in (0, 1) or hits.truncated:\n    raise RuntimeError(hits.stderr or 'Incomplete search')\nprint(len(set(hits.splitlines())))"}`
+      - 新建报告并打印写入路径 `{"code":"saved = reme.tee('--create-only', 'remefs://project/mailer/report.md', stdin='Retry verified')\nif saved.exit_code:\n    raise RuntimeError(saved.stderr)\nprint(*saved.changed_paths)"}`
+
+      合并重复待办并列出出处。搜索目录时，rg -0 用空字符分隔路径和带行号的正文。
 
       ```python
       from collections import defaultdict
 
       root = "remefs://project/mailer"
-      tasks = defaultdict(list)
-      for hit in reme.iter_grep("^TODO ", root, glob="*.md"):
-          task = hit.text[5:].strip()
-          if task:
-              tasks[task].append(hit.path + ":" + str(hit.line))
+      hits = reme.rg("-0", "-n", "-g", "*.md", "^TODO ", root)
+      if hits.exit_code not in (0, 1) or hits.truncated:
+          raise RuntimeError(hits.stderr or "Incomplete search")
 
-      ranked = sorted(tasks.items(), key=lambda item: (-len(item[1]), item[0]))
-      lines = ["TODO (" + str(len(tasks)) + ")"]
-      for task, refs in ranked[:5]:
-          lines.append(str(len(refs)) + "x " + task)
-          lines.extend("  " + ref for ref in sorted(refs)[:3])
-      report = "\n".join(lines)
-      print(report)
+      sources = defaultdict(list)
+      for row in hits.splitlines():
+          path, match = row.split("\0", 1)
+          number, task = match.split(":TODO ", 1)
+          if task.strip():
+              sources[task.strip()].append(path + ":" + number)
+
+      print("TODO (%d)" % len(sources))
+      ranked = sorted(sources, key=lambda task: (-len(sources[task]), task))
+      for task in ranked[:5]:
+          print("%dx" % len(sources[task]), task)
+          for ref in sources[task][:3]:
+              print("  " + ref)
       ```
     parameters:
       type: object

@@ -1,6 +1,6 @@
 # CLI
 
-如果助手能在终端里运行命令，先用 CLI。你可以自己跑一遍，再把同一条命令交给助手。要让 Codex 或 Claude Code 自己挑命令，按[接入你的 Agent](./quick_start_agent.md)安装 `reme-cli` Skill。
+如果助手能运行终端命令，先用 CLI。保持 ReMe 服务运行，按[接入你的 Agent](./quick_start_agent.md#skill)给 Harness 安装 `reme-cli` Skill。助手就能根据任务选择命令，通过 Bash 等终端工具执行。
 
 ## 想用 ReMe 做什么？ {#tasks}
 

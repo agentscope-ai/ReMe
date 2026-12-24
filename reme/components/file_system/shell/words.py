@@ -7,8 +7,9 @@ from itertools import product
 from ....schema.file_system import FileSystemError
 from ..runtime.patterns import alternatives
 
-DYNAMIC = "__reme_dynamic_value__"
-VARIABLE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z_0-9]*)\}|([A-Za-z_][A-Za-z_0-9]*))")
+# NUL cannot occur in an argv string. Reserve it for unknown values during preflight.
+DYNAMIC = "\0"
+VARIABLE = re.compile(r"\$(?:\{([A-Za-z_]\w*|\?)(?::-([^{}$\n]*))?\}|([A-Za-z_]\w*|\?))", re.ASCII)
 
 
 def syntax(message):
@@ -87,14 +88,17 @@ class Word:
             matches = VARIABLE.finditer(part.text) if part.variables else ()
             for match in matches:
                 prefix = part.text[cursor : match.start()]
-                name = match.group(1) or match.group(2)
-                if name not in variables:
+                name = match[1] or match[3]
+                replacement = variables.get(name)
+                if not replacement and match[2] is not None:
+                    replacement = match[2]
+                if replacement is None:
                     raise syntax(f"undefined variable: {name}")
-                limit -= len(variables[name].encode()) - len(match[0])
+                limit -= len(replacement.encode()) - len(match[0].encode())
                 if limit < 0:
                     raise FileSystemError("limit_exceeded", "expanded word exceeds max_cmd_bytes")
-                value.extend((prefix, variables[name]))
-                pattern.extend((prefix if part.glob else literal_glob(prefix), literal_glob(variables[name])))
+                value.extend((prefix, replacement))
+                pattern.extend((prefix if part.glob else literal_glob(prefix), literal_glob(replacement)))
                 has_glob |= part.glob and any(c in prefix for c in "*?[")
                 cursor = match.end()
             tail = part.text[cursor:]
@@ -152,6 +156,11 @@ class Lexer:
                 self.index = match.end()
                 pending.append((len(tokens), match[2], bool(match[1])))
                 tokens.append(None)
+            elif pair == "2>" and self.source.startswith("2>&1", self.index):
+                self.index += 4
+                if self.index < len(self.source) and self.source[self.index] not in " \t\r\n;|&<>)":
+                    raise syntax("unsupported descriptor redirection")
+                tokens.append("2>&1")
             elif pair in ("&&", "||", ">>", "2>"):
                 tokens.append(pair)
                 self.index += 2

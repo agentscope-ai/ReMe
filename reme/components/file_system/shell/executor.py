@@ -1,34 +1,32 @@
 """Static preflight and invocation-owned execution of shell programs."""
 
 import asyncio
-import time
 from dataclasses import dataclass, replace
 
 from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError
-from ....schema.shell import ShellResult
+from ....schema.shell import command_name
 from ..runtime.engine import (
     EarlyClose,
-    OutputCollector,
     Pipe,
     bytes_source,
-    captured_output,
     close_source,
     consumes_all,
 )
 from ..runtime.files import ScopedFileOps
 from . import xargs
-from .parser import Assignment, Command, Control, For, If, Pipeline
+from .parser import Assignment, Command, Control, For, If, Pipeline, Stderr
 from .paths import expand_pattern
 from .preflight import Preflight
 from .registry import help_text
-from .words import DYNAMIC, HereDocument, Word, assign, syntax
+from .words import DYNAMIC, HereDocument, Part, Word, assign, syntax
 
 
 @dataclass(frozen=True)
 class Status:
     code: int = 0
     error: dict | None = None
+    incomplete: bool = False
 
 
 @dataclass(frozen=True)
@@ -36,7 +34,7 @@ class Stage:
     command: list[str] | For | If
     source: str | bytes | None = None
     target: tuple[str, str] | None = None
-    discard_stderr: bool = False
+    stderr: Stderr = None
     in_place: bool = False
     drains_stdin: bool = False
 
@@ -67,16 +65,23 @@ class Executor:
         if key in call.command_plans:
             self.registry.require(argv[0], call.scope)
             command, plan = call.command_plans[key]
+            # xargs must also recheck its target under the current guest's grants.
+            if command.name != "xargs":
+                return command, plan
         else:
             command = self.registry.parse(argv[0], argv[1:], call.scope)
             plan = None if command.help_requested else command.spec.prepare(command)
-        if command.name == "python" and DYNAMIC in str(command.options.get("c", "")):
-            raise syntax("Python code must be static")
+        if command.name == "python" and not command.help_requested:
+            code = command.options["c"]
+            if DYNAMIC in code:
+                raise syntax("Python code must be static")
+            self.fs._python_runner.check_code(code, call)
         if plan is not None:
-            for field in ("program", "scripts", "format"):
-                if DYNAMIC in str(plan.configuration.get(field, "")):
+            for config in plan.configurations():
+                programs = (config.get("program", ""), config.get("format", ""), *config.get("scripts", ()))
+                if any(DYNAMIC in program for program in programs):
                     raise syntax("programs and format strings must be static")
-            await self.fs.engine.validate(plan.kind, plan.configuration, call)
+                await self.fs.engine.validate(plan.kind, config, call)
         elif command.name == "xargs" and not command.help_requested:
             target = xargs.argv(command, [DYNAMIC], call.limits)
             if DYNAMIC in target[0]:
@@ -87,13 +92,13 @@ class Executor:
 
     @staticmethod
     def allows_stdin(command, plan):
-        return plan is not None or command.name in {"cat", "rg", "grep"}
+        return plan is not None or command.name in {"cat", "rg", "grep", "od"}
 
     async def prepare(self, request, call):
         if len(request.cmd.encode()) > call.limits.max_cmd_bytes:
             raise FileSystemError("limit_exceeded", "max_cmd_bytes exceeded")
         program = self.parser.parse(request.cmd, max_depth=call.limits.max_loop_depth)
-        await Preflight(self, call).program(program, {})
+        await Preflight(self, call).program(program, {"?": DYNAMIC})
         return program
 
     async def resolve(self, word, call, variables):
@@ -151,23 +156,21 @@ class Executor:
                     argv.append(value)
         return argv
 
-    async def run(self, program, call, *, capture=True):
-        started = time.monotonic()
-        first_stage = len(call.stages)
-        output = OutputCollector(call.limits.display_bytes)
-        if capture:
-            call.stdout = output
-            call.stderr = OutputCollector(call.limits.display_bytes, keep_tail=True)
-        status = await self.program(program, call, output, {})
-        return ShellResult(
-            exit_code=status.code,
-            error=status.error,
-            images=call.images,
-            **captured_output(output, call.stderr, call.limits.display_bytes),
-            changed_paths=list(call.changed_paths),
-            stages=call.stages[first_stage:],
-            duration_ms=(time.monotonic() - started) * 1000,
-        )
+    async def run_command(self, argv, stdin, call):
+        """Treat every argument as a single quoted word. Never parse guest data as shell source."""
+        if any("\0" in arg for arg in argv):
+            raise syntax("command arguments cannot contain NUL")
+        if sum(len(arg.encode()) for arg in argv) + len(argv) - 1 > call.limits.max_cmd_bytes:
+            raise FileSystemError("limit_exceeded", "max_cmd_bytes exceeded")
+        command = Command(tuple(Word((Part(arg),)) for arg in argv), input=stdin)
+        program = ((";", Pipeline((command,))),)
+        await Preflight(self, call).program(program, {"?": DYNAMIC})
+        return await self.run(program, call)
+
+    async def run(self, program, call):
+        invocation = call.invocation
+        status = await self.program(program, call, invocation.stdout, {"?": "0"})
+        return invocation.result(status.code, status.error)
 
     async def program(self, program, call, emit, variables):
         status = Status()
@@ -186,6 +189,7 @@ class Executor:
                 status = await self.pipeline(node, call, emit, variables)
             else:
                 status = await self.block(node, call, emit, variables)
+            variables["?"] = str(status.code)
         return status
 
     async def block(self, node, call, emit, variables):
@@ -207,6 +211,7 @@ class Executor:
                     status = await self.program(node.body, call, emit, variables)
                 except LoopControl as signal:
                     status = Status()
+                    variables["?"] = "0"
                     if signal.kind == "break":
                         break
         finally:
@@ -252,7 +257,9 @@ class Executor:
         parsed, plan = await self.validate_argv(raw, call)
         argv = await self.expand(words, call, variables, parsed.path_positions(plan))
         source = target = None
-        if isinstance(command.input, HereDocument):
+        if isinstance(command.input, bytes):
+            source = command.input
+        elif isinstance(command.input, HereDocument):
             body, _ = await self.resolve(command.input.body, call, variables)
             source = body.expand(variables, call.limits.max_cmd_bytes)[0].encode()
         elif command.input is not None:
@@ -270,7 +277,7 @@ class Executor:
             and not parsed.options.keys() & {"q", "l", "m", "files"}
             and argv == raw
         )
-        return Stage(argv, source, target, command.discard_stderr, parsed.in_place, drains)
+        return Stage(argv, source, target, command.stderr, parsed.in_place, drains)
 
     async def pipeline(self, node: Pipeline, call, emit, variables):
         commands = [await self.stage(command, call, variables) for command in node.commands]
@@ -285,14 +292,17 @@ class Executor:
         for stage in commands:
             if isinstance(stage.command, list):
                 name = stage.command[0]
-                kind = "content" if stage.in_place else self.registry.commands[name].op_kind
+                kind = "content" if stage.in_place else self.registry.commands[command_name(name)].op_kind
             else:
                 name = "for" if isinstance(stage.command, For) else "if"
                 kind = "control"
             stages.append({"command": name, "op_kind": kind, "exit_code": None, "early_closed": False})
-        call.stages.extend(stages)
+        call.invocation.stages.extend(stages)
         # Read-only pipelines use the last command's status. Writers require complete input.
-        read_only = commands[-1].target is None and all(stage["op_kind"] == "read" for stage in stages)
+        last_writer = max((i for i, stage in enumerate(stages) if stage["op_kind"] != "read"), default=-1)
+        if commands[-1].target:
+            last_writer = len(commands)
+        failure = None
         staged = bytearray()
         workers = []
 
@@ -302,6 +312,7 @@ class Executor:
             staged.extend(data)
 
         async def execute(index):
+            nonlocal failure
             stage = commands[index]
             source = stage.source
             if index:
@@ -310,15 +321,21 @@ class Executor:
                 stdin = ScopedFileOps(call).read_bytes(source)
             else:
                 stdin = bytes_source(source or b"")
-            writer = redirect_output if stage.target else pipes[index] if index < len(pipes) else emit
-            if stage.discard_stderr:
-                call.silence_stderr()
+            original = pipes[index] if index < len(pipes) else emit
+            writer = redirect_output if stage.target else original
+            if stage.stderr == "discard":
+                call.redirect_stderr(None)
+            elif stage.stderr:
+                call.redirect_stderr(writer if stage.stderr == "stdout" else original)
             try:
                 if isinstance(stage.command, list):
                     code = await self.run_argv(
                         stage.command, call, stdin, writer, has_input=index > 0 or source is not None
                     )
-                    statuses[index] = Status(code)
+                    # Scripts can fail after a partial write. Search status 1
+                    # still represents complete output, including a count of zero.
+                    incomplete = bool(code) and stages[index]["op_kind"] == "composite"
+                    statuses[index] = Status(code, incomplete=incomplete)
                 else:
                     statuses[index] = await self.block(stage.command, call, writer, variables.copy())
                 stages[index]["exit_code"] = statuses[index].code
@@ -327,17 +344,24 @@ class Executor:
                 if index == len(pipes):
                     # A downstream reader closed the enclosing compound pipeline.
                     raise
-            except Exception as exc:
+            except FileSystemError as exc:
                 stages[index]["exit_code"] = 2
                 if not _lookup_failure(exc):
                     raise
                 statuses[index] = Status(2, exc.as_dict())
                 stages[index]["error"] = statuses[index].error
-                await call.write_stderr((exc.message + "\n").encode())
+                try:
+                    await call.write_stderr((exc.message + "\n").encode())
+                except EarlyClose:
+                    stages[index]["early_closed"] = True
+                    if index == len(pipes):
+                        raise
             finally:
                 # Stop siblings before closing a failed input. A writer such as tee
                 # must not see a normal EOF and publish incomplete data.
-                if not read_only and statuses[index].error:
+                status = statuses[index]
+                if (status.error and last_writer >= 0) or (status.incomplete and index < last_writer):
+                    failure = status
                     for worker in workers:
                         if worker is not asyncio.current_task():
                             worker.cancel()
@@ -351,19 +375,21 @@ class Executor:
                 except EarlyClose:
                     stages[index]["early_closed"] = True
 
-        try:
-            async with asyncio.TaskGroup() as tasks:
-                for index in range(len(commands)):
-                    workers.append(tasks.create_task(execute(index)))
-        except ExceptionGroup as group:
-            raise group.exceptions[0] from group
-        finally:
-            for pipe in pipes:
-                await pipe.aclose()
-        if not read_only:
-            for status in statuses:
-                if status.error:
-                    return status
+        if len(commands) == 1:
+            # A handled command error must not cancel the parent Python invocation.
+            await asyncio.create_task(execute(0))
+        else:
+            try:
+                async with asyncio.TaskGroup() as tasks:
+                    for index in range(len(commands)):
+                        workers.append(tasks.create_task(execute(index)))
+            except ExceptionGroup as group:
+                raise group.exceptions[0] from group
+            finally:
+                for pipe in pipes:
+                    await pipe.aclose()
+        if failure is not None:
+            return failure
         if commands[-1].target is not None:
             operator, target = commands[-1].target
             mode = "append" if operator == ">>" else "replace"

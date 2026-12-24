@@ -271,7 +271,10 @@ async def test_frontmatter_retry_preserves_shell_edit_after_rebuild(make_app):
         path = "remefs://project/note.md"
         note = "---\ndescription: Meeting\nmemory_tags: [draft]\n---\nMonday\n"
         assert (await app.run_job("shell", cmd=f"printf '%s' '{note}' > {path}")).success
-        code = f"p = '{path}'\nprint(reme.stat(p).version)\nprint(reme.cat(p).text, end='')"
+        code = f"""import json
+p = {path!r}
+print(json.loads(reme.stat(p))["version"])
+print(reme.cat(p), end="")"""
         snapshot = await app.run_job("python", code=code)
         assert snapshot.success
         version, contents = snapshot.answer.split("\n", 1)
@@ -356,13 +359,13 @@ async def test_python_reads_shell_output_without_a_model(make_app):
         assert "agent_wrapper" not in app.context.components
         assert (await app.run_job("shell", cmd="mkdir -p remefs://project/mailer")).success
         assert (await app.run_job("shell", cmd="echo hello > remefs://project/mailer/a.md")).success
-        result = await app.run_job("python", code="print(reme.cat('remefs://project/mailer/a.md').text, end='')")
+        result = await app.run_job("python", code="print(reme.cat('remefs://project/mailer/a.md'), end='')")
         assert result.success and result.answer == "hello\n"
         matches = await app.run_job(
             "python",
-            code="print([hit.line for hit in reme.iter_grep('hello', 'remefs://project/mailer', glob='*.md')])",
+            code="print(reme.rg('-n', '-g', '*.md', 'hello', 'remefs://project/mailer'), end='')",
         )
-        assert matches.success and matches.answer.strip() == "[1]"
+        assert matches.success and matches.answer == "remefs://project/mailer/a.md:1:hello\n"
 
 
 @pytest.mark.asyncio
@@ -410,8 +413,9 @@ async def test_resource_transfer_and_preview_follow_configured_roots(make_app, p
             assert (await run_transfer(jobs["download"], {"data": output}, remefs_path=path)).success
             assert output.getvalue() == png
         assert not (await app.run_job("shell", cmd="cat remefs://assets/image.png", _allowed_paths=["project"])).success
-        code = "reme.touch('remefs://assets/x')"
-        assert not (await app.run_job("python", code=code, _allowed_paths=["project"])).success
+        code = "print(reme.touch('remefs://assets/x').error['code'])"
+        denied = await app.run_job("python", code=code, _allowed_paths=["project"])
+        assert denied.success and denied.answer.strip() == "permission_denied"
 
 
 @pytest.mark.asyncio
@@ -453,7 +457,7 @@ async def test_patch_move_and_delete_use_uris(make_app):
     async with make_app() as app:
         assert (await app.run_job("shell", cmd=f"echo old > {source}")).success
         patch = f"*** Begin Patch\n*** Update File: {source}\n*** Move to: {target}\n@@\n-old\n+new\n*** End Patch"
-        moved = await app.run_job("python", code=f"reme.apply_patch({patch!r})")
+        moved = await app.run_job("apply_patch", patch=patch)
         assert moved.success, moved.answer
         assert (await app.run_job("shell", cmd=f"cat {target}")).answer == "new\n"
         assert not (await app.run_job("shell", cmd=f"test -e {source}")).success
@@ -529,7 +533,12 @@ async def test_http_and_mcp_share_workspace(make_app):
         ) as http:
             patch = "*** Begin Patch\n*** Add File: remefs://project/a.md\n+hello\n*** End Patch"
             assert (await http.post("/apply_patch", json={"patch": patch})).json()["success"]
+            code = "print(reme.grep('-n', 'hello', 'remefs://project/a.md'), end='')"
+            response = await http.post("/python", json={"code": code})
+            assert response.json()["answer"] == "1:hello\n"
         async with Client(service.mcp_server) as mcp:
+            result = await mcp.call_tool("reme_python", {"code": code})
+            assert result.content[0].text == "1:hello\n"
             result = await mcp.call_tool("reme_shell", {"cmd": "cat remefs://project/a.md"})
             assert result.content[0].text == "hello\n"
             result = await mcp.call_tool("reme_list_frontmatter", {"path": "remefs://project/a.md"})
@@ -593,16 +602,17 @@ async def test_native_overrides_and_display_budget(make_app):
 async def test_intersection_preserves_nested_python_limits(make_app):
     root = "remefs://project"
     task = CallScope([root])
-    shell = CallScope([root], nested_python=CallScope([root], ops=["cat"]))
-    restricted = CallScope([root], nested_python=CallScope([root + "/notes"], ops=["cat", "grep"]))
+    shell = CallScope([root], nested_python=CallScope([root], commands=["cat"]))
+    restricted = CallScope([root], nested_python=CallScope([root + "/notes"], commands=["cat", "grep"]))
     async with make_app() as app:
         fs = app.context.components["file_system"]["default"]
         path = "remefs://project/note.md"
         assert (await app.run_job("shell", cmd=f"echo ok > {path}")).success
-        request = {"cmd": f"""python -c 'print(reme.cat("{path}").text, end="")'"""}
+        script = f'r = reme.cat("{path}"); print(r, end=""); raise SystemExit(r.exit_code)'
+        request = {"cmd": f"python -c '{script}'"}
         allowed = await fs.shell(request, scope=shell.intersect(task))
         assert allowed.exit_code == 0 and allowed.stdout == "ok\n"
         denied = await fs.shell(request, scope=restricted.intersect(task))
         assert denied.exit_code != 0 and not denied.stdout
         assert task.intersect(restricted).nested_python == restricted.nested_python
-        assert shell.intersect(restricted).nested_python == CallScope([root + "/notes"], ops=["cat"])
+        assert shell.intersect(restricted).nested_python == CallScope([root + "/notes"], commands=["cat"])

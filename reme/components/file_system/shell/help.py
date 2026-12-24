@@ -23,7 +23,7 @@ USAGE = {
     "sed": ("SCRIPT [FILE ...]", "sed -n '1,5p' remefs://project/note.md"),
     "wc": ("[FILE ...]", "wc -l remefs://project/note.md"),
     "sort": ("[FILE ...]", "sort -u remefs://project/note.md"),
-    "python": ("-c CODE", "python -c 'print(sum(range(10)))'"),
+    "python": ("-c CODE | - <<'PY'", "python -c 'print(sum(range(10)))'"),
     "uniq": ("[FILE ...]", "uniq -c remefs://project/note.md"),
     "cut": ("-f LIST|-c LIST [FILE ...]", "cut -d ' ' -f 1 remefs://project/note.md"),
     "tr": ("SET1 [SET2]", "tr a-z A-Z < remefs://project/note.md"),
@@ -44,8 +44,11 @@ USAGE = {
     "md5sum": ("[FILE ...]", "md5sum remefs://project/note.md"),
     "sha256sum": ("[FILE ...]", "sha256sum remefs://project/note.md"),
     "xargs": ("[COMMAND [ARG ...]]", "find remefs://project -type f -print0 | xargs -0 -n 1 wc -l"),
-    "test": ("EXPRESSION", "test -f remefs://project/note.md"),
-    "[": ("EXPRESSION ]", "[ -d remefs://project ]"),
+    "true": ("", "true && echo yes"),
+    "false": ("", "false || echo no"),
+    "od": ("-c [-v] [FILE ...]", "od -c remefs://project/note.md"),
+    "test": ("[!] EXPRESSION", "test -f remefs://project/note.md"),
+    "[": ("[!] EXPRESSION ]", "[ -d remefs://project ]"),
 }
 
 _TEST = "Use -e, -f, -d, -s for files, -n or -z for strings, = or != for text, -eq/-ne/-lt/-le/-gt/-ge for integers."
@@ -54,18 +57,23 @@ _NOTES = {
     "cp": "-r copies directories. " + _DEST,
     "mv": _DEST,
     "find": "Use -type f or -type d. Predicates are combined with AND. Use ! to negate and -o for OR.",
+    "cat": "Use -A to show tabs, line endings and nonprinting bytes.",
     "rg": (
+        "Use -I to omit filenames, -x for whole lines. "
         "Search files or piped stdin. Use -o for individual matches, --files to list files. "
         "An explicit glob may select hidden paths. Use -g '!**/.*' to exclude them."
     ),
-    "jq": 'Use -s to collect JSON values into an array. Access a quoted key with ."key" or .["key"].',
-    "grep": "Use -r for directories. A search with no matches exits with status 1.",
+    "jq": r'Use -s for arrays, ."key" for quoted keys and "\(.field)" for interpolation. '
+    "Bind top-level values with FILTER as $name | ...",
+    "grep": "Use -r for directories, -h to omit filenames and -x for whole lines. No matches exit with 1.",
     "diff": "Exit status 1 means the files differ.",
     "sed": "Use -n for selected lines. -i edits writable files separately, without stdin or a backup suffix.",
     "tee": "Use -a to append. --create-only excludes -a and --expected-version. A version needs one target.",
     "comm": "Both inputs must be sorted.",
     "uniq": "Only adjacent equal lines are grouped.",
-    "python": "Run static WASI code with piped stdin and streamed stdout. Use reme for authorized workspace files.",
+    "python": "python and python3 run the same WASI sandbox. Use -c with piped data or a literal here-document. "
+    "Use reme for authorized workspace files.",
+    "od": "Display bytes as characters, escapes or octal. -v shows repeated rows.",
     "xargs": "Use -0 with find -print0. Choose a fixed command. -I and -n are mutually exclusive.",
     "test": _TEST,
     "[": _TEST,
@@ -83,8 +91,8 @@ def command_help(name, spec):
         options.extend(["!", "-o"])
     if name in ("head", "tail"):
         options.append("-N")
-    prefix = "[OPTIONS] " if options and name not in ("find", "python") else ""
-    usage = f"{name} {prefix}{arguments}"
+    prefix = "[OPTIONS] " if options and name not in ("find", "python", "od") else ""
+    usage = f"{name} {prefix}{arguments}".rstrip()
     lines = ["Usage: " + usage, "Options: " + " ".join([*options, "--help"])]
     if "[FILE ...]" in arguments:
         lines.append("Use remefs:// paths or pass stdin from a pipe or < when no file is given.")

@@ -4,7 +4,7 @@ from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError
 from .parser import Assignment, Control, For, If, Pipeline
 from .paths import RemePathPattern
-from .words import DYNAMIC, HereDocument, assign, syntax
+from .words import DYNAMIC, HereDocument, Word, assign, syntax
 
 
 class Preflight:
@@ -55,7 +55,7 @@ class Preflight:
             self.path(command.words[index], variables, write=parsed.in_place)
         if isinstance(command.input, HereDocument):
             await self.word(command.input.body, variables, depth)
-        elif command.input is not None:
+        elif isinstance(command.input, Word):
             await self.word(command.input, variables, depth)
             self.path(command.input, variables)
         if command.output is not None:

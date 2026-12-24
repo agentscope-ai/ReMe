@@ -7,8 +7,9 @@ from types import MappingProxyType
 from typing import Literal
 
 from ....schema.file_system import FileSystemError
+from ....schema.shell import command_name
 from . import commands, compare, compute, listing, xargs
-from .parser import argument_error
+from .parser import argument_error, integer
 
 
 @dataclass(frozen=True)
@@ -126,8 +127,8 @@ class ParsedCommand:
             return self.operand_positions
         if self.spec.paths == "first":
             return self.operand_positions[:1]
-        if self.spec.paths == "test" and len(self.operands) >= 2 and self.operands[0] in {"-e", "-f", "-d", "-s"}:
-            return self.operand_positions[1:2]
+        if self.spec.paths == "test" and len(self.operands) == 2 and self.operands[0] in FILE_TESTS:
+            return self.operand_positions[1:]
         return ()
 
 
@@ -158,7 +159,7 @@ SPECS = MappingProxyType(
         "mv": Spec("move", paths="all", long_flags=("overwrite",), minimum=2),
         "rm": Spec("composite", paths="all", flags="rf", minimum=1),
         "du": Spec("read", paths="all", flags="shalb", values="d", long_flags=("apparent-size",)),
-        "cat": Spec("read", native="nl", execute=compute.cat, paths="all", flags="n"),
+        "cat": Spec("read", native="nl", execute=compute.cat, paths="all", flags="nA"),
         "head": _native("head", values="nc"),
         "tail": _native("tail", values="nc"),
         "nl": _native("nl", values="bviws"),
@@ -175,22 +176,39 @@ SPECS = MappingProxyType(
         ),
         "rg": _search(
             output_modes=("l", "c", "files"),
-            flags="niFlvcq0o",
+            flags="niFlvcq0oIx",
             values="eCgAmB",
             long_flags=(
                 "files",
                 "hidden",
                 "no-heading",
+                "no-filename",
+                "line-regexp",
                 "files-with-matches",
+                "fixed-strings",
                 "count",
                 "include-zero",
                 "only-matching",
             ),
             long_values=("glob",),
-            aliases=(("glob", "g"), ("files-with-matches", "l"), ("count", "c"), ("only-matching", "o")),
+            aliases=(
+                ("fixed-strings", "F"),
+                ("no-filename", "I"),
+                ("line-regexp", "x"),
+                ("glob", "g"),
+                ("files-with-matches", "l"),
+                ("count", "c"),
+                ("only-matching", "o"),
+            ),
             repeated=("e", "g"),
         ),
-        "grep": _search(flags="niFlrvcqE", values="eCAmB", repeated=("e",)),
+        "grep": _search(
+            flags="niFlrvcqExho",
+            values="eCAmB",
+            repeated=("e",),
+            long_flags=("fixed-strings", "line-regexp", "no-filename", "only-matching"),
+            aliases=(("fixed-strings", "F"), ("line-regexp", "x"), ("no-filename", "h"), ("only-matching", "o")),
+        ),
         "sed": _native(
             "sed", flags="nEi", values="e", repeated=("e",), long_flags=("in-place",), aliases=(("in-place", "i"),)
         ),
@@ -228,13 +246,58 @@ SPECS = MappingProxyType(
         "xargs": Spec(
             "composite", prepare=xargs.validate, execute=xargs.execute, flags="0r", values="nI", stop_at_operand=True
         ),
+        "true": Spec("read", stop_at_operand=True),
+        "false": Spec("read", stop_at_operand=True),
+        "od": Spec("read", paths="all", flags="cv", execute=compute.od),
         "test": Spec("read", paths="test"),
         "[": Spec("read", paths="test"),
     }
 )
 
 
+# "[" is the alternate spelling of test. A sandbox cannot start another sandbox.
+PYTHON_COMMANDS = frozenset(SPECS) - {"[", "python"}
+
+
+def validate_commands(names):
+    """Validate the same allowlist at the component and Step boundaries."""
+    if names is None:
+        return
+    if not isinstance(names, (list, tuple)) or not all(isinstance(name, str) for name in names):
+        raise ValueError("commands must be a list of ReMe Shell command names")
+    if unknown := set(map(command_name, names)) - SPECS.keys():
+        raise ValueError(f"Unknown commands: {sorted(unknown)}")
+
+
+FILE_TESTS = {"-e", "-f", "-d", "-s"}
+
+
+def _parse_test(name, argv):
+    """Normalize negation once and retain the original position of any path."""
+    end = len(argv)
+    if name == "[":
+        if not argv or argv[-1] != "]":
+            raise argument_error("[ requires a closing ]")
+        end -= 1
+    start = 1 if end and argv[0] == "--" else 0
+    negate = False
+    while end - start > 1 and argv[start] == "!":
+        if end - start == 3 and argv[start + 1] in commands.COMPARISONS:
+            break  # In "! = !" both exclamation marks are literals.
+        negate = not negate
+        start += 1
+    args = tuple(argv[start:end])
+    if len(args) == 3 and args[1] in commands.COMPARISONS:
+        if args[1].startswith("-"):
+            integer(args[0], minimum=None)
+            integer(args[2], minimum=None)
+    elif len(args) > 1 and not (len(args) == 2 and args[0] in FILE_TESTS | {"-n", "-z"}):
+        raise argument_error("unsupported test expression")
+    return ParsedCommand(name, args, {"negate": negate}, tuple(range(start + 1, end + 1)))
+
+
 def parse_command(name, argv):
+    name = command_name(name)
     positions = list(range(1, len(argv) + 1))
     if name not in SPECS:
         raise argument_error(f"unknown command: {name}")
@@ -249,9 +312,7 @@ def parse_command(name, argv):
         return ParsedCommand(name, tuple(roots), options, tuple(positions[: len(roots)]))
     # test's unary and numeric operators are operands, not command options.
     if name in ("test", "["):
-        trimmed = bool(argv and argv[0] == "--")
-        argv = ["--", *(argv[1:] if trimmed else argv)]
-        positions = [-1, *(positions[1:] if trimmed else positions)]
+        return _parse_test(name, argv)
     # --arg/--argjson take a variable name and a value.
     if name == "jq":
         converted, converted_positions, index, ended = [], [], 0, False
@@ -274,6 +335,7 @@ def parse_command(name, argv):
 def help_text(name):
     from .help import command_help
 
+    name = command_name(name)
     return command_help(name, SPECS[name])
 
 
@@ -283,16 +345,16 @@ class CommandRegistry:
         return {spec.native for spec in self.commands.values() if spec.native}
 
     def __init__(self, commands=None):
-        allowed = tuple(SPECS) if commands is None else commands
-        if not isinstance(allowed, (tuple, list)) or any(name not in SPECS for name in allowed):
-            raise ValueError("commands must contain registered command names")
+        validate_commands(commands)
+        allowed = SPECS if commands is None else map(command_name, commands)
         self.commands = MappingProxyType({name: SPECS[name] for name in allowed})
 
     def require(self, name, scope):
+        name = command_name(name)
         if name not in self.commands or scope.commands is not None and name not in scope.commands:
             raise FileSystemError("permission_denied", f"command is not allowed: {name}")
-        if name == "python" and not scope.python_enabled:
-            raise FileSystemError("permission_denied", "Python orchestration is disabled")
+        if name == "python":
+            scope.require_python()
         if not scope.write_paths and name in {"mkdir", "rmdir", "touch", "cp", "mv", "rm", "tee"}:
             raise FileSystemError("permission_denied", f"command requires write access: {name}")
 

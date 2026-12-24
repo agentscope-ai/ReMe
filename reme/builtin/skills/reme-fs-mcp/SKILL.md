@@ -10,7 +10,7 @@ Use the tools available in this session. Examples use short tool names, full `re
 ## Check the evidence
 
 - Call `read_inbox` with `{}`. Read business messages from `items`. A conversation turn can span several items. Pass each `item["reme_shell"]` unchanged to Shell. Use `item.get("reme_view_image", [])` to find related images and pass each relevant `path` to `view_image`. Use only the supplied ranges. Citations in existing notes grant no additional access. Omitted text cannot be recovered.
-- Read files with `shell`, for example `{"cmd":"cat remefs://project/mailer/SUMMARY.md"}`. Use `python` to compare datasets. Sources and skills are read-only. Edit the summary in place with `apply_patch`.
+- Read files with `shell`, for example `{"cmd":"cat remefs://project/mailer/SUMMARY.md"}`. Use `python` to compare datasets. With only Shell available, `cmd` accepts `python -c` and `python3 -c` by default. The sandbox preloads `reme`. Sources and skills are read-only. Edit the summary in place with `apply_patch`.
 - Give `list_frontmatter` a file or directory, for example `{"path":"remefs://project/mailer"}`. A directory lists direct children only. Results contain `filename`, `path` and `frontmatter` without the body. An absent header returns `{}`.
 - Use `search` for words or tags and `list_tags` for current tags. Use `traverse` with `forward` for outgoing links or `backward` for incoming references. Read files directly if recent edits have yet to appear in the index.
 

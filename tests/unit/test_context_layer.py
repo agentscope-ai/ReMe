@@ -394,7 +394,7 @@ async def test_external_session_edits_invalidate_citations_and_pending_inbox(mak
         assert (await app.run_job("shell", **citation)).success
         assert not (await app.run_job("shell", **citation, _allowed_paths=["project"])).success
         assert (await app.run_job("shell", cmd=f"sed -i 's/original/revised/' {path}")).success
-        assert "revised" in (await app.run_job("python", code=f"print(reme.cat('{path}').text)")).answer
+        assert "revised" in (await app.run_job("python", code=f"print(reme.cat('{path}'))")).answer
         expired = await app.run_job("shell", **citation)
         assert not expired.success and expired.metadata["file_system"]["error"]["code"] == "source_expired"
         with pytest.raises(ValueError, match="Session changed or expired"):

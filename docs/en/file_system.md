@@ -39,7 +39,7 @@ Create the [two sample notes](./quick_start.md#notes). Read Monday’s note in S
 
 ```bash
 reme shell cmd="cat remefs://project/mailer/mon.md"
-reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').text.splitlines()))"
+reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').splitlines()))"
 ```
 
 If the count is higher, look for `---` at the top. Adding tags puts extra lines in the file header.

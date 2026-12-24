@@ -9,16 +9,22 @@ Use the [two original notes](./quick_start.md#notes). Each file represents one d
 ```bash
 reme python <<'PY'
 root = "remefs://project/mailer"
-sources = {}
-for hit in reme.iter_grep("^TODO ", root, glob="*.md", page_size=2):
-    task = hit.text[5:].strip()
-    sources.setdefault(task, {}).setdefault(hit.path, hit.line)
 
-for task, files in sorted(sources.items()):
-    if len(files) > 1:
-        print(task)
-        for path, line in sorted(files.items()):
-            print(f"  {path}:{line}")
+def first_mentions(day):
+    path = f"{root}/{day}.md"
+    hits = reme.grep("-n", "^TODO ", path)
+    if hits.exit_code not in (0, 1) or hits.truncated:
+        raise RuntimeError(hits.stderr or "Incomplete search")
+    lines = {}
+    for row in hits.splitlines():
+        number, task = row.split(":TODO ", 1)
+        lines.setdefault(task.strip(), f"{path}:{number}")
+    return lines
+
+mon = first_mentions("mon")
+tue = first_mentions("tue")
+for task in sorted(mon.keys() & tue.keys()):
+    print(task, mon[task], tue[task], sep="\n  ")
 PY
 ```
 
@@ -28,37 +34,29 @@ trace message 42
   remefs://project/mailer/tue.md:2
 ```
 
-The outer dictionary groups by task text. The inner dictionary keeps the first matching line in each file. The second task appears only on Tuesday, so the script leaves it out. Text is compared exactly after trimming whitespace. A paraphrase produces a separate key.
+`first_mentions` keeps the first location for each task on a given day. The intersection `mon.keys() & tue.keys()` contains only tasks present on both days. Here only `trace message 42` appears in both notes.
 
 ## Where does the code run?
 
 `reme python` sends code to the running service. [PythonStep](../../reme/steps/file_system/execution.py) calls the file system within the request’s grants. [PythonRunner](../../reme/components/file_system/python/runner.py) sends the code and SDK to a [worker](../../reme/components/file_system/python/worker.py). The worker runs each script in a fresh WASI environment. WASI is an interface through which WebAssembly programs use external capabilities.
 
-The service can reuse a warm worker process. Each script gets fresh variables, so the next call cannot see `sources`. To keep a result, explicitly write it to an authorized workspace file.
+The service can reuse a warm worker process. Each script gets fresh variables, so the next call cannot see `mon`. To keep a result, explicitly write it to an authorized workspace file.
 
 ![Scripts in WASI access workspace files through RemeBridge](../figure/reme5/files.svg)
 
-## How does iter_grep cross the sandbox boundary?
+## How do both interfaces run the same command?
 
-1. **Request an operation.** The [preloaded `reme` object](../../reme/components/file_system/python/sdk.py) sends a method name and arguments to the host. Python’s built-in `open()` cannot treat `remefs://` as a host directory.
-2. **Check access.** [RemeBridge](../../reme/components/file_system/python/rpc.py) checks the message format, call count and allowed methods. A method must be available in both the service configuration and the current grants. The [memory file system](./memory_fs.md) still checks each path.
-3. **Reuse the search engine.** The [host iterator](../../reme/components/file_system/python/iterators.py) uses the same search plan as `rg` and returns `path`, `line` and `text` for each match. The script can use these fields directly, even if a path contains a colon.
-4. **Fetch another page on demand.** With `page_size=2`, the three matches reach the script in two pages. The SDK follows a cursor valid only for this invocation. The agent receives the printed report.
+Shell routes `python` and `python3` to the same [PythonRunner](../../reme/components/file_system/python/runner.py). With `-c` the argument supplies the code and a pipe can supply data. A static `python - <<'PY'` script uses the same runner. Publishing only Shell keeps this feature available under the configured [grants](./configuration.md#commands).
 
-## How much memory does paging save?
+1. The [command registry](../../reme/components/file_system/shell/registry.py) defines names and options. Shell and Python share the file system’s [`commands`](./configuration.md#commands). Each Step and the current task can narrow that list. Scripts run with `python -c` can use only commands allowed by both steps. Use `test` for conditions. A sandbox cannot start another Python sandbox.
+2. The [guest SDK](../../reme/components/file_system/python/sdk.py) sends `reme.grep("-n", "^TODO ", path)` as the argument list `["grep", "-n", "^TODO ", path]` with optional standard input kept separate. Spaces, dollar signs and pipes within arguments are literal.
+3. [RemeBridge](../../reme/components/file_system/python/rpc.py) validates the request. The [executor](../../reme/components/file_system/shell/executor.py) passes literal arguments through [Shell preflight](../../reme/components/file_system/shell/preflight.py) and execution. The same checks cover paths, options and any command invoked by `xargs`.
+4. The [invocation context](../../reme/components/file_system/runtime/context.py) captures standard output, diagnostics, exit status and file changes for each command separately. The sandbox uses `stdout` from [ShellResult](../../reme/schema/shell.py) as the string value of [CommandResult](../../reme/components/file_system/python/sdk.py) and keeps the remaining fields as attributes. The output of `grep -n` starts with a line number. Splitting once at `:TODO ` preserves any colons in the task itself.
 
-Paging bounds how much data enters the sandbox at a time. The host also ends a page when its serialized entries reach 256 KiB. The example’s `sources` dictionary still grows with the number of distinct task and file pairs. If you only need to confirm that a task exists, stop at the first match.
+## How does a command result relate to the script result?
 
-| Task | Method | Consideration |
-| --- | --- | --- |
-| Preview matches | `reme.grep(..., limit=5)` | Check `.truncated` before treating a preview as a total |
-| Aggregate matches | `reme.iter_grep(...)` | Smaller pages generally require more host calls |
-| Walk a directory or read a large file | `reme.iter_find(...)` or `reme.iter_lines(...)` | Process entries as they arrive to avoid materializing a list |
+When `grep` finds no match, `result.exit_code` is 1 and `result == ""`. The script can continue to the next note. Only output written by the script reaches the outer display. To pass through a command’s exit status, use `raise SystemExit(result.exit_code)`.
 
-## What survives execution?
-
-The [default Python settings](../../reme/schema/python_execution.py) allow 256 MiB of sandbox memory and up to 1,000 RPCs per invocation. Reads, writes, pipes and displayed output have their own [budgets](../../reme/schema/shell.py). Fetching another page consumes an RPC.
-
-- **Clipped output.** For standalone calls, check `truncated` and `exit_code`. Print less by aggregating inside the script.
-- **Timeout or cancellation.** The service enforces the deadline across the entire invocation, including file operations. The runner closes outstanding iterators and discards a worker that did not return normally. When Python runs in a pipeline, a downstream stage can also [stop reading early](../../tests/unit/test_shell_extensions.py).
-- **Completed writes.** Variables disappear with the sandbox. Committed changes can persist. Check `changed_paths` and the destination before retrying. When editing an existing note, use `expected_version` as shown in the [Python guide](./python.md).
+- **Truncation.** Check `truncated` separately for the command and the outer script. Each display has a default 64 KiB shared by stdout and stderr. Use `grep -c` to count first or pipe data into `python -c` in Shell. Python buffers the pipe input up to a default of 8 MiB.
+- **Shared limits.** Commands in one script share a deadline, read and write budgets and command count. The [Python defaults](../../reme/schema/python_execution.py) allow 256 MiB of memory and 1,000 host calls. [Command and pipe limits](../../reme/schema/shell.py) apply across calls.
+- **Writes.** Each command’s `changed_paths` covers its own writes. The outer script reports committed changes even if later code fails. Check the files before retrying and use [version checks](./python.md#version) when updating an existing note.

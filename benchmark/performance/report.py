@@ -1,4 +1,4 @@
-"""Render the same raw Shell samples for the detailed report and both READMEs."""
+"""Render detailed and summary tables from the same raw Shell samples."""
 
 from .common import latency
 from .shell import NAMES

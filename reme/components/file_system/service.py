@@ -1,7 +1,6 @@
 """Storage-backed file system and execution resources."""
 
 import asyncio
-import time
 from contextlib import asynccontextmanager
 
 from ...core.component import BaseComponent
@@ -11,13 +10,13 @@ from ...schema.file_path import PathRestrictions, RemePath
 from ...schema.file_system_config import FileSystemConfig
 from ...schema.file_system_error import FileSystemError
 from ...schema.python_execution import PythonRequest
-from ...schema.shell import PatchRequest, ShellRequest, ShellResult, ViewImageRequest
+from ...schema.shell import PatchRequest, ShellRequest, ViewImageRequest
 from ...utils.concurrency import finish_cleanup
 from ..storage import BaseStorage, LocalStorage
 from .python.runner import PythonRunner
 from .records import writable
 from .runtime.context import CallScope, ExecutionContext, intersect_paths
-from .runtime.engine import RustEngine, captured_output
+from .runtime.engine import RustEngine
 from .runtime.files import ScopedFileOps
 from .runtime.operations import Operations, SearchOperation
 from .shell.executor import Executor
@@ -85,10 +84,6 @@ class FileSystem(BaseComponent):
             grants = await self.map_workspace_paths(source)
             limits = grants if limits is None else intersect_paths(limits, grants)
         return limits
-
-    @property
-    def exposed_ops(self) -> frozenset[str]:
-        return frozenset(self.python_config.exposed_ops)
 
     async def view_image(self, request: ViewImageRequest, *, scope: CallScope):
         return await self._run_call("view_image", ViewImageRequest.model_validate(request), scope)
@@ -183,7 +178,7 @@ class FileSystem(BaseComponent):
                 call.check()
                 program = await self.executor.prepare(request, call) if kind == "shell" else None
                 if kind == "python":
-                    self._python_runner.check_request(request, call)
+                    self._python_runner.check_code(request.code, call)
                 if kind == "python" or any(
                     command.name == "python" and not command.help_requested
                     for command, _ in call.command_plans.values()
@@ -192,7 +187,8 @@ class FileSystem(BaseComponent):
                 if kind == "shell":
                     result = await self.executor.run(program, call)
                 elif kind == "python":
-                    result = await self._python_runner.run(request, call)
+                    code = await self._python_runner.run(request.code, call)
+                    result = call.invocation.result(code)
                 else:
                     result = await getattr(self.operations, kind)(request, call)
         except asyncio.CancelledError:
@@ -215,17 +211,7 @@ class FileSystem(BaseComponent):
                 error.details["changed_paths"] = list(call.changed_paths)
                 raise error
             return result
-        if error is not None:
-            result = ShellResult(
-                exit_code=(124 if error.code == "timeout" else 130 if error.code == "cancelled" else 2),
-                **captured_output(call.stdout, call.stderr, self.limits.display_bytes, message=error.message),
-                timed_out=error.code == "timeout",
-                error=error.as_dict(),
-            )
-        result.changed_paths = list(call.changed_paths)
-        result.stages = call.stages
-        result.duration_ms = (time.monotonic() - call.started) * 1000
-        return result
+        return call.invocation.failure(error) if error is not None else result
 
     @asynccontextmanager
     async def files(self, *, scope: CallScope):

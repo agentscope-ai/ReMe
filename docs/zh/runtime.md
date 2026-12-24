@@ -77,6 +77,7 @@ reme shell port=2444 cmd="ls remefs://session"
 | --- | --- |
 | 预设与 `enabled` | `file_system` 提供 `list_context`，`default` 额外加载 `manage_agent`。已加载但禁用的 Job 不执行，也不发布 |
 | `exposure` | `internal` 仅内部使用，`http` 可走 HTTP，`tool` 还可作为工具。后台 Job 仅内部，定时 Job 默认内部，流式 Job 不作为 MCP 工具 |
+| [`commands`](./configuration.md#commands) | 文件系统为 Shell 和 Python 设置同一份命令白名单。各自的 Step 和当前任务只能进一步收窄范围 |
 | `service.jobs` | 只选择已启用且可发布的原始 Job 名。空列表不发布 Job。嵌套调用只能进一步收窄范围 |
 | 传输方式 | 网络 MCP 不直接操作客户端的本机路径。上传和下载见[本机传输目录](./integration.md#file-transfers) |
 | 批次和路径 | [Context Agent](./context_agent.md) 的 `read_inbox` 属于当前批次。读完清单里所有必需材料后，Shell 和 Python 才能在授权的目标目录内写入。更改工具描述不会扩大授权 |

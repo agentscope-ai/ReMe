@@ -142,7 +142,7 @@ reme shell cmd="ls remefs://project"
 reme shell cmd="cat remefs://project/hello.md"
 reme shell cmd="echo changed > remefs://project/hello.md"
 reme python <<'PY'
-print(reme.cat("remefs://project/hello.md").text.strip())
+print(reme.cat("remefs://project/hello.md").strip())
 PY
 ```
 

@@ -10,7 +10,7 @@ description: 查工具用法和示例。核对原文和配图，按标签和链�
 ## 查证材料
 
 - `read_inbox` 用空参数 `{}`。业务消息直接看 `items`。会话中一轮可能有多段，把每段的 `item["reme_shell"]` 原样传给 Shell。用 `item.get("reme_view_image", [])` 找配图，按需逐张把 `path` 传给 `view_image`。按本批给出的范围读取。旧笔记里的引用不授予额外读取权限。被省略的文字无法恢复。
-- 用 `shell` 查看文件，例如 `{"cmd":"cat remefs://project/mailer/SUMMARY.md"}`。可用 `python` 比较数据。来源和技能只读。摘要用 `apply_patch` 原地修改。
+- 用 `shell` 查看文件，例如 `{"cmd":"cat remefs://project/mailer/SUMMARY.md"}`。用 `python` 比较数据。只开放 Shell 时，默认也能在 `cmd` 里用 `python -c` 或 `python3 -c` 比较数据。沙箱已预置 `reme`。来源和技能只读。摘要用 `apply_patch` 原地修改。
 - 用 `list_frontmatter` 传目录或单文件，例如 `{"path":"remefs://project/mailer"}`。目录只列直接子文件，返回 `filename`、`path`、`frontmatter`，不含正文。空文件头会得到 `{}`。
 - `search` 可以按词或标签找文件，`list_tags` 可看已有标签。`traverse` 查链接，`forward` 查去向，`backward` 查谁引用了它。查不到刚写的内容时直接看文件。
 

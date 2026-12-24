@@ -93,6 +93,6 @@ reme search query=mail 'tags=["retry"]' path=remefs://project/mail-tags limit=1 
 
 ## What if another writer changes a note?
 
-For shared notes, get `reme.stat(path).version` in [Python](../python.md) before reading and pass it as `expected_version` to [`update_frontmatter`](../../../reme/steps/file_system/update_frontmatter.py). A body edit also changes the version.
+For shared notes, get `json.loads(reme.stat(path))["version"]` in [Python](../python.md) before reading and pass it as `expected_version` to [`update_frontmatter`](../../../reme/steps/file_system/update_frontmatter.py). A body edit also changes the version.
 
 On conflict, the HTTP CLI (`cli_json=true`) reports `file_conflict` in `metadata.file_system.error.code`. If the version was already stale when the service read the file, `error.details.current_version` gives the version it saw. Use that version for an intentional replacement. If your edit depends on existing tags or text, get a fresh version and reread the note first. Retry with the complete tag list. The service preserves the body, so you never need to send it back.

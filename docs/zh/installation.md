@@ -38,6 +38,8 @@ python -m pip install "reme-ai[core]"
 ```bash
 python -m pip install -e ".[core]"
 ```
+
+如果同时修改了 Rust 引擎，准备好 Rust 1.100.1 和链接工具，把最后一条命令换成 `python -m pip install ./rust -e ".[core]"`，即可在编译引擎的同时安装 `reme-ai`。
 :::
 
 可以先检查当前终端使用的 Python 环境是否已安装 ReMe。

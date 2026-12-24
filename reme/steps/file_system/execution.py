@@ -9,7 +9,6 @@ from ...schema.file_path import PathGrant, RemePath
 from ...schema.file_system import FileSystemError
 
 from ...jobs import SequentialJob
-from ...core.job_scope import visible_jobs
 from ...core.registry import R
 from ._base import FileSystemStep, session_roots
 
@@ -86,23 +85,25 @@ class ShellStep(FileSystemStep):
             roots = self.kwargs.get("skill_roots", ())
             paths = [s for s in run.skill_paths if any(r.covers(s.path) for r in roots)]
             scope = replace(scope, read_paths=(*scope.read_paths, *paths))
-        shell = await self.restrict(scope, allowed_paths, self.operation)
+        shell = await self.restrict(scope, allowed_paths)
         if not self.app_context or "python" not in shell.commands:
             return shell
         job = self.app_context.jobs.get("python")
+        # Publishing a second Job is optional. If configured, its restrictions
+        # apply even when Python is hidden from the transport or the agent.
+        if job is None:
+            return shell
         step = job.single_step if type(job) is SequentialJob else None
         if (
-            (run is None or "python" in run.agent.job_tools)
-            and shell.python_enabled
+            job.enabled
             and step
             and step.implementation is PythonStep
             and step.options.get("file_system", "default") == self.file_system.name
-            and "python" in visible_jobs(self.app_context)
         ):
             scope = PythonStep.configured_scope(step.options)
-            nested = await self.restrict(scope, job.kwargs.get("_allowed_paths"), "python")
-            return replace(shell, ops=None, nested_python=shell.intersect(nested))
-        return replace(shell, commands=shell.commands - {"python"}, ops=None, python_enabled=False)
+            nested = await self.restrict(scope, job.kwargs.get("_allowed_paths"))
+            return replace(shell, nested_python=nested)
+        return replace(shell, commands=shell.commands - {"python"}, python_enabled=False)
 
 
 @R.register("fs_python_step")

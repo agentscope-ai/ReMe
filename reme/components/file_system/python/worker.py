@@ -63,7 +63,7 @@ def execute(run, sdk, config):
             _send(Message.LIMIT, b"Python output exceeds limit")
 
     result = run(
-        ["-u", "-c", sdk, config["code"]],
+        ["-u", "-c", sdk, config["code"], *config["commands"]],
         root=False,
         stdin=stdin,
         host=host_call,

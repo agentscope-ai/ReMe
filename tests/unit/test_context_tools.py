@@ -172,15 +172,16 @@ async def test_batch_file_writes_and_managed_summary(make_app, storage):
         async def review(call, query, options):
             note = f"{ROOT}/retry.md"
             await call("shell", cmd=f"echo early > {note}", ok=False)
-            await call("python", code=f"reme.touch('{note}')", ok=False)
+            denied = await call("python", code=f"print(reme.touch('{note}').error['code'])")
+            assert denied.strip() == "permission_denied"
             await call("read_inbox")
             assert not (await call("shell", cmd=f"cat {SUMMARY}")).strip()
             await call("shell", cmd=f"mkdir -p {ROOT}")
-            await call("python", code=f"reme.mkdir('{ROOT}', parents=True)")
+            await call("python", code=f"assert reme.mkdir('-p', '{ROOT}').exit_code == 0")
             await call("shell", cmd=f"echo first > {note}")
-            await call("python", code=f"reme.tee('{note}', stdin='second', append=True)")
+            await call("python", code=f"assert reme.tee('-a', '{note}', stdin='second').exit_code == 0")
             assert await call("shell", cmd=f"cat {note}") == "first\nsecond"
-            script = f"print(reme.stat('{note}').size)"
+            script = f"import json; print(json.loads(reme.stat('{note}'))['size'])"
             assert (await call("shell", cmd=f'python -c "{script}"')).strip() == "12"
 
             for cmd in [
@@ -192,14 +193,15 @@ async def test_batch_file_writes_and_managed_summary(make_app, storage):
             ]:
                 await call("shell", cmd=cmd, ok=False)
             for code in [
-                f"reme.write_bytes('{SUMMARY}', b'bad', mode='replace')",
+                f"reme.tee('{SUMMARY}', stdin=b'bad')",
                 f"reme.rm('{SUMMARY}')",
                 f"reme.mv('{SUMMARY}', '{ROOT}/moved.md')",
                 "reme.touch('remefs://global/other.md')",
             ]:
-                await call("python", code=code, ok=False)
+                denied = await call("python", code=f"print({code}.exit_code)")
+                assert denied.strip() == "2"
             patch = f"*** Begin Patch\n*** Update File: {SUMMARY}\n@@\n+verified\n*** End Patch"
-            await call("python", code=f"reme.apply_patch({patch!r})")
+            await call("apply_patch", patch=patch)
             content = await call("shell", cmd=f"cat {SUMMARY}")
             assert content == "verified\n"
             await call("shell", cmd=f"rm {note}")
@@ -207,13 +209,17 @@ async def test_batch_file_writes_and_managed_summary(make_app, storage):
         await batch(app, review)
 
 
-async def test_shell_respects_python_tool_selection(make_app):
+async def test_shell_only_agent_can_use_wasi_within_its_task(make_app):
     async with application(make_app, tools=["read_inbox", "shell"]) as app:
 
         async def review(call, query, options):
             await call("read_inbox")
             await call("shell", cmd=f"echo written > {ROOT}/note.md")
-            await call("shell", cmd="python -c 'print(1)'", ok=False)
+            for name in ("python", "python3"):
+                script = f"print(reme.cat('{ROOT}/note.md'), end='')"
+                assert await call("shell", cmd=f'{name} -c "{script}"') == "written\n"
+                denied = "print(reme.cat('remefs://global/other.md').exit_code)"
+                assert (await call("shell", cmd=f'{name} -c "{denied}"')).strip() == "2"
 
         await batch(app, review)
 
@@ -616,7 +622,8 @@ async def test_skill_scope_is_read_only_and_exact(make_app):
             await call("shell", cmd=f"cat {RECORD}/child", ok=False)
             await call("shell", cmd=f"echo bad > {RECORD}", ok=False)
             await call("apply_patch", patch=f"*** Begin Patch\n*** Delete File: {RECORD}\n*** End Patch", ok=False)
-            await call("python", code=f"print(reme.cat('{RECORD}').text)", ok=False)
+            denied = await call("python", code=f"print(reme.cat('{RECORD}').error['code'])")
+            assert denied.strip() == "permission_denied"
             assert "name: reme-record" in await call("shell", cmd=f"cat {RECORD} {SUMMARY}")
 
         await batch(app, review)

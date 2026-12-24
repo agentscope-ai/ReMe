@@ -12,6 +12,7 @@ from ..runtime.files import ScopedFileOps
 from ..runtime.operations import version_condition
 from ..runtime.patterns import FileGlobs
 from ..runtime.text import joined, joined_files, named, snapshot, source
+from .filters import basic_sed, jq_stages, run_bound_jq
 from .parser import argument_error, integer
 
 
@@ -22,6 +23,12 @@ class NativePlan:
     paths: tuple[str, ...]
     mode: str = "bytes"
     globs: FileGlobs | None = None
+    bindings: tuple[tuple[str, dict], ...] = ()
+
+    def configurations(self):
+        for _, config in self.bindings:
+            yield config
+        yield self.configuration
 
 
 def _sort_key(value):
@@ -134,6 +141,8 @@ def native_plan(command):
             scripts, paths = [args[0]], args[1:]
         if command.in_place and (not paths or "-" in paths):
             raise argument_error("sed -i requires file paths, not stdin")
+        if "E" not in opts:
+            scripts = [basic_sed(script) for script in scripts]
         config, mode = dict(scripts=scripts, quiet="n" in opts), "files"
     elif name == "jq":
         variables = {}
@@ -186,6 +195,9 @@ def native_plan(command):
         raise argument_error("the same stdin cannot supply multiple inputs")
     if mode == "generate" and paths:
         raise argument_error("this generation mode does not accept files")
+    if name == "jq":
+        bindings, config = jq_stages(config)
+        return NativePlan("jq", config, tuple(paths), mode, bindings=bindings)
     return NativePlan(command.spec.native, config, tuple(paths), mode)
 
 
@@ -199,11 +211,15 @@ def search_plan(command):
     if "F" in opts and "E" in opts:
         raise argument_error("conflicting matchers specified")
     fixed = "F" in opts
-    if len(patterns) > 1:
+    if len(patterns) > 1 or "x" in opts:
         pattern = "|".join("(?:" + (re.escape(p) if fixed else p) + ")" for p in patterns)
+        if "x" in opts:
+            pattern = "^(?:" + pattern + ")$"
         fixed = False
     else:
         pattern = patterns[0] if patterns else ""
+    # grep counts selected lines even with -co. rg -co counts individual matches.
+    only_matching = "o" in opts and (command.name == "rg" or "c" not in opts)
     context = integer(opts.get("C", 0))
     config = dict(
         pattern=pattern,
@@ -215,9 +231,11 @@ def search_plan(command):
         count_only="c" in opts,
         quiet="q" in opts,
         files_with_matches="l" in opts,
-        only_matching="o" in opts,
+        only_matching=only_matching,
         max_count=integer(opts["m"]) if "m" in opts else None,
     )
+    if command.name == "grep" and only_matching:
+        config.update(context_before=0, context_after=0)
     return NativePlan(command.spec.native, config, tuple(args), globs=FileGlobs(opts.get("g", ())))
 
 
@@ -282,6 +300,9 @@ async def execute(command, call, stdin, emit, plan):
                     await emit(chunk)
             status = run.status
         return status
+    if plan.bindings:
+        files = None if plan.mode == "generate" else named(plan.paths, call, stdin)
+        return await run_bound_jq(plan, call, emit, files)
     if plan.mode == "generate":
         run = engine.run(plan.kind, plan.configuration, call)
     elif plan.mode == "files":
@@ -299,8 +320,66 @@ async def execute(command, call, stdin, emit, plan):
     return run.status
 
 
+# GNU od -c in the C locale. One cell per byte, including UTF-8 continuation bytes.
+_ESCAPES = {0: r"\0", 7: r"\a", 8: r"\b", 9: r"\t", 10: r"\n", 11: r"\v", 12: r"\f", 13: r"\r"}
+_OD_CELLS = tuple((chr(b) if 32 <= b <= 126 else _ESCAPES.get(b, f"{b:03o}")).rjust(4).encode() for b in range(256))
+
+
+async def od(command, call, stdin, emit, plan):
+    offset, previous, repeated = 0, None, False
+    pending = b""
+    verbose = "v" in command.options
+    async with aclosing(joined(command.operands, call, stdin)) as data:
+        async for chunk in data:
+            block = pending + chunk
+            output = bytearray()
+            end = len(block) // 16 * 16
+            for start in range(0, end, 16):
+                row = block[start : start + 16]
+                if not verbose and row == previous:
+                    if not repeated:
+                        output.extend(b"*\n")
+                    repeated = True
+                else:
+                    output.extend(f"{offset:07o}".encode() + b"".join(_OD_CELLS[b] for b in row) + b"\n")
+                    previous, repeated = row, False
+                offset += 16
+                if len(output) >= 16384:
+                    await emit(bytes(output))
+                    output.clear()
+            if output:
+                await emit(bytes(output))
+            pending = block[end:]
+    if pending:
+        await emit(f"{offset:07o}".encode() + b"".join(_OD_CELLS[b] for b in pending) + b"\n")
+    await emit(f"{offset + len(pending):07o}\n".encode())
+    return 0
+
+
+def _visible_byte(byte):
+    if byte == 10:
+        return b"$\n"
+    prefix = "M-" if byte >= 128 else ""
+    byte &= 127
+    if byte == 127:
+        return (prefix + "^?").encode()
+    return (prefix + ("^" + chr(byte + 64) if byte < 32 else chr(byte))).encode()
+
+
+_VISIBLE_BYTES = tuple(map(_visible_byte, range(256)))
+
+
+async def _show_all(data):
+    async with aclosing(data):
+        async for chunk in data:
+            for offset in range(0, len(chunk), 16384):
+                yield b"".join(_VISIBLE_BYTES[b] for b in chunk[offset : offset + 16384])
+
+
 async def cat(command, call, stdin, emit, plan):
-    if len(command.operands) > 1 and consumes_all(emit):
+    if "A" in command.options:
+        data = _show_all(joined(command.operands, call, stdin))
+    elif len(command.operands) > 1 and consumes_all(emit):
         data = joined_files(command.operands, call, stdin)
     else:
         data = joined(command.operands, call, stdin, text=True)
@@ -333,6 +412,8 @@ async def search(command, call, stdin, emit, plan):
     prefix = len(paths) > 1 or any(
         [(await ScopedFileOps(call).stat(path, navigation=True)).kind == "directory" for path in paths if path != "-"]
     )
+    if "I" in opts or "h" in opts:
+        prefix = False
     batch = consumes_all(emit) and not opts.keys() & {"q", "m", "l"}
     run = operation.run(config, paths, call, stdin, recursive=recursive, batch=batch, **selection)
     show_context = config["context_before"] or config["context_after"]
@@ -352,6 +433,8 @@ async def search(command, call, stdin, emit, plan):
                     count = event.matched_parts if config["only_matching"] else event.selected_lines
                     await emit((label + str(count) + "\n").encode())
             else:
+                if command.name == "grep" and config["only_matching"] and config["invert"]:
+                    continue
                 if show_context:
                     if previous is not None and previous not in (
                         (event.path, event.line_number - 1),

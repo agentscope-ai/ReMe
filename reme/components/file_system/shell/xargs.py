@@ -98,6 +98,8 @@ async def _items(source, *, nul, limit, lines=False):
         except UnicodeError as exc:
             raise argument_error("xargs input must be UTF-8") from exc
         for char in text:
+            if char == "\0" and not nul:
+                raise argument_error("use xargs -0 for NUL-separated items")
             separator = (
                 char == "\0" if nul else (char == "\n" if lines else char.isspace()) and quote is None and not escaped
             )

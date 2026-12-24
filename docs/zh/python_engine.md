@@ -9,16 +9,22 @@
 ```bash
 reme python <<'PY'
 root = "remefs://project/mailer"
-sources = {}
-for hit in reme.iter_grep("^TODO ", root, glob="*.md", page_size=2):
-    task = hit.text[5:].strip()
-    sources.setdefault(task, {}).setdefault(hit.path, hit.line)
 
-for task, files in sorted(sources.items()):
-    if len(files) > 1:
-        print(task)
-        for path, line in sorted(files.items()):
-            print(f"  {path}:{line}")
+def first_mentions(day):
+    path = f"{root}/{day}.md"
+    hits = reme.grep("-n", "^TODO ", path)
+    if hits.exit_code not in (0, 1) or hits.truncated:
+        raise RuntimeError(hits.stderr or "Incomplete search")
+    lines = {}
+    for row in hits.splitlines():
+        number, task = row.split(":TODO ", 1)
+        lines.setdefault(task.strip(), f"{path}:{number}")
+    return lines
+
+mon = first_mentions("mon")
+tue = first_mentions("tue")
+for task in sorted(mon.keys() & tue.keys()):
+    print(task, mon[task], tue[task], sep="\n  ")
 PY
 ```
 
@@ -28,37 +34,29 @@ trace message 42
   remefs://project/mailer/tue.md:2
 ```
 
-外层字典按任务文本分组，内层字典只保留每份文件中第一次命中的行号。第二项待办只出现在周二，因此没有输出。脚本按去掉首尾空白后的文本精确比较。同义改写会产生不同的键。
+`first_mentions` 为每天的每项待办保留第一次出现的位置。`mon.keys() & tue.keys()` 取两天共有的任务。只有 `trace message 42` 同时出现在两份笔记中。
 
 ## 代码在哪里执行？
 
 `reme python` 把代码交给运行中的服务。[PythonStep](../../reme/steps/file_system/execution.py) 在本次授权范围内调用文件系统，[PythonRunner](../../reme/components/file_system/python/runner.py) 把代码和 SDK 交给工作进程。[工作进程](../../reme/components/file_system/python/worker.py) 每次都在新的 WASI 环境里运行脚本。WASI 是 WebAssembly 程序访问外部能力的接口。
 
-服务可以复用已预热的工作进程，但每次脚本都有新的变量空间。下一次调用看不到 `sources`。要保留结果，需要显式写入获准访问的工作区文件。
+服务可以复用已预热的工作进程，但每次脚本都有新的变量空间。下一次调用看不到 `mon`。要保留结果，需要显式写入获准访问的工作区文件。
 
 ![WASI 中的脚本通过 RemeBridge 访问工作区文件](../figure/reme5/files.svg)
 
-## Python 怎样读到笔记？
+## 两个入口怎样执行同一条命令？
 
-1. **先告诉 ReMe 要查什么。** 脚本在隔离环境（沙箱）里运行。普通的 `open()` 打不开 `remefs://` 路径，所以脚本用内置的 [`reme` 对象](../../reme/components/file_system/python/sdk.py)把要执行的操作和参数发给 ReMe。
-2. **检查能不能查。** [RemeBridge](../../reme/components/file_system/python/rpc.py) 先检查请求格式和调用次数。服务开放了这个方法、你也有权使用，才能继续。[记忆文件系统](./memory_fs.md)还会逐个检查文件路径。
-3. **把出处和正文分开交给脚本。** [ReMe](../../reme/components/file_system/python/iterators.py) 和 `rg` 用同一套方法搜索。每找到一行，就分别给出文件路径 `path`、行号 `line` 和正文 `text`。即使路径里有冒号，脚本也不用猜该从哪儿拆开。
-4. **读完一页再拿下一页。** 这里 `page_size=2`，第一页拿两条，第二页拿剩下的一条。ReMe 用一个临时标记（游标）记住读到了哪里。这次调用一结束，标记就失效。助手只看到脚本最后打印的结果。
+Shell 的 `python` 和 `python3` 都调用同一个 [PythonRunner](../../reme/components/file_system/python/runner.py)。`-c` 后的参数提供代码，管道提供数据。`python - <<'PY'` 提交的静态代码使用相同入口。单独发布 Shell 时也可用，沙箱的命令和路径按[配置](./configuration.md#commands)取交集。
 
-## 分页能节省多少内存？
+1. [命令表](../../reme/components/file_system/shell/registry.py)定义命令名和选项。Shell 和 Python 共用文件系统的 [`commands`](./configuration.md#commands)。各自的 Step 和当前任务只能进一步限制命令。Shell 运行 `python -c` 时，脚本只能使用两边都允许的命令。条件判断用 `test`，沙箱不能递归启动 Python。
+2. [沙箱中的 SDK](../../reme/components/file_system/python/sdk.py) 把 `reme.grep("-n", "^TODO ", path)` 转成参数列表 `["grep", "-n", "^TODO ", path]`，把可选的标准输入单独传递。参数里的空格、美元符号和竖线都按原样保留。
+3. [RemeBridge](../../reme/components/file_system/python/rpc.py) 校验请求。[执行器](../../reme/components/file_system/shell/executor.py) 把参数作为独立的字面值交给 [Shell 预检查](../../reme/components/file_system/shell/preflight.py) 和执行流程。路径、命令选项和 `xargs` 的目标仍按当前权限检查。
+4. [调用上下文](../../reme/components/file_system/runtime/context.py) 为每条命令分别收集标准输出、诊断信息、退出码和文件改动。沙箱把 [ShellResult](../../reme/schema/shell.py) 的 `stdout` 作为 [CommandResult](../../reme/components/file_system/python/sdk.py) 的字符串值，其余字段作为属性保留。`grep -n` 给每一行加上行号。按 `:TODO ` 切分一次，任务正文中的冒号会原样保留。
 
-如果一页内容打包后达到 256 KiB，ReMe 会提前换页。分页能减少每次传进来的数据，但脚本里的 `sources` 仍会随着任务和文件的增加而变大。如果只想知道某条待办在不在，找到第一条就可以退出循环。
+## 命令结果和脚本结果有什么区别？
 
-| 任务 | 选择 | 需要注意 |
-| --- | --- | --- |
-| 预览几条命中 | `reme.grep(..., limit=5)` | 检查 `.truncated`，避免把预览当作总数 |
-| 汇总所有匹配 | `reme.iter_grep(...)` | 每页拿得越少，通常就要多问 ReMe 几次 |
-| 遍历目录或大文件 | `reme.iter_find(...)`、`reme.iter_lines(...)` | 边读边处理，避免先转成完整列表 |
+`grep` 无匹配时，`result.exit_code` 是 1，`result == ""`。脚本仍能继续处理下一份笔记。只有脚本打印的内容才进入外层输出。若希望命令的退出码也成为脚本的退出码，可用 `raise SystemExit(result.exit_code)`。
 
-## 运行结束后，什么会保留？
-
-[默认情况下](../../reme/schema/python_execution.py)，Python 沙箱最多使用 256 MiB 内存。脚本每次向外面的 ReMe 请求数据或操作，算一次调用（RPC）。一次执行最多调用 1,000 次，翻页也算。读取、写入、管道和显示还有各自的[上限](../../reme/schema/shell.py)。
-
-- **显示被截断。** 单独执行时，检查 `truncated` 和 `exit_code`。减少打印量，把汇总放在脚本里完成。
-- **超时或取消。** 服务端控制整次调用的时限，包括等待文件操作的时间。Runner 关闭仍在使用的迭代器，丢弃未正常返回的工作进程。Python 作为管道中的一级运行时，下游也可以[提前停止读取](../../tests/unit/test_shell_extensions.py)。
-- **已经写入文件。** 沙箱结束会清除变量，已提交的文件修改仍可能保留。重试前先核对 `changed_paths` 和目标内容。更新已有笔记时可以携带 `expected_version`，见[Python 文件操作示例](./python.md)。
+- **截断。** 单条命令和外层脚本分别检查 `truncated`。每次展示默认最多 64 KiB，由标准输出和标准错误共用。用 `grep -c` 先计数，或者通过 Shell 管道将数据传给 `python -c`。Python 会先缓冲管道输入，默认上限为 8 MiB。
+- **共享限制。** 同一次脚本的命令共用超时、读写额度和命令数。[默认设置](../../reme/schema/python_execution.py)给沙箱 256 MiB 内存、最多 1,000 次宿主调用，另有[命令及管道限制](../../reme/schema/shell.py)。每次方法调用都不会重置这些限制。
+- **文件改动。** 命令的 `changed_paths` 仅记录本次写入。脚本的 `changed_paths` 汇总已提交的更改，即使后续代码失败也可能保留。重试前先检查内容，修改已有文件时使用[版本检查](./python.md#version)。

@@ -9,7 +9,9 @@ from dataclasses import dataclass, field, replace
 
 from ....schema.file_path import PathGrant, RemePath
 from ....schema.file_system import FileSystemError, MutationReceipt
+from ....schema.shell import ShellResult, command_name
 from ....schema.storage import FileChange
+from .engine import OutputCollector, captured_output
 from .files import ReadOnlyTree
 
 
@@ -23,18 +25,11 @@ def intersect_paths(left, right):
     return tuple(dict.fromkeys(result for a in left for b in right if (result := a.intersection(b))))
 
 
-def _common_names(left, right):
-    if left is None:
-        return right
-    return left if right is None else left & right
-
-
 @dataclass(frozen=True)
 class CallScope:
     read_paths: tuple[PathGrant, ...] = ()
     write_paths: tuple[PathGrant, ...] = ()
     commands: frozenset[str] | None = None
-    ops: frozenset[str] | None = None
     stop_event: asyncio.Event | None = field(default=None, compare=False)
     nested_python: "CallScope | None" = None
 
@@ -51,17 +46,27 @@ class CallScope:
             pinned = PathGrant(RemePath(self.snapshot.root.parts))
             if any(pinned.intersection(grant) for grant in self.write_paths):
                 raise FileSystemError("invalid_scope", "write paths overlap a read-only snapshot")
-        for name in ("commands", "ops"):
-            value = getattr(self, name)
-            if value is not None:
-                if not isinstance(value, (list, tuple, set, frozenset)) or any(not isinstance(x, str) for x in value):
-                    raise FileSystemError("invalid_scope", f"{name} must be a collection of names")
-                object.__setattr__(self, name, frozenset(value))
+        if self.commands is not None:
+            if not isinstance(self.commands, (list, tuple, set, frozenset)) or not all(
+                isinstance(name, str) for name in self.commands
+            ):
+                raise FileSystemError("invalid_scope", "commands must be a collection of names")
+            object.__setattr__(self, "commands", frozenset(map(command_name, self.commands)))
         if any(
             not any(root.covers(grant.path) and (root.recursive or not grant.recursive) for root in self.read_paths)
             for grant in self.write_paths
         ):
             raise FileSystemError("invalid_scope", "write paths must be within read paths")
+
+    def require_python(self):
+        if not self.python_enabled or (self.nested_python is not None and not self.nested_python.python_enabled):
+            raise FileSystemError("permission_denied", "Python orchestration is disabled")
+
+    def allowed_commands(self, available):
+        """An omitted list inherits the other grant. An empty list denies every command."""
+        if self.commands is None:
+            return available
+        return self.commands if available is None else self.commands & available
 
     def with_stop_event(self, event):
         return replace(self, stop_event=event)
@@ -84,8 +89,7 @@ class CallScope:
         return CallScope(
             read_paths=intersect_paths(self.read_paths, other.read_paths),
             write_paths=intersect_paths(self.write_paths, other.write_paths),
-            commands=_common_names(self.commands, other.commands),
-            ops=_common_names(self.ops, other.ops),
+            commands=self.allowed_commands(other.commands),
             stop_event=self.stop_event,
             python_enabled=self.python_enabled and other.python_enabled,
             summary=self.summary or other.summary,
@@ -109,35 +113,60 @@ class CallScope:
         return path
 
 
+class Invocation:
+    """Output and mutation receipt for a Job or one Python command."""
+
+    def __init__(self, scope, limit):
+        self.scope = scope
+        self.started = time.monotonic()
+        self.stdout = OutputCollector(limit)
+        self.stderr = OutputCollector(limit, keep_tail=True)
+        self.changed_paths: dict[RemePath, None] = {}
+        self.stages = []
+
+    def result(self, code, error=None, *, message=""):
+        return ShellResult(
+            exit_code=code,
+            error=error,
+            timed_out=code == 124 and error is not None and error["code"] == "timeout",
+            **captured_output(self.stdout, self.stderr, self.stdout.limit, message=message),
+            changed_paths=list(self.changed_paths),
+            stages=self.stages,
+            duration_ms=(time.monotonic() - self.started) * 1000,
+        )
+
+    def failure(self, exc):
+        code = {"timeout": 124, "cancelled": 130}.get(exc.code, 2)
+        return self.result(code, exc.as_dict(), message=exc.message)
+
+
 class ExecutionContext:
     def __init__(self, fs, scope, timeout):
         self.fs, self.limits = fs, fs.limits
-        self.started = time.monotonic()
-        self.deadline = self.started + timeout
+        root = Invocation(scope, self.limits.display_bytes)
+        self._invocation = ContextVar("reme_file_invocation", default=root)
+        self.deadline = root.started + timeout
         self.stopped = False
         self.finished = asyncio.Event()
         self.counts = defaultdict(int)
-        self._scope_and_changes = ContextVar("reme_file_invocation", default=(scope, {}))
-        self.images = []
-        self.stages = []
         self.streams = set()
         self.closed = False
         self.command_plans = {}
         self.native_validations = {}
-        self.stdout = self.stderr = None
-        self._muted = ContextVar("reme_stderr_muted", default=False)
+        self._stderr = ContextVar("reme_stderr", default=root.stderr)
         self.task = asyncio.current_task()
         # A previous TaskGroup in the caller may have handled a cancellation already.
         self.initial_cancellations = self.task.cancelling()
         self._watcher = asyncio.create_task(self._watch_stop()) if scope.stop_event is not None else None
 
-    def silence_stderr(self):
-        """Mute only this pipeline task and its children, never the caller's collector."""
-        self._muted.set(True)
+    def redirect_stderr(self, writer):
+        """Each stage runs in its own task. Its children inherit the selected sink."""
+        self._stderr.set(writer)
 
     async def write_stderr(self, data):
-        if self.stderr is not None and not self._muted.get():
-            await self.stderr(data)
+        writer = self._stderr.get()
+        if writer is not None:
+            await writer(data)
 
     async def _watch_stop(self):
         await self.scope.stop_event.wait()
@@ -172,27 +201,30 @@ class ExecutionContext:
         self.counts[key] = value
 
     @property
+    def invocation(self) -> Invocation:
+        return self._invocation.get()
+
+    @property
     def scope(self) -> CallScope:
-        return self._scope_and_changes.get()[0]
+        return self.invocation.scope
 
     @property
     def changed_paths(self) -> dict[RemePath, None]:
-        return self._scope_and_changes.get()[1]
+        return self.invocation.changed_paths
 
     @contextmanager
     def rpc_scope(self, scope):
-        """Concurrent pipeline stages share budgets, but each RPC owns its permissions and receipt."""
-        outer = self.changed_paths
-        changes = {}
-        token = self._scope_and_changes.set((scope, changes))
+        """Share limits and deadline, but isolate concurrent commands and their diagnostics."""
+        outer = self.invocation
+        inner = Invocation(scope, self.limits.display_bytes)
+        token = self._invocation.set(inner)
+        sink = self._stderr.set(inner.stderr)
         try:
-            yield
-        except FileSystemError as exc:
-            exc.details["changed_paths"] = list(changes)
-            raise
+            yield inner
         finally:
-            outer.update(changes)
-            self._scope_and_changes.reset(token)
+            outer.changed_paths.update(inner.changed_paths)
+            self._stderr.reset(sink)
+            self._invocation.reset(token)
 
     async def mutate(self, operation, kind, *, subtree=False):
         from ....utils.concurrency import finish_cleanup

@@ -77,6 +77,7 @@ Check [job scope](../../reme/core/job_scope.py) in this order. Mentioning a comm
 | --- | --- |
 | Preset and `enabled` | The `file_system` preset provides `list_context`; `default` adds `manage_agent`. Disabled jobs cannot run or be published. |
 | `exposure` | `internal` keeps a job private, `http` allows HTTP access, and `tool` also supports tools. Background jobs stay internal. Cron jobs default to internal. MCP skips streaming jobs. |
+| [`commands`](./configuration.md#commands) | Shell and Python share a file system allowlist. Each Step and the current task can only narrow it. |
 | `service.jobs` | Select enabled, publishable jobs by their raw names. An empty list publishes none. Nested calls can only narrow the scope. |
 | Transport | Network MCP cannot select local paths on the client. For uploads and downloads, see [local transfers](./integration.md#file-transfers). |
 | Batch and paths | A [Context Agent](./context_agent.md) has a private `read_inbox` for the current batch. Shell and Python can write within the authorized target directory only after reading all required batch inputs. Editing a description never grants access. |

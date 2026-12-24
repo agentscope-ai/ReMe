@@ -12,7 +12,7 @@ import pytest
 from benchmark.performance import search, storage
 from benchmark.performance.common import latency, rounds
 from benchmark.performance.fixtures import BACKENDS
-from benchmark.performance.report import render
+from benchmark.performance.report import render, summary
 from benchmark.performance.shell import preview, scaling, small, suite
 from benchmark.performance.shell.cases import Case, workloads
 from benchmark.performance.shell.runners import Output, runners
@@ -89,10 +89,12 @@ def test_published_tables_match_samples():
     root = Path(__file__).resolve().parents[2]
     results = root / "benchmark/performance"
     report = json.loads((results / "small.json").read_text(encoding="utf-8"))
-    assert render(report) in (results / "README.md").read_text(encoding="utf-8")
-    for language, name in [("en", "README.md"), ("zh", "README_ZH.md")]:
-        homepage = (root / name).read_text(encoding="utf-8")
-        assert render(report, language) in homepage
+    english = (results / "README.md").read_text(encoding="utf-8")
+    chinese = (results / "README_ZH.md").read_text(encoding="utf-8")
+    assert render(report) in english
+    assert "\n".join(summary(report["checks"], zh=True)) in chinese
+    rows = [line for line in english.splitlines() if line.startswith("| `")]
+    assert rows == [line for line in chinese.splitlines() if line.startswith("| `")]
 
 
 def test_small_files_match_published_workloads():

@@ -87,9 +87,74 @@ remefs://project/mailer/tue.md
 
 要保存汇总，可在有写权限时将最后的 `done` 改为 `done | tee --create-only remefs://project/mailer/todos.txt`。目标文件已存在时会拒绝覆盖。
 
+## 只用 Shell 也能运行 Python
+
+只给 Agent 开放 `shell` 时，默认也能在脚本里用 `python` 和 `python3`。两个名字都运行 [Python CodeAct](./python.md) 的 WASI 沙箱，预置同一个 `reme` 对象。给 `-c` 传代码，管道就可以把数据送进 `sys.stdin`。
+
+```bash
+reme shell <<'SH'
+rg -n '^TODO ' remefs://project/mailer | python -c 'import sys; print(sum(1 for _ in sys.stdin))'
+SH
+```
+
+如果脚本需要主动读文件，可以用带引号的结束标记把多行代码原样传入。下面的例子打印周一笔记里的待办数。
+
+```bash
+reme shell <<'SH'
+python3 - <<'PY'
+r = reme.grep("-c", "^TODO ", "remefs://project/mailer/mon.md")
+if r.exit_code not in (0, 1) or r.truncated:
+    raise RuntimeError(r.stderr or "Incomplete count")
+print(int(r))
+PY
+SH
+```
+
+两段示例中的 `python` 和 `python3` 可以互换。脚本不能启动另一个 Python，也不能把管道数据或文件路径直接当成程序。可用命令和路径受[配置](./configuration.md#commands)限制。
+
+如果 Python 脚本以非零状态退出，ReMe 会保留退出码，避免把不完整的输出通过 `>`、`>>` 或下游的 `tee` 写入文件。脚本在报错前已完成的写入会保留。只读管道的退出码取最后一条命令的退出码。
+
+## 区分零匹配、文件缺失和读取错误
+
+```bash
+reme shell <<'SH'
+for name in mon.md tue.md missing.md; do
+  p="remefs://project/mailer/$name"
+  if [ ! -f "$p" ]; then
+    echo "$name MISSING"
+    continue
+  fi
+  n=$(grep -c '^TODO ' "$p")
+  code=$?
+  if [ "$code" -le 1 ]; then
+    echo "$name ${n:-0}"
+  else
+    echo "$name ERROR"
+  fi
+done
+SH
+```
+
+`$?` 取得上一条命令或管道的退出码。单文件 `grep -c` 没找到匹配行时打印 `0`，退出码为 `1`。`${n:-0}` 在变量为空或未设置时取默认值。`true` 与 `false` 分别返回 `0` 和 `1`。用 `2>&1` 将标准错误并入当时的标准输出，`2>/dev/null` 丢弃标准错误。
+
+`od -c` 逐字节显示字符、换行和不可打印字节，左侧是八进制偏移量。连续重复的完整行会折叠成 `*`，加 `-v` 可以展开。检查行尾时可直接读取原始文件。
+
+```bash
+reme shell cmd="od -c remefs://project/mailer/mon.md"
+```
+
 ## 提取匹配片段和处理 JSON
 
-想知道每个消息编号提到了几次？`-o` 只留下匹配的那段文字。下面的 `<` 把两篇笔记分别送给 `rg`，最后统计每个编号出现了几次。
+`rg --fixed-strings` 和 `grep -F` 都可按字面量搜索。加 `-x` 匹配整行，加 `--no-filename` 去掉文件名前缀。`cat -A` 会把制表符显示为 `^I`，在换行前标出 `$`。`sed` 的基本正则用 `\(...\)` 捕获分组，加 `-E` 后用 `(...)`。`jq` 支持字符串插值和顶层管道的 `as $变量` 绑定。
+
+```bash
+reme shell <<'SH'
+echo 'mail:42' | sed 's/^\([a-z]*\):\([0-9]*\)$/\2 \1/'
+echo '{"id":42,"event":"accepted"}' | jq -r '.id as $id | "\($id)=\(.event)"'
+SH
+```
+
+想知道每个消息编号提到了几次？`rg -o` 和 `grep -o` 只留下匹配的那段文字。结合计数时，`rg -co` 统计匹配次数，`grep -co` 统计匹配行数。下面的 `<` 把两篇笔记分别送给 `rg`，最后统计每个编号出现了几次。
 
 ```bash
 reme shell <<'SH'
@@ -128,8 +193,9 @@ reme shell cmd="rg --help"
 reme shell cmd="rg -n TODO remefs://project/mailer" cli_json=true
 ```
 
+- **命令被拒绝。** 检查 Shell 和 Python 共用的[命令白名单](./configuration.md#commands)、当前步骤和目录权限。
 - **选项不支持。** 以 ReMe 的[命令帮助](../../reme/components/file_system/shell/help.py)为准。电脑上装了某个程序，不代表 ReMe 也能运行它。
-- **输出不完整。** 在 `metadata.reme_shell` 里看 `truncated`，默认[显示上限](../../reme/schema/shell.py)是 64 KiB。只看几行可以加 `head`，统计全部结果用 Python 的 `iter_grep`。
+- **输出不完整。** 在 `metadata.reme_shell` 里看 `truncated`，默认[显示上限](../../reme/schema/shell.py)是 64 KiB。只看几行可以加 `head`，统计匹配行数可以用 `grep -c`，自定义统计可以通过管道交给 [Python](./python.md)。
 - **脚本中途失败。** 先查 `exit_code`、`stderr` 和 `changed_paths`，再打开改过的文件。前面成功的写入可能还在，重跑前尤其要检查追加操作。
 
 ## 用补丁改一行

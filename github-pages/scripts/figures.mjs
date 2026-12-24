@@ -1,6 +1,9 @@
 // Shared drawing primitives for the standalone SVGs shipped in docs/figure.
 export const figures = new Map();
 const icons = {
+  chart: "M-20-17v34h40M-12 5l9-10 8 5 14-16M9-16h10v10",
+  video: "M-15-16h30q6 0 6 6v20q0 6-6 6h-30q-6 0-6-6v-20q0-6 6-6zM-5-8L8 0-5 8Z",
+  bell: "M-17 11q4-5 4-13a13 13 0 1 1 26 0q0 8 4 13ZM-5 17q5 6 10 0M0-15v-4",
   terminal: "M-20-16h40v32h-40z M-12-6l6 6-6 6M1 6h10",
   logs: "M-17-19H8l9 9v29h-34z M8-19v10h9M-9-2h17M-9 6H4M-9 13H8",
   search: "M10 10l10 10M14-3a16 16 0 1 1-32 0 16 16 0 1 1 32 0M-9-3h14",
@@ -58,8 +61,9 @@ const pair = (x, y, n, h, b, c = "blue", k = "sub") =>
 const band = (x, y, w, h, c = "teal", r = 20) =>
   `<rect class="band ${c}" x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/>`;
 const cap = (x, y, msg, c = "blue", a = "start") => t(x, y, msg, "cap", c, a);
-function draw(file, title, desc, H, ...parts) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 ${H}" role="img" aria-labelledby="title desc">
+function draw(file, title, desc, size, ...parts) {
+  const [width, height] = Array.isArray(size) ? size : [960, size];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="title desc">
 <title id="title">${title}</title>
 <desc id="desc">${desc}</desc>
 <defs><style>${css}</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
@@ -68,32 +72,266 @@ ${parts.join("\n")}
   figures.set(file + ".svg", svg);
 }
 
-// A single notebook anchors the two independent paths.
+// Follow the data back to the agent, first from storage and then from the connectors.
+// A 15-second sequence plays twice.
+// Each cue is in seconds, relative to the same clock, including the second pass.
+const timeline = {
+  shell: 0.2, python: 3.05, sources: 7.2, merge: 8.05, compare: 8.9, read: 9.6,
+  update: 10.9, share: 11.7, receive: 12.6, remind: 13.5,
+};
+const cue = (seconds) => `style="--at:${Number(seconds.toFixed(2))}s"`;
+const pulse = (d, start, color) =>
+  `<path class="pulse ${color}" pathLength="100" d="${d}" ${cue(start)}/>`;
+const branch = (d, color) => `<path class="route ${color} branch" d="${d}"/>`;
+const flow = (d, color, ...starts) =>
+  `<path class="route ${color}" d="${d}"/>` + starts.map(start => pulse(d, start, color)).join("");
+// Draw the shared segment once. Each pulse follows its entire path through the fork.
+function fork(color, x, y, splitX, outputs) {
+  const stem = `M${x} ${y}H${splitX}`;
+  return branch(stem, color) + outputs.map(([d, start]) =>
+    flow(`M${splitX} ${y}${d}`, color) + pulse(stem + d, start, color)
+  ).join("");
+}
+const arrowhead = (color) =>
+  `<marker id="tip-${color}" orient="auto-start-reverse" markerWidth="6" markerHeight="8" refX="5" refY="4">
+    <path d="M1 1 5 4 1 7" class="tip ${color}"/>
+  </marker>`;
+const command = (y, action, color = "teal") =>
+  t(116, y - 12, "reme " + action, "mono tool-name", color);
+function source(y, icon, name) {
+  const d = `M773 ${y}` + (y === 87 ? "H691" : `H747C715 ${y} 723 87 691 87`);
+  return `<g class="source" ${cue(timeline.sources)}>` + sym(805, y, icon, "blue", 0.45) +
+    t(839, y + 6, name, "label", "ink", "start") +
+    branch(d, "blue") + pulse(d, timeline.sources + 0.12, "blue") + "</g>";
+}
+
+// Keep the two tools aligned. The cursor moves in line-height increments,
+// leaving the example, including the Python indentation, intact when paused.
+function toolPanel(tool, y, title, icon, lines) {
+  const shell = tool === "shell";
+  const height = shell ? 136 : 210;
+  const baseline = shell ? 77 : 73;
+  const step = shell ? 24 : 21;
+  return `<g id="${tool}" transform="translate(0 ${y})" ${cue(timeline[tool] + 1.55)}>
+    <rect class="frame" width="552" height="${height}" rx="15"/>
+    <path class="tool-icon teal" d="${icon}"/>
+    ${t(65, 34, title, "tool-title", "ink", "start")}
+    ${rule("M20 51H532")}
+    <g class="cursor" style="--rows:${lines.length};--travel:${step * lines.length}px">
+      <rect x="9" y="${baseline - 16}" width="534" height="${step - 1}" rx="5"/>
+      <rect x="9" y="${baseline - 14}" width="3" height="${step - 5}" rx="1.5"/>
+    </g>
+    ${lines.map((line, i) => t(20, baseline + i * step, line, "mono code", "ink", "start")).join("\n")}
+  </g>`;
+}
+
+const shellPanel = toolPanel("shell", 0, "Linux-style shell", "M21 16L32 27 21 38M37 38H49", [
+  '<tspan class="teal">ls</tspan> remefs://project',
+  '<tspan class="teal">cat</tspan> remefs://project/mailer/mon.md',
+  `<tspan class="teal">grep</tspan> -rn <tspan class="blue">'^TODO '</tspan> remefs://project/mailer`,
+]);
+const pythonPanel = toolPanel("python", 154, "CodeAct", "M28 19L20 27 28 35M44 19L52 27 44 35M39 15L32 39", [
+  'root = <tspan class="blue">"remefs://project/mailer"</tspan>',
+  'mon = <tspan class="blue">f"{root}/mon.md"</tspan>',
+  'tue = <tspan class="blue">f"{root}/tue.md"</tspan>',
+  'hits = <tspan class="teal">reme.grep</tspan>(<tspan class="blue">"-h"</tspan>, <tspan class="blue">"^TODO "</tspan>, mon, tue)',
+  "tasks = set(hits.splitlines())",
+  '<tspan class="teal">for</tspan> task <tspan class="teal">in</tspan> sorted(tasks):',
+  "    print(task)",
+]);
+
 draw(
   "reme-overview-animated",
-  "One workspace, two ways to build memory",
-  "An agent edits notes directly. With capture enabled, a Context Agent maintains overviews from authorized sessions. Search and context queries both lead back to files.",
-  390,
-  cap(25, 37, "INPUT"),
-  cap(480, 37, "REME FILE SYSTEM", "teal", "middle"),
-  cap(692, 37, "LOOKUP"),
-  pair(57, 117, "terminal", "Agent tools", "Shell · Python"),
-  pair(57, 270, "chat", "Session logs", "Context Agent"),
-  line("M259 117H352"),
-  line("M259 270H352"),
-  line("M605 117H665", "teal"),
-  line("M605 270H665", "teal"),
+  "ReMe: from memory infrastructure to a shared context layer",
+  "AI agents query summaries with reme list_context and work with files on ReMeFS using reme shell and reme python. Data connectors bring in authorized conversations, financial news and video transcripts. Context Agents compare these inputs with notes on ReMeFS, update summaries and can send reminders to a personal assistant.",
+  [1152, 480],
+  `<style>
+    /* Some Markdown views draw a light-scheme image over a dark editor. */
+    :root{
+      --ink:#58738c;--sub:#657b90;--blue:#396fce;--teal:#008473;--amber:#b26a0f;
+      --edge:#889eb4;--hair:#a7bacb;--context-line:#7597c6;--file-line:#539c96;
+    }
+    @media(prefers-color-scheme:dark){
+      :root{
+        --ink:#e3edf9;--sub:#a9bdd1;--blue:#85b5ff;--teal:#4edcc3;--amber:#ffbf69;
+        --edge:#748ba6;--hair:#536c83;--context-line:#779ac9;--file-line:#52aaa2;
+      }
+    }
+    text{text-rendering:geometricPrecision}
+    .band{fill:none;stroke-opacity:.43}
+    .route{stroke-width:1.65;marker-end:url(#tip-blue)}
+    .route.teal{marker-end:url(#tip-teal)}
+    .route.blue,.tip.blue{color:var(--context-line)}
+    .route.teal,.tip.teal{color:var(--file-line)}
+    .tip{stroke-width:1.1}
+    .route.branch{marker-end:none}
+    .exchange{stroke:var(--edge);marker-start:url(#tip-blue);marker-end:url(#tip-teal)}
+    .ghost{fill-opacity:.09}
+    .layer{font-size:21px;font-weight:700;fill:currentColor}
+    .connectors{font-size:17px;font-weight:650;fill:currentColor}
+    .label,.agent-title{font-size:19px;font-weight:650}
+    .sub{font-size:15.5px;font-weight:450}
+    .frame{stroke:var(--hair);stroke-width:1.6}
+    .tool-title{font-size:22px;font-weight:650}
+    .tool-icon{stroke-width:3}
+    .tool-name{font-size:15px}
+    .tool-name,.code tspan{font-weight:600}
+    .code{font-size:18px;white-space:pre}
+    .code tspan{fill:currentColor}
+    .dir,.root{font-size:20px}
+    .root{font-weight:700}
+    .file{font-size:19px}
+    .backend{font-size:21px;fill:currentColor}
+    .database{font-size:18px}
+    .disk .icon{stroke-width:2.55}
+    /* Match stroke widths and arrowheads inside the 0.75-scale file group. */
+    .files .route{stroke-width:2.2}
+    .pulse,.cursor,.hit,.orbit{opacity:0}
+    .pulse{stroke-width:3;stroke-dasharray:15 3 1 105}
+    .cursor rect,.hit{fill:var(--teal);stroke:none}
+    .cursor rect:first-child,.hit{fill-opacity:.12}
+    .orbit{stroke-dasharray:58 313;stroke-width:4}
+    @media(max-width:600px){
+      .label{font-size:20px}
+      .sub{font-size:16px}
+    }
+    @media(prefers-reduced-motion:no-preference){
+      /* All phases share one duration and iteration count. Delays only move the start. */
+      .pulse,.cursor,.hit,.orbit,.bell,.frame,.source .ghost,.disk.active .ghost,.shared .ghost,.eyes{
+        animation-duration:15s;animation-delay:var(--at,0s);animation-iteration-count:2;
+      }
+      .pulse{animation-name:send;animation-timing-function:linear}
+      @keyframes send{
+        0%{opacity:0;stroke-dashoffset:19}
+        1%,5%{opacity:1}
+        6%,100%{opacity:0;stroke-dashoffset:-100}
+      }
+      #shell .frame{animation-name:shellFocus}
+      #python .frame{animation-name:pythonFocus}
+      @keyframes shellFocus{1%,10%{stroke:var(--teal)}12%,100%{stroke:var(--hair)}}
+      @keyframes pythonFocus{1%,19%{stroke:var(--teal)}21%,100%{stroke:var(--hair)}}
+      .cursor{animation-timing-function:steps(var(--rows),end)}
+      #shell .cursor{animation-name:shellScan}
+      #python .cursor{animation-name:pythonScan}
+      @keyframes shellScan{
+        0%{transform:translateY(0)}
+        .6%,10.4%{opacity:1}
+        11%,100%{opacity:0;transform:translateY(var(--travel))}
+      }
+      @keyframes pythonScan{
+        0%{transform:translateY(0)}
+        .6%,19.4%{opacity:1}
+        20%,100%{opacity:0;transform:translateY(var(--travel))}
+      }
+      .source .ghost,.shared .ghost,.disk.active .ghost{animation-name:accent}
+      @keyframes accent{2%,5%{fill-opacity:.24}8%,100%{fill-opacity:.09}}
+      .hit{animation-name:mark}
+      @keyframes mark{1%,6%{opacity:1}8%,100%{opacity:0}}
+      .orbit{animation-name:review}
+      @keyframes review{
+        0%{opacity:0;stroke-dashoffset:58}
+        3%,16%{opacity:.9}
+        20%,100%{opacity:0;stroke-dashoffset:-313}
+      }
+      .bell{transform-box:fill-box;transform-origin:50% 20%;animation-name:ring}
+      @keyframes ring{1%,3%{transform:rotate(11deg)}2%,4%{transform:rotate(-8deg)}5%,100%{transform:none}}
+      .eyes{transform-box:fill-box;transform-origin:center;animation-name:blink}
+      @keyframes blink{1%{transform:scaleY(.15)}2%,100%{transform:scaleY(1)}}
+    }
+  </style>
+  <defs>${arrowhead("blue")}${arrowhead("teal")}</defs>`,
+  // The CLI paths carry the summary and command results back to the agent.
+  at(42, 149, `<rect x="-19" y="-13" width="38" height="27" rx="8"/>
+    <path d="M0-13V-20M-24-4V5M24-4V5"/>
+    <path class="eyes" d="M-7-3V4M7-3V4" ${cue(timeline.receive + 0.95)}/>`, "blue", 1.2),
+  t(0, 195, "AI Agents", "agent-title", "ink", "start"),
+  flow("M193 55H62Q42 55 42 75V113", "blue", timeline.receive),
+  command(55, "list_context", "blue"),
+  branch("M193 241H62Q42 241 42 221", "teal"),
+  pulse("M193 241H62Q42 241 42 221V209", timeline.shell + 3.05, "teal"),
+  command(241, "shell"),
+  flow("M193 384H62Q42 384 42 364V209", "teal", timeline.python + 4.35),
+  command(384, "python"),
+
+  // Keep both layers aligned to the right of the CLI commands.
+  '<g transform="translate(96 0)">',
+  band(105, 0.8, 950.2, 149.2, "blue"),
+  t(580, 26, "Context Layer", "layer", "blue"),
+  t(889, 24, "Data Connectors", "connectors", "blue"),
+  source(48, "chat", "Conversations"),
+  source(87, "chart", "Financial news"),
+  source(126, "video", "Video transcripts"),
+  flow("M691 87H632", "blue", timeline.merge),
+
   at(
-    480,
-    187,
-    '<path class="ghost" d="M-94-109h177q10 0 10 10v213q0 10-10 10H-94Z"/><path d="M-92-109H81q12 0 12 12v199q0 12-12 12H-92q-12 0-12-12V-97q0-12 12-12ZM-91 115v9H81q12 0 12-12M-77-109v222M-113-73h19m-19 42h19m-19 42h19m-19 42h19m-19 42h19M-52-45H60M-52-30h77M-52-2h109M-52 14h70M-52 30h98M-52 46h63M-52 62h81"/><path style="fill:currentColor" d="M37 79h23v55l-12-10-11 10Z"/>',
-    "teal",
+    580,
+    87,
+    `<circle r="59" class="ghost"/>
+    <circle r="59" stroke-opacity=".3"/>
+    <circle r="59" class="orbit" ${cue(timeline.compare)}/>
+    <path d="M-10 26H-24Q-30 26-30 20V-28Q-30-34-24-34H4L18-20V-10M4-33V-20H17M-20-12H1M-20-1H-9M-20 10H-10"/>
+    <g class="teal"><circle cx="14" cy="13" r="18"/><path d="M27 26l11 11M6 13l6 6 11-12"/></g>`,
+    "blue",
+    0.68,
   ),
-  t(485, 120, "remefs://", "mono", "teal"),
-  pair(721, 117, "search", "search", "Text &amp; tags", "teal"),
-  pair(721, 270, "stack", "list_context", "Summaries", "teal"),
-  rule("M25 345H935"),
-  t(480, 377, "Local     ·     SQLite     ·     SSH     ·     SFTP", "mono", "subtone"),
+  fork("blue", 528, 87, 469, [
+    ["C437 87 445 55 413 55H372", timeline.share],
+    ["C437 87 445 119 413 119H372", timeline.remind],
+  ]),
+  `<g class="shared" ${cue(timeline.receive)}>` + sym(157, 55, "stack", "blue", 0.62) + "</g>",
+  t(196, 52, "Shared context", "label", "ink", "start"),
+  t(196, 73, "Notes &amp; sources", "sub", "subtone", "start"),
+  `<g class="bell" ${cue(timeline.remind + 0.84)}>` + sym(157, 119, "bell", "amber", 0.62) + "</g>",
+  t(196, 116, "Reminders", "label", "ink", "start"),
+  t(196, 137, "Personal assistant", "sub", "subtone", "start"),
+
+  '<path class="route exchange" d="M580 154V172"/>',
+  pulse("M580 172V154", timeline.read, "blue"),
+  pulse("M580 154V172", timeline.update, "teal"),
+  band(105, 176, 950.2, 303.2, "teal"),
+  // The frames and file tree share a baseline. Only Local is active in this example.
+  at(
+    130,
+    190,
+    [
+      shellPanel,
+      pythonPanel,
+      fork("teal", 658, 178, 633, [
+        ["Q611 178 611 156V90Q611 68 589 68H564", timeline.shell + 0.8],
+        ["Q611 178 611 200V237Q611 259 589 259H564", timeline.python + 0.8],
+      ]),
+
+      '<g id="filesystem" transform="translate(670 0)">',
+      '<rect class="frame" width="270" height="364" rx="15"/>',
+      t(22, 38, "remefs://", "mono root", "teal", "start"),
+      rule("M22 53V336H35M22 67H35M22 231H35M22 266H35M22 301H35M46 82V199H59M46 100H59M46 133H59M46 166H59"),
+      t(43, 73, "global/", "mono dir", "ink", "start"),
+      ...[timeline.read - 0.4, timeline.update + 0.5].map((start) =>
+        `<rect class="hit" x="62" y="85" width="137" height="29" rx="6" ${cue(start)}/>`),
+      ...["SUMMARY.md", "preferences.md", "profile.md", "DRAFT.md"].map((file, i) =>
+        t(68, 106 + 33 * i, file, "mono file", "blue", "start"),
+      ),
+      ...[timeline.shell + 0.72, timeline.python + 0.72].map((start) =>
+        `<rect class="hit" x="39" y="216" width="109" height="29" rx="6" ${cue(start)}/>`),
+      ...["project/", "session/", "plugin/", "resource/"].map((dir, i) =>
+        t(45, 237 + 35 * i, dir, "mono dir", "ink", "start"),
+      ),
+      "</g>",
+
+      flow("M1050 58H1023Q1001 58 1001 80V156Q1001 178 979 178H952", "teal", timeline.shell, timeline.python),
+      branch("M1050 178H979", "teal"),
+      branch("M1050 298H1023Q1001 298 1001 276V200Q1001 178 979 178", "teal"),
+      `<g class="disk active" ${cue(timeline.shell)}>` + sym(1104, 58, "folder", "teal", 0.9) + "</g>",
+      t(1104, 114, "Local", "backend", "ink"),
+      '<g class="disk">' + sym(1104, 178, "terminal", "teal", 0.9) + "</g>",
+      t(1104, 234, "SSH/SFTP", "backend", "ink"),
+      '<g class="disk">' + sym(1104, 298, "db", "teal", 0.9) + "</g>",
+      t(1104, 354, "SQLite/Custom", "backend database", "ink"),
+    ].join("\n"),
+    "ink files",
+    0.75,
+  ),
+  "</g>",
 );
 
 draw(
@@ -266,13 +504,13 @@ draw(
   rule("M480 20V231"),
   node(114, 110, "terminal", "Python", "User code"),
   line("M170 110H289"),
-  node(345, 110, "link", "reme SDK", "iter_grep", "blue", "mono"),
+  node(345, 110, "link", "reme SDK", "reme.rg", "blue", "mono"),
   line("M401 110H555"),
-  node(611, 110, "shield", "RemeBridge", "Allowed methods", "teal"),
+  node(611, 110, "shield", "RemeBridge", "Commands", "teal"),
   line("M667 110H790", "teal"),
   node(846, 110, "folder", "ReMeFS", "Scoped paths", "teal"),
   rule("M25 256H935"),
-  t(480, 303, 'reme.iter_grep("^TODO ", "remefs://project/mailer")', "mono", "teal"),
+  t(480, 303, 'reme.rg("-n", "^TODO ", "remefs://project/mailer").splitlines()', "mono", "teal"),
 );
 
 draw(

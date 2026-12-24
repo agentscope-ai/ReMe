@@ -87,9 +87,74 @@ The outer `<<'SH'` passes the script unchanged to ReMe. When calling the tool di
 
 To save the report in a writable directory, replace the final `done` with `done | tee --create-only remefs://project/mailer/todos.txt`. This refuses to overwrite an existing file.
 
+## Run Python with just the Shell tool
+
+An agent with only `shell` can run `python` and `python3` by default. Both names use the [Python CodeAct](./python.md) WASI sandbox and its preloaded `reme` object. With `-c` the code comes from the argument and piped data goes to `sys.stdin`.
+
+```bash
+reme shell <<'SH'
+rg -n '^TODO ' remefs://project/mailer | python -c 'import sys; print(sum(1 for _ in sys.stdin))'
+SH
+```
+
+Use a quoted here-document for a multiline script that reads files itself. This example counts Monday's tasks.
+
+```bash
+reme shell <<'SH'
+python3 - <<'PY'
+r = reme.grep("-c", "^TODO ", "remefs://project/mailer/mon.md")
+if r.exit_code not in (0, 1) or r.truncated:
+    raise RuntimeError(r.stderr or "Incomplete count")
+print(int(r))
+PY
+SH
+```
+
+You can swap `python` and `python3` in either example. A script cannot start another Python sandbox. Shell accepts only static code, so piped data and file paths cannot supply program text. See [command and path permissions](./configuration.md#commands).
+
+If a Python script exits with a nonzero status, ReMe preserves that status and prevents `>`, `>>` and downstream `tee` from writing incomplete output. Writes already completed by the script stay in place. Read-only pipelines use the status of the last command.
+
+## Distinguish zero matches from missing files and read failures
+
+```bash
+reme shell <<'SH'
+for name in mon.md tue.md missing.md; do
+  p="remefs://project/mailer/$name"
+  if [ ! -f "$p" ]; then
+    echo "$name MISSING"
+    continue
+  fi
+  n=$(grep -c '^TODO ' "$p")
+  code=$?
+  if [ "$code" -le 1 ]; then
+    echo "$name ${n:-0}"
+  else
+    echo "$name ERROR"
+  fi
+done
+SH
+```
+
+`$?` gives the status of the last command or pipeline. For one file, `grep -c` prints `0` and exits with `1` when no lines match. `${n:-0}` supplies a default for an empty or unset variable. `true` and `false` return `0` and `1` respectively. Use `2>&1` to send stderr to the current stdout destination or `2>/dev/null` to discard stderr.
+
+`od -c` shows characters, line endings and nonprinting bytes with octal offsets. It collapses repeated full rows into `*` unless you add `-v`. Read the file directly to inspect its original bytes.
+
+```bash
+reme shell cmd="od -c remefs://project/mailer/mon.md"
+```
+
 ## Extract matches and process JSON
 
-To count mentions of message IDs, `-o` keeps just the matched text. Here `<` feeds each note to `rg` before counting repeated IDs.
+Use `rg --fixed-strings` or `grep -F` for a literal search. Add `-x` to match whole lines or `--no-filename` to omit file prefixes. `cat -A` shows tabs as `^I` and marks each newline with `$`. Basic `sed` patterns use `\(...\)` for capture groups. With `-E` use `(...)`. `jq` supports string interpolation and `as $name` bindings in top-level pipelines.
+
+```bash
+reme shell <<'SH'
+echo 'mail:42' | sed 's/^\([a-z]*\):\([0-9]*\)$/\2 \1/'
+echo '{"id":42,"event":"accepted"}' | jq -r '.id as $id | "\($id)=\(.event)"'
+SH
+```
+
+Both `rg -o` and `grep -o` print just the matched text. With counting enabled, `rg -co` counts matches and `grep -co` counts matching lines. Here `<` feeds each note to `rg` before counting repeated IDs.
 
 ```bash
 reme shell <<'SH'
@@ -128,8 +193,9 @@ reme shell cmd="rg --help"
 reme shell cmd="rg -n TODO remefs://project/mailer" cli_json=true
 ```
 
+- **Permission denied.** Check the [shared command allowlist](./configuration.md#commands), the current Step and path grants.
 - **Unsupported option.** Check [ReMe’s own help](../../reme/components/file_system/shell/help.py). Programs installed on your computer are not automatically available.
-- **Incomplete display.** Check `metadata.reme_shell.truncated`. The default [display limit](../../reme/schema/shell.py) is 64 KiB. Use `head` for a preview or Python’s `iter_grep` for complete counts.
+- **Incomplete display.** Check `metadata.reme_shell.truncated`. The default [display limit](../../reme/schema/shell.py) is 64 KiB. Use `head` for a preview, `grep -c` for counts or a pipe into [Python](./python.md) for custom summaries.
 - **Partial failure.** Inspect `exit_code`, `stderr` and `changed_paths`. Earlier writes may persist. Check for appended text before retrying.
 
 ## Patch a line

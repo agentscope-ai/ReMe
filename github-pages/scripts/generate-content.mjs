@@ -94,7 +94,7 @@ function cliExamples(name, job, aliases) {
     "*** End Patch",
     "PATCH",
   ];
-  if (name === "python") return [`reme python code="print(reme.ls('remefs://project/mailer'))"`];
+  if (name === "python") return [`reme python code="print(reme.cat('remefs://project/mailer/mon.md').splitlines())"`];
   if (name === "search") return ['reme search query="mail accepted" path=remefs://project/mailer limit=1 context_lines=0'];
   // Transfers read a local path on the client and use a dedicated HTTP transport.
   if (name === "upload") return ['reme upload local_path="$(pwd -P)/plan.md" remefs_path=remefs://project/mailer/plan.md'];
