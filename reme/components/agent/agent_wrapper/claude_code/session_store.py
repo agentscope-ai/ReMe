@@ -6,7 +6,6 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .....schema.agent_session import SessionHistoryUnavailable
 from .....utils.workspace_files import sync_directory, sync_file
 
 if TYPE_CHECKING:
@@ -25,9 +24,9 @@ def read_entries(path: Path, session_id: str, *, allow_partial=False) -> list[di
             except (json.JSONDecodeError, UnicodeDecodeError) as exc:
                 if allow_partial and not line.endswith(b"\n"):
                     break
-                raise SessionHistoryUnavailable(session_id, f"Unreadable Claude history at line {number}") from exc
+                raise ValueError(f"Unreadable Claude session {session_id} at line {number}") from exc
             if not isinstance(entry, dict):
-                raise SessionHistoryUnavailable(session_id, f"Invalid Claude transcript entry at line {number}")
+                raise ValueError(f"Invalid Claude session {session_id} entry at line {number}")
             entries.append(entry)
     return entries
 

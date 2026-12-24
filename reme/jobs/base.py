@@ -17,6 +17,42 @@ from ..schema.response import JOB_ERROR_METADATA_KEY
 from ..utils.prompt import localized_schema, pop_description_translation, primary_language
 
 
+def _public_parameters(schema, defaults, validator):
+    """Describe inputs before defaults are filled. Validate the merged call against the original schema."""
+    properties = schema.get("properties", {})
+    if not defaults:
+        return schema
+    if validator:
+        for key, value in defaults.items():
+            if key not in properties or not validator.evolve(schema=properties[key]).is_valid(value):
+                raise ValueError(f"Invalid Job default for {key!r}")
+
+    def project(branch):
+        # Conditional clauses also see the merged object, including omitted fields.
+        if not isinstance(branch, dict):
+            return
+        required = [key for key in branch.get("required", ()) if key not in defaults]
+        if validator:
+            for key, rule in branch.get("properties", {}).items():
+                if key in defaults and not validator.evolve(schema=rule).is_valid(defaults[key]):
+                    required.append(key)
+        if required or "required" in branch:
+            branch["required"] = required
+        for keyword in ("allOf", "anyOf", "oneOf"):
+            for child in branch.get(keyword, ()):
+                project(child)
+        for keyword in ("if", "then", "else", "not"):
+            project(branch.get(keyword))
+
+    public = copy_options(schema)
+    project(public)
+    for key in properties.keys() & defaults.keys():
+        field = public["properties"][key]
+        if isinstance(field, dict):
+            field["default"] = copy_options(defaults[key])
+    return public
+
+
 def _exception_chain(exc: BaseException):
     """Walk explicit causes or unsuppressed contexts without following cycles."""
     current: BaseException | None = exc
@@ -66,28 +102,38 @@ class BaseJob(BaseComponent):
         self,
         description: str = "",
         parameters: dict | None = None,
+        defaults: dict | None = None,
+        allowed_paths: list[str] | None = None,
         result_kind: str = "auto",
         steps: list[ComponentConfig] | None = None,
         lock_group: str | None = None,
         exposure: str = "tool",
         enabled: bool = True,
         track_execution: bool | None = None,
+        *,
+        name=None,
+        backend="",
+        app_context=None,
         **kwargs,
     ):
-        super().__init__(**kwargs)
+        super().__init__(name=name, backend=backend, app_context=app_context)
+        self.kwargs = kwargs
         self.language = primary_language(self.app_context.app_config.language) if self.app_context else ""
         self._description = pop_description_translation(self.kwargs, self.language) or description
+        self.defaults = defaults or {}
+        self.allowed_paths = allowed_paths
         self.result_kind = result_kind
         self.steps = self._prepare(steps)
         self.single_step = self.steps[0] if len(self.steps) == 1 else None
-        defaults = self.single_step.implementation.get_default_parameters() if self.single_step else {}
-        self.parameters = localized_schema(deep_merge_config(defaults, parameters or {}), self.language)
+        schema = self.single_step.implementation.get_default_parameters() if self.single_step else {}
+        schema = localized_schema(deep_merge_config(schema, parameters or {}), self.language)
         self._validator = None
-        if self.parameters.get("additionalProperties") is False:
+        if schema.get("additionalProperties") is False:
             from jsonschema import Draft202012Validator
 
-            Draft202012Validator.check_schema(self.parameters)
-            self._validator = Draft202012Validator(self.parameters)
+            Draft202012Validator.check_schema(schema)
+            self._validator = Draft202012Validator(schema)
+        self.parameters = _public_parameters(schema, self.defaults, self._validator)
         if lock_group is not None and (not isinstance(lock_group, str) or not lock_group.strip()):
             raise ValueError("lock_group must be a nonempty group name")
         self.lock_group = lock_group
@@ -125,9 +171,9 @@ class BaseJob(BaseComponent):
 
     @contextmanager
     def _track(self, **kwargs) -> Iterator[RuntimeContext]:
-        defaults = copy_options(self.kwargs)
-        if "_allowed_paths" in defaults:
-            kwargs["_allowed_paths"] = PathRestrictions.combine(defaults, kwargs)
+        defaults = copy_options(self.defaults)
+        if self.allowed_paths is not None:
+            kwargs["_allowed_paths"] = PathRestrictions.combine(self.allowed_paths, kwargs.get("_allowed_paths"))
         defaults.update(kwargs)
         context = RuntimeContext(**defaults)
         owner = self.app_context

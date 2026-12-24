@@ -43,6 +43,12 @@ reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
 - **启动服务**时用 `service.port`，表示在哪儿等请求。**调用服务**时用 `port`，表示去哪里找它。点号表示配置里的下一层，见[参数解析](../../reme/config/arguments.py)。
 - [配置合并](../../reme/config/loader.py)时，改 `service.port` 会保留 `service.host`。列表会整份替换。比如只写 `skills: [custom/team-review]`，原来的两项 Skill 就不在列表里了。更换组件的 `backend` 时要重新填写新后端需要的设置。
 
+应用、内置组件、Job 和 Step 会校验配置字段。把 `commands` 拼成 `comands` 会导致启动失败。关闭 Codex 采集请设置 `jobs.watch_codex.enabled=false`。服务令牌使用环境变量 `REME_API_TOKEN`。
+
+在 Job 的 `defaults` 中设置调用默认值。例如，`jobs.search.defaults.limit=3` 让一次搜索默认返回最多 3 个文件，`reme help job=search` 和 MCP 工具说明也会显示 3。调用时传入的 `limit` 优先。命令行用 `null` 表示空值，`effort=none` 中的 `none` 是字符串。
+
+要限制本地文件访问范围，可在启动时传入 `'jobs.shell.allowed_paths=["project/mailer"]'`。路径相对于工作区。最终可访问的范围是这个列表、Step 权限和调用方授权的交集。空列表 `[]` 禁止访问文件，`null` 表示该 Job 不额外限制路径。
+
 ## 密钥、环境变量放在哪儿？
 
 在启动目录的 `.env` 里一行写一项，例如 `LLM_MODEL_NAME=your-model-name`。配置里用 `${LLM_MODEL_NAME}` 读取这个值，`${LLM_MODEL_NAME:-fallback}` 表示没有定义时用 `fallback`。变量名要和配置里引用的名字一致。
@@ -87,7 +93,7 @@ jobs:
 
 在 `reme python` 中执行 `print(sorted(vars(reme)))`，会看到 `['cat', 'rg']`。Shell 的 `fs_shell_step` 也可以设置 `commands`。从 Shell 调用 Python 时，两边的限制同时生效。命令白名单只决定能运行哪些命令，[路径和写入权限](./runtime.md)另行检查。
 
-升级旧配置时，删除 `python.exposed_ops` 和 Step 的 `ops`。只限制 Python 时，把原来的限制写入 `fs_python_step` 的 `commands`。已有多份限制时保留交集。`grep` 和 `rg` 是两条独立命令。
+`grep` 和 `rg` 是两条独立命令，需要分别授权。
 
 ### 工具说明与语言
 
@@ -124,6 +130,8 @@ components:
 [后台助手](./context_agent.md)每批开启独立会话，从 `components.context_agent.<名称>.job_tools` 选择工具，关闭原生工具。角色取自 [`system_prompt`](../../reme/components/context_agent/base.yaml)，与普通会话的 `base_system_prompt` 独立。[任务正文](./manage_agent.md#task)作为用户消息单独传入。
 
 `reply`、`reply_stream` 和 `create_session` 不接受临时覆盖提示词和工具。Codex 续聊或复制会话时沿用原系统提示词，改配置后请新开会话验证。
+
+AgentScope 在同一工作区共享会话。每个会话状态文件默认最多 256 MiB，可用 `components.agent_wrapper.default.session_max_bytes` 设置字节数。同一目录下的 AgentScope 实例应使用相同的值。保存超限时，本轮返回失败并保留回复内容，磁盘上一次成功保存的状态保持不变。
 
 ## 确认启动结果
 

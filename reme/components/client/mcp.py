@@ -3,7 +3,7 @@
 from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Any
 
-from ...constants import DEFAULT_MCP_PATH, DEFAULT_MCP_SSE_PATH
+from ...constants import DEFAULT_MCP_PATH, MCP_HTTP
 from ...core.job_scope import tool_name
 from ...core.registry import R
 from .base import BaseClient, api_token_headers
@@ -11,48 +11,34 @@ from .base import BaseClient, api_token_headers
 if TYPE_CHECKING:
     from mcp.types import CallToolResult
 
-_VALID_TRANSPORTS = {"sse", "stdio", "streamable-http"}
-
 
 @R.register("mcp")
 class MCPClient(BaseClient):
-    """MCP client that communicates with ReMe MCP service via fastmcp.Client.
-
-    Usage:
-        # SSE (default)
-        client = MCPClient(host="localhost", port=8000)
-        async with client:
-            async for text in client(action="my_tool", query="hello"):
-                print(text)
-
-        # Streamable HTTP
-        client = MCPClient(transport="streamable-http", host="localhost", port=8000)
-
-        # Stdio
-        client = MCPClient(transport="stdio", command="python", args=["server.py"])
-
-        # Custom transport object
-        from fastmcp.client import SSETransport
-        client = MCPClient(transport=SSETransport(url="http://host:port/sse"))
-    """
+    """Use Streamable HTTP by default, stdio for a local process, or an SDK transport."""
 
     def __init__(
         self,
-        transport: str | Any = "sse",
+        transport: Any = MCP_HTTP,
         host: str | None = None,
         port: int | None = None,
         timeout: float = 30.0,
         mcp_path: str = DEFAULT_MCP_PATH,
+        command: str | None = None,
+        args: list[str] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
 
-        if isinstance(transport, str) and transport not in _VALID_TRANSPORTS:
-            raise ValueError(f"Unknown transport: {transport!r}, expected one of {sorted(_VALID_TRANSPORTS)}")
+        if isinstance(transport, str):
+            if transport == MCP_HTTP:
+                self.host, self.port = self._resolve_service_address(host, port)
+            elif transport != "stdio":
+                raise ValueError(f"Unknown MCP transport: {transport!r}")
 
-        if isinstance(transport, str) and transport != "stdio":
-            self.host, self.port = self._resolve_service_address(host, port)
-
+        if transport != "stdio" and (command is not None or args is not None):
+            raise ValueError("command and args require stdio")
+        self.command = command
+        self.args = args or []
         self.mcp_path = mcp_path
         self.transport = transport
         self.timeout = timeout
@@ -61,25 +47,17 @@ class MCPClient(BaseClient):
         if not isinstance(self.transport, str):
             return self.transport
 
-        from fastmcp.client import SSETransport, StdioTransport, StreamableHttpTransport
-
-        transport_map = {
-            "sse": SSETransport,
-            "stdio": StdioTransport,
-            "streamable-http": StreamableHttpTransport,
-        }
-        cls = transport_map[self.transport]
+        from fastmcp.client import StdioTransport, StreamableHttpTransport
 
         if self.transport == "stdio":
-            command = self.kwargs.get("command", "")
-            args = self.kwargs.get("args", [])
-            return cls(command=command, args=args)
+            if not self.command:
+                raise ValueError("stdio requires a command")
+            return StdioTransport(command=self.command, args=self.args)
 
-        path = DEFAULT_MCP_SSE_PATH if self.transport == "sse" else self.mcp_path
-        url = self._build_service_url(self.host, self.port, path)
+        url = self._build_service_url(self.host, self.port, self.mcp_path)
         headers = api_token_headers()
         if not headers:
-            return cls(url=url)
+            return StreamableHttpTransport(url=url)
 
         def token_client(**options):
             # Keep the SDK's timeout and auth defaults when disabling redirects for token-bearing requests.
@@ -90,7 +68,7 @@ class MCPClient(BaseClient):
             client.follow_redirects = False
             return client
 
-        return cls(url=url, headers=headers, httpx_client_factory=token_client)
+        return StreamableHttpTransport(url=url, headers=headers, httpx_client_factory=token_client)
 
     # pylint: disable=unnecessary-dunder-call
     async def _start(self) -> None:

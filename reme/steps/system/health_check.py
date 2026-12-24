@@ -7,6 +7,8 @@ from ...core.registry import R
 
 @R.register("health_check_step")
 class HealthCheckStep(BaseStep):
+    config_keys = frozenset()
+
     async def execute(self):
         components = {}
         healthy = True

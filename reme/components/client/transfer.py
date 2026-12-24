@@ -86,7 +86,7 @@ class TransferTool:
 
     async def __call__(self, **arguments):
         # tool_arguments has already rejected caller-supplied private fields.
-        trusted = {k: arguments.pop(k) for k in list(arguments) if k.startswith("_") or k == "tool_context_id"}
+        trusted = {k: arguments.pop(k) for k in list(arguments) if k.startswith("_")}
         try:
             request = TransferRequest.model_validate(arguments)
             path = Path(request.local_path)

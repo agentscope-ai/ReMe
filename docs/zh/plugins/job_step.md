@@ -66,6 +66,8 @@ class MailStatusStep(BaseStep):
 
 ## 3. 给命令起名，规定怎么调用 {#job}
 
+配置和 CLI 都用原始 Job 名 `mail_status`。`reme_` 是保留前缀，由 MCP 注册工具时添加，工具名为 `reme_mail_status`。
+
 保存为 `mail_status/plugin.yaml`。先把 `mail_status_step` 指向刚写的类，再让 `mail_status` 这个 Job 用它。
 
 ```yaml
@@ -119,7 +121,7 @@ reme start config=status.yaml workspace_dir=./demo
 reme mail_status mail_id=42
 curl -sS http://127.0.0.1:2333/mail_status \
   -H 'Content-Type: application/json' -d '{"mail_id":43}'
-reme mail_status backend=mcp transport=streamable-http \
+reme mail_status backend=mcp \
   host=127.0.0.1 port=2333 mail_id=42
 ```
 

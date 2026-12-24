@@ -79,7 +79,7 @@ preview = view_image_bytes(image_bytes, detail="high")
 
 [`view_image_bytes(data, detail="high")`](src/tools/image.rs) accepts PNG, JPEG, GIF and WebP bytes and prepares the first frame with its display orientation. Input is limited to 32 MiB and 32 million pixels. The preview fits both a longest-edge limit and a budget of 32-pixel-square tiles (high: 2048 pixels / 2500 tiles, original: 6000 / 10000). Validated still PNG, JPEG and WebP bytes pass through when no rotation or resizing is needed. Resizing preserves the format. GIF previews use the first frame as a PNG. The caller owns file access and authorization; ReMe reads images through its scoped FileSystem backend.
 
-The path-based `view_image(workspace, path, ...)` API has been removed. Read authorized image bytes through the caller's storage backend and pass them to `view_image_bytes(data, ...)`.
+Read authorized image bytes through the caller's storage backend and pass them to `view_image_bytes(data, ...)`.
 
 ## Installation
 
@@ -237,7 +237,7 @@ Numeric jq indexes, including `has`, truncate toward zero. JSON object keys are 
 
 jq arithmetic and comparison operators evaluate the right-hand stream first and combine each result with the left-hand results in order. An empty right-hand stream skips the left-hand expression. Object construction evaluates fields in declaration order and stops when a field produces no results.
 
-Regex matching uses Rust regex semantics, without lookaround or pattern backreferences. Replacement captures are supported. These are in-memory operations, not a shell or complete replacements for system sed/jq/awk. The unused `sed.extended` option is rejected; omit it, as all patterns use Rust regex syntax. AWK strings are decoded once by its parser; the standalone `format` operation also handles shell-style backslash escapes. Diff uses LF boundaries consistently, treating a bare CR as content.
+Regex matching uses Rust regex semantics, without lookaround or pattern backreferences. Replacement captures are supported. These are in-memory operations, not a shell or complete replacements for system sed/jq/awk. AWK strings are decoded once by its parser; the standalone `format` operation also handles shell-style backslash escapes. Diff uses LF boundaries consistently, treating a bare CR as content.
 
 ## Limits and concurrency
 

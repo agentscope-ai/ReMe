@@ -187,10 +187,9 @@ class PathRestrictions:
     sources: tuple
 
     @classmethod
-    def combine(cls, *owners):
+    def combine(cls, *limits):
         sources = []
-        for owner in owners:
-            paths = owner.get("_allowed_paths")
+        for paths in limits:
             if paths is not None and paths not in sources:
                 sources.append(paths)
         if len(sources) < 2:

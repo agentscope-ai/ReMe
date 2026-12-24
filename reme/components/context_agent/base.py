@@ -9,7 +9,7 @@ from uuid import uuid4
 from ...core.component import BaseComponent
 from ...core.job_scope import agent_tools
 from ...enumeration import ComponentEnum
-from ...schema.context import SUMMARY, summary_identity
+from ...schema.context import SUMMARY, AgentSettings, summary_identity
 from ...schema.file_path import PathGrant, PathRestrictions, RemePath
 from ...schema.file_system import FileSystemError
 from ...utils.prompt import PromptHandler
@@ -137,6 +137,7 @@ class ContextAgent(BaseComponent):
     """Run a batch with an inherited role and a replaceable task template."""
 
     component_type = ComponentEnum.CONTEXT_AGENT
+    settings_model = AgentSettings
     rebuild_on_dependency_change = True
 
     def __init__(
@@ -256,7 +257,9 @@ class ContextAgent(BaseComponent):
         if "cat" not in self.file_system.command_names or commands is not None and "cat" not in commands:
             raise ValueError(f"{self.name} needs the Shell cat command to read Skills")
         limits = PathRestrictions.combine(
-            shell.kwargs, self.agent_wrapper.kwargs.get("injected_job_kwargs") or {}, {"_allowed_paths": allowed}
+            shell.allowed_paths,
+            (self.agent_wrapper.kwargs.get("injected_job_kwargs") or {}).get("_allowed_paths"),
+            allowed,
         )
         roots = CallScope(step.options.get("skill_roots", ()))
         scope = roots.restrict(await self.file_system.map_workspace_paths(limits))

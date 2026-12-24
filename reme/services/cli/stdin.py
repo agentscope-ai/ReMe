@@ -13,15 +13,15 @@ def fill_stdin(job_name: str, arguments: dict) -> dict:
         field = "task"
     if field is None or field in arguments:
         return arguments
-    return {**arguments, field: _read_stdin_text(job_name, field)}
+    if sys.stdin is None or sys.stdin.isatty():
+        return arguments
+    data = _read_stdin_text(job_name)
+    return {**arguments, field: data} if data else arguments
 
 
-def _read_stdin_text(job_name: str, field: str) -> str:
-    hint = f"reme {job_name} requires {field}=... or redirected stdin (e.g. <<'EOF')"
+def _read_stdin_text(job_name: str) -> str:
     data = bytearray()
     try:
-        if sys.stdin is None or sys.stdin.isatty():
-            raise SystemExit(hint)
         # Read bytes before newline translation, including the final newline of a heredoc.
         stream = getattr(sys.stdin, "buffer", sys.stdin)
         while True:
@@ -35,8 +35,6 @@ def _read_stdin_text(job_name: str, field: str) -> str:
                 raise SystemExit(f"reme {job_name}: stdin exceeds {_MAX_STDIN_BYTES} bytes")
     except (OSError, ValueError):
         raise SystemExit(f"reme {job_name}: cannot read stdin") from None
-    if not data:
-        raise SystemExit(f"{hint}. Received empty stdin.")
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:

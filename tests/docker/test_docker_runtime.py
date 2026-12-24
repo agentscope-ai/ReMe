@@ -18,7 +18,6 @@ def test_offline_smoke_uses_file_system_without_model_loops():
     """The offline smoke starts the actual shipped configuration without fake Job overrides."""
     config = resolve_app_config(config="file_system", log_config=False)
     jobs = {key: job for key, job in config["jobs"].items() if job.get("enabled", True)}
-    assert "service_info" not in config["jobs"]
     assert {"health_check", "version", "search", "shell", "apply_patch", "list_context"} <= jobs.keys()
     scheduled = {name for name, job in jobs.items() if job.get("backend") in {"background", "cron"}}
     assert scheduled == {"refresh_indexes", "reconcile_indexes"}
@@ -167,7 +166,7 @@ def test_healthcheck_handles_missing_worker(monkeypatch):
     assert reme_container.healthcheck() == 1
 
 
-@pytest.mark.parametrize("action", [["start"], ["--start"], ["reme", "-start"], ["reme", "start"]])
+@pytest.mark.parametrize("action", [["start"], ["reme", "start"]])
 def test_entrypoint_executes_start_and_preserves_cli_action_syntax(action, tmp_path, monkeypatch):
     """All supported start spellings apply defaults and replace the supervisor child."""
     monkeypatch.setattr(reme_container.sys, "argv", ["entrypoint", *action, "service.port=8901"])

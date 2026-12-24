@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from ..core.context import ApplicationContext
+from ..core.dependencies import Ref
 from ..enumeration import ComponentEnum
 from ..plugin import resolve_plugin_runtime
 
@@ -48,5 +49,10 @@ def prepare_step(config, context):
     cls = context.registry.get(ComponentEnum.STEP, config.backend)
     if cls is None:
         raise ValueError(f"Unknown Step backend {config.backend!r}")
-    options = cls.prepare_options(context, dict(config.model_extra or {}))
+    options = dict(config.model_extra or {})
+    if cls.config_keys is not None:
+        for key in options.keys() - cls.config_keys:
+            if not isinstance(getattr(cls, key, None), Ref):
+                raise ValueError(f"Unknown {config.backend} Step setting: {key}")
+    options = cls.prepare_options(context, options)
     return StepSpec(cls, config.backend, options)

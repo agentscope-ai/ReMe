@@ -109,13 +109,13 @@ def _start_arguments(cmdline: list[str]) -> list[str] | None:
             return None
     else:
         return None
-    if action_index >= len(cmdline) or cmdline[action_index] not in {"start", "-start", "--start"}:
+    if action_index >= len(cmdline) or cmdline[action_index] != "start":
         return None
     return [argument for argument in cmdline[action_index + 1 :] if "=" in argument]
 
 
 def running_http_workers():
-    """Read each worker's listener, plugins and CLI aliases from its public arguments."""
+    """Read each worker's listener and plugins from its public arguments."""
     for proc in _processes(["pid", "ppid", "cmdline"]):
         try:
             cmd = proc.info["cmdline"] or []
@@ -129,13 +129,10 @@ def _worker_config(host, port, options):
     plugins = []
     service = {"backend": "http", "host": host, "port": port}
     for option in options:
-        key, separator, value = option.partition("=")
-        if not separator:
-            plugins.append(key)
-        elif key == "--mcp-path":
-            service["mcp_path"] = value
+        if option.startswith("--mcp-path="):
+            service["mcp_path"] = option.removeprefix("--mcp-path=")
         else:
-            service.setdefault("cli_aliases", {})[key] = value
+            plugins.append(option)
     return {"service": service, "plugins": plugins}
 
 

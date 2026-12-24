@@ -16,7 +16,7 @@ reme health_check
 reme health_check host=127.0.0.1 port=2444 cli_json=true
 ```
 
-`healthy` means all components have started. Check `metadata.health.components` in the JSON response for component and index readiness. Use `reme help` to discover available jobs, `reme help python` or `reme help shell` for detailed methods, arguments and examples, and `reme version` for the server version. The `file_system` preset supports notes and memory queries. The `default` preset also provides Context Agent and reminder management.
+`healthy` means all components have started. Check `metadata.health.components` in the JSON response for component and index readiness. Use `reme help` to discover available jobs, `reme help job=python` or `reme help job=shell` for detailed methods, arguments and examples, and `reme version` for the server version. The `file_system` preset supports notes and memory queries. The `default` preset also provides Context Agent and reminder management.
 
 Ordinary CLI output is convenient for reading and pipelines. Pass `cli_json=true` to ordinary jobs when checking `success`, `answer` or `metadata`. For Shell and Python, also check `exit_code`, `timed_out`, `truncated` and `changed_paths` in `metadata.reme_shell` or `metadata.reme_python`. An `rg` exit code of 1 means no match. After a failed or partial write, read the affected files before retrying.
 
@@ -177,7 +177,7 @@ SH
 
 ### Python command reference
 
-Inside WASI, use the preloaded `reme` object. Each method executes one authorized ReMe Shell command. Shell and Python share a command allowlist. Each step can narrow it. Use `print(sorted(vars(reme)))` to list the methods available in this script. Pass separate string arguments, including flags and numbers. Supply text or bytes via `stdin=`. Shell syntax, including pipes and path expansion, belongs in `reme shell`. Use `reme help python` or a command’s `--help` for details.
+Inside WASI, use the preloaded `reme` object. Each method executes one authorized ReMe Shell command. Shell and Python share a command allowlist. Each step can narrow it. Use `print(sorted(vars(reme)))` to list the methods available in this script. Pass separate string arguments, including flags and numbers. Supply text or bytes via `stdin=`. Shell syntax, including pipes and path expansion, belongs in `reme shell`. Use `reme help job=python` or a command’s `--help` for details.
 
 | Task | Command |
 | --- | --- |

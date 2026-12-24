@@ -7,6 +7,7 @@ from ..base_step import BaseStep
 
 @R.register("restart_service_step")
 class RestartServiceStep(BaseStep):
+    config_keys = frozenset()
 
     async def execute(self):
         response = self.context.response

@@ -21,10 +21,10 @@ http://127.0.0.1:2333/mcp
 
 这里的 `127.0.0.1` 指运行客户端的机器。如果客户端在容器里，要填容器能访问到的服务地址。启用令牌后，在客户端的请求头设置里添加 [`X-ReMe-API-Token`](./runtime.md#token)。
 
-想先确认网络 MCP 通不通，可以从另一个终端直接试。
+网络 MCP 默认使用 `streamable-http`。用另一个终端验证连接，命令里只需指定 `backend=mcp` 和服务地址。
 
 ```bash
-reme shell backend=mcp transport=streamable-http host=127.0.0.1 port=2333 cmd="echo hello"
+reme shell backend=mcp host=127.0.0.1 port=2333 cmd="echo hello"
 ```
 
 ## 怎么知道助手真的用上了？
@@ -50,7 +50,7 @@ reme shell backend=mcp transport=streamable-http host=127.0.0.1 port=2333 cmd="e
 客户端可能给工具名加前缀，以实际列表为准。查到笔记却没有摘要时，先确认[写过项目摘要](./quick_start.md#summary)。想排除客户端设置的影响，在终端用同一个 MCP 地址查询。
 
 ```bash
-reme list_context backend=mcp transport=streamable-http host=127.0.0.1 port=2333 \
+reme list_context backend=mcp host=127.0.0.1 port=2333 \
   type=project project_name=mailer
 ```
 

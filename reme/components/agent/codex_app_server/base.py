@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from ....core.component import BaseComponent
 from ....enumeration import ComponentEnum
-from ....schema import SessionMessage, SessionSnapshot, SessionStatus, TokenUsage
+from ....schema import TokenUsage
 from ....core.job_scope import is_tool_job
 
 if TYPE_CHECKING:
@@ -51,30 +51,8 @@ class BaseCodexAppServer(BaseComponent):
         """Release runtime ownership while retaining native history."""
 
     @abstractmethod
-    async def get_session_status(self, session_id: str) -> SessionStatus:
-        """Inspect native activity without acquiring the generation lock."""
-
-    @abstractmethod
     async def get_session_path(self, session_id: str) -> Path | None:
         """Locate native session storage."""
-
-    @abstractmethod
-    async def session_exists(self, session_id: str) -> bool:
-        """Check resumability without generating a reply."""
-
-    @abstractmethod
-    async def read_session(self, session_id: str) -> SessionSnapshot:
-        """Read native display history."""
-
-    @asynccontextmanager
-    @abstractmethod
-    async def append_lease(self, session_id: str) -> AsyncIterator[dict[str, SessionMessage]]:
-        """Serialize append receipts independently of generation and retain pending requests."""
-        yield
-
-    @abstractmethod
-    async def inject_items(self, session_id: str, items: list[dict[str, Any]]) -> None:
-        """Submit native history items without waiting for generation to finish."""
 
     @abstractmethod
     async def wait_idle(self, thread: AsyncThread) -> None:
@@ -88,7 +66,6 @@ class BaseCodexAppServer(BaseComponent):
     def update_token_usage(self, thread_id: str, total: TokenUsage) -> TokenUsage:
         """Advance a thread's monotonic usage baseline."""
 
-    @asynccontextmanager
     @abstractmethod
     async def turn(
         self,
@@ -96,13 +73,8 @@ class BaseCodexAppServer(BaseComponent):
         inputs: Any,
         *,
         output_schema: dict[str, Any] | None = None,
-    ) -> AsyncIterator[Any]:
-        """Own one native turn and its cancellation cleanup."""
-        yield
-
-    @abstractmethod
-    async def compact(self, thread: AsyncThread) -> None:
-        """Own native context compaction until completion."""
+    ) -> Any:
+        """Dispatch a native turn with completion tracking."""
 
     @asynccontextmanager
     @abstractmethod

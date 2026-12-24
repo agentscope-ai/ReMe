@@ -9,6 +9,7 @@ from ..base_step import BaseStep
 
 @R.register("run_context_agent_step")
 class RunContextAgentStep(BaseStep):
+    config_keys = frozenset()
     context_agent = Ref(ContextAgent, ComponentEnum.CONTEXT_AGENT)
 
     async def execute(self):

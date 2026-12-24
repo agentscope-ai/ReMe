@@ -8,11 +8,78 @@ from typing import TYPE_CHECKING
 from .....enumeration import ChunkEnum
 from .....schema import StreamChunk, TokenUsage
 from .....schema.stream_chunk import stream_status
-from ...codex_app_server._session_history import item_chunks
 from ..base import BaseAgentWrapper
 
 if TYPE_CHECKING:
     from openai_codex.types import Notification
+
+
+def item_chunks(item, *, event="end", session_id=None, turn_id=None) -> list[StreamChunk]:
+    """Map one native item to its stream blocks."""
+    payload = item.model_dump(mode="json", by_alias=True)
+    common = {"event": event, "session_id": session_id, "turn_id": turn_id, "message_id": item.id}
+    if item.type == "userMessage":
+        return []
+    if item.type in {"agentMessage", "plan", "reasoning"}:
+        metadata = {
+            "native": {key: value for key, value in payload.items() if key not in {"text", "summary", "content"}},
+        }
+        if item.type == "reasoning":
+            return [
+                StreamChunk(
+                    **common,
+                    chunk_type=ChunkEnum.THINK,
+                    block_id=f"{item.id}:{kind}:{index}",
+                    chunk=text,
+                    metadata={**metadata, "kind": f"reasoning_{kind}", "index": index},
+                )
+                for kind in ("summary", "content")
+                for index, text in enumerate(getattr(item, kind, None) or [])
+            ]
+        return [
+            StreamChunk(
+                **common,
+                chunk_type=ChunkEnum.CONTENT if item.type == "agentMessage" else ChunkEnum.THINK,
+                block_id=item.id,
+                chunk=item.text,
+                metadata={**metadata, "kind": item.type, "phase": payload.get("phase")},
+            ),
+        ]
+    if item.type in {
+        "commandExecution",
+        "fileChange",
+        "mcpToolCall",
+        "dynamicToolCall",
+        "collabAgentToolCall",
+        "webSearch",
+        "imageView",
+        "imageGeneration",
+        "clock",
+        "sleep",
+    }:
+        native_status = getattr(item, "status", None)
+        status = (
+            stream_status(native_status)
+            if native_status is not None
+            else "running" if event == "start" else "completed"
+        )
+        if event == "end":
+            if getattr(item, "error", None) or getattr(item, "success", None) is False:
+                status = "failed"
+            if getattr(item, "exit_code", None) not in {None, 0}:
+                status = "failed"
+        return [
+            StreamChunk(
+                **common,
+                chunk_type=ChunkEnum.TOOL_CALL if event == "start" else ChunkEnum.TOOL_RESULT,
+                block_id=item.id,
+                tool_call_id=item.id,
+                tool_call_name=getattr(item, "tool", None) or item.type,
+                chunk=payload,
+                status=status,
+            ),
+        ]
+    return [StreamChunk(**common, chunk_type=ChunkEnum.DATA, block_id=item.id, chunk=payload)]
 
 
 # pylint: disable=too-many-return-statements

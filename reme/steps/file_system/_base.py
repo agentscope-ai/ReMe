@@ -19,6 +19,8 @@ def session_roots(context, sources):
 class ScopedStep(BaseStep):
     """Restrict the configured scope to the current Context Agent task, if any."""
 
+    config_keys = frozenset()
+
     operation = ""
 
     def request_grant(self, file_system, scope):
@@ -30,18 +32,15 @@ class ScopedStep(BaseStep):
 
 
 class FileSystemStep(ScopedStep):
+    config_keys = frozenset({"read_paths", "write_paths"})
     file_system = Ref(FileSystem, ComponentEnum.FILE_SYSTEM)
 
     @classmethod
     def prepare_options(cls, context, options):
-        if "ops" in options:
-            raise ValueError("Step ops has been removed. Use commands with ReMe Shell command names.")
         validate_commands(options.get("commands"))
-        for key in options:
-            if key in ("read_paths", "write_paths"):
+        for key in ("read_paths", "write_paths"):
+            if key in options:
                 options[key] = tuple(context.app_config.workspace_path(p) for p in options[key])
-            elif key.endswith("_paths"):
-                raise ValueError(f"Unknown path grant {key!r}. Use read_paths and write_paths.")
         return options
 
     @staticmethod

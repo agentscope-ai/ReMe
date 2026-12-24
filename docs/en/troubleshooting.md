@@ -25,7 +25,7 @@ reme help
 ```
 
 - For `unhealthy`, look for `is_started=false` in `metadata.health.components`. MCP returns only the status.
-- After an upgrade, verify the process and port. `reme version` reports the server version.
+- Check that the process and port match the service you started. `reme version` reports the server version.
 - For missing commands, check the [preset](./configuration.md) and [job visibility](./runtime.md). CLI and MCP can expose different jobs.
 
 ### How do I check a different port?

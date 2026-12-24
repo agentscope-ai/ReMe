@@ -19,10 +19,10 @@ source .venv/bin/activate
 
 ## 2. Terminal 1 · Install ReMe {#install}
 
-Install ReMe from [PyPI](https://pypi.org/project/reme-ai/) with the `core` extras to run all the quick start examples. If you’re upgrading, stop the old service first.
+Install ReMe from [PyPI](https://pypi.org/project/reme-ai/) with the `core` extras to run all the quick start examples.
 
 ```bash
-python -m pip install --upgrade "reme-ai[core]>=0.5"
+python -m pip install "reme-ai[core]>=0.5"
 python -m pip show reme-ai
 ```
 
@@ -32,7 +32,7 @@ The `reme-ai` package provides the `reme` command. Check that `Version` is `0.5`
 You can install just the base package. Run the command above later to add automatic summaries, SSH or SFTP.
 
 ```bash
-python -m pip install --upgrade "reme-ai>=0.5"
+python -m pip install "reme-ai>=0.5"
 ```
 :::
 
@@ -87,7 +87,7 @@ reme start config=file_system workspace_dir=.reme-shell-demo/sftp \
 
 :::
 
-SQLite saves notes in a database inside the workspace. SSH requires a remote shell and standard Unix tools. SFTP requires only the SFTP subsystem. Replace `user@example.com` and `/srv/notes` with your login and an existing, empty, writable directory. Switching backends leaves your notes in the original store. See [Workspaces and storage](./file_system.md).
+SQLite saves notes in a database inside the workspace. SSH requires a remote shell and standard Unix tools. SFTP requires only the SFTP subsystem. Replace `user@example.com` and `/srv/notes` with your login and an existing, empty, writable directory. Each storage backend uses its configured location. See [Workspaces and storage](./file_system.md).
 ::::
 
 ## 4. Terminal 2 · Verify the service {#verify}
@@ -113,9 +113,9 @@ If you see `Hello from ReMe` followed by `42`, Shell and Python both work. Keep 
 
 Press Ctrl+C in terminal 1 to stop the service. To restart, return to the original directory and repeat the same [start command](#start). From another directory, pass the original workspace’s absolute path as `workspace_dir`.
 
-::: details Why does the version look unchanged?
+::: details Check the installed package and connected service
 
-`reme version` reports the version of the **connected service**. If the old process is still running, you may see its version even after updating the package in your terminal.
+`reme version` reports the version of the **connected service**. Use the following commands to check your local environment and the service separately.
 
 | What to check | Command |
 | --- | --- |

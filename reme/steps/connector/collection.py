@@ -11,6 +11,7 @@ from ..file_system._base import FileSystemStep
 
 @R.register("collect_connector_step")
 class CollectConnectorStep(FileSystemStep):
+    config_keys = FileSystemStep.config_keys | {"page_size"}
     connector = Ref(BaseConnector, ComponentEnum.CONNECTOR)
     inbox = Ref(MessageInbox, ComponentEnum.INBOX, optional=True)
 

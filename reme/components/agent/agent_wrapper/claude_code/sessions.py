@@ -1,107 +1,36 @@
-"""Claude native transcripts and application-owned session leases/provenance."""
+"""Claude session locations and per-session writer locks."""
 
 import asyncio
 import json
-import os
-import re
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from .....schema import SessionMessage, SessionStatus, StreamChunk
-from .....schema.agent_session import SessionHistoryUnavailable
 from .....utils.concurrency import complete_in_thread
-from .....utils.workspace_files import sync_directory, sync_file
-from ..session_append import SessionAppends
+from .....utils.workspace_files import WorkspaceFiles
+from ..file_sessions import FileSessions
 from .session_store import read_entries
 
 
-def native_id(session_id: str, name: str) -> str:
-    """Reserve stable CLI UUIDs for seed, flush and append records."""
-    return str(uuid5(NAMESPACE_URL, f"reme:claude:{session_id}:{name}"))
-
-
-class AppendRecord(BaseModel):
-    """A durable intent whose native UUID allows recovery after an interrupted commit."""
-
-    native_id: str
-    message: SessionMessage
-    accepted: bool = False
-
-
-class SessionData(BaseModel):
-    """Keep native location and ReMe-only provenance; conversation stays in JSONL."""
+class SessionData(BaseModel, extra="forbid", frozen=True):
+    """Only the native session location belongs to ReMe."""
 
     cwd: str
     config_dir: str
-    last_turn_id: str | None = None
-    waiting: bool = False
-    appends: list[AppendRecord] = Field(default_factory=list)
-    hidden_ids: list[str] = Field(default_factory=list)
 
 
-@dataclass
-class SessionRuntime:
-    """Request-owned SDK activity shared by wrappers using the same session directory."""
-
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    users: int = 0
-    state: str = "running"
-    input: SessionMessage | None = None
-    chunks: list[StreamChunk] = field(default_factory=list)
-    message_started_at: str | None = None
-    appends: SessionAppends = field(default_factory=SessionAppends)
-    data: SessionData | None = None
-    client: Any = None
-    finishing: bool = False
-    running: bool = False
-
-    def observe(self, chunk: StreamChunk) -> None:
-        """Track native waits and retain only the current main model message."""
-        native = chunk.metadata.get("native") or {}
-        if native.get("subtype") == "session_state_changed":
-            self.state = native.get("data", {}).get("state", "running")
-        if chunk.metadata.get("parent_tool_use_id") is not None:
-            return
-        if chunk.chunk_type in {"content", "think", "tool_call"} and chunk.message_id:
-            if not self.chunks or self.chunks[0].message_id != chunk.message_id:
-                self.message_started_at = datetime.now(timezone.utc).isoformat()
-            if self.chunks and self.chunks[0].message_id != chunk.message_id:
-                self.chunks.clear()
-            self.chunks.append(chunk.model_copy(deep=True))
-        elif chunk.chunk_type == "tool_result" and self.chunks:
-            self.chunks.append(chunk.model_copy(deep=True))
-
-
-class CcSessions:
+class CcSessions(FileSessions):
     """Serialize native mutations while allowing lock-free reads of atomic metadata."""
 
     def __init__(self, root: Path, workspace: Path) -> None:
-        self.root = root
+        super().__init__(WorkspaceFiles(root))
         self.workspace = workspace
-        self.runtimes: dict[str, SessionRuntime] = {}
-
-    @staticmethod
-    def validate_id(value: str) -> str:
-        """Accept only UUIDs before resolving any session-owned path."""
-        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-fA-F-]{36}", value):
-            raise ValueError("session_id must be a valid UUID")
-        return str(UUID(value))
 
     def path(self, session_id: str) -> Path:
         """Contain ReMe-owned metadata in the explicitly configured storage directory."""
         session_id = self.validate_id(session_id)
-        root = self.root.resolve()
-        path = root / f"{session_id}.json"
-        if not path.resolve().is_relative_to(root):
-            raise ValueError("Claude session metadata escapes its configured storage directory")
-        return path
+        return self.files.path(f"{session_id}.json")
 
     @staticmethod
     def location(options: Any) -> SessionData:
@@ -111,13 +40,11 @@ class CcSessions:
         return SessionData(cwd=str(cwd), config_dir=str((cwd / config_dir).resolve()))
 
     async def load(self, session_id: str, default: SessionData) -> SessionData:
-        """Read native location and provenance, including unfinished append intents."""
+        """Resolve a session in the configured native storage."""
         path = self.path(session_id)
 
         def read():
-            data = (
-                SessionData.model_validate_json(path.read_bytes()) if path.is_file() else default.model_copy(deep=True)
-            )
+            data = SessionData.model_validate_json(self.files.read(path)) if path.is_file() else default
             config_dir = Path(data.config_dir).resolve()
             if config_dir != Path(default.config_dir).resolve() and not config_dir.is_relative_to(
                 self.workspace.resolve(),
@@ -129,23 +56,7 @@ class CcSessions:
 
     async def save(self, session_id: str, data: SessionData) -> None:
         """Finish one atomic metadata replacement before allowing another session writer."""
-        path = self.path(session_id)
-        payload = data.model_dump_json()
-
-        def write():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
-            try:
-                with temporary.open("w", encoding="utf-8") as stream:
-                    stream.write(payload)
-                    stream.flush()
-                    sync_file(stream.fileno())
-                os.replace(temporary, path)
-                sync_directory(path.parent)
-            finally:
-                temporary.unlink(missing_ok=True)
-
-        await complete_in_thread(write)
+        await complete_in_thread(self.files.write, self.path(session_id), data.model_dump_json())
 
     @staticmethod
     def native_path(session_id: str, data: SessionData) -> Path:
@@ -154,12 +65,6 @@ class CcSessions:
 
         root = Path(data.config_dir).expanduser().resolve()
         path = root / "projects" / project_key_for_directory(data.cwd) / f"{session_id}.jsonl"
-        if not path.exists():
-            matches = list((root / "projects").glob(f"*/{session_id}.jsonl"))
-            if len(matches) > 1:
-                raise ValueError("Claude session exists in multiple project directories")
-            if matches:
-                path = matches[0]
         if not path.resolve().is_relative_to(root):
             raise ValueError("Claude transcript escapes its configured config directory")
         return path
@@ -173,7 +78,7 @@ class CcSessions:
             try:
                 return await store.load({"project_key": project_key_for_directory(data.cwd), "session_id": session_id})
             except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-                raise SessionHistoryUnavailable(session_id, "Unreadable Claude session store history") from exc
+                raise ValueError(f"Unreadable Claude session: {session_id}") from exc
 
         def read():
             path = self.native_path(session_id, data)
@@ -204,59 +109,3 @@ class CcSessions:
             if entries and not entries[0].get("isSidechain"):
                 return session_id
         return None
-
-    @asynccontextmanager
-    async def use(self, session_id: str) -> AsyncIterator[SessionRuntime]:
-        """Pin a session owner while active appends bypass its generation lock."""
-        session_id = self.validate_id(session_id)
-        runtime = self.runtimes.setdefault(session_id, SessionRuntime())
-        runtime.users += 1
-        try:
-            yield runtime
-        finally:
-            runtime.users -= 1
-            if runtime.users == 0 and not runtime.appends.pending:
-                self.runtimes.pop(session_id)
-
-    @asynccontextmanager
-    async def lease(self, session_id: str) -> AsyncIterator[SessionRuntime]:
-        """Serialize generation and idle writers, never another session's fork."""
-        async with self.use(session_id) as runtime, runtime.lock:
-            runtime.state, runtime.finishing = "running", False
-            runtime.input = None
-            runtime.chunks.clear()
-            yield runtime
-
-    def status(self, session_id: str, data: SessionData) -> SessionStatus:
-        """A result alone cannot declare a leased or approval-blocked session idle."""
-        runtime = self.runtimes.get(session_id)
-        waiting = data.waiting or (runtime is not None and runtime.state == "requires_action")
-        return SessionStatus(
-            session_id=session_id,
-            status="active" if waiting or (runtime is not None and runtime.lock.locked()) else "idle",
-            active_flags=["waitingOnApprovalOrInput"] if waiting else [],
-        )
-
-
-def input_frame(session_id: str, identifier: str, content: str, role: str = "user") -> dict:
-    """Native no-inference input; assistant frames are committed by a subsequent user flush."""
-    message = {"role": role, "content": [{"type": "text", "text": content}]}
-    if role == "assistant":
-        message.update(
-            id=f"msg_{identifier}",
-            type="message",
-            model="<synthetic>",
-            stop_reason="end_turn",
-            stop_sequence=None,
-            usage={"input_tokens": 0, "output_tokens": 0},
-        )
-    return {
-        "type": role,
-        "session_id": session_id,
-        "uuid": identifier,
-        "parent_tool_use_id": None,
-        "message": message,
-        "isSynthetic": True,
-        "shouldQuery": False,
-        "client_composed": True,
-    }

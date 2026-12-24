@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { codeToTokens } from "shiki";
 import { parse as parseYaml } from "yaml";
 import { defaultLanguage, format, languages, messages, validateMessages } from "../../docs/.vitepress/i18n/index.mjs";
-import { agentReference, localizedParameters, localizedText, mergeConfig, referenceMarkdown } from "./agent-reference.mjs";
+import { agentReference, jobParameters, localizedText, mergeConfig, referenceMarkdown } from "./agent-reference.mjs";
 
 validateMessages(messages);
 
@@ -56,7 +56,7 @@ function groupJobs(names, language) {
   return groups;
 }
 
-function cliExamples(name, job, aliases) {
+function cliExamples(name, job) {
   if (name === "help") return ["reme help", "reme help job=shell"];
   if (name === "list_frontmatter") return [
     "reme list_frontmatter path=remefs://project/mailer",
@@ -100,9 +100,8 @@ function cliExamples(name, job, aliases) {
   if (name === "upload") return ['reme upload local_path="$(pwd -P)/plan.md" remefs_path=remefs://project/mailer/plan.md'];
   if (name === "download") return ['reme download remefs_path=remefs://project/mailer/plan.md local_path="$(pwd -P)/copy.md"'];
 
-  const actions = Object.keys(aliases).filter((action) => aliases[action] === name);
   if (Object.keys(job.parameters?.properties || {}).length) throw new Error(`Missing CLI example for ${name}`);
-  return (actions.length ? actions : [name]).map((action) => `reme ${action}`);
+  return [`reme ${name}`];
 }
 
 // Keep type expressions in the same notation across languages.
@@ -173,7 +172,7 @@ function buildJobReference(config, language, baseJobs, tools, guide) {
     for (const name of names) {
       const job = config.jobs[name];
       const tool = tools[name];
-      const parameters = structuredClone(tool?.parameters ?? localizedParameters(job.parameters ?? {}, language));
+      const parameters = structuredClone(tool?.parameters ?? jobParameters(job, language));
       if (name === "manage_reminder") {
         // The public Job acts as recipient. The prompt explorer shows both roles.
         for (const field of ["priority", "content", "include_read_hours"]) delete parameters.properties[field];
@@ -194,7 +193,7 @@ function buildJobReference(config, language, baseJobs, tools, guide) {
         .map(part => part.startsWith("`") ? part : part.split("\n").map(markdownCell).join("\n"))
         .join("");
       lines.push(`### \`${name}\``, "", description, "", preset, "");
-      lines.push("```bash", ...cliExamples(name, job, config.service?.cli_aliases || {}), "```", "");
+      lines.push("```bash", ...cliExamples(name, job), "```", "");
       if (job.backend !== "stream" && (job.exposure ?? "tool") === "tool" && !["upload", "download"].includes(name)) {
         lines.push("MCP · `reme_" + name + "`", "");
       }
@@ -304,14 +303,14 @@ const baseConfig = await loadConfig(path.join(repoDir, "reme/builtin/config/file
 const defaultConfig = await loadConfig(path.join(repoDir, "reme/builtin/config/default.yaml"));
 for (const language of languages) {
   const destination = path.join(outputDir, language, "reference", "jobs.md");
-  await mkdir(path.dirname(destination), { recursive: true });
+  await mkdir(path.join(outputDir, language, "prompts"), { recursive: true });
   const data = await agentReference(repoDir, language, skillNames, defaultConfig);
   data.toolGroups = groupJobs(Object.keys(data.tools), language);
   await writeFile(path.join(outputDir, ".vitepress", `agents-${language}.json`), JSON.stringify(data));
-  for (const [page, kind] of [["reference/skills", "skill"], ["prompts", "agent"]]) {
+  for (const [page, kind] of [["prompts/skills", "skill"], ["prompts", "agent"]]) {
     await writeFile(path.join(outputDir, language, page + ".md"), referenceMarkdown(data, language, kind));
   }
-  sourceMap[`${language}/reference/skills.md`] = "reme/builtin/skills";
+  sourceMap[`${language}/prompts/skills.md`] = "reme/builtin/skills";
   sourceMap[`${language}/prompts.md`] = "reme/components/context_agent";
   const guide = await readFile(path.join(repoDir, "docs", language, "reference/jobs.md"), "utf8");
   await writeFile(destination, buildJobReference(defaultConfig, language, baseConfig.jobs, data.tools, guide.trim()));

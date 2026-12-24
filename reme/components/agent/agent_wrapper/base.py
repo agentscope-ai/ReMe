@@ -1,7 +1,7 @@
 """Base agent wrapper component."""
 
 from collections.abc import AsyncGenerator
-from contextlib import aclosing, asynccontextmanager
+from contextlib import aclosing
 from importlib import metadata
 from pathlib import Path
 from threading import Lock
@@ -11,16 +11,9 @@ from pydantic import BaseModel
 
 from ....constants import FILE_TRANSFER_JOBS
 from ....core.component import BaseComponent
-from ....core.job_scope import agent_tools, private_job, visible_jobs
+from ....core.job_scope import agent_tools, configured_job_arguments, private_job, visible_jobs
 from ....enumeration import ChunkEnum, ComponentEnum
-from ....schema import (
-    AgentReply,
-    SessionMessage,
-    SessionSnapshot,
-    SessionStatus,
-    StreamChunk,
-    TokenUsage,
-)
+from ....schema import AgentReply, StreamChunk, TokenUsage
 from ....schema.agent_reply import AgentReplyStatus, collect_reply
 from ....schema.file_path import PathRestrictions
 from ....utils.prompt import PromptHandler
@@ -32,27 +25,7 @@ if TYPE_CHECKING:
 
 
 class BaseAgentWrapper(BaseComponent):
-    """One session contract for Codex, Claude Code and AgentScope.
-
-    Every backend forks current context independently, including during a turn.
-    Immediate append submits without the generation lock; idle append waits.
-    Both return only after durable persistence, with the same retry identity.
-
-    Codex owns its native active-input queue. Claude uses the invocation's live
-    SDK client, since another resumed CLI cannot update its in-memory context.
-    Claude's no-query batches are serialized to prevent queued user frames
-    being merged into another message's durable ID.
-    AgentScope queues observations until model-input/reply boundaries, because
-    concurrent observe() during SDK compression can be overwritten.
-
-    Native ephemeral threads are a Codex feature: they inherit model context,
-    but cannot expose hydrated turns or provide durable append receipts.
-    Claude/AgentScope forks remain file-backed; releasing runtime resources
-    never deletes history.
-    The shared read-only hint restricts builtins in Claude/AgentScope; it is
-    not their OS command sandbox. Native tool/network settings remain specific
-    to each SDK.
-    """
+    """Bind the role and tools once. Each SDK owns its native session state."""
 
     component_type = ComponentEnum.AGENT_WRAPPER
     SDK_PACKAGE: ClassVar[str | None] = None
@@ -60,22 +33,12 @@ class BaseAgentWrapper(BaseComponent):
     # Stable prompts and tool definitions favor KV cache reuse across turns.
     # Keep them on the wrapper, not in call arguments. A configuration change
     # may invalidate the cache. Each SDK owns its session persistence.
-    _CALL_OPTIONS = frozenset(
-        {
-            "resume",
-            "session_id",
-            "fork_session",
-            "continue_conversation",
-            "ephemeral",
-            "model",
-            "effort",
-            "summary",
-            "service_tier",
-            "output_schema",
-            "tool_context_id",
-            "injected_job_kwargs",
-        }
-    )
+    _CALL_OPTIONS = frozenset({"resume", "fork_session", "effort", "output_schema", "injected_job_kwargs"})
+    _CONFIG_OPTIONS = frozenset({"job_tools", "sandbox"})
+
+    @classmethod
+    def config_options(cls):
+        return cls._CALL_OPTIONS | cls._CONFIG_OPTIONS
 
     def __init__(
         self,
@@ -84,16 +47,23 @@ class BaseAgentWrapper(BaseComponent):
         base_system_prompt: str | None = None,
         native_tools: bool = False,
         transfer_dir: str | Path | None = None,
+        *,
+        name=None,
+        backend="",
+        app_context=None,
         **kwargs,
     ) -> None:
         """Override the localized base prompt and choose the wrapper's tools."""
         if base_system_prompt is not None and not isinstance(base_system_prompt, str):
             raise TypeError("base_system_prompt must be a string")
-        if invalid := kwargs.keys() & {"system_prompt", "base_instructions", "skills"}:
-            raise TypeError(f"Unsupported agent_wrapper options: {', '.join(sorted(invalid))}")
         if not isinstance(native_tools, bool):
             raise ValueError("native_tools must be a boolean")
-        super().__init__(**kwargs)
+        super().__init__(name=name, backend=backend, app_context=app_context)
+        self.kwargs = kwargs
+        if invalid := self.kwargs.keys() - self.config_options():
+            raise TypeError(f"Unsupported agent_wrapper options: {', '.join(sorted(invalid))}")
+        if "injected_job_kwargs" in kwargs:
+            self.kwargs["injected_job_kwargs"] = configured_job_arguments(kwargs["injected_job_kwargs"])
         self.native_tools = native_tools
         self.transfer_dir = transfer_directory(transfer_dir) if transfer_dir else None
         self._cwd = cwd
@@ -168,20 +138,6 @@ class BaseAgentWrapper(BaseComponent):
         if schema is None or isinstance(schema, dict):
             return schema
         raise TypeError("output_schema must be a JSON schema dict or BaseModel class")
-
-    @staticmethod
-    def _resolve_injected_job_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
-        """Collect server-owned kwargs merged into every job tool call.
-
-        ``injected_job_kwargs`` values are enforced constraints added by the
-        wrapper after receiving the model's tool arguments; the model can
-        neither see nor override them. ``tool_context_id`` keeps its dedicated
-        option but is carried through the same mechanism.
-        """
-        injected = dict(kwargs.get("injected_job_kwargs") or {})
-        if tool_context_id := kwargs.get("tool_context_id"):
-            injected["tool_context_id"] = tool_context_id
-        return injected
 
     def _resolve_job_tools(self, job_tools: list[str] | Literal["all"], *, sandbox=None) -> list["BaseJob"]:
         """Resolve the actual service and invocation scope before binding tools."""
@@ -268,10 +224,6 @@ class BaseAgentWrapper(BaseComponent):
         """Collect the same execution used by streaming; errors and cancellation propagate."""
         return await collect_reply(self.reply_stream(inputs, **kwargs))
 
-    async def compact_session(self, session_id: str) -> None:
-        """Request compaction of one persisted agent session."""
-        raise NotImplementedError(f"{type(self).__name__} does not support session compaction")
-
     async def create_session(self, **kwargs) -> str:
         """Create an empty native session using the current wrapper and call options."""
         options = await self._session_options(kwargs)
@@ -280,62 +232,12 @@ class BaseAgentWrapper(BaseComponent):
     async def _create_session(self, **kwargs) -> str:
         raise NotImplementedError(f"{type(self).__name__} does not support session creation")
 
-    async def release_session(self, session_id: str) -> None:
-        """Release idle runtime resources; persisted session history remains available."""
-
-    @asynccontextmanager
-    async def session_guard(self, session_id: str, *, expected_revision: str):
-        """Hold generation and append writers while committing a content-dependent decision."""
-        raise NotImplementedError("This agent backend does not support guarded decisions")
-        yield  # pylint: disable=unreachable
-
-    async def session_exists(self, session_id: str) -> bool:
-        """Check whether a session can be resumed without generating a reply."""
-        raise NotImplementedError(f"{type(self).__name__} does not support session existence checks")
-
     async def get_session_path(self, session_id: str) -> Path | None:
         """Return the native session file path, or None when no path is available.
 
         The returned path may precede file creation. Lookup errors propagate.
         """
         raise NotImplementedError(f"{type(self).__name__} does not support session path lookup")
-
-    async def get_tool_calls(self, session_id: str, turn_id: str | None = None) -> list[dict[str, Any]] | None:
-        """Read saved calls for a turn, or None when only live events are available."""
-
-    async def read_session(self, session_id: str) -> SessionSnapshot:
-        """Read display history without waiting for the session to become idle."""
-        raise NotImplementedError(f"{type(self).__name__} does not support session reading")
-
-    async def get_session_status(self, session_id: str) -> SessionStatus:
-        """Read activity without resuming or waiting for the session."""
-        raise NotImplementedError(f"{type(self).__name__} does not support session status")
-
-    async def append_session(
-        self,
-        session_id: str,
-        content: str,
-        *,
-        message_id: str,
-        role: Literal["user", "assistant"] = "assistant",
-        timeout: float = 30,
-        expected_turn_id: str | None = None,
-        expected_revision: str | None = None,
-        delivery: str = "idle",
-    ) -> SessionMessage:
-        """Append a user or assistant message once without generating a reply.
-
-        The optional revision guard rejects any changed display content; the turn guard checks only its anchor.
-        Idle delivery waits for generation. Immediate delivery submits during
-        generation and may wait until a native processing/SDK event boundary.
-
-        Successful return confirms native persistence, not merely input-queue acceptance.
-        Acceptance need not interrupt the current model request or start another turn.
-        A timeout or cancellation after submission does not prove rejection: retry with
-        the same message_id, role and content. An already accepted request keeps its
-        original identity and is recovered before applying guards for a new append.
-        """
-        raise NotImplementedError(f"{type(self).__name__} does not support session appending")
 
     async def _session_options(self, kwargs):
         """Keep prompt and tool configuration out of per-turn overrides."""
@@ -353,7 +255,9 @@ class BaseAgentWrapper(BaseComponent):
             injected = kwargs["injected_job_kwargs"] or {}
             grants = {**defaults, **injected}
             if "_allowed_paths" in defaults:
-                grants["_allowed_paths"] = PathRestrictions.combine(defaults, injected)
+                grants["_allowed_paths"] = PathRestrictions.combine(
+                    defaults["_allowed_paths"], injected.get("_allowed_paths")
+                )
             options["injected_job_kwargs"] = grants
         return options
 

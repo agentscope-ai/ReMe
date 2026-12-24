@@ -17,12 +17,16 @@ async def local_mcp_server(
     from fastmcp.server import create_proxy
 
     directory = transfer_directory(transfer_dir)
-    remote = MCPClient(transport="streamable-http", host=host, port=port, mcp_path=mcp_path)
+    remote = MCPClient(host=host, port=port, mcp_path=mcp_path)
     server = create_proxy(remote.build_transport(), name="ReMe")
     async with HttpClient(host=host, port=port) as http:
         for action in await http.list_actions():
             name = action["action"]
-            if name in FILE_TRANSFER_JOBS and action["method"] == "POST" and action.get("x-reme-enable-tool", True):
+            if (
+                name in FILE_TRANSFER_JOBS
+                and action.get("method") == "POST"
+                and action.get("x-reme-exposure") == "tool"
+            ):
                 add_mcp_job(
                     server,
                     TransferTool(

@@ -1,4 +1,4 @@
-"""Compatibility cases from single-tool agent runs, using isolated workspaces."""
+"""Exercise Shell commands used by agents in isolated workspaces."""
 
 import shlex
 

@@ -1,26 +1,17 @@
 """Dispatch the ReMe command line without constructing an application."""
 
-import json
 import os
 import sys
-from collections.abc import Sequence
 
 from .config import load_env, parse_action, parse_kwargs
 
 
-def _parse_cli_invocation(argv: Sequence[str]) -> tuple[str, tuple[str, ...]]:
-    """Parse only the grammar shared by every CLI command family."""
-    if not argv:
-        raise ValueError("No arguments provided")
-    action, arguments = parse_action(argv[0]), tuple(argv[1:])
-    if action == "help" and arguments and "=" not in arguments[0]:
-        arguments = ("job=" + json.dumps(arguments[0]), *arguments[1:])
-    return action, arguments
-
-
 def main() -> None:
-    """Parse CLI arguments and launch the appropriate mode."""
-    action, arguments = _parse_cli_invocation(sys.argv[1:])
+    """Dispatch a command before parsing its arguments."""
+    if len(sys.argv) < 2:
+        raise ValueError("No arguments provided")
+    action = parse_action(sys.argv[1])
+    arguments = sys.argv[2:]
 
     if action == "plugins":
         from .services.cli.plugins import plugin_cli

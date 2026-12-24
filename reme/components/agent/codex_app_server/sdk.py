@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, nullcontext, suppress
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from ....core.job_scope import invoke_tool, tool_name
 from ....core.registry import R
-from ....schema import SessionMessage, SessionSnapshot, SessionStatus, TokenUsage
+from ....schema import TokenUsage
 from ....utils.concurrency import finish_cleanup
 from ..environment import agent_environment
 from .base import BaseCodexAppServer
@@ -28,8 +29,6 @@ if TYPE_CHECKING:
 @dataclass
 class _ThreadState:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    append_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    appends: dict[str, SessionMessage] = field(default_factory=dict)
     users: int = 0
     revision: int = 0
     declarations: list[dict] | None = None
@@ -42,8 +41,6 @@ class _ThreadState:
     pending_has_history: bool = False
     pending_instructions: str | None = None
     pending_native_tools: bool = False
-    history_observed: bool = False
-    initializing: bool = False
     ephemeral: bool = False
     turn_options: dict[str, Any] = field(default_factory=dict)
 
@@ -79,7 +76,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
         self._cwd = cwd
         self._experimental_api = experimental_api
         self._context_server: SdkCodexAppServer | None = None
-        self._restored_threads: tuple[tuple[str, bool, bool], ...] = ()
         self._codex: AsyncCodex | None = None
         self._notifications: asyncio.Task | None = None
         self._client_lock = asyncio.Lock()
@@ -115,49 +111,11 @@ class SdkCodexAppServer(BaseCodexAppServer):
             self._owned.append(self._context_server)
         return self._context_server
 
-    def rebuild_history_on_start(self, threads):
-        """Rebuild derived indexes for restored local history before exposing sessions."""
-        if self.is_started:
-            raise RuntimeError("Schedule Codex history reconstruction before startup")
-        self._restored_threads = tuple(threads)
-
-    async def _start(self):
-        if self._restored_threads:
-            try:
-                await self._reindex_restored_threads(self._restored_threads)
-            except BaseException:
-                await finish_cleanup(self._close_client())
-                raise
-            self.logger.info(f"Restored native Codex history indexes for {len(self._restored_threads)} sessions")
-            self._restored_threads = ()
-
-    async def _reindex_restored_threads(self, restored):
-        """Resume without inference to rebuild Codex's paginated turn and item indexes."""
-        codex = await self._get_client()
-        # Persisted jobs belong to the previous process. Normal leases rebind tools before inference.
-        config = {}
-        for identifier, archived, restore_archive in restored:
-            if archived:
-                await codex.thread_unarchive(identifier)
-            await self._resume(codex, identifier, {"config": config})
-            if restore_archive:
-                # Archive owns the native shutdown. Keep the resumed thread loaded until it runs.
-                await codex.thread_archive(identifier)
-            else:
-                await self._unsubscribe(codex, identifier)
-
     async def _materialize_session(self, codex, thread):
         """Flush the local rollout of an explicitly created native session."""
-        from openai_codex.errors import MethodNotFoundError
-
         path = self._session_file_path(thread)
-        if path is not None and path.exists():
-            return
-        try:
-            await self._read_native_thread(codex, thread.id, include_turns=True)
-        except MethodNotFoundError as error:
-            if error.message != "list_turns is not supported yet":
-                raise
+        if path is None or not path.exists():
+            await codex._client.thread_read(thread.id, include_turns=True)
 
     def _session_file_path(self, thread: Any) -> Path | None:
         """Validate a native path without requiring its file to exist yet."""
@@ -170,7 +128,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
 
     @asynccontextmanager
     async def _session_client(self) -> AsyncIterator[AsyncCodex]:
-        """Keep status/history RPCs under lifecycle ownership without taking the turn lock."""
+        """Keep path lookups under lifecycle ownership without taking the turn lock."""
         await self.start()
         self._active += 1
         self._idle.clear()
@@ -189,162 +147,18 @@ class SdkCodexAppServer(BaseCodexAppServer):
                 state.pending = None
                 state.pending_instructions = None
 
-    async def get_session_status(self, session_id: str) -> SessionStatus:
-        """Inspect a thread without resuming it or waiting for an active turn."""
-        from ._session_history import session_status, validate_identifier
-
-        validate_identifier(session_id)
-        async with self._session_client() as codex:
-            thread = await self._read_thread(codex, session_id)
-            return session_status(thread) if thread is not None else self._initial_status(session_id)
-
-    def _initial_status(self, session_id):
-        completion = self._threads[session_id].completion
-        return SessionStatus(
-            session_id=session_id,
-            status="active" if completion is not None and not completion.done() else "idle",
-        )
-
-    @staticmethod
-    async def _read_native_thread(codex, session_id, include_turns):
-        """A completed first turn can briefly be invisible to native thread/read."""
-        from openai_codex import InvalidRequestError
-
-        from ....schema.agent_session import SessionHistoryUnavailable
-
-        not_ready = (
-            f"thread {session_id} is not materialized yet; includeTurns is unavailable before first user message"
-        )
-        deadline = monotonic() + 3
-        while True:
-            try:
-                response = await codex._client.thread_read(  # pylint: disable=protected-access
-                    session_id,
-                    include_turns=include_turns,
-                )
-                return response.thread
-            except InvalidRequestError as exc:
-                if not include_turns or exc.code != -32600 or exc.message != not_ready:
-                    raise
-                if monotonic() >= deadline:
-                    raise SessionHistoryUnavailable(session_id, exc.message) from exc
-                await asyncio.sleep(0.1)
-
-    async def _read_thread(self, codex, session_id, *, include_turns=False):
-        """A newly started thread can be observed before its first metadata write completes."""
-        from openai_codex import InternalRpcError, InvalidRequestError
-
-        from ....schema.agent_session import SessionHistoryUnavailable
-
-        state = self._threads.get(session_id)
-        try:
-            thread = await self._read_native_thread(codex, session_id, include_turns)
-            if state and include_turns and getattr(thread, "turns", None):
-                state.history_observed = True
-            return thread
-        except (InvalidRequestError, InternalRpcError) as exc:
-            fresh = state and state.initializing and not (state.history_observed or state.pending_has_history)
-            message = exc.message
-            if isinstance(exc, InvalidRequestError):
-                unavailable = (
-                    exc.code == -32600
-                    and message == f"invalid paginated history lineage for {session_id}: missing source rollout"
-                )
-            else:
-                if fresh and "rollout at " in message and message.endswith(" is empty"):
-                    return None
-                unavailable = (
-                    exc.code == -32603
-                    and "failed to read session metadata " in message
-                    and message.endswith(f"-{session_id}.jsonl: No such file or directory (os error 2)")
-                )
-            if not unavailable:
-                raise
-            if fresh:
-                return None
-            raise SessionHistoryUnavailable(session_id, message) from exc
-
-    @asynccontextmanager
-    async def append_lease(self, session_id: str) -> AsyncIterator[dict[str, SessionMessage]]:
-        """Own pending append receipts without taking the generation lock."""
-        from ._session_history import validate_identifier
-
-        validate_identifier(session_id)
-        async with self._session_client():
-            state = self._threads.setdefault(session_id, _ThreadState())
-            state.users += 1
-            state.revision += 1
-            try:
-                async with state.append_lock:
-                    yield state.appends
-            finally:
-                state.users -= 1
-
-    async def inject_items(self, session_id: str, items: list[dict[str, Any]]) -> None:
-        """Use the native queue for active turns; this call starts no model turn."""
-        from openai_codex.generated.v2_all import ThreadInjectItemsResponse
-
-        from ._session_history import validate_identifier
-
-        validate_identifier(session_id)
-        async with self._session_client() as codex:
-            await codex._client.request(  # pylint: disable=protected-access
-                "thread/inject_items",
-                {"threadId": session_id, "items": items},
-                response_model=ThreadInjectItemsResponse,
-            )
-            if items and (state := self._threads.get(session_id)) and state.pending is not None:
-                state.pending_has_history = True
-
     async def get_session_path(self, session_id: str) -> Path | None:
-        """Read only native metadata; the reported file may not have been created yet."""
-        from ._session_history import validate_identifier
-
-        validate_identifier(session_id)
-        async with self._session_client() as codex:
-            thread = await self._read_thread(codex, session_id)
-            return self._session_file_path(thread) if thread is not None else None
-
-    async def session_exists(self, session_id: str) -> bool:
-        """Distinguish a live empty thread from missing durable native history."""
-        state = self._threads.get(session_id)
-        if state is not None and (state.pending is not None or state.initializing):
-            return True
-        try:
-            path = await self.get_session_path(session_id)
-        except Exception as exc:
-            missing = (
-                "thread not found",
-                "thread not loaded",
-                "no rollout found",
-                "session not found",
-                "unknown thread",
-            )
-            if isinstance(exc, FileNotFoundError) or any(text in str(exc).lower() for text in missing):
-                return False
-            raise
-        return path is not None and await asyncio.to_thread(path.is_file)
-
-    async def read_session(self, session_id: str) -> SessionSnapshot:
-        """Project public native history."""
-        from . import _session_history as history
-
-        history.validate_identifier(session_id)
+        """The SDK may still be writing a fresh thread's metadata."""
+        if not isinstance(session_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session_id):
+            raise ValueError("Invalid Codex session ID")
         async with self._session_client() as codex:
             state = self._threads.get(session_id)
-            thread = await self._read_thread(
-                codex,
-                session_id,
-                # Ephemeral threads retain model context but reject includeTurns in native thread/read.
-                include_turns=state is None
-                or (not state.ephemeral and (state.pending is None or state.pending_has_history)),
-            )
-            if thread is None:
-                return SessionSnapshot(session_id=session_id, state=self._initial_status(session_id))
-            snapshot = history.session_snapshot(thread)
-            session_file = self._session_file_path(thread)
-            snapshot.path = str(session_file) if session_file is not None else None
-            return snapshot
+            if state and state.pending:
+                path = self._session_file_path(state.pending)
+                if path is not None or state.ephemeral:
+                    return path
+            thread = (await codex._client.thread_read(session_id)).thread
+            return self._session_file_path(thread)
 
     def _client_config(self) -> CodexConfig:
         from openai_codex import CodexConfig
@@ -505,11 +319,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
 
     async def _prune_threads(self, codex: AsyncCodex) -> None:
         """Revoke idle tool bindings only after the server confirms their threads unloaded."""
-        candidates = {
-            key: (state, state.revision)
-            for key, state in self._threads.items()
-            if not state.users and not state.appends
-        }
+        candidates = {key: (state, state.revision) for key, state in self._threads.items() if not state.users}
         if not candidates:
             return
         try:
@@ -522,7 +332,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
                 self._threads.pop(key)
 
     async def wait_idle(self, thread: AsyncThread) -> None:
-        """Keep the thread lock through cancellation or asynchronous compaction."""
+        """Keep the thread lock through turn cancellation."""
         state = self._threads[thread.id]
         if state.completion is not None:
             await asyncio.shield(state.completion)
@@ -547,7 +357,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
 
     async def token_usage(self, thread_id: str) -> TokenUsage:
         """Read the pre-turn baseline under the conversation lease, recovering it after restart."""
-        from ._session_history import read_token_usage
+        from .rollout_records import read_token_usage
 
         state = self._threads[thread_id]
         if state.token_usage is None:
@@ -590,16 +400,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
                     self.logger.warning(f"Failed to interrupt Codex turn {turn.id}: {exc}")
             raise
         return turn
-
-    async def compact(self, thread: AsyncThread) -> None:
-        """Enqueue native compaction; the thread lease waits for its completion event."""
-
-        async def dispatch():
-            async with self._operation(thread):
-                await thread.compact()
-
-        self._threads[thread.id].token_usage = None
-        await finish_cleanup(dispatch())
 
     @asynccontextmanager
     async def _fork_source(self, thread_id: str) -> AsyncIterator[_ThreadState]:
@@ -721,11 +521,10 @@ class SdkCodexAppServer(BaseCodexAppServer):
                     if fork:
                         # An empty live thread can be ephemeral and have no rollout to fork.
                         # Start the child with the parent's instructions in that case.
-                        if source.pending is not None and not source.pending_has_history and not source.appends:
+                        if source.pending is not None and not source.pending_has_history:
                             options.pop("include_turns", None)
                             options["base_instructions"] = source.pending_instructions
                             thread = await self._new_thread(codex, options, declarations)
-                            state.initializing = True
                             state.token_usage = TokenUsage()
                         else:
                             state.token_usage = await self.token_usage(thread_id)
@@ -740,7 +539,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
                         thread = await self._resume(codex, thread_id, options)
                     else:
                         thread = await self._new_thread(codex, options, declarations)
-                        state.initializing = True
                         state.token_usage = TokenUsage()
                     if not thread_id or fork:
                         state.ephemeral = bool(options.get("ephemeral"))
@@ -766,8 +564,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
                     if keep_empty and state.pending is thread and not state.ephemeral:
                         await self._materialize_session(codex, thread)
                 finally:
-                    if state.pending is None:
-                        state.initializing = False
                     # Interrupt acknowledgement alone does not mean that tool execution stopped.
                     error = sys.exception()
                     if error is not None and state.pending is None:

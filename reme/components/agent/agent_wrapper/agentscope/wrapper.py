@@ -4,10 +4,9 @@ import asyncio
 import os
 import signal
 import subprocess
-import sys
 import time
 from collections.abc import AsyncGenerator
-from contextlib import aclosing, asynccontextmanager, suppress
+from contextlib import aclosing, suppress
 from pathlib import Path
 from typing import Any, Literal
 
@@ -61,14 +60,7 @@ from agentscope.tool import (
 from .....core.job_scope import agent_tool_definition, agent_tools, invoke_tool, tool_name
 from .....core.registry import R
 from .....enumeration import ChunkEnum
-from .....schema import (
-    AgentReply,
-    SessionMessage,
-    SessionSnapshot,
-    SessionStatus,
-    StreamChunk,
-    TokenUsage,
-)
+from .....schema import AgentReply, StreamChunk, TokenUsage
 from .....schema.stream_chunk import stream_status
 from .....utils.concurrency import finish_cleanup
 from .....utils.mcp import image_content
@@ -76,8 +68,7 @@ from ...as_llm import BaseAsLLM
 from ...as_llm.hosted_search import SearchModelMixin
 from ...environment import agent_timezone
 from ..base import BaseAgentWrapper
-from .session_store import AsSessionStore, record_chunk, record_end, record_inputs
-from .state_io import AsStateHandler
+from .session_store import DEFAULT_SESSION_MAX_BYTES, AsSessionStore
 
 
 class WorkspaceBackend(LocalBackend):
@@ -168,22 +159,55 @@ class AsAgentWrapper(BaseAgentWrapper):
     """Agent wrapper backed by AgentScope framework."""
 
     SDK_PACKAGE = "agentscope"
+    _CALL_OPTIONS = BaseAgentWrapper._CALL_OPTIONS | {"session_id"}
+    _CONFIG_OPTIONS = BaseAgentWrapper._CONFIG_OPTIONS | {
+        "permission_mode",
+        "builtin_tools",
+        "tools",
+        "toolkit",
+        "sequential_tool_calls",
+    }
 
     @staticmethod
     def _agentscope_usage(usage: Any) -> TokenUsage:
         """Normalize AgentScope's portable input/output usage."""
         return TokenUsage.from_provider(usage)
 
-    def __init__(self, as_llm: str = "default", session_retention_days: int = 0, **kwargs):
+    def __init__(
+        self,
+        as_llm: str = "default",
+        session_retention_days: int = 0,
+        session_max_bytes: int = DEFAULT_SESSION_MAX_BYTES,
+        model_config: dict | None = None,
+        context_config: dict | None = None,
+        react_config: dict | None = None,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
         self.as_llm = self.bind(as_llm, BaseAsLLM, optional=False)
+        self.model_config = ModelConfig.model_validate({} if model_config is None else model_config, extra="forbid")
+        self.context_config = ContextConfig.model_validate(
+            {} if context_config is None else context_config, extra="forbid"
+        )
+        self.react_config = ReActConfig.model_validate({} if react_config is None else react_config, extra="forbid")
         self.session_retention_days = int(session_retention_days)
         self._session_cleanup_done = False
-        self._session_store: AsSessionStore | None = None
+        self._sessions = self._session_store(session_max_bytes)
+
+    def _session_store(self, max_bytes: int) -> AsSessionStore:
+        """Share writer locks with peers, excluding the instance being replaced."""
+        if self.app_context:
+            for name, peer in self.app_context.components.get(self.component_type, {}).items():
+                if name == self.name or not isinstance(peer, AsAgentWrapper):
+                    continue
+                if peer._sessions.files.max_bytes != max_bytes:
+                    raise ValueError("AgentScope wrappers sharing sessions must use the same session_max_bytes")
+                return peer._sessions
+        return AsSessionStore(self.session_path, max_bytes=max_bytes)
 
     def _job_tools(self, options):
         jobs = self._bound_tools(options)
-        injected = self._resolve_injected_job_kwargs(options)
+        injected = options.get("injected_job_kwargs") or {}
         names = frozenset(job.name for job in jobs)
 
         def bind(job):
@@ -247,19 +271,6 @@ class AsAgentWrapper(BaseAgentWrapper):
         """Directory used for persisted AgentScope sessions."""
         return self.agent_root / ".agentscope"
 
-    @property
-    def _sessions(self) -> AsSessionStore:
-        """Share one owner across wrappers targeting the same application session directory."""
-        if self.app_context is not None:
-            stores = self.app_context.metadata.setdefault("__agentscope_session_stores", {})
-            key = str(self.session_path.resolve())
-            if key not in stores:
-                stores[key] = AsSessionStore(self.session_path)
-            return stores[key]
-        if self._session_store is None:
-            self._session_store = AsSessionStore(self.session_path)
-        return self._session_store
-
     def _cleanup_expired_sessions(self) -> None:
         """Delete persisted session files older than ``session_retention_days``."""
         if self._session_cleanup_done or self.session_retention_days <= 0:
@@ -278,9 +289,7 @@ class AsAgentWrapper(BaseAgentWrapper):
                 if path != self._sessions.path(path.parent.name) or self._sessions.in_use(path.parent.name):
                     continue
                 if path.is_file() and path.stat().st_mtime < cutoff:
-                    history = AsStateHandler(path).history_path()
                     path.unlink()
-                    history.unlink(missing_ok=True)
                     path.parent.rmdir()
                     removed += 1
             except (OSError, ValueError) as exc:
@@ -339,9 +348,8 @@ class AsAgentWrapper(BaseAgentWrapper):
             )
 
         if state is None:
-            options = self._sessions.options(kwargs)
-            async with self._sessions.open(options, PermissionMode(kwargs.get("permission_mode", "bypass"))) as session:
-                state = session.state
+            async with self._sessions.open(kwargs, PermissionMode(kwargs.get("permission_mode", "bypass"))) as initial:
+                state = initial
 
         agent = self._create_agent(
             options=kwargs,
@@ -353,9 +361,9 @@ class AsAgentWrapper(BaseAgentWrapper):
             injection_config=InjectionConfig(
                 inject_runtime_state=agent_tools.get() is None, timezone=agent_timezone(self.app_context)
             ),
-            model_config=ModelConfig(**(kwargs.get("model_config") or {})),
-            context_config=ContextConfig(**(kwargs.get("context_config") or {})),
-            react_config=ReActConfig(**(kwargs.get("react_config") or {})),
+            model_config=self.model_config.model_copy(),
+            context_config=self.context_config.model_copy(),
+            react_config=self.react_config.model_copy(),
         )
 
         if isinstance(inputs, str):
@@ -424,78 +432,13 @@ class AsAgentWrapper(BaseAgentWrapper):
 
     async def _create_session(self, **kwargs) -> str:
         """Persist a fresh state or independent live snapshot without calling a model."""
-        kwargs = self._sessions.options(kwargs)
-        options = {key: kwargs[key] for key in ("session_id", "resume", "fork_session") if key in kwargs}
-        async with self._sessions.open(options, PermissionMode(kwargs.get("permission_mode", "bypass"))) as session:
-            if not options.get("resume") and self._sessions.path(session.state.session_id).exists():
-                raise FileExistsError(f"AgentScope session already exists: {session.state.session_id}")
-            await self._sessions.save(session)
-            return session.state.session_id
-
-    async def session_exists(self, session_id: str) -> bool:
-        """Check stored or active sessions without constructing an Agent."""
-        return await self._sessions.exists(self._sessions.validate_id(session_id))
+        async with self._sessions.open(kwargs, PermissionMode(kwargs.get("permission_mode", "bypass"))) as state:
+            await self._sessions.save(state)
+            return state.session_id
 
     async def get_session_path(self, session_id: str) -> Path:
         """Resolve the contained native state file, including before its first write."""
         return self._sessions.path(session_id)
-
-    async def read_session(self, session_id: str) -> SessionSnapshot:
-        """Read stored or live display history without waiting behind generation."""
-        return await self._sessions.snapshot(session_id)
-
-    async def get_session_status(self, session_id: str) -> SessionStatus:
-        """Report application-owned execution and SDK approval/execution waits."""
-        return await self._sessions.get_status(session_id)
-
-    @asynccontextmanager
-    async def session_guard(self, session_id: str, *, expected_revision: str):
-        """Protect a decision against generation and queued observation writers."""
-        async with self._sessions.guard(session_id, expected_revision):
-            yield
-
-    async def append_session(
-        self,
-        session_id: str,
-        content: str,
-        *,
-        message_id: str,
-        role: Literal["user", "assistant"] = "assistant",
-        timeout: float = 30,
-        expected_turn_id: str | None = None,
-        expected_revision: str | None = None,
-        delivery: str = "idle",
-    ) -> SessionMessage:
-        """Append an idempotent user or assistant observation without generating a reply."""
-        return await self._sessions.append(
-            session_id,
-            content,
-            message_id=message_id,
-            role=role,
-            timeout=timeout,
-            expected_turn_id=expected_turn_id,
-            expected_revision=expected_revision,
-            delivery=delivery,
-            name=self.name,
-        )
-
-    async def compact_session(self, session_id: str) -> None:
-        """Force compression of an AgentScope session."""
-        options = await self._session_options({"resume": session_id})
-        kwargs = self._sessions.options(options)
-        async with self._sessions.open(
-            kwargs,
-            PermissionMode(kwargs.get("permission_mode", "bypass")),
-            active=True,
-        ) as session:
-            agent, _ = await self._build_agent(None, state=session.state, **kwargs)
-            config = {**(kwargs.get("context_config") or {}), "trigger_ratio": 1e-9}
-            try:
-                await agent.compress_context(ContextConfig(**config))
-            finally:
-                self._sessions.finish(session)
-                await finish_cleanup(self._sessions.drain(session, agent))
-                await finish_cleanup(self._sessions.save(session))
 
     # ----- StreamChunk conversion -------------------------------------------
 
@@ -605,36 +548,21 @@ class AsAgentWrapper(BaseAgentWrapper):
 
     async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Execute once, streaming native events followed by the complete outcome."""
-        kwargs = self._sessions.options(kwargs)
-        async with (
-            self._sessions.open(
-                kwargs,
-                PermissionMode(kwargs.get("permission_mode", "bypass")),
-                active=True,
-            ) as session,
-        ):
-            agent, inputs = await self._build_agent(inputs, state=session.state, **kwargs)
-            search_events = agent.model.search_events if kwargs.get("tools") else None
+        async with self._sessions.open(kwargs, PermissionMode(kwargs.get("permission_mode", "bypass"))) as state:
+            agent, inputs = await self._build_agent(inputs, state=state, **kwargs)
+            search_events = agent.model.search_events if isinstance(agent.model, SearchModelMixin) else None
             last_msg, terminal = None, None
             turn_id = None
-            inputs_recorded = False
             model_usages = []
             finishing = False
-            result = None
             try:
                 async with aclosing(agent.reply_stream(inputs, yield_final_msg=True)) as stream:
                     async for event in stream:
-                        if not inputs_recorded:
-                            record_inputs(session, inputs)
-                            inputs_recorded = True
                         for chunk in self._search_chunks(search_events, agent.state.session_id, turn_id):
-                            record_chunk(session, chunk)
                             yield chunk
                         if isinstance(event, Msg):
                             last_msg = event
                             continue
-                        if isinstance(event, (ModelCallStartEvent, ReplyEndEvent)):
-                            await finish_cleanup(self._sessions.drain(session, agent))
                         if isinstance(event, ModelCallEndEvent):
                             model_usages.append(self._agentscope_usage(event))
                         chunk = self._event_to_chunk(event)
@@ -643,7 +571,6 @@ class AsAgentWrapper(BaseAgentWrapper):
                         if isinstance(event, ReplyEndEvent):
                             terminal = chunk
                         else:
-                            record_chunk(session, chunk)
                             yield chunk
                 if last_msg is None:
                     raise RuntimeError("AgentScope final message not received")
@@ -664,24 +591,15 @@ class AsAgentWrapper(BaseAgentWrapper):
                 terminal.status = result["status"]
                 terminal.metadata["error"] = result["error"]
             finally:
-                if not inputs_recorded:
-                    accepted = {message.id for message in agent.state.context}
-                    messages = [inputs] if isinstance(inputs, Msg) else inputs if isinstance(inputs, list) else []
-                    record_inputs(session, [msg for msg in messages if isinstance(msg, Msg) and msg.id in accepted])
                 if not finishing and model_usages:
                     self._record_token_usage(TokenUsage.combine(model_usages))
-                if result is None:
-                    interrupted = isinstance(sys.exception(), (asyncio.CancelledError, GeneratorExit))
-                    terminal = self._chunk(
-                        ChunkEnum.REPLY_END,
-                        event="end",
-                        chunk=None,
-                        turn_id=turn_id,
-                        session_id=agent.state.session_id,
-                        status="interrupted" if interrupted else "failed",
-                    )
-                self._sessions.finish(session)
-                record_end(session, terminal, last_msg)
-                await finish_cleanup(self._sessions.drain(session, agent))
-                await finish_cleanup(self._sessions.save(session))
+                try:
+                    await finish_cleanup(self._sessions.save(agent.state))
+                except (OSError, ValueError) as exc:
+                    if not finishing or terminal is None or not isinstance(terminal.chunk, dict):
+                        raise
+                    error = f"Could not save AgentScope session: {exc}"
+                    terminal.status = "failed"
+                    terminal.metadata["error"] = error
+                    terminal.chunk.update(status="failed", error=error)
         yield terminal

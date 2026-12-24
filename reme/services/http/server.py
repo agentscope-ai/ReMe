@@ -2,7 +2,6 @@
 
 import asyncio
 import inspect
-import warnings
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -12,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.routing import BaseRoute, Route
 
 from ...constants import DEFAULT_MCP_PATH, FILE_TRANSFER_JOBS, OPENAPI_SCHEMA_PATH, REME_DEFAULT_HOST, REME_DEFAULT_PORT
-from ...core.job_scope import published_jobs
+from ...core.job_scope import configured_job_arguments, published_jobs
 from ...core.registry import R
 from ...jobs import BaseJob, StreamJob
 from ..access import ApiAccess, validate_public_origins, validate_python_listener
@@ -24,14 +23,6 @@ from .transfer import register_transfer
 
 if TYPE_CHECKING:
     from ...core.application import Application
-
-
-# uvicorn 0.41 still imports these deprecated websockets symbols on startup,
-# even though we don't use WebSocket. Silence just those specific warnings.
-_WEBSOCKET_DEPRECATION_PATTERNS = (
-    r".*websockets\.legacy is deprecated.*",
-    r".*WebSocketServerProtocol is deprecated.*",
-)
 
 
 @R.register("http")
@@ -51,6 +42,7 @@ class HttpService(BaseService):
         **kwargs,
     ):
         super().__init__(**kwargs)
+        inspect.signature(uvicorn.Config).bind(None, **self.kwargs)
         self.api: FastAPI
         self.host: str = host
         self._http_jobs: set[str] = set()
@@ -60,7 +52,7 @@ class HttpService(BaseService):
         self.mcp_enabled = mcp_enabled
         self.mcp_path = validate_mcp_path(mcp_path)
         self.mcp_stateless_http = mcp_stateless_http
-        self.injected_job_kwargs = dict(injected_job_kwargs or {})
+        self.injected_job_kwargs = configured_job_arguments(injected_job_kwargs)
         self.tool_error_on_failure = tool_error_on_failure
         self.mcp_server = None
         self.mcp_app = None
@@ -74,7 +66,6 @@ class HttpService(BaseService):
         validate_public_origins(service.public_origins)
         for name in published_jobs(config.jobs, config.service.jobs):
             service._check_job_route(name)
-        inspect.signature(uvicorn.Config).bind(None, **service.kwargs)
 
     def build_service(self, app: "Application") -> None:
         """Create one FastAPI app containing JSON/SSE and optional MCP routes."""
@@ -191,7 +182,4 @@ class HttpService(BaseService):
 
     async def serve(self, app: "Application") -> None:
         """Run a standalone listener in the caller's event loop."""
-        with warnings.catch_warnings():
-            for pattern in _WEBSOCKET_DEPRECATION_PATTERNS:
-                warnings.filterwarnings("ignore", category=DeprecationWarning, message=pattern)
-            await self.build_server(app).serve()
+        await self.build_server(app).serve()

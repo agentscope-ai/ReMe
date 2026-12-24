@@ -167,8 +167,7 @@ class LaunchManagement:
             # Config and plugin errors can include values expanded from the cold environment.
             raise LaunchRejected(400, "Invalid launch configuration or listener") from None
         next_run = uuid4().hex
-        settings = app.config.service.model_dump()
-        service = {**listener, **{key: settings[key] for key in ("cli_aliases", "mcp_path") if key in settings}}
+        service = {**listener, "mcp_path": app.config.service.mcp_path}
         return launch, {"service": service, "plugins": app.config.plugins}, next_run
 
     async def reserve(self, args, expected):

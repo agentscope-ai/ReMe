@@ -25,7 +25,6 @@ def test_worker_record_validation(tmp_path, monkeypatch, port):
         "0.0.0.0",
         str(port),
         "example",
-        "alias=job",
         "--mcp-path=/tools",
     ]
     monkeypatch.setattr(discovery.psutil, "Process", lambda *args: process)
@@ -48,7 +47,6 @@ def test_worker_record_validation(tmp_path, monkeypatch, port):
                 "backend": "http",
                 "host": "0.0.0.0",
                 "port": port,
-                "cli_aliases": {"alias": "job"},
                 "mcp_path": "/tools",
             },
         }
@@ -128,3 +126,65 @@ assert R.get(ComponentEnum.CLIENT, "mcp").__name__ == "MCPClient"
         check=True,
         timeout=60,
     )
+
+
+def test_client_does_not_accept_listener_overrides(monkeypatch):
+    lookup = Mock()
+    monkeypatch.setattr(remote, "running_app_config", lookup)
+    with pytest.raises(ValueError, match="host and port"):
+        remote.call_server("version", service={"port": 2333})
+    lookup.assert_not_called()
+
+
+@pytest.mark.parametrize(("stdin", "expected"), [("", {}), ("echo piped\n", {"cmd": "echo piped\n"})])
+def test_remote_cli_leaves_missing_arguments_to_job(monkeypatch, stdin, expected):
+    import io
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+    monkeypatch.setattr(remote, "running_app_config", lambda **kwargs: None)
+    send = AsyncMock()
+    monkeypatch.setattr(remote, "_send_request", send)
+    remote.call_server("shell")
+    assert send.await_args.args[4] == expected
+
+
+def test_local_cli_applies_defaults_with_empty_stdin(tmp_path):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "reme.reme",
+            "start",
+            "config=file_system",
+            "job=shell",
+            f"workspace_dir={tmp_path}",
+            "log_to_file=false",
+            "jobs.shell.defaults.cmd=echo configured",
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert result.stdout == "configured\n"
+
+
+@pytest.mark.parametrize("worker", [True, False])
+@pytest.mark.parametrize("job", ["version", "list"])
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"transport": "sse"},
+        {"mcp_path": "/tools"},
+        {"backend": "mcp", "command": "python"},
+        {"backend": "mcp", "transport": "stdio", "host": "localhost"},
+        {"backend": "mcp", "transport": "sse"},
+    ],
+)
+def test_cli_rejects_mismatched_client_options_before_dispatch(monkeypatch, worker, job, options):
+    config = {"service": {"backend": "http", "host": "127.0.0.1", "port": 2333}}
+    monkeypatch.setattr(remote, "running_app_config", Mock(return_value=config if worker else None))
+    monkeypatch.setattr(remote, "connection_config", Mock(return_value=config))
+    with pytest.raises(ValueError, match="client options|MCP transport"):
+        remote.call_server(job, **options)

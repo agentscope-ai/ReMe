@@ -27,6 +27,7 @@ def expired(info, cutoff):
 
 @R.register("cleanup_resource_step")
 class CleanupResourceStep(FileSystemStep):
+    config_keys = frozenset({"sources", "session_ttl_days", "image_ttl_days"})
 
     @classmethod
     def prepare_options(cls, context, options):

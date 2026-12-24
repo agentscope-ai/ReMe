@@ -2,7 +2,7 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from ..enumeration import ChunkEnum
 
@@ -45,12 +45,11 @@ class StreamChunk(BaseModel):
     distinguishes plans, reasoning summaries, and other display subtypes.
     """
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="forbid")
 
     chunk_type: ChunkEnum = Field(default=ChunkEnum.CONTENT, description="Type of chunk content")
     event: Literal["start", "delta", "end"] = Field(default="delta", description="Block update operation")
     chunk: JsonValue = Field(default="", description="Delta or complete start/end snapshot")
-    done: bool = Field(default=False, description="Whether this is the final chunk")
     status: StreamStatus | None = Field(default=None, description="Normalized execution state")
 
     session_id: str | None = Field(default=None, description="Session identifier")
@@ -64,3 +63,9 @@ class StreamChunk(BaseModel):
     output_tokens: int | None = Field(default=None, description="Completion tokens generated")
 
     metadata: dict[str, Any] = Field(default_factory=dict, description="Chunk metadata")
+
+    @model_validator(mode="after")
+    def validate_terminal(self):
+        if self.chunk_type == ChunkEnum.DONE and self.chunk not in ("", None):
+            raise ValueError("Send content before the DONE marker")
+        return self

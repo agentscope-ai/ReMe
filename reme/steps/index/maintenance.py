@@ -6,6 +6,7 @@ from ..base_step import BaseStep
 
 @R.register("maintain_indexes_step")
 class MaintainIndexesStep(BaseStep):
+    config_keys = frozenset({"targets", "mode"})
 
     @classmethod
     def prepare_options(cls, context, options):

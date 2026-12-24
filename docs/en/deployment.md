@@ -82,8 +82,6 @@ Choose a command as needed. `down` removes the containers and network and leaves
 | Stop the service | `docker compose --env-file "$REME_ENV_FILE" down` |
 | Start with the existing image | `docker compose --env-file "$REME_ENV_FILE" up -d` |
 
-For a source upgrade, repeat `up --build -d`. For a published image, set `REME_IMAGE`, then use `pull` and `up --no-build -d` with the same `--env-file`.
-
 <a id="configuration-sources"></a>
 
 ## Change ports or directories {#settings}
@@ -104,7 +102,7 @@ In the environment file, set `REME_CODEX_SESSIONS=/logs/codex`, `REME_CONFIG` an
 
 ## What to keep
 
-Before upgrading, record the image, configuration and workspace path. With remote storage, `/data` holds only part of your data. Follow the [backup checklist](./backup.md#scope).
+Include the image name, configuration and workspace path in your backup notes. With remote storage, `/data` holds only part of your data. Follow the [backup checklist](./backup.md#scope).
 
 ## Diagnose and restore
 

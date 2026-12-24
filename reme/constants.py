@@ -13,7 +13,7 @@ REME_DEFAULT_HOST = REME_IPV4_LOOPBACK_HOST
 REME_DEFAULT_PORT = 2333
 
 DEFAULT_MCP_PATH = "/mcp"
-DEFAULT_MCP_SSE_PATH = "/sse"
+MCP_HTTP = "streamable-http"
 OPENAPI_SCHEMA_PATH = "/openapi.json"
 SSE_MEDIA_TYPE = "text/event-stream"
 REME_SSE_DONE_MARKER = "[DONE]"
@@ -34,11 +34,8 @@ FILE_TRANSFER_JOBS = frozenset({"upload", "download"})
 # Private workspace roots shared by their owners and directory validation.
 INBOX_DIR = "agents"
 SKILLS_DIR = "skills"
-# Keep historical device location data outside ordinary workspace grants.
+# Keep device location data outside ordinary workspace grants.
 LOCATION_DIR = "location"
-
-# Shared by the native Agent session adapters.
-PROACTIVE_MESSAGE_ID_PREFIX = "reme-proactive-"
 
 # Shared by the tag index and service metadata.
 DEFAULT_MEMORY_TAG_KEY = "memory_tags"

@@ -4,94 +4,62 @@ import json
 import re
 
 from ...config.start import connection_config
-from ...constants import FILE_TRANSFER_JOBS, SSE_MEDIA_TYPE, normalize_connect_host
+from ...constants import FILE_TRANSFER_JOBS, MCP_HTTP, SSE_MEDIA_TYPE, normalize_connect_host
 from ...daemon.discovery import running_app_config
 from ...enumeration import ComponentEnum
 from .output import json_requested, transfer_error, write_response
 from .stdin import fill_stdin
 
-_CLIENT_KWARGS = {"host", "port", "timeout", "transport", "mcp_path", "command", "args", "show_metadata"}
-
-
-def _cli_help(text: str, aliases: dict[str, str]) -> str:
-    """Annotate only the Job headings returned by the service for this caller."""
-    by_job: dict[str, list[str]] = {}
-    for alias, job in aliases.items():
-        by_job.setdefault(job, []).append(alias)
-
-    def heading(match: re.Match) -> str:
-        names = by_job.get(match[1])
-        if not names:
-            return match[0]
-        shortcuts = ", ".join(f"`{name}`" for name in names)
-        return f"🛠️ {shortcuts} (`{match[1]}`)"
-
-    return re.sub(r"^🛠️ `([^`\n]+)`(?= — )", heading, text, flags=re.MULTILINE)
-
-
-def _resolve_clients(config, *, discovered):
-    """Worker arguments already contain validated service settings and aliases."""
-    if discovered and config.get("plugins", []) == []:
-        return config["service"], None
-    from ...plugin import resolve_plugin_runtime
-    from ...schema import ServiceConfig
-
-    runtime = resolve_plugin_runtime(config)
-    service = runtime.config.get("service") or {}
-    aliases = ServiceConfig.model_validate(service).cli_aliases
-    return {**service, "cli_aliases": aliases}, runtime.registry
+_HTTP_OPTIONS = {"host", "port", "timeout", "show_metadata"}
+_MCP_OPTIONS = {
+    MCP_HTTP: {"host", "port", "timeout", "transport", "mcp_path"},
+    "stdio": {"timeout", "transport", "command", "args"},
+}
+_CLIENT_KWARGS = _HTTP_OPTIONS.union(*_MCP_OPTIONS.values())
 
 
 def _client_runtime(kwargs: dict):
-    """Select a matching worker before resolving its plugins, aliases and client settings."""
-    fallback = {}
-    if isinstance(kwargs.get("config"), str):
-        fallback["config"] = kwargs.pop("config")
-    if isinstance(kwargs.get("service"), dict):
-        fallback["service"] = kwargs.pop("service")
-
-    overrides = fallback.get("service", {})
-    target = {key: source[key] for source in (overrides, kwargs) for key in ("host", "port") if key in source}
-    config = running_app_config(**target)
-    discovered = bool(config and not overrides and config.get("service", {}).get("backend") == "http")
+    """Select a matching worker before resolving its plugins and client settings."""
+    if "service" in kwargs:
+        raise ValueError("Use host and port to connect to a service")
+    preset = kwargs.pop("config", None)
+    config = running_app_config(**{key: kwargs[key] for key in ("host", "port") if key in kwargs})
     if config is None:
-        config = connection_config(fallback)
-    elif overrides:
-        from ...config import deep_merge_config
+        config = connection_config({"config": preset} if preset is not None else {})
+    elif config.get("service", {}).get("backend") == "http" and not config.get("plugins"):
+        return config["service"], None
+    from ...plugin import resolve_plugin_runtime
 
-        config = deep_merge_config(config, {"service": overrides})
-    return _resolve_clients(config, discovered=discovered)
+    runtime = resolve_plugin_runtime(config)
+    return runtime.config.get("service") or {}, runtime.registry
 
 
 def call_server(job_name: str, /, **kwargs):
     """Read stdin before starting an event loop so Ctrl+C can interrupt a pipe."""
     service, registry = _client_runtime(kwargs)
-    aliases = service.get("cli_aliases", {})
     as_json = json_requested(kwargs)
-    job_name = aliases.get(job_name, job_name)
-    if job_name == "help" and isinstance(kwargs.get("job"), str):
-        kwargs["job"] = aliases.get(kwargs["job"], kwargs["job"])
     service_backend = service.get("backend") or "http"
     backend: str = kwargs.pop("backend", None) or service_backend
-    if backend == service_backend:
-        client_kwargs = {
-            k: service[k] for k in _CLIENT_KWARGS if k in service and (k != "mcp_path" or backend == "mcp")
-        }
-    elif (
-        backend == "mcp"
-        and service_backend == "http"
-        and kwargs.get("transport", "streamable-http") == "streamable-http"
-    ):
-        # Embedded MCP shares this HTTP listener. Other transports have their own address.
-        client_kwargs = {k: service[k] for k in ("host", "port", "mcp_path") if k in service}
-        client_kwargs["transport"] = "streamable-http"
-    else:
-        client_kwargs = {}
-    client_kwargs.update({key: kwargs.pop(key) for key in list(kwargs) if key in _CLIENT_KWARGS})
+    explicit = {key: kwargs.pop(key) for key in _CLIENT_KWARGS & kwargs.keys()}
+    inherited = service if backend == service_backend else {}
+    allowed = _CLIENT_KWARGS
+    if backend == "http":
+        allowed = _HTTP_OPTIONS
+    elif backend == "mcp":
+        transport = explicit.get("transport", inherited.get("transport", MCP_HTTP))
+        if not isinstance(transport, str) or transport not in _MCP_OPTIONS:
+            raise ValueError(f"Unknown MCP transport: {transport!r}")
+        allowed = _MCP_OPTIONS[transport]
+        if transport == MCP_HTTP and service_backend == "http":
+            # Embedded MCP shares the HTTP listener.
+            inherited = {k: service[k] for k in ("host", "port", "mcp_path") if k in service}
+    if invalid := explicit.keys() - allowed:
+        raise ValueError(f"Invalid {backend} client options: {sorted(invalid)}")
+    client_kwargs = {k: inherited[k] for k in allowed & inherited.keys()} | explicit
 
     # Binary transfers share the HTTP listener with streamable MCP. Keep the
     # disk path on this machine even when ordinary jobs use MCP.
-    if job_name in FILE_TRANSFER_JOBS and backend == "mcp" and client_kwargs.get("transport") != "stdio":
+    if job_name in FILE_TRANSFER_JOBS and backend == "mcp" and client_kwargs.get("transport", MCP_HTTP) == MCP_HTTP:
         backend = "http"
         client_kwargs = {k: v for k, v in client_kwargs.items() if k in {"host", "port", "timeout"}}
     # Read before asyncio.run installs its SIGINT handler.
@@ -106,7 +74,7 @@ def call_server(job_name: str, /, **kwargs):
         and job_name != "list"
         and re.fullmatch(r"[a-zA-Z0-9_-]+", job_name)
     ):
-        return _local_http(host, client_kwargs, job_name, payload, aliases, as_json)
+        return _local_http(host, client_kwargs, job_name, payload, as_json)
     if registry is None:
         from ...core.registry import R
 
@@ -116,13 +84,7 @@ def call_server(job_name: str, /, **kwargs):
         raise ValueError(f"Unknown client backend: {backend!r}")
     import asyncio
 
-    asyncio.run(_send_request(client_cls, client_kwargs, backend, job_name, payload, aliases, as_json))
-
-
-def _print_response(result, job_name, aliases, options, as_json):
-    if job_name == "help" and aliases and not as_json and isinstance(result.get("answer"), str):
-        result["answer"] = _cli_help(result["answer"], aliases)
-    write_response(result, show_metadata=options.get("show_metadata", False), as_json=as_json)
+    asyncio.run(_send_request(client_cls, client_kwargs, backend, job_name, payload, as_json))
 
 
 def _print_local_stream(response):
@@ -139,13 +101,13 @@ def _print_local_stream(response):
         text = display_chunk(chunk, blocks)
         if text is not None:
             print(text, end="", flush=True)
-        if chunk.done or chunk.chunk_type == ChunkEnum.DONE:
+        if chunk.chunk_type == ChunkEnum.DONE:
             print()
             return
     raise RuntimeError("Stream ended without DONE")
 
 
-def _local_http(host, options, job_name, payload, aliases, as_json):
+def _local_http(host, options, job_name, payload, as_json):
     from ...components.client.loopback import local_response
 
     try:
@@ -153,12 +115,12 @@ def _local_http(host, options, job_name, payload, aliases, as_json):
             if response.headers.get_content_type() == SSE_MEDIA_TYPE:
                 _print_local_stream(response)
             else:
-                _print_response(json.load(response), job_name, aliases, options, as_json)
+                write_response(json.load(response), show_metadata=options.get("show_metadata", False), as_json=as_json)
     except (OSError, ValueError, RuntimeError) as exc:
         raise SystemExit(str(exc)) from None
 
 
-async def _send_request(client_cls, client_kwargs, backend, job_name, payload, aliases, as_json):
+async def _send_request(client_cls, client_kwargs, backend, job_name, payload, as_json):
     import httpx
     from ...components.client.base import display_chunks
     from ...components.client.http import HttpClient, event_chunks
@@ -178,7 +140,11 @@ async def _send_request(client_cls, client_kwargs, backend, job_name, payload, a
                             print(text, end="", flush=True)
                         print()
                     else:
-                        _print_response(json.loads(await response.aread()), job_name, aliases, client_kwargs, as_json)
+                        write_response(
+                            json.loads(await response.aread()),
+                            show_metadata=client_kwargs.get("show_metadata", False),
+                            as_json=as_json,
+                        )
                 return
             if client_cls is MCPClient and job_name != "list":
                 from ...core.job_scope import tool_name
@@ -190,13 +156,11 @@ async def _send_request(client_cls, client_kwargs, backend, job_name, payload, a
                 elif result.is_error:
                     raise SystemExit(text or "MCP tool failed")
                 else:
-                    print(_cli_help(text, aliases) if job_name == "help" else text, end="")
+                    print(text, end="")
                 if result.is_error:
                     raise SystemExit(1)
                 return
             async for chunk in client.call_job(job_name, payload):
-                if job_name == "help" and aliases:
-                    chunk = _cli_help(chunk, aliases)
                 print(chunk, end="", flush=True)
             print()
     except (FileSystemError, OSError, ValueError, RuntimeError, httpx.HTTPError) as exc:

@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from ..core.entry_point import PLUGIN_ENTRY_POINT_GROUP
 from .manifest import PLUGIN_MANIFEST, PluginManifest, load_package_manifest, parse_plugin_manifest
+
+PLUGIN_ENTRY_POINT_GROUP = "reme.plugins"
 
 
 @dataclass(frozen=True)

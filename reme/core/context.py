@@ -96,7 +96,7 @@ class RuntimeContext:
         self.stream_queue: asyncio.Queue | None = stream_queue
         self.stop_event: asyncio.Event | None = stop_event
         self.data: dict = kwargs
-        self.arguments = {k: v for k, v in kwargs.items() if not k.startswith("_") and k != "tool_context_id"}
+        self.arguments = {k: v for k, v in kwargs.items() if not k.startswith("_")}
         self.job_execution: JobExecution | None = _current_job_execution.get()
         self.step_error: Exception | None = None
         # Providers can emit terminal errors without raising or changing the Response.
@@ -165,5 +165,5 @@ class RuntimeContext:
 
     async def add_stream_done(self) -> "RuntimeContext":
         """Emit the terminal DONE marker to close the stream."""
-        await self._enqueue(StreamChunk(chunk_type=ChunkEnum.DONE, chunk="", done=True))
+        await self._enqueue(StreamChunk(chunk_type=ChunkEnum.DONE))
         return self

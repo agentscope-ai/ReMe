@@ -206,13 +206,10 @@ class Application(BaseComponent):
         component. ``runtime_updates`` injects non-serializable live objects,
         such as an already verified model, before the replacement is started.
 
-        The old component is dumped before the replacement starts so compatible
-        ``start()`` / ``load()`` implementations see its latest state. The
-        context, dependent bindings, in-memory application config, and shutdown
-        order are then switched without an await boundary. A dump or start
-        failure leaves the old generation authoritative. Hosts must quiesce
-        calls that may retain component references across this operation and
-        migrate state explicitly when changing between incompatible backends.
+        Flush the current component before starting its replacement. Publish
+        the bindings, configuration and shutdown order together. A failed
+        flush or startup leaves the current component in place. Hosts must
+        finish calls that may hold references before replacing a component.
         """
         async with self._component_mutation_lock, AsyncExitStack() as guards:
             component_type = component_type_name(component_enum)

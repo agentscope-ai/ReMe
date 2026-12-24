@@ -15,6 +15,7 @@ from ._base import FileSystemStep, session_roots
 
 @R.register("fs_shell_step")
 class ShellStep(FileSystemStep):
+    config_keys = FileSystemStep.config_keys | {"commands", "session_sources", "skill_roots"}
     operation = "shell"
 
     @staticmethod
@@ -101,11 +102,12 @@ class ShellStep(FileSystemStep):
             and step.options.get("file_system", "default") == self.file_system.name
         ):
             scope = PythonStep.configured_scope(step.options)
-            nested = await self.restrict(scope, job.kwargs.get("_allowed_paths"))
+            nested = await self.restrict(scope, job.allowed_paths)
             return replace(shell, nested_python=nested)
         return replace(shell, commands=shell.commands - {"python"}, python_enabled=False)
 
 
 @R.register("fs_python_step")
 class PythonStep(FileSystemStep):
+    config_keys = FileSystemStep.config_keys | {"commands"}
     operation = "python"

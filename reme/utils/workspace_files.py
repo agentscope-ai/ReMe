@@ -13,8 +13,11 @@ DEFAULT_MAX_FILE_BYTES = 20 * 1024 * 1024
 class WorkspaceFiles:
     """Atomically publish complete files; reject aliases and workspace escapes."""
 
-    def __init__(self, workspace: Path):
+    def __init__(self, workspace: Path, *, max_bytes: int = DEFAULT_MAX_FILE_BYTES):
+        if type(max_bytes) is not int or max_bytes < 1:
+            raise ValueError("max_bytes must be a positive integer")
         self.workspace = workspace.resolve()
+        self.max_bytes = max_bytes
 
     def path(self, relative: str | Path) -> Path:
         """Resolve only workspace-relative paths without following symlinks."""
@@ -40,9 +43,9 @@ class WorkspaceFiles:
         with os.fdopen(descriptor, "rb") as handle:
             if not S_ISREG(os.fstat(handle.fileno()).st_mode):
                 raise ValueError("agent runtime state must be a regular file")
-            data = handle.read(DEFAULT_MAX_FILE_BYTES + 1)
-        if len(data) > DEFAULT_MAX_FILE_BYTES:
-            raise ValueError("agent runtime file exceeds the byte limit")
+            data = handle.read(self.max_bytes + 1)
+        if len(data) > self.max_bytes:
+            raise ValueError(f"Agent runtime file exceeds {self.max_bytes} bytes")
         return data.decode("utf-8")
 
     def _mkdir(self, path):
@@ -59,8 +62,8 @@ class WorkspaceFiles:
         """Finish a bounded, atomic replacement before its caller acknowledges work."""
         path = self.checked(path)
         data = content.encode("utf-8")
-        if len(data) > DEFAULT_MAX_FILE_BYTES:
-            raise ValueError("agent runtime file exceeds the byte limit")
+        if len(data) > self.max_bytes:
+            raise ValueError(f"Agent runtime file exceeds {self.max_bytes} bytes")
         self._mkdir(path.parent)
         self.checked(path)
         if path.exists():

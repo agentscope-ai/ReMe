@@ -4,7 +4,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from ..core.entry_point import PLUGIN_ENTRY_POINT_GROUP
+from .installed import PLUGIN_ENTRY_POINT_GROUP
 from .manager import PluginManager, _plugin_from_manifest
 from .manifest import PLUGIN_MANIFEST, parse_plugin_manifest
 

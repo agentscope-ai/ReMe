@@ -64,7 +64,7 @@ The [background agent](../../reme/components/context_agent/base.py) sees the nam
 
 | Reference | Read-only path for the agent | Update |
 | --- | --- | --- |
-| `reme-record` | `remefs://skills/builtin/reme-record/SKILL.md` | Restart after upgrading to load the localized file from the package |
+| `reme-record` | `remefs://skills/builtin/reme-record/SKILL.md` | The service reads the file for its configured language from the package |
 | `custom/team-review` | `remefs://skills/custom/team-review/SKILL.md` | The next batch that uses the file checks its version |
 
 - **Edited the instructions?** Wait for the next batch. The current batch and its retries keep their original version.

@@ -5,33 +5,18 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager, nullcontext, suppress
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
-from .....constants import PROACTIVE_MESSAGE_ID_PREFIX
 from .....core.job_scope import agent_tools
 from .....core.registry import R
 from .....enumeration import ChunkEnum
-from .....schema import (
-    AgentReply,
-    SessionMessage,
-    SessionSnapshot,
-    SessionStatus,
-    StreamChunk,
-    TokenUsage,
-)
+from .....schema import AgentReply, StreamChunk, TokenUsage
 from .....utils.concurrency import finish_cleanup
 from ...codex_app_server import BaseCodexAppServer, SdkCodexAppServer
 from ..base import BaseAgentWrapper
-from ..session_append import (
-    SessionAppendRejected,
-    check_guard,
-    check_identity,
-    validate_append,
-)
-from . import session_history
 from .events import event_to_chunks
 
 if TYPE_CHECKING:
@@ -61,36 +46,24 @@ class CodexAgentWrapper(BaseAgentWrapper):
     """Configure agents while sharing transport, authentication and session locks."""
 
     SDK_PACKAGE = "openai-codex"
-    _SERVER_OPTIONS = frozenset(
-        {
-            "auth_mode",
-            "api_key",
-            "base_url",
-            "supports_websockets",
-            "codex_bin",
-            "codex_home",
-            "config_overrides",
-            "model_catalog",
-            "experimental_api",
-            "launch_args_override",
-            "mcp_config",
-            "release_threads",
-        },
-    )
+    _CALL_OPTIONS = BaseAgentWrapper._CALL_OPTIONS | {"model", "summary", "service_tier", "ephemeral"}
+    _CONFIG_OPTIONS = BaseAgentWrapper._CONFIG_OPTIONS | {
+        "approval_mode",
+        "config",
+        "model_provider",
+        "personality",
+        "sandbox_network_access",
+        "service_name",
+        "session_start_source",
+        "thread_source",
+    }
 
     def __init__(self, app_server: str = "default", **kwargs) -> None:
-        self._reject_server_options(kwargs)
         super().__init__(**kwargs)
         self.app_server = self.bind(app_server, BaseCodexAppServer, default_factory=SdkCodexAppServer, optional=False)
         self._active = 0
         self._idle = asyncio.Event()
         self._idle.set()
-
-    @classmethod
-    def _reject_server_options(cls, kwargs: dict[str, Any]) -> None:
-        invalid = sorted(cls._SERVER_OPTIONS.intersection(kwargs))
-        if invalid:
-            raise TypeError(f"Configure Codex process options on codex_app_server: {', '.join(invalid)}")
 
     @staticmethod
     def _enum(enum_cls: Any, value: Any, default: Any = None) -> Any:
@@ -102,7 +75,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
         from openai_codex import ApprovalMode, Sandbox
         from openai_codex.types import Personality, ThreadSource, ThreadStartSource
 
-        resume = kwargs.get("resume") or kwargs.get("session_id")
+        resume = kwargs.get("resume")
         config = dict(kwargs.get("config") or {})
         if agent_tools.get() is not None:
             # Only ReMe's role, configured Skill catalog, task and bound tools belong in a batch.
@@ -163,17 +136,13 @@ class CodexAgentWrapper(BaseAgentWrapper):
         kwargs: dict[str, Any],
         *,
         server: BaseCodexAppServer | None = None,
-        compact: bool = False,
         keep_empty: bool = False,
     ) -> AsyncIterator[AsyncThread]:
-        resume, session_id = kwargs.get("resume") or "", kwargs.get("session_id") or ""
-        if resume and session_id and resume != session_id:
-            raise ValueError("resume and session_id must identify the same Codex thread")
-        thread_id = resume or session_id
+        thread_id = kwargs.get("resume") or ""
         fork = bool(kwargs.get("fork_session"))
         if fork and not thread_id:
-            raise ValueError("fork_session=True requires resume or session_id")
-        jobs = None if compact else self._bound_tools(kwargs)
+            raise ValueError("fork_session=True requires resume")
+        jobs = self._bound_tools(kwargs)
         BaseCodexAppServer.validate_job_tools(jobs)
         await self.start()
         self._active += 1
@@ -183,12 +152,11 @@ class CodexAgentWrapper(BaseAgentWrapper):
             async with server.thread(
                 thread_id,
                 fork=fork,
-                options={} if compact else self._thread_options(kwargs),
-                # Append, guard and compaction reopen the native thread without changing tools.
-                native_tools=compact or kwargs["native_tools"],
-                turn_options={} if compact else self._turn_options(kwargs),
+                options=self._thread_options(kwargs),
+                native_tools=kwargs["native_tools"],
+                turn_options=self._turn_options(kwargs),
                 jobs=jobs,
-                injected=self._resolve_injected_job_kwargs(kwargs),
+                injected=kwargs.get("injected_job_kwargs") or {},
                 keep_empty=keep_empty,
             ) as thread:
                 yield thread
@@ -277,7 +245,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
 
     async def _create_session(self, **kwargs) -> str:
         """Start an empty thread with the current instructions and tools."""
-        created = kwargs.get("fork_session") or not (kwargs.get("resume") or kwargs.get("session_id"))
+        created = kwargs.get("fork_session") or not kwargs.get("resume")
         thread = None
         try:
             async with self._session(kwargs, keep_empty=True) as thread:
@@ -285,200 +253,13 @@ class CodexAgentWrapper(BaseAgentWrapper):
         except BaseException:
             if created and thread is not None:
                 with suppress(Exception, asyncio.CancelledError):
-                    await finish_cleanup(self.release_session(thread.id))
+                    await finish_cleanup(self.app_server.release_session(thread.id))
             raise
-
-    async def release_session(self, session_id: str) -> None:
-        """Release a superseded empty thread; regular turns already release their leases."""
-        await self.app_server.release_session(session_id)
-
-    async def get_tool_calls(self, session_id: str, turn_id: str | None = None) -> list[dict[str, Any]] | None:
-        """Use the original rollout to include calls missing from SDK notifications."""
-        async with self._session_request():
-            path = await self.app_server.get_session_path(session_id)
-            return await asyncio.to_thread(
-                session_history.read_tool_calls,
-                path,
-                self.app_server.session_path,
-                turn_id,
-                session_id=session_id,
-            )
-
-    async def compact_session(self, session_id: str) -> None:
-        """Hold the conversation lock until native compaction has finished."""
-        async with self._session({"session_id": session_id}, compact=True) as thread:
-            await self.app_server.compact(thread)
 
     async def get_session_path(self, session_id: str) -> Path | None:
         """Locate the native session file without loading its history or waiting for a turn."""
         await self.start()
         return await self.app_server.get_session_path(session_id)
-
-    async def session_exists(self, session_id: str) -> bool:
-        """Check resumability without loading or generating conversation content."""
-        await self.start()
-        return await self.app_server.session_exists(session_id)
-
-    async def read_session(self, session_id: str) -> SessionSnapshot:
-        """Read history without acquiring the generation lease."""
-        async with self._session_request():
-            snapshot = await self.app_server.read_session(session_id)
-            return await asyncio.to_thread(
-                session_history.restore_history,
-                snapshot,
-                self.app_server.session_path,
-            )
-
-    @asynccontextmanager
-    async def session_guard(self, session_id: str, *, expected_revision: str):
-        """Keep silent decisions under the same native and append leases as idle injection."""
-        async with (
-            self._session_request(),
-            self.app_server.append_lease(session_id),
-            self._session({"session_id": session_id}, compact=True),
-        ):
-            check_guard(await self.read_session(session_id), None, expected_revision)
-            yield
-
-    async def append_session(
-        self,
-        session_id: str,
-        content: str,
-        *,
-        message_id: str,
-        role: Literal["user", "assistant"] = "assistant",
-        timeout: float = 30,
-        expected_turn_id: str | None = None,
-        expected_revision: str | None = None,
-        delivery: str = "idle",
-    ) -> SessionMessage:
-        """Inject once under the shared session lease, without starting a model turn.
-
-        Native message IDs carry retry identity and presentation metadata; the
-        native rollout remains the only durable copy of the message content.
-        Immediate delivery submits to the native input queue while a turn is active;
-        both policies return only after native history confirms persistence.
-        """
-        from ...codex_app_server._session_history import validate_identifier
-
-        validate_identifier(session_id)
-        validate_append(content, message_id, role, timeout, delivery)
-        if expected_turn_id:
-            validate_identifier(expected_turn_id)
-        async with asyncio.timeout(timeout):
-            async with self._session_request(), self.app_server.append_lease(session_id) as pending:
-                unloaded = (await self.get_session_status(session_id)).status == "not_loaded"
-                lease = (
-                    self._session({"session_id": session_id}, compact=True)
-                    if delivery == "idle" or unloaded
-                    else nullcontext()
-                )
-                async with lease:
-                    return await self._append_message(
-                        session_id,
-                        content,
-                        message_id,
-                        role,
-                        delivery,
-                        expected_turn_id,
-                        expected_revision,
-                        pending,
-                    )
-
-    async def _append_message(
-        self,
-        session_id,
-        content,
-        message_id,
-        role,
-        delivery,
-        expected_turn_id,
-        expected_revision,
-        pending,
-    ) -> SessionMessage:
-        """Keep an accepted or uncertain native dispatch distinct from a persisted message."""
-        identifier = f"{PROACTIVE_MESSAGE_ID_PREFIX}{message_id}"
-        snapshot = await self.read_session(session_id)
-        accepted = next((message for message in snapshot.messages if message.id == identifier), None)
-        receipt = accepted or pending.get(identifier)
-        if receipt is not None:
-            check_identity(receipt, content, role)
-        if accepted is not None:
-            pending.pop(identifier, None)
-            return accepted
-        if receipt is None:
-            check_guard(snapshot, expected_turn_id, expected_revision)
-            if snapshot.path is None:
-                raise ValueError("Appending requires a persisted Codex session")
-            native_id = session_history.item_id(session_id, message_id, snapshot.last_turn_id, delivery)
-
-            async def inject():
-                # Keep uncertain dispatches too: a lost RPC receipt must not cause a duplicate.
-                pending[identifier] = SessionMessage(
-                    id=identifier,
-                    role=role,
-                    content=content,
-                    source="proactive",
-                    turn_id=snapshot.last_turn_id,
-                    delivery=delivery,
-                    origin_session_id=session_id,
-                )
-                try:
-                    await self.app_server.inject_items(
-                        session_id,
-                        [
-                            {
-                                "type": "message",
-                                "id": native_id,
-                                "role": role,
-                                "content": [
-                                    {
-                                        "type": "output_text" if role == "assistant" else "input_text",
-                                        "text": content,
-                                    },
-                                ],
-                            },
-                        ],
-                    )
-                except Exception as exc:
-                    # Protocol rejection is definitive; transport/internal failures may follow acceptance.
-                    if getattr(exc, "code", None) in {-32600, -32601, -32602}:
-                        pending.pop(identifier, None)
-                        raise SessionAppendRejected(str(exc)) from exc
-                    raise
-                self.logger.info(
-                    f"Codex append session={session_id} message={message_id} result=accepted delivery={delivery}",
-                )
-
-            await finish_cleanup(inject())
-        while True:
-            saved = await self.read_session(session_id)
-            message = next((message for message in saved.messages if message.id == identifier), None)
-            if message is not None:
-                if (message.content, message.role) != (content, role):
-                    raise RuntimeError("Codex persisted different content for the append ID")
-                pending.pop(identifier, None)
-                self.logger.info(f"Codex append session={session_id} message={message_id} result=persisted")
-                return message
-            await asyncio.sleep(0.05)
-
-    async def get_session_status(self, session_id: str) -> SessionStatus:
-        """Report native thread activity, including approval/input waits."""
-        async with self._session_request():
-            return await self.app_server.get_session_status(session_id)
-
-    @asynccontextmanager
-    async def _session_request(self):
-        """Normalize recoverable SDK failures at the session-owner boundary."""
-        from openai_codex.errors import TransportClosedError, is_retryable_error
-
-        try:
-            await self.start()
-            yield
-        except Exception as exc:
-            if isinstance(exc, TransportClosedError) or is_retryable_error(exc):
-                raise ConnectionError(str(exc)) from exc
-            raise
 
     def _turn_options(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Resolve persistent turn settings, excluding invocation-scoped output schemas."""

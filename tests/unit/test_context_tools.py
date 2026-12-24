@@ -587,12 +587,20 @@ async def test_custom_skill_invalid_header_and_removal_keep_batch_pending(make_a
         assert await agent.inbox.has_pending()
 
 
-async def test_disabled_skill_roots_do_not_publish_unreadable_skills(make_app):
-    step = {"backend": "fs_shell_step", "read_paths": ["global_dir"], "skill_roots": []}
-    async with application(make_app, jobs={"shell": {"steps": [step]}}) as app:
+@pytest.mark.parametrize(
+    "shell",
+    [
+        {"steps": [{"backend": "fs_shell_step", "read_paths": ["global_dir"], "skill_roots": []}]},
+        {"allowed_paths": ["global"]},
+    ],
+)
+async def test_shell_grants_do_not_publish_unreadable_skills(make_app, shell):
+    async with application(make_app, jobs={"shell": shell}) as app:
         agent = await pending_agent(app)
+        agent.agent_wrapper.reply = AsyncMock()
         with pytest.raises(FileSystemError, match="not authorized"):
             await agent.run()
+        agent.agent_wrapper.reply.assert_not_awaited()
         assert await agent.inbox.has_pending()
 
 

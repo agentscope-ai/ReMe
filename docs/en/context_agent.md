@@ -42,11 +42,11 @@ Tentative observations can go in `global/DRAFT.md`, marked as drafts in the body
 
 ## Workspace files
 
-Built-in Context Agents create files under `remefs://agents/<agent_name>/` as needed. Agents derived from `PluginContextAgent` automatically use `remefs://agents/plugin/<agent_name>/`, for example `remefs://agents/plugin/auto-finance/`. The name `plugin` is reserved for this namespace. On startup, an existing plugin inbox directory at the former path is moved to the new path if the destination is absent.
+Built-in Context Agents create files under `remefs://agents/<agent_name>/` as needed. Agents derived from `PluginContextAgent` automatically use `remefs://agents/plugin/<agent_name>/`, for example `remefs://agents/plugin/auto-finance/`. The name `plugin` is reserved for this namespace.
 
 | File | Contents |
 | --- | --- |
-| `agent.json` | The `enabled` flag and, for the project agent, directory bindings under `projects`. Agents default to enabled with no bindings. |
+| `agent.json` | The `enabled` flag and, for the project agent, directory bindings under `projects`. Agents default to enabled with no bindings. Field names and types are checked at startup and on writes. |
 | `inbox.json` | Pending inputs and processing progress maintained by the inbox. |
 | `TASK.md` | An optional task override. The project agent uses `<project_name>/TASK.md` per project. Without an override, the packaged task applies. |
 

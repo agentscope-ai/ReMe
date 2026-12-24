@@ -28,8 +28,6 @@ python -m pytest plugins/auto-finance/tests -q \
 
 先停掉[练习服务](../../docs/zh/plugins/index.md#start)，保留 `finance-demo.yaml`。另存以下配置为 `finance-live.yaml`。它会访问真实数据源并将选中的材料发给模型，Codex 和 Claude Code 的会话采集仍然关闭。
 
-> 从旧版 `finance-watch` 升级时，请先停止服务并备份工作区。把配置中的插件名改为 `auto-finance`，将 Agent 名 `finance_watch` 改为 `auto-finance`。新 Agent 使用独立的任务、启用状态和收件箱，旧状态不会自动迁移。重启前请核对自定义任务和暂停设置，避免重复采集或提醒。
-
 在环境变量或项目 `.env` 里设置 `LLM_API_KEY` 和 `LLM_BASE_URL`。默认 Codex 后端需要支持 Responses API 的服务，可用 `LLM_MODEL_NAME` 指定模型。
 
 ```yaml
@@ -117,7 +115,7 @@ components:
       storage: finance_db
 ```
 
-停止原服务后，用 `reme start config=finance.yaml workspace_dir=.reme-shell-demo/finance-sqlite` 启动。旧工作区的数据不会自动迁移。
+停止原服务后，用 `reme start config=finance.yaml workspace_dir=.reme-shell-demo/finance-sqlite` 启动。各工作区的数据彼此独立。
 
 ## 默认任务如何判断
 

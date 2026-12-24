@@ -19,7 +19,7 @@ from reme.services import create_service
 
 
 def test_unknown_workspace_directory_is_rejected(make_app):
-    with pytest.raises(ValueError, match="Unknown workspace directory setting: sesion_dir"):
+    with pytest.raises(ValueError, match="sesion_dir"):
         make_app("default", sesion_dir="notes")
 
 
@@ -551,7 +551,7 @@ async def test_http_and_mcp_share_workspace(make_app):
 async def test_service_and_job_permissions_intersect(make_app, tmp_path):
     (tmp_path / "workspace/project/team/shared").mkdir(parents=True)
     async with make_app(
-        jobs={"apply_patch": {"_allowed_paths": ["project/team"]}},
+        jobs={"apply_patch": {"allowed_paths": ["project/team"]}},
         service={"injected_job_kwargs": {"_allowed_paths": ["project/team/shared", "project/other"]}},
     ) as app:
         service = http_service(app)

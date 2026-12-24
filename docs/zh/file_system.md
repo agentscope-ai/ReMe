@@ -72,7 +72,7 @@ reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').splitline
 
 停止当前服务，按[安装页的存储示例](./installation.md#start)选择启动命令。SSH 和 SFTP 需要 [`core` 依赖](./installation.md#install)和已有的可写远端目录。SQLite 示例中的 `notes` 实例把数据写到新工作区的 `storage/sqlite/notes.db`。
 
-**切换存储不会迁移笔记。** 要找回原有数据，按原配置和路径重启。少量笔记可[下载后重新上传](./integration.md#file-transfers)。要保留项目绑定和会话进度，先[备份工作区](./backup.md)。
+每个存储后端只访问配置指定的位置。少量文件可用[下载和上传](./integration.md#file-transfers)传输。项目绑定和会话进度也要纳入[工作区备份](./backup.md)。
 
 ## 避免覆盖并发修改
 

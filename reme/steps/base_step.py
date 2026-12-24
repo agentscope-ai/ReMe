@@ -19,6 +19,8 @@ class BaseStep(ComponentMixin, ABC):
     """Composable unit of an LLM workflow."""
 
     component_type = ComponentEnum.STEP
+    # Extensions may declare a closed set of options. Ref names are accepted automatically.
+    config_keys: frozenset[str] | None = None
 
     @classmethod
     def prepare_options(cls, context, options):

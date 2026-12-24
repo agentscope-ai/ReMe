@@ -19,10 +19,10 @@ source .venv/bin/activate
 
 ## 2. 终端一 · 安装 ReMe {#install}
 
-从 [PyPI](https://pypi.org/project/reme-ai/) 安装带 `core` 依赖的 ReMe，即可完成所有快速开始示例。升级前先停止旧服务。
+从 [PyPI](https://pypi.org/project/reme-ai/) 安装带 `core` 依赖的 ReMe，即可完成所有快速开始示例。
 
 ```bash
-python -m pip install --upgrade "reme-ai[core]>=0.5"
+python -m pip install "reme-ai[core]>=0.5"
 python -m pip show reme-ai
 ```
 
@@ -32,7 +32,7 @@ python -m pip show reme-ai
 可以只安装基础包。以后需要自动整理对话或使用 SSH、SFTP 时，再运行上面的安装命令补齐依赖。
 
 ```bash
-python -m pip install --upgrade "reme-ai>=0.5"
+python -m pip install "reme-ai>=0.5"
 ```
 :::
 
@@ -87,7 +87,7 @@ reme start config=file_system workspace_dir=.reme-shell-demo/sftp \
 
 :::
 
-SQLite 将笔记保存在工作区的数据库中。SSH 需要远端提供 Shell 和常用 Unix 工具，SFTP 只需要 SFTP 子系统。请把 `user@example.com` 和 `/srv/notes` 换成自己的登录地址和已有的可写空目录。切换存储不会自动迁移笔记。详见[工作区与存储](./file_system.md)。
+SQLite 将笔记保存在工作区的数据库中。SSH 需要远端提供 Shell 和常用 Unix 工具，SFTP 只需要 SFTP 子系统。请把 `user@example.com` 和 `/srv/notes` 换成自己的登录地址和已有的可写空目录。每个存储后端只访问配置指定的位置。详见[工作区与存储](./file_system.md)。
 ::::
 
 ## 4. 终端二 · 验证连接 {#verify}
@@ -113,9 +113,9 @@ reme python code="print(6 * 7)"
 
 在终端一按 Ctrl+C 停止服务。重启时回到原目录，执行同一条[启动命令](#start)。换了目录时，用 `workspace_dir` 指定原工作区的绝对路径。
 
-::: details 为什么安装后看到的版本没变？
+::: details 查看安装包和已连接的服务
 
-`reme version` 显示当前连接的**服务端版本**。如果旧进程仍在运行，即使终端里的安装已经更新，查询结果也可能没变。
+`reme version` 显示当前连接的**服务端版本**。用下面的命令分别检查本地环境和服务。
 
 | 想确认什么 | 运行命令 |
 | --- | --- |

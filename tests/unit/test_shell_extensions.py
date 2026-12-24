@@ -2,9 +2,7 @@
 
 import pytest
 
-from reme.config import parse_kwargs
 from reme.core.job_scope import service_tool_scope
-from reme.reme import _parse_cli_invocation
 
 
 @pytest.mark.asyncio
@@ -124,5 +122,3 @@ async def test_help_details_respect_visible_jobs(make_app):
             assert not restricted.success
             allowed = await app.run_job("help", job="version")
             assert allowed.success
-        action, args = _parse_cli_invocation(["help", "python", "port=2444"])
-        assert action == "help" and parse_kwargs(*args) == {"job": "python", "port": 2444}

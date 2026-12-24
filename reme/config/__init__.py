@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from .arguments import parse_action, parse_dot_notation, parse_kwargs
+from .arguments import parse_action, parse_kwargs
 from .environment import UndefinedEnvironmentVariableError, expand_env_vars, load_env, parse_env_file
 
 if TYPE_CHECKING:
@@ -26,7 +26,6 @@ __all__ = [
     "expand_env_vars",
     "load_env",
     "parse_action",
-    "parse_dot_notation",
     "parse_env_file",
     "parse_kwargs",
     "resolve_app_config",

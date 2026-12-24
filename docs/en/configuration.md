@@ -43,6 +43,12 @@ reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
 - Use `service.port` to start a listener and `port` to connect to it. Dots select nested settings. See [argument parsing](../../reme/config/arguments.py).
 - When [merging settings](../../reme/config/loader.py), overriding `service.port` preserves `service.host`. Lists replace the previous list. For example, `skills: [custom/team-review]` drops both built-in skills. Supply the new backend’s settings when changing a component’s `backend`.
 
+The application, built-in components, Jobs and Steps check configuration fields. Spelling `commands` as `comands` stops startup. Set `jobs.watch_codex.enabled=false` to turn off Codex collection. Supply the service token through `REME_API_TOKEN`.
+
+Set invocation defaults under the Job’s `defaults` field. For example, `jobs.search.defaults.limit=3` returns up to three files per search. Both `reme help job=search` and the MCP tool schema show that default. An explicit `limit` takes precedence. In the CLI, `null` supplies a null value and `effort=none` passes the string `none`.
+
+To limit local file access, start the service with `'jobs.shell.allowed_paths=["project/mailer"]'`. Paths are relative to the workspace. Access requires permission from this list, the Step and the caller's grants. An empty list `[]` denies file access. Use `null` to apply no additional Job restriction.
+
 ## Where do environment values come from?
 
 Put one setting per line in `.env`, such as `LLM_MODEL_NAME=your-model-name`. Use `${LLM_MODEL_NAME}` in YAML to read it or `${LLM_MODEL_NAME:-fallback}` to supply a value when undefined. Names must match the configuration.
@@ -87,7 +93,7 @@ jobs:
 
 Run `print(sorted(vars(reme)))` in `reme python` to see `['cat', 'rg']`. The `fs_shell_step` also accepts `commands`. When Shell starts Python, both steps' restrictions apply. ReMe checks [paths and write access](./runtime.md) separately from the command allowlist.
 
-When upgrading, remove `python.exposed_ops` and Step `ops`. For Python-only restrictions, set `commands` on `fs_python_step`. Keep the intersection of any existing limits. List `grep` and `rg` separately.
+List `grep` and `rg` separately.
 
 ### Tool descriptions and language
 
@@ -124,6 +130,8 @@ components:
 [Background agents](./context_agent.md) start a new session per batch with `components.context_agent.<name>.job_tools` and native tools disabled. They use their own [`system_prompt`](../../reme/components/context_agent/base.yaml), independent of the wrapper’s `base_system_prompt`. The [task](./manage_agent.md#task) becomes a separate user message.
 
 `reply`, `reply_stream` and `create_session` reject per-call prompt and tool overrides. Codex keeps the original system prompt when resuming or forking a session. Start a fresh session to verify changes.
+
+AgentScope wrappers share sessions in a workspace. Each state file has a 256 MiB limit by default. Set `components.agent_wrapper.default.session_max_bytes` in bytes and use the same value for all wrappers sharing the directory. If a save exceeds the limit, the turn reports a failure with the reply content and leaves the last saved state intact.
 
 ## Verify the active preset
 

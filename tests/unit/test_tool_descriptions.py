@@ -2,14 +2,17 @@
 
 import json
 import re
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from jsonschema import Draft202012Validator
 
+from reme.components.client.http import HttpClient
 from reme.components.client.transfer import TransferTool
 from reme.core.job_scope import agent_tool_definition, agent_tools, visible_jobs
 from reme.components.file_system.shell.registry import PYTHON_COMMANDS
 from reme.services import create_service
+from reme.services.mcp.bridge import local_mcp_server
 from reme.utils.prompt import PromptHandler, localized_schema
 
 
@@ -83,6 +86,7 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
         route = paths["/" + name]["post"]
         assert route["description"] == text
         if local:
+            assert route["x-reme-exposure"] == "tool"
             bridge = TransferTool(name, tmp_path, description=route["description"], language=route["x-reme-language"])
             assert local.description == bridge.description
             assert text in local.description and str(tmp_path) in local.description
@@ -96,6 +100,7 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
     async with app:
         result = await app.run_job("help")
         assert result.success and len(result.answer.splitlines()) == len(public)
+        assert "=null" in result.answer and "=None" not in result.answer
         for hint in ("cmd:string*", "limit:integer=5", "无参数" if zh else "no args"):
             assert hint in result.answer and hint in jobs["help"].description
         for name in public:
@@ -421,3 +426,20 @@ def test_nested_schema_translation(language, expected):
 def test_invalid_job_translation(make_app):
     with pytest.raises(ValueError, match="description_xx must be a string"):
         make_app(jobs={"version": {"description_xx": 123}})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("exposure", [None, False, "false", "http", "internal", "tool"])
+async def test_transfer_bridge_requires_explicit_tool_exposure(tmp_path, exposure):
+    from fastmcp import FastMCP
+
+    action = {"action": "download", "method": "POST", "x-reme-language": "en"}
+    if exposure is not None:
+        action["x-reme-exposure"] = exposure
+    with (
+        patch("fastmcp.server.create_proxy", return_value=FastMCP("test")),
+        patch.object(HttpClient, "list_actions", AsyncMock(return_value=[action])),
+    ):
+        async with local_mcp_server(transfer_dir=str(tmp_path)) as proxy:
+            names = [tool.name for tool in await proxy.list_tools()]
+            assert names == (["reme_download"] if exposure == "tool" else [])

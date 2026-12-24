@@ -3,6 +3,8 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from ..schema.request import private_argument
+
 # A batch supplies its private Inbox Job and SDK descriptions. Transport visibility is independent.
 agent_tools = ContextVar("reme_agent_tools", default=None)
 tool_scope = ContextVar("reme_tool_scope", default=None)
@@ -10,7 +12,9 @@ tool_scope = ContextVar("reme_tool_scope", default=None)
 
 def tool_name(job_name: str) -> str:
     """Expose a namespaced tool while keeping the Job name for authorization."""
-    return job_name if job_name.startswith("reme_") else f"reme_{job_name}"
+    if job_name.startswith("reme_"):
+        raise ValueError(f"Use a Job name without the reserved reme_ prefix: {job_name!r}")
+    return f"reme_{job_name}"
 
 
 def private_job():
@@ -70,9 +74,21 @@ def service_tool_scope(registered_names):
         tool_scope.reset(token)
 
 
+def configured_job_arguments(options: dict | None) -> dict:
+    """Only path limits can be configured in advance among private runtime arguments."""
+    if options is None:
+        return {}
+    if not isinstance(options, dict):
+        raise ValueError("injected_job_kwargs must be a mapping")
+    for name in options:
+        if not isinstance(name, str) or (private_argument(name) and name != "_allowed_paths"):
+            raise ValueError(f"Invalid injected Job argument: {name!r}")
+    return options.copy()
+
+
 def tool_arguments(arguments: dict, injected: dict, *, owner: str = "the agent") -> dict:
     """Keep transport-owned values private and reject attempts to override them."""
-    if any(k.startswith("_") or k in {"stop_event", "stream_queue", "response"} for k in arguments):
+    if any(map(private_argument, arguments)):
         raise ValueError("Private tool arguments cannot be supplied by the caller")
     if conflicts := sorted(injected.keys() & arguments.keys()):
         names = ", ".join(conflicts)

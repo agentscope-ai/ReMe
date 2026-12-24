@@ -28,7 +28,7 @@ def event_chunk(line: str) -> StreamChunk | None:
         return None
     data = line[len("data:") :]
     if data.strip() == REME_SSE_DONE_MARKER:
-        return StreamChunk(chunk_type=ChunkEnum.DONE, chunk="", done=True)
+        return StreamChunk(chunk_type=ChunkEnum.DONE)
     return StreamChunk(**json.loads(data))
 
 
@@ -39,7 +39,7 @@ async def event_chunks(lines):
         if chunk is None:
             continue
         yield chunk
-        if chunk.done or chunk.chunk_type == ChunkEnum.DONE:
+        if chunk.chunk_type == ChunkEnum.DONE:
             return
     raise RuntimeError("Stream ended without DONE")
 

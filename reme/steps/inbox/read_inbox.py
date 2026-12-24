@@ -7,6 +7,8 @@ from ..base_step import BaseStep
 
 @R.register("read_inbox_step")
 class ReadInboxStep(BaseStep):
+    config_keys = frozenset()
+
     def get_description(self, scope=None):
         description = self.prompt.prompt_format(
             "read_inbox_description",

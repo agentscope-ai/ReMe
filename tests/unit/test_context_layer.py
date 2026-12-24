@@ -252,6 +252,25 @@ async def test_project_switch_and_bindings_share_settings(make_app, tmp_path, sq
         assert agent.inbox.control.enabled and agent.projects == {"mailer": ["/work/mail"]}
 
 
+async def test_project_switch_validates_and_publishes_external_bindings(make_app, tmp_path):
+    settings = tmp_path / "workspace/agents/auto-project/agent.json"
+    async with make_app("default") as app:
+        agent = app.context.components["context_agent"]["auto-project"]
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text(json.dumps({"projects": {"demo": ["/work/x", "/work/./x"]}}))
+        assert (await app.run_job("manage_agent", action="disable", agent_name="auto-project")).success
+        assert agent.projects == {"demo": ["/work/x"]}
+        assert agent.match_project("/work/x/src") == "demo"
+    async with make_app("default") as app:
+        agent = app.context.components["context_agent"]["auto-project"]
+        assert not agent.inbox.control.enabled and agent.match_project("/work/x") == "demo"
+        invalid = json.dumps({"projects": {"demo": ["relative"]}})
+        settings.write_text(invalid)
+        assert not (await app.run_job("manage_agent", action="enable", agent_name="auto-project")).success
+        assert settings.read_text() == invalid
+        assert not agent.inbox.control.enabled and agent.match_project("/work/x") == "demo"
+
+
 async def test_project_settings_publish_after_successful_write(make_app, tmp_path, monkeypatch):
     settings = tmp_path / "workspace/agents/auto-project/agent.json"
     settings.parent.mkdir(parents=True)
@@ -750,3 +769,33 @@ async def test_cancel_pending_reminder_preserves_receipts(make_app, kind, late_k
         assert await box.manage(source="news", include_read_hours=24) == []
         assert await box.manage(status="cancelled") == [late]
         assert await box.manage("cancel", source="news", notice_id=key) == late
+
+
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        ("auto_memory", {"enable": False}),
+        ("auto_memory", {"enabled": 0}),
+        ("auto_memory", {"projects": {}}),
+        ("auto-project", {"projects": {"mailer": "wrong"}}),
+        ("auto-project", {"task": "wrong"}),
+    ],
+)
+async def test_agent_settings_reject_unrecognized_fields_and_types(make_app, tmp_path, name, data):
+    settings = tmp_path / "workspace/agents" / name / "agent.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        async with make_app("default"):
+            pytest.fail("Invalid agent settings were accepted")
+    assert json.loads(settings.read_text()) == data
+
+
+async def test_agent_settings_revalidated_on_write(make_app, tmp_path):
+    async with make_app("default") as app:
+        settings = tmp_path / "workspace/agents/auto_memory/agent.json"
+        settings.write_text('{"task": "invalid"}')
+        result = await app.run_job("manage_agent", action="disable", agent_name="auto_memory")
+        assert not result.success
+        assert app.context.components["inbox"]["auto_memory"].control.enabled
+        assert json.loads(settings.read_text()) == {"task": "invalid"}

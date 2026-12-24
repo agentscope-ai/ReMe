@@ -82,8 +82,6 @@ REME_API_TOKEN="$(sed -n 's/^REME_API_TOKEN=//p' "$REME_ENV_FILE")" \
 | 停止服务 | `docker compose --env-file "$REME_ENV_FILE" down` |
 | 用原镜像启动 | `docker compose --env-file "$REME_ENV_FILE" up -d` |
 
-从源码升级时重新执行 `up --build -d`。使用已发布的镜像时，先设置 `REME_IMAGE`，再用同一份 `--env-file` 依次执行 `pull` 和 `up --no-build -d`。
-
 <a id="配置来源"></a>
 
 ## 要换端口、换目录，改哪里？ {#settings}
@@ -104,7 +102,7 @@ REME_API_TOKEN="$(sed -n 's/^REME_API_TOKEN=//p' "$REME_ENV_FILE")" \
 
 ## 哪些数据需要保留
 
-升级前记录镜像、配置和工作区路径。使用远端存储时，`/data` 只包含部分数据，按[备份清单](./backup.md#scope)逐项核对。
+备份时记录镜像、配置和工作区路径。使用远端存储时，`/data` 只包含部分数据，按[备份清单](./backup.md#scope)逐项核对。
 
 ## 检查与恢复
 

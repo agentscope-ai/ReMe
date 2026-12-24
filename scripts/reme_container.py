@@ -58,10 +58,9 @@ def main() -> int:
     Path(os.environ.get("HOME", "/tmp/reme-home")).mkdir(parents=True, exist_ok=True)
     if not arguments:
         arguments = ["start"]
-    start_actions = {"start", "-start", "--start"}
-    if len(arguments) >= 2 and arguments[0] == "reme" and arguments[1] in start_actions:
+    if arguments[:2] == ["reme", "start"]:
         arguments = arguments[1:]
-    if arguments[0] in start_actions:
+    if arguments[0] == "start":
         arguments = start_command(arguments[1:], dict(os.environ))
     os.execvp(arguments[0], arguments)
     return 0

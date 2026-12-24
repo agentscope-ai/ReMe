@@ -212,6 +212,17 @@ async def test_empty_component_allowlist_disables_commands_but_not_computation(m
         assert not (await app.run_job("shell", cmd="echo hello")).success
 
 
+async def test_python_job_paths_also_restrict_nested_calls(make_app):
+    jobs = {"python": {"allowed_paths": ["global"]}}
+    async with make_app(jobs=jobs) as app:
+        assert (await app.run_job("shell", cmd=f"echo private > {FILE}")).success
+        assert (await app.run_job("shell", cmd=f"cat {FILE}")).answer == "private\n"
+        code = f"assert reme.cat('{FILE}').exit_code != 0"
+        direct = await app.run_job("python", code=code)
+        nested = await app.run_job("shell", cmd=shlex.join(["python", "-c", code]))
+        assert direct.success and nested.success, (direct.answer, nested.answer)
+
+
 async def test_empty_python_step_does_not_restrict_shell(make_app):
     jobs = {"python": {"steps": [{"backend": "fs_python_step", "commands": []}]}}
     async with make_app(jobs=jobs) as app:
@@ -225,7 +236,7 @@ async def test_empty_python_step_does_not_restrict_shell(make_app):
     "settings, message",
     [
         ({"commands": ["missing_command"]}, "missing_command"),
-        ({"python": {"exposed_ops": []}}, "exposed_ops"),
+        ({"python": {"max_host_call": []}}, "max_host_call"),
     ],
 )
 async def test_invalid_component_grants_fail_closed(make_app, settings, message):
@@ -240,7 +251,8 @@ async def test_invalid_component_grants_fail_closed(make_app, settings, message)
     [
         ({"commands": ["missing_command"]}, "missing_command"),
         ({"commands": "cat"}, "commands"),
-        ({"ops": []}, "commands"),
+        ({"comands": []}, "comands"),
+        ({"read_path": []}, "read_path"),
     ],
 )
 async def test_invalid_step_grants_fail_closed(make_app, job, settings, message):

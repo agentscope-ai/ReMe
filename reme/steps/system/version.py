@@ -9,6 +9,8 @@ from ...core.registry import R
 class VersionStep(BaseStep):
     """Emit reme.__version__ as the response answer."""
 
+    config_keys = frozenset()
+
     async def execute(self):
         assert self.context is not None
         from ... import __version__

@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 
 from ...constants import REME_SSE_DONE_MARKER, SSE_MEDIA_TYPE
 from ...core.job_scope import service_tool_scope, tool_arguments
+from ...enumeration import ChunkEnum
 from ...jobs import BaseJob, StreamJob
 from ...schema import Request, Response
 from ...utils.concurrency import finish_cleanup
@@ -58,10 +59,10 @@ def register_stream(api: FastAPI, job: StreamJob, registered_names: set[str], in
                         except StopAsyncIteration:
                             return
                         # Unicode line separators also split lines in HTTP clients such as httpx.
-                        payload = REME_SSE_DONE_MARKER if chunk.done else chunk.model_dump_json(ensure_ascii=True)
-                        yield f"data:{payload}\n\n".encode()
-                        if chunk.done:
+                        if chunk.chunk_type == ChunkEnum.DONE:
+                            yield f"data:{REME_SSE_DONE_MARKER}\n\n".encode()
                             return
+                        yield f"data:{chunk.model_dump_json(ensure_ascii=True)}\n\n".encode()
                 finally:
                     if pending is not None and not pending.done():
                         pending.cancel()

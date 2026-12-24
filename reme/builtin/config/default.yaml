@@ -97,6 +97,7 @@ jobs:
       - {backend: read_inbox_step}
 
   manage_reminder:
+    defaults: {action: list}
     parameters:
       type: object
       additionalProperties: false
@@ -107,9 +108,8 @@ jobs:
         action:
           type: string
           enum: [list, add, cancel, mark_read]
-          default: list
-          description: Use list (default) to browse reminders or check a returned ID.
-          description_zh: 默认用 list 查提醒列表，也可以按返回的 ID 查一条。
+          description: Use list to browse reminders or check a returned ID.
+          description_zh: 用 list 查提醒列表，也可以按返回的 ID 查一条。
         priority:
           type: string
           enum: [P0, P1, P2]
@@ -166,6 +166,7 @@ jobs:
     steps: *watch_claude
 
   manage_agent:
+    defaults: {action: list}
     description: |-
       Check Context Agent status, enable or disable agents, manage project directories and edit recording tasks.
 

@@ -79,7 +79,7 @@ preview = view_image_bytes(image_bytes, detail="high")
 
 [`view_image_bytes(data, detail="high")`](src/tools/image.rs) 接收 PNG、JPEG、GIF 和 WebP 字节，按图片方向生成第一帧预览。输入上限为 32 MiB、3200 万像素。`high` 最长边为 2048 像素，最多容纳 2500 个 32 像素见方的小块。`original` 的对应上限为 6000 像素和 10000 块。静态 PNG、JPEG 和 WebP 经过解码校验，尺寸合适且无须旋转时直接返回原图字节。缩放保留原格式，GIF 取第一帧输出 PNG。文件访问和授权由调用方负责；ReMe 通过带权限限制的 FileSystem 后端读取图片。
 
-已移除按路径读取的 `view_image(workspace, path, ...)` API。调用方应通过自己的存储后端读取已获授权的图片字节，再传给 `view_image_bytes(data, ...)`。
+调用方应通过自己的存储后端读取已获授权的图片字节，再传给 `view_image_bytes(data, ...)`。
 
 ## 安装
 
@@ -237,7 +237,7 @@ jq 数字索引及 `has` 向零截断小数。JSON 对象按键排序保存和�
 
 jq 算术和比较运算先计算右侧，再按右侧结果的顺序分别组合左侧结果；右侧没有结果时，不计算左侧。对象按字段声明顺序计算，某个字段没有结果就停止构造。
 
-正则采用 Rust regex 语义，不支持环视和模式反向引用，替换支持捕获引用。这些是内存计算操作，不是 shell，也不提供完整的系统 sed/jq/awk 兼容。此前未生效的 `sed.extended` 参数现在会被拒绝，调用时应省略，所有模式统一使用 Rust regex 语法。AWK 字符串只在语言解析时转义一次；独立的 `format` 操作还会处理 shell 风格的反斜杠转义。diff 统一按 LF 分行，单独的 CR 作为内容保留。
+正则采用 Rust regex 语义，不支持环视和模式反向引用，替换支持捕获引用。这些是内存计算操作，不是 shell，也不提供完整的系统 sed/jq/awk 兼容。AWK 字符串只在语言解析时转义一次；独立的 `format` 操作还会处理 shell 风格的反斜杠转义。diff 统一按 LF 分行，单独的 CR 作为内容保留。
 
 ## 限制和并发
 

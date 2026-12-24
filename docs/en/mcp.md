@@ -21,10 +21,10 @@ http://127.0.0.1:2333/mcp
 
 `127.0.0.1` refers to the machine running the client. A container needs an address it can reach. For authenticated services, configure the [`X-ReMe-API-Token`](./runtime.md#token) header in the client.
 
-To check the network endpoint independently, run this in another terminal.
+Network MCP uses `streamable-http` by default. To check the connection from another terminal, specify `backend=mcp` and the service address.
 
 ```bash
-reme shell backend=mcp transport=streamable-http host=127.0.0.1 port=2333 cmd="echo hello"
+reme shell backend=mcp host=127.0.0.1 port=2333 cmd="echo hello"
 ```
 
 ## Verify a tool call
@@ -50,7 +50,7 @@ Now try a real query. If you created the [sample notes](./quick_start.md#notes),
 Some clients prefix tool names. Use the names shown in your session. If you find notes but no summary, check that you [saved the project summary](./quick_start.md#summary). To test the same MCP endpoint independently of your client, query it from the terminal.
 
 ```bash
-reme list_context backend=mcp transport=streamable-http host=127.0.0.1 port=2333 \
+reme list_context backend=mcp host=127.0.0.1 port=2333 \
   type=project project_name=mailer
 ```
 

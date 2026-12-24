@@ -33,6 +33,7 @@ components:
 
 jobs:
   shell:
+    defaults: {execution_timeout: null}
     description: |-
       Execute ReMe Shell commands or multiline scripts.
       Shell and Python share a command allowlist. Each step can further restrict it. Write only to authorized directories.
@@ -128,7 +129,6 @@ jobs:
           description_zh: 直接传入命令或多行脚本，省略外层的 reme shell。
         execution_timeout:
           anyOf: [{exclusiveMinimum: 0, type: number}, {type: "null"}]
-          default: null
           description: Execution timeout in seconds. Omit to use the service default.
           description_zh: 本次执行的超时时间，单位为秒。省略时使用服务默认值。
         expected_generation:
@@ -257,6 +257,7 @@ jobs:
         write_paths: *public
 
   view_image:
+    defaults: {detail: high}
     description: |-
       View one workspace image using its full remefs:// URI.
 
@@ -276,7 +277,6 @@ jobs:
         detail:
           type: string
           enum: [high, original]
-          default: high
           description: Omit for the default preview. Use original only when the preview lacks detail.
           description_zh: 默认预览时可省略，细节看不清时再选 original。
       required: ["path"]
@@ -286,6 +286,7 @@ jobs:
         write_paths: []
 
   python:
+    defaults: {execution_timeout: null}
     description: |-
       Run Python in a fresh WASI sandbox for computation and ReMe file operations.
 
@@ -373,7 +374,6 @@ jobs:
           description_zh: 直接传入 Python 源码，保留缩进，用 print() 输出结果。省略外层 CLI 命令和 Markdown 代码围栏。
         execution_timeout:
           anyOf: [{exclusiveMinimum: 0, type: number}, {type: "null"}]
-          default: null
           description: Execution timeout in seconds. Omit to use the service default.
           description_zh: 本次执行的超时时间，单位为秒。省略时使用服务默认值。
       required: ["code"]
@@ -416,7 +416,7 @@ jobs:
       additionalProperties: false
       properties:
         remefs_path: *uri
-        overwrite: {"type": "boolean", "default": false}
+        overwrite: {type: boolean}
       required: ["remefs_path"]
     steps:
       - backend: fs_upload_step
@@ -551,6 +551,7 @@ jobs:
         write_paths: *public
 
   search:
+    defaults: {tags: [], tag_match: any, limit: 5}
     description: |-
       Search indexed Markdown bodies by keyword, list files by tag, or combine both.
 
@@ -601,13 +602,11 @@ jobs:
         tags:
           type: array
           items: {type: string, minLength: 1}
-          default: []
           description: One array element per tag. Supply at least one tag if query is omitted.
           description_zh: 数组中每项是一个完整标签。省略 query 时至少传一个标签。
         tag_match:
           type: string
           enum: [any, all]
-          default: any
           description: Match any tag or require all tags on one file. Applies only to tags.
           description_zh: any 匹配任一标签，all 要求同一文件包含全部标签。只影响标签筛选。
         path:
@@ -618,19 +617,16 @@ jobs:
         limit:
           type: integer
           minimum: 1
-          default: 5
           description: Maximum files to return. Multiple excerpts from one file count once. For tags alone, files per page (up to 1000).
           description_zh: 最多返回的文件数，同一文件命中多段只计一次。仅按标签查时为每页文件数，最多 1000。
         context_lines:
           type: integer
           minimum: 0
-          default: 2
-          description: Lines on each side of a match. Use 0 for matches only. Touching excerpts merge. Requires query.
-          description_zh: 每处命中前后各带的行数。设为 0 只看命中行，相邻或重叠的片段会合并。仅与 query 同用。
+          description: Lines on each side of a match (default 2). Use 0 for matches only. Touching excerpts merge. Requires query.
+          description_zh: 每处命中前后各带的行数，默认为 2。设为 0 只看命中行，相邻或重叠的片段会合并。仅与 query 同用。
         page:
           type: integer
           minimum: 1
-          default: 1
           description: Page number for tags alone, starting at 1. With query, omit page even for the first results.
           description_zh: 仅按标签查文件时使用，页码从 1 开始。传入 query 时省略此参数，包括第 1 页。
       anyOf: [{"required": ["query"]}, {"required": ["tags"], "properties": {"tags": {"minItems": 1}}}]
@@ -642,6 +638,7 @@ jobs:
       - backend: search_step
 
   list_tags:
+    defaults: {page: 1, order_by: tag, page_size: 100}
     description: |-
       List tags from indexed Markdown notes and count the readable files that use each tag.
 
@@ -675,13 +672,11 @@ jobs:
         page:
           type: integer
           minimum: 1
-          default: 1
           description: Page number in the sorted tag list, starting at 1.
           description_zh: 排序后的标签列表页码，从 1 开始。
         order_by:
           type: string
           enum: [tag, file_count]
-          default: tag
           description: Sort by tag name or file count. Ties in file count use ascending tag name.
           description_zh: tag 按标签名排序，file_count 按文件数排序。文件数相同时按标签名升序排列。
         order:
@@ -693,7 +688,6 @@ jobs:
           type: integer
           minimum: 1
           maximum: 1000
-          default: 100
           description: Maximum number of distinct tags per page. Each count covers the full selected scope.
           description_zh: 每页最多返回多少个不同标签。每个标签的文件数按整个查询范围统计。
         path:
@@ -705,6 +699,7 @@ jobs:
       - backend: list_tags_step
 
   traverse:
+    defaults: {depth: 1, direction: both}
     description: |-
       Follow Markdown and wiki links to see what a note cites and which notes cite it.
 
@@ -748,13 +743,11 @@ jobs:
         depth:
           type: integer
           minimum: 0
-          default: 1
           description: Maximum links to follow from each start. Use 0 for the starts alone, 1 for direct links or 2 to include the next level.
           description_zh: 从每个起点最多沿链接走几步。0 只列起点，1 查看直接关联，2 再向外查一层。
         direction:
           type: string
           enum: [forward, backward, both]
-          default: both
           description: At each step, follow outgoing links (forward), incoming links (backward) or both.
           description_zh: 每一步都按此方向查找。forward 查当前笔记引用了谁，backward 查谁引用了它，both 两个方向都查。
       required: ["path"]
@@ -762,6 +755,7 @@ jobs:
       - backend: traverse_step
 
   list_context:
+    defaults: {limit: 20, page: 1}
     description: |-
       Read nonempty, accessible SUMMARY.md files. Each item returns the Markdown body as `summary` and its directory URI as `path`. Pass this path to list_frontmatter for related notes.
 
@@ -820,13 +814,11 @@ jobs:
           type: integer
           minimum: 1
           maximum: 20
-          default: 20
           description: Maximum rows per category per page. With group_by, each row represents a source.
           description_zh: 每类每页最多返回的条数。按来源分组时，每个来源占一条。
         page:
           type: integer
           minimum: 1
-          default: 1
           description: Start at 1. Keep the same filters and limit when requesting the next page of a category.
           description_zh: 从 1 开始。按目标类别的 total_pages 判断是否继续，翻页时保留筛选条件和 limit。
       allOf:
@@ -893,20 +885,20 @@ jobs:
       List the jobs visible to this caller, what they do and which parameters they accept.
 
       Call with `{}` to discover available operations. Each line uses the job name, such as `shell` for the MCP tool `reme_shell`.
-      - `cmd:string*` in `shell` means `cmd` is a required string.
-      - `limit:integer=5` in `search` sets an integer limit that defaults to 5 files.
+      - `cmd:string*` means `cmd` is a required string.
+      - `limit:integer=5` means the integer argument `limit` defaults to 5.
       - `no args` in `version` means it takes no parameters.
 
-      Pass `{"job":"python"}` for the full description, examples and input schema of a visible Job. In the CLI, use `reme help python` or `reme help job=python`.
+      Pass `{"job":"python"}` for the full description, examples and input schema of a visible Job. In the CLI, use `reme help job=python`.
     description_zh: |-
       列出当前调用方可见的 Job、用途和参数简表。
 
       不确定有哪些操作可用时，传入 `{}`。每行显示一个 Job 的原名，例如 `shell` 对应 MCP 工具 `reme_shell`。
-      - `shell` 的 `cmd:string*` 表示 `cmd` 是必填的字符串。
-      - `search` 的 `limit:integer=5` 表示 `limit` 是整数，默认最多返回 5 个文件。
+      - `cmd:string*` 表示 `cmd` 是必填的字符串。
+      - `limit:integer=5` 表示 `limit` 是整数，默认值为 5。
       - `version` 的 `无参数` 表示调用时无需传参。
 
-      传入 `{"job":"python"}` 查看单个可见 Job 的完整说明、示例和参数结构。CLI 可用 `reme help python` 或 `reme help job=python`。
+      传入 `{"job":"python"}` 查看单个可见 Job 的完整说明、示例和参数结构。CLI 可用 `reme help job=python`。
     parameters:
       type: object
       additionalProperties: false

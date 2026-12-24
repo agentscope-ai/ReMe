@@ -38,7 +38,7 @@ function refresh() {
     for (const file of [
       `.vitepress/agents-${lang}.json`, `${lang}/prompts.md`, `${lang}/overview.md`,
       `${lang}/installation.md`, `${lang}/quick_start.md`,
-      `${lang}/reference/skills.md`, `${lang}/reference/jobs.md`,
+      `${lang}/prompts/skills.md`, `${lang}/reference/jobs.md`,
     ]) {
       copyFileSync(path.join(next, file), path.join(live, file));
     }

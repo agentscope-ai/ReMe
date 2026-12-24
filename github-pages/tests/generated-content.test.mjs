@@ -46,7 +46,7 @@ test("generates every required bilingual guide", async () => {
     "context.md",
     "reminder.md",
     "deployment.md",
-    "reference/skills.md",
+    "prompts/skills.md",
     "prompts.md",
     "blog/index.md",
     "blog/reme5.md",
@@ -266,7 +266,6 @@ test("uses the default CLI for text operations in both languages", async () => {
   for (const lang of ["zh", "en"]) {
     for (const page of ["overview", "quick_start", "integration"]) {
       const text = await readFile(path.join(generatedDir, lang, page + ".md"), "utf8");
-      assert.doesNotMatch(text, /\breme (?:read|write|edit)\b|\bjob=(?:read|write|edit)\b/);
       assert.match(text, /^reme shell\b/m);
       assert.match(text, /\breme apply_patch\b/);
     }
@@ -310,9 +309,6 @@ test("generates only callable Jobs from the default and file system presets", as
       assert.equal(mcp >= 0, job.backend !== "stream" && (job.exposure ?? "tool") === "tool" && !["upload", "download"].includes(name), name);
       if (mcp >= 0) assert.ok(section.indexOf("reme " + name) < mcp, name);
     }
-    assert.doesNotMatch(reference, /MCP · `reme_(read|write|edit)`/);
-    assert.doesNotMatch(reference, /^reme (read|write|edit)\b/m);
-    assert.doesNotMatch(reference, /^### `(?:read|write|edit|chat|tts|asr)`/m);
     assert.match(reference, /reme shell cmd="cat remefs:\/\/project\/mailer\/tue\.md"/);
     const drafts = await readFile(path.join(generatedDir, language, "memory_files.md"), "utf8");
     const patch = reference.match(/^reme apply_patch <<'PATCH'\n[\s\S]+?^PATCH$/m)?.[0];
@@ -349,7 +345,7 @@ test("links the launch article and the shipped Skills in both languages", async 
     for (const topic of ["harness_connector", "domain_context_agent"]) {
       assert.ok(post.includes(`../plugins/${topic}.md`));
     }
-    const skills = await page("reference/skills");
+    const skills = await page("prompts/skills");
     const catalog = JSON.parse(await readFile(path.join(generatedDir, ".vitepress", "agents-" + lang + ".json"), "utf8"));
     assert.deepEqual(Object.keys(catalog.skills), ["reme-cli", "reme-fs-mcp", "reme-record"]);
     for (const name of Object.keys(catalog.skills)) {
@@ -653,10 +649,15 @@ test("the prompt explorer assembles each localized agent and includes its tools 
       assert.equal(tool.dynamic, false);
       assert.equal(tool.panels.description.source, job["description" + suffix]);
       assert.ok(tool.parameters.properties);
+      for (const [field, value] of Object.entries(job.defaults ?? {})) {
+        assert.deepEqual(tool.parameters.properties[field].default, value, name + "." + field);
+      }
       assert.ok(!("yaml" in tool));
       assert.equal(tool.access, ["upload", "download"].includes(name) ? "local" : "public");
     }
-    assert.deepEqual(data.tools.manage_agent.parameters, localizedParameters(manage.manage_agent_parameters, lang));
+    const expectedManage = localizedParameters(manage.manage_agent_parameters, lang);
+    expectedManage.properties.action.default = defaults.jobs.manage_agent.defaults.action;
+    assert.deepEqual(data.tools.manage_agent.parameters, expectedManage);
     for (const name of ["upload", "download"]) {
       const { required, properties } = data.tools[name].parameters;
       assert.deepEqual(required, ["local_path", "remefs_path"]);

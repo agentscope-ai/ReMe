@@ -5,8 +5,15 @@ from typing import TYPE_CHECKING, Any
 from starlette.middleware import Middleware
 
 from ...components.client.transfer import TransferTool, transfer_directory
-from ...constants import DEFAULT_MCP_PATH, FILE_TRANSFER_JOBS, OPENAPI_SCHEMA_PATH, REME_DEFAULT_HOST, REME_DEFAULT_PORT
-from ...core.job_scope import is_tool_job
+from ...constants import (
+    MCP_HTTP,
+    DEFAULT_MCP_PATH,
+    FILE_TRANSFER_JOBS,
+    OPENAPI_SCHEMA_PATH,
+    REME_DEFAULT_HOST,
+    REME_DEFAULT_PORT,
+)
+from ...core.job_scope import configured_job_arguments, is_tool_job
 from ...core.registry import R
 from ...jobs import BaseJob
 from ..access import ApiAccess, validate_python_listener
@@ -14,8 +21,6 @@ from ..base import BaseService
 from .tools import add_mcp_job
 
 if TYPE_CHECKING:
-    from fastmcp.server.server import Transport
-
     from ...core.application import Application
 
 
@@ -41,16 +46,16 @@ def embedded_mcp(name: str, path: str, stateless: bool):
     from fastmcp import FastMCP
 
     server = FastMCP(name=name)
-    return server, server.http_app(path=path, transport="streamable-http", stateless_http=stateless)
+    return server, server.http_app(path=path, transport=MCP_HTTP, stateless_http=stateless)
 
 
 @R.register("mcp")
 class MCPService(BaseService):
-    """Expose non-stream jobs as MCP tools over stdio, SSE, or streamable-http."""
+    """Expose non-stream jobs as MCP tools over Streamable HTTP or stdio."""
 
     def __init__(
         self,
-        transport: "Transport" = "sse",
+        transport: str = MCP_HTTP,
         host: str = REME_DEFAULT_HOST,
         port: int = REME_DEFAULT_PORT,
         mcp_path: str = DEFAULT_MCP_PATH,
@@ -60,16 +65,20 @@ class MCPService(BaseService):
         **kwargs,
     ):
         super().__init__(**kwargs)
+        if self.kwargs:
+            raise ValueError(f"Unknown MCP settings: {sorted(self.kwargs)}")
+        if transport not in (MCP_HTTP, "stdio"):
+            raise ValueError(f"Unknown MCP transport: {transport!r}")
         if transfer_dir and transport != "stdio":
             raise ValueError("transfer_dir requires local MCP over stdio")
         self.transfer_dir = transfer_directory(transfer_dir) if transfer_dir else None
         self._mcp_jobs: set[str] = set()
         self.mcp_server = None
-        self.transport: Transport = transport
+        self.transport = transport
         self.mcp_path = validate_mcp_path(mcp_path)
         self.host: str = host
         self.port: int = port
-        self.injected_job_kwargs = dict(injected_job_kwargs or {})
+        self.injected_job_kwargs = configured_job_arguments(injected_job_kwargs)
         self.tool_error_on_failure = tool_error_on_failure
 
     def build_service(self, app: "Application") -> None:
@@ -107,8 +116,7 @@ class MCPService(BaseService):
         if self.transport != "stdio":
             transport_kwargs["host"] = self.host
             transport_kwargs["port"] = self.port
-            if self.transport == "streamable-http":
-                transport_kwargs["path"] = self.mcp_path
+            transport_kwargs["path"] = self.mcp_path
             transport_kwargs["middleware"] = [Middleware(ApiAccess, token=self.api_token, host=self.host)]
         await self.mcp_server.run_async(
             transport=self.transport,

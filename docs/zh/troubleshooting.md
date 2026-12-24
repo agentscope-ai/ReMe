@@ -25,7 +25,7 @@ reme help
 ```
 
 - `unhealthy` 时在 `metadata.health.components` 里找 `is_started=false` 的组件。MCP 只返回状态。
-- 升级后版本没变，核对服务进程和端口。`reme version` 返回服务端版本。
+- 检查服务进程和端口是否与预期一致。`reme version` 返回服务端版本。
 - 缺命令时核对[预设](./configuration.md)和 [Job 可见范围](./runtime.md)。CLI 可用的命令未必会出现在 MCP 中。
 
 ### 换了端口，怎么确认连对了？

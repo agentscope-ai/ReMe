@@ -29,7 +29,7 @@ class CronJob(SupervisedJob):
         self.init_steps = self._prepare(init_steps)
         self._running = asyncio.Lock()
         properties = self.parameters.get("properties", {})
-        if "phase" in properties or "phase" in self.parameters.get("required", ()) or "phase" in self.kwargs:
+        if "phase" in properties or "phase" in self.parameters.get("required", ()) or "phase" in self.defaults:
             raise ValueError("phase is reserved for Cron invocation")
         phase = {
             "type": "string",

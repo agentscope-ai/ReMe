@@ -1,6 +1,7 @@
 """Shared lifecycle for lazy AgentScope chat providers."""
 
 import asyncio
+import inspect
 
 from agentscope.credential import CredentialBase
 from agentscope.model import ChatModelBase
@@ -23,8 +24,18 @@ class BaseAsLLM(BaseComponent):
     runtime_fields = frozenset({"model"})
     _protect_owned_model_lifecycle = False
 
-    def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
+    def __init__(self, *, name=None, backend="", app_context=None, **kwargs) -> None:
+        super().__init__(name=name, backend=backend, app_context=app_context)
+        # Check provider options without creating credentials or opening a client.
+        self.model_cls = self.model_cls or self.credential_cls.get_chat_model_class()
+        inspect.signature(self.model_cls).bind_partial(**kwargs)
+        for name, schema in (("credential", self.credential_cls), ("parameters", self.model_cls.Parameters)):
+            options = kwargs.get(name, {})
+            if not isinstance(options, dict):
+                raise ValueError(f"Expected a mapping for {name}")
+            if unknown := options.keys() - schema.model_fields.keys():
+                raise ValueError(f"Unknown {name} fields for {backend}: {sorted(unknown)}")
+        self.kwargs = kwargs
         self._model: ChatModelBase | None = None
         self._owns_model = False
         self._closed = False
@@ -101,10 +112,9 @@ class BaseAsLLM(BaseComponent):
             return
         kwargs = dict(self.kwargs)
         credential = self.credential_cls(**kwargs.pop("credential", {}))
-        model_cls = self.model_cls or credential.get_chat_model_class()
         params_dict = kwargs.pop("parameters", None)
-        parameters = model_cls.Parameters(**params_dict) if params_dict else None
-        self._model = model_cls(credential=credential, parameters=parameters, **kwargs)
+        parameters = self.model_cls.Parameters(**params_dict) if params_dict else None
+        self._model = self.model_cls(credential=credential, parameters=parameters, **kwargs)
         self._owns_model = True
 
 

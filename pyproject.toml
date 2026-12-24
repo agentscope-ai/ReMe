@@ -46,10 +46,10 @@ core = [
     "agentscope[model-ollama]==2.0.13",
     "anthropic>=0.40",
     "asyncssh>=2.21,<3",
-    "claude-agent-sdk==0.2.193",
+    "claude-agent-sdk==0.2.205",
     "dashscope>=1.26.0",
     "mss>=10.2.0",
-    "openai-codex==0.177.3",
+    "openai-codex==0.180.0",
 ]
 dev = [
     "aiohttp>=3.9,<4",

@@ -1,12 +1,14 @@
 """Session calls cannot redefine an agent's prompt or tools."""
 
+import json
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from agentscope.message import TextBlock
 from agentscope.model import ChatResponse
 
-from reme.components.agent.agent_wrapper import CcAgentWrapper, CodexAgentWrapper
+from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
 from reme.core.job_scope import service_tool_scope
 
 
@@ -59,17 +61,177 @@ async def test_agentscope_resume_uses_current_wrapper_settings(make_app):
 async def test_codex_resume_keeps_native_instructions_and_rechecks_access(make_app):
     async with make_app("default") as app:
         agent = CodexAgentWrapper(app_context=app.context, base_system_prompt="Reader", job_tools=["shell"])
-        for key in ("resume", "session_id"):
-            options = await agent._session_options({key: "existing"})
-            thread = agent._thread_options(options)
-            assert "base_instructions" not in thread and "developer_instructions" not in thread
-            assert [job.name for job in agent._bound_tools(options)] == ["shell"]
-            with service_tool_scope([]), pytest.raises(ValueError, match="unavailable"):
-                agent._bound_tools(options)
+        options = await agent._session_options({"resume": "existing"})
+        thread = agent._thread_options(options)
+        assert "base_instructions" not in thread and "developer_instructions" not in thread
+        assert [job.name for job in agent._bound_tools(options)] == ["shell"]
+        with service_tool_scope([]), pytest.raises(ValueError, match="unavailable"):
+            agent._bound_tools(options)
 
 
-@pytest.mark.parametrize("option", ["system_prompt", "base_instructions", "skills"])
-def test_removed_wrapper_options_are_rejected(make_app, option):
-    for cls in (CcAgentWrapper, CodexAgentWrapper):
+@pytest.mark.parametrize("option", ["base_system_promt", "job_tool", "native_tool"])
+def test_unknown_wrapper_options_are_rejected(make_app, option):
+    for cls in (AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper):
         with pytest.raises(TypeError, match=option):
             cls(app_context=make_app().context, **{option: "test"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preset", ["default_cc", "default_as"])
+async def test_file_session_ids_are_validated_before_opening_a_client(make_app, preset):
+    async with make_app(preset) as app:
+        agent = app.context.components["agent_wrapper"]["default"]
+        source = str(uuid4())
+        with pytest.raises(ValueError, match="requires resume"):
+            await agent.create_session(fork_session=True)
+        with pytest.raises(ValueError, match="different session_id"):
+            await agent.create_session(resume=source, fork_session=True, session_id=source.upper())
+        with pytest.raises(ValueError, match="valid UUID"):
+            await agent.create_session(session_id="../outside")
+
+
+@pytest.mark.asyncio
+async def test_agentscope_native_fork_is_independent(make_app):
+    async with make_app("default_as") as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=100))
+        model.return_value = ChatResponse(content=[TextBlock(text="ok")], is_last=True)
+        wrapper.as_llm.model = model
+        source = (await wrapper.reply("first"))["session_id"]
+        path = await wrapper.get_session_path(source)
+        initial = json.loads(path.read_text())
+        assert initial["session_id"] == source and initial["context"]
+        child = await wrapper.create_session(resume=source, fork_session=True)
+        assert child != source
+        child_path = await wrapper.get_session_path(child)
+        assert json.loads(child_path.read_text())["context"] == initial["context"]
+        with pytest.raises(FileExistsError):
+            await wrapper.create_session(session_id=source)
+        assert (await wrapper.reply("second", resume=child))["status"] == "completed"
+        assert json.loads(path.read_text()) == initial
+        assert len(json.loads(child_path.read_text())["context"]) > len(initial["context"])
+
+
+@pytest.mark.asyncio
+async def test_claude_native_turn_and_resume(make_app, monkeypatch):
+    from claude_agent_sdk import ResultMessage
+
+    seen = []
+
+    async def query(*, prompt, options):
+        (message,) = [frame async for frame in prompt]
+        seen.append((message["message"]["content"], options.session_id, options.resume))
+        yield ResultMessage(
+            subtype="success",
+            duration_ms=2,
+            duration_api_ms=1,
+            is_error=False,
+            num_turns=1,
+            session_id=options.session_id or options.resume,
+            result="ok",
+            usage={"input_tokens": 3, "output_tokens": 1},
+        )
+
+    monkeypatch.setattr("claude_agent_sdk.query", query)
+    async with make_app("default_cc") as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        first = await wrapper.reply("first")
+        session = first["session_id"]
+        assert session and first["result"] == "ok"
+        assert first["usage"]["input_tokens"] == 3
+        assert [event["chunk_type"] for event in first["events"]].count("reply_end") == 1
+        reply = await wrapper.reply("second", resume=session)
+        assert reply["session_id"] == session
+        assert seen == [("first", session, None), ("second", None, session)]
+
+
+@pytest.mark.asyncio
+async def test_agentscope_native_state_has_a_separate_size_budget(tmp_path):
+    from agentscope.message import UserMsg
+    from agentscope.permission import PermissionMode
+
+    from reme.components.agent.agent_wrapper.agentscope.session_store import AsSessionStore
+    from reme.utils.workspace_files import DEFAULT_MAX_FILE_BYTES, WorkspaceFiles
+
+    store = AsSessionStore(tmp_path)
+    session_id = str(uuid4())
+    text = "x" * DEFAULT_MAX_FILE_BYTES
+    async with store.open({"session_id": session_id}, PermissionMode.BYPASS) as state:
+        state.context.append(UserMsg(name="user", content=text))
+        await store.save(state)
+    path = store.path(session_id)
+    assert path.stat().st_size > DEFAULT_MAX_FILE_BYTES
+    with pytest.raises(ValueError, match="bytes"):
+        WorkspaceFiles(tmp_path).read(path)
+    async with store.open({"resume": session_id}, PermissionMode.BYPASS) as restored:
+        assert restored.context[0].get_text_content() == text
+
+
+@pytest.mark.asyncio
+async def test_agentscope_reports_save_failure_and_keeps_previous_state(make_app):
+    options = {"agent_wrapper": {"default": {"session_max_bytes": 4096}}}
+    async with make_app("default_as", components=options) as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=100))
+        model.return_value = ChatResponse(content=[TextBlock(text="answer")], is_last=True)
+        wrapper.as_llm.model = model
+        session_id = await wrapper.create_session()
+        path = await wrapper.get_session_path(session_id)
+        before = path.read_bytes()
+        reply = await wrapper.reply("x" * 5000, resume=session_id)
+        assert reply["status"] == "failed" and "4096" in reply["error"]
+        assert reply["result"] == "answer"
+        assert path.read_bytes() == before
+
+
+@pytest.mark.asyncio
+async def test_agentscope_session_budget_follows_replacement(make_app):
+    app = make_app("default_as")
+    config = {"backend": "agentscope", "session_max_bytes": 8192}
+    wrapper = await app.replace_component("agent_wrapper", "default", config=config)
+    assert wrapper._sessions.files.max_bytes == 8192
+
+    peers = make_app("default_as", components={"agent_wrapper": {"second": {"backend": "agentscope"}}})
+    group = peers.context.components["agent_wrapper"]
+    assert group["default"]._sessions is group["second"]._sessions
+    with pytest.raises(ValueError, match="session_max_bytes"):
+        await peers.replace_component("agent_wrapper", "second", config=config)
+    assert group["default"]._sessions is group["second"]._sessions
+
+
+@pytest.mark.parametrize(("section", "key"), [("credential", "api_keey"), ("parameters", "temperaturee")])
+def test_agentscope_validates_provider_fields_before_first_call(make_app, section, key):
+    options = {"as_llm": {"default": {section: {key: "sensitive-value"}}}}
+    with pytest.raises(ValueError, match=key) as error:
+        make_app("default_as", components=options)
+    assert "sensitive-value" not in str(error.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["context", "unknown"])
+async def test_agentscope_rejects_incomplete_or_unrecognized_state(tmp_path, field):
+    from agentscope.permission import PermissionMode
+    from reme.components.agent.agent_wrapper.agentscope.session_store import AsSessionStore
+
+    store = AsSessionStore(tmp_path)
+    session_id = str(uuid4())
+    async with store.open({"session_id": session_id}, PermissionMode.BYPASS) as state:
+        await store.save(state)
+    path = store.path(session_id)
+    data = json.loads(path.read_text())
+    if field == "context":
+        del data[field]
+    else:
+        data[field] = []
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="Invalid AgentScope session fields"):
+        async with store.open({"resume": session_id}, PermissionMode.BYPASS):
+            pytest.fail("Invalid session opened")
+    assert json.loads(path.read_text()) == data
+
+
+@pytest.mark.parametrize("section", ["model_config", "context_config", "react_config"])
+def test_agentscope_validates_nested_agent_settings(make_app, section):
+    options = {"agent_wrapper": {"default": {section: {"max_iterz": 1}}}}
+    with pytest.raises(ValueError, match="max_iterz"):
+        make_app("default_as", components=options)

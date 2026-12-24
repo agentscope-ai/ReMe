@@ -72,7 +72,7 @@ Both [built-in presets](../../reme/builtin/config/file_system.yaml) allow extern
 
 Stop the current service and choose a [storage example](./installation.md#start). SSH and SFTP require the [`core` dependencies](./installation.md#install) and an existing writable remote directory. The SQLite example stores the `notes` database at `storage/sqlite/notes.db` in the new workspace.
 
-**Switching storage does not migrate notes.** Restart with the original settings and path to recover access. For a few files, [download and upload them](./integration.md#file-transfers). To preserve bindings and session progress, [back up the workspace](./backup.md).
+Each backend uses its configured location. Use [download and upload](./integration.md#file-transfers) to transfer individual files. Include project bindings and session progress in your [workspace backup](./backup.md).
 
 ## Protect concurrent edits
 

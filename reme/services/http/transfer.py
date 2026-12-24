@@ -5,7 +5,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from ...components.file_system.transfer import DIRECTORY, FILE, chunks, run_transfer, spool
-from ...core.job_scope import is_tool_job, service_tool_scope
+from ...core.job_scope import service_tool_scope
 from ...schema.response import JOB_ERROR_METADATA_KEY
 from .routes import http_arguments
 
@@ -17,7 +17,7 @@ class DownloadRequest(BaseModel):
 
 def register_transfer(api, job, registered_names, injected):
     # The local MCP bridge discovers transfers from HTTP, outside the server's MCP catalog.
-    extra = {"x-reme-enable-tool": is_tool_job(job), "x-reme-language": job.language}
+    extra = {"x-reme-exposure": job.exposure, "x-reme-language": job.language}
 
     async def run(channel, **arguments):
         with service_tool_scope(registered_names):

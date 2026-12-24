@@ -20,12 +20,8 @@ from ..config import (
     expand_env_vars,
 )
 from ..core.component import ComponentMixin
-from ..core.entry_point import (
-    PLUGIN_ENTRY_POINT_GROUP,
-    find_entry_points,
-    unique_entry_point,
-)
 from ..core.registry import ComponentRegistry, R, create_application_registry
+from .installed import select_plugin
 from .manifest import PluginManifest, load_package_manifest
 
 _PLUGIN_NAMES = TypeAdapter(list[StrictStr])
@@ -130,10 +126,7 @@ class PluginManager:
                 raise ValueError("Plugin name cannot be empty")
             if name in seen:
                 raise ValueError(f"Plugin '{name}' is enabled more than once")
-            entries = find_entry_points(PLUGIN_ENTRY_POINT_GROUP, name)
-            entry = unique_entry_point(entries, name, provider="Plugin")
-            if entry is None:
-                raise ValueError(f"Plugin '{name}' is not installed")
+            entry = select_plugin(name).entry
             plugin = _load_plugin(name, entry)
             plugins.append(plugin)
             seen.add(name)

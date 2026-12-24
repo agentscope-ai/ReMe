@@ -14,7 +14,7 @@ from rich.text import Text
 from .._version import __version__
 from ..constants import (
     DEFAULT_MCP_PATH,
-    DEFAULT_MCP_SSE_PATH,
+    MCP_HTTP,
     REME_DEFAULT_HOST,
     REME_DEFAULT_PORT,
     normalize_connect_host,
@@ -99,13 +99,12 @@ def print_logo(app_config: "ApplicationConfig", runtime_service: "BaseService | 
             if mcp_enabled:
                 info_table.add_row("📚", "FastMCP:", Text(get_version("fastmcp"), style="dim"))
         case "mcp":
-            transport = getattr(runtime_service, "transport", extra.get("transport", "sse"))
+            transport = getattr(runtime_service, "transport", extra.get("transport", MCP_HTTP))
             info_table.add_row("🚌", "Transport:", transport)
             if transport != "stdio":
                 host = getattr(runtime_service, "host", extra.get("host", REME_DEFAULT_HOST))
                 port = getattr(runtime_service, "port", extra.get("port", REME_DEFAULT_PORT))
-                path = DEFAULT_MCP_SSE_PATH if transport == "sse" else mcp_path
-                info_table.add_row("🔗", "URL:", Text(_service_url(host, port, path)))
+                info_table.add_row("🔗", "URL:", Text(_service_url(host, port, mcp_path)))
             info_table.add_row("📚", "FastMCP:", Text(get_version("fastmcp"), style="dim"))
 
     info_table.add_row("🚀", "ReMe:", Text(__version__, style="dim"))

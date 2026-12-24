@@ -154,9 +154,22 @@ def check_mcp(base_url: str, token: str) -> None:
     request(base_url, "/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"}, headers)
     tools, _ = request(base_url, "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, headers)
     names = {tool["name"] for tool in tools["result"]["tools"]}
-    assert "reme_service_info" not in names
-    assert {"reme_version", "reme_search", "reme_health_check", "reme_shell", "reme_apply_patch"} <= names
-    assert names.isdisjoint({"reme_read", "reme_write", "reme_edit"})
+    expected = {
+        "shell",
+        "python",
+        "apply_patch",
+        "view_image",
+        "list_frontmatter",
+        "update_frontmatter",
+        "search",
+        "list_tags",
+        "traverse",
+        "list_context",
+        "version",
+        "help",
+        "health_check",
+    }
+    assert names == {f"reme_{name}" for name in expected}, names
 
 
 def wait_for_persisted_note(api_request) -> None:

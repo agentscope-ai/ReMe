@@ -42,11 +42,11 @@
 
 ## 工作区文件
 
-内置 Context Agent 在 `remefs://agents/<agent_name>/` 下按需创建文件。继承 `PluginContextAgent` 的 Agent 自动使用 `remefs://agents/plugin/<agent_name>/`，例如 `remefs://agents/plugin/auto-finance/`。`plugin` 是该命名空间的保留名称。启动时，若新的插件收件箱目录不存在，系统会将旧目录迁移到新路径。
+内置 Context Agent 在 `remefs://agents/<agent_name>/` 下按需创建文件。继承 `PluginContextAgent` 的 Agent 自动使用 `remefs://agents/plugin/<agent_name>/`，例如 `remefs://agents/plugin/auto-finance/`。`plugin` 是该命名空间的保留名称。
 
 | 文件 | 内容 |
 | --- | --- |
-| `agent.json` | `enabled` 保存启停状态。项目 Agent 还用 `projects` 保存项目与工作目录的映射。缺省时启用，项目映射为空。 |
+| `agent.json` | `enabled` 保存启停状态。项目 Agent 还用 `projects` 保存项目与工作目录的映射。缺省时启用，项目映射为空。启动和写入时都会校验字段名和类型。 |
 | `inbox.json` | 收件箱在这里记下哪些材料还在排队，哪些已经处理完。 |
 | `TASK.md` | 自定义任务。项目 Agent 按项目保存到 `<project_name>/TASK.md`。没有自定义任务时使用内置任务。 |
 

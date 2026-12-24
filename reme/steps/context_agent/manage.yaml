@@ -5,9 +5,8 @@ manage_agent_parameters:
     action:
       type: string
       enum: [list, enable, disable, get_task, update_task, reset_task, list_projects, bind, replace, unbind]
-      default: list
-      description: Defaults to agent status. Use list_projects to inspect directory bindings.
-      description_zh: 默认查询 Agent 状态。查看项目目录绑定用 list_projects。
+      description: Use list for agent status. Use list_projects to inspect directory bindings.
+      description_zh: 使用 list 查询 Agent 状态。查看项目目录绑定用 list_projects。
     agent_name:
       type: string
       pattern: '\S'

@@ -7,16 +7,16 @@ from pathlib import Path
 from threading import Lock
 from time import monotonic
 
-from ....schema.agent_session import SessionHistoryUnavailable
+from ....schema import TokenUsage
 from ....utils.logging import get_logger
 
 
-class RolloutRecordError(SessionHistoryUnavailable):
+class RolloutRecordError(ValueError):
     """A complete native record could not be recovered."""
 
     def __init__(self, session_id, filename, line, offset):
+        self.session_id = session_id
         super().__init__(
-            session_id,
             f"Unreadable Codex history: session={session_id} file={filename} line={line} offset={offset}",
         )
 
@@ -95,3 +95,20 @@ def read_records(path: Path, session_id: str, *, byte_limit: int | None = None):
             yield record
         if byte_limit is not None and offset < byte_limit:
             raise ValueError("Codex history base is shorter than its recorded prefix")
+
+
+def read_token_usage(thread, home: Path) -> TokenUsage:
+    """Recover reported cumulative spending before starting a restored native session's next turn."""
+    raw_path = getattr(thread, "path", None)
+    if not raw_path:
+        return TokenUsage()
+    path = Path(raw_path).resolve()
+    if not path.is_relative_to(home.resolve()):
+        raise ValueError("Codex session path is outside its configured home")
+    usage = TokenUsage()
+    for record in read_records(path, getattr(thread, "id", None) or path.stem):
+        payload = record.get("payload", {})
+        if record.get("type") == "event_msg" and payload.get("type") == "token_count":
+            if info := payload.get("info"):
+                usage = TokenUsage.from_provider(info["total_token_usage"])
+    return usage

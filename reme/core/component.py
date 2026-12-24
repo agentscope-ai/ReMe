@@ -59,9 +59,8 @@ class BaseComponent(ComponentMixin, ABC):
         name: str | None = None,
         backend: str = "",
         app_context: "ApplicationContext | None" = None,
-        **kwargs,
     ) -> None:
-        super().__init__(name=name, backend=backend, app_context=app_context, **kwargs)
+        super().__init__(name=name, backend=backend, app_context=app_context)
 
         self._is_started: bool = False
         self._lock: asyncio.Lock = asyncio.Lock()

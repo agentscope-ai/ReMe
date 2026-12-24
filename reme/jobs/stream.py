@@ -100,12 +100,10 @@ async def execute_stream_task(
                 chunk = stream_queue.get_nowait()
             else:
                 # The producer exited without an explicit sentinel.
-                chunk = StreamChunk(chunk_type=ChunkEnum.DONE, done=True)
+                chunk = StreamChunk(chunk_type=ChunkEnum.DONE)
 
-            if chunk.chunk_type == ChunkEnum.DONE and not chunk.done:
-                chunk = chunk.model_copy(update={"done": True})
             yield chunk
-            if chunk.done:
+            if chunk.chunk_type == ChunkEnum.DONE:
                 return
     finally:
         owned = [task, *([consumer] if consumer is not None else [])]

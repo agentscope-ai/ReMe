@@ -1,12 +1,12 @@
 # ReMe 5 Roadmap
 
-To ship ReMe 5 sooner, we left the Studio clients, some deployment tools, and the research and evaluation suites out of the initial release. We plan to bring them back gradually and develop two plugins that work together to help you review your day and follow up on unfinished tasks.
+We plan to build Studio clients, add deployment and evaluation tools, and develop two plugins that help you review your day and follow up on unfinished tasks.
 
 This roadmap describes how we expect people to use these features. The implementation details, release order, and timeline are still open.
 
 ## Studio and the Remy personal assistant
 
-We plan to bring Studio back to the web, desktop, and mobile devices. In one place, you could chat with Remy, read project notes, check on background tasks, and respond to reminders.
+We plan to build Studio for the web, desktop, and mobile devices. In one place, you could chat with Remy, read project notes, check on background tasks, and respond to reminders.
 
 Imagine you leave an experiment running overnight. The next morning, you could open Studio to see whether it finished, where the results are stored, and which errors need attention. You could ask Remy about a failed run and open the relevant logs to check the details.
 
@@ -33,12 +33,12 @@ Suppose you add the timeout retry test from the daily summary to your task list.
 
 ## Deployment and maintenance
 
-We plan to restore the deployment tools for Hugging Face Spaces and ModelScope Studio. We also plan to improve workspace backup and recovery, client packaging, automated testing, and the release process.
+We plan to provide deployment tools for Hugging Face Spaces and ModelScope Studio. We also plan to improve workspace backup and recovery, client packaging, automated testing, and the release process.
 
-When you upgrade ReMe or move it to a new environment, we want you to know which data to save, how to restore your workspace, and how to verify that you can still access your notes and task history.
+Workspace backups should be easy to verify, including the notes and task history they contain.
 
 ## Research and evaluation
 
-We plan to gradually bring back memory benchmarks such as BEAM, LongMemEval, MemLens, and MobileMem, along with the scripts and scoring tools needed to run them. Later work will include experiments with automated optimization using HoMe, proactive assistance in π-Bench, tool memory, and context compression.
+We plan to support memory benchmarks such as BEAM, LongMemEval, MemLens, and MobileMem, along with the scripts and scoring tools needed to run them. Later work will include experiments with automated optimization using HoMe, proactive assistance in π-Bench, tool memory, and context compression.
 
-Our goal is to help researchers reproduce experiments with the same data and settings, compare results across versions, and trace failures to the stage where they occurred. Did the system record the relevant information, retrieve it when needed, and use it correctly in the answer?
+Our goal is to help researchers reproduce experiments with the same data and settings, compare results across runs, and trace failures to the stage where they occurred. Did the system record the relevant information, retrieve it when needed, and use it correctly in the answer?

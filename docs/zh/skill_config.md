@@ -64,7 +64,7 @@ cat remefs://skills/custom/team-review/SKILL.md
 
 | 引用 | Agent 可读的路径 | 何时更新 |
 | --- | --- | --- |
-| `reme-record` | `remefs://skills/builtin/reme-record/SKILL.md` | 升级后重启服务，从包内读取对应语言的版本 |
+| `reme-record` | `remefs://skills/builtin/reme-record/SKILL.md` | 服务按语言设置从包内读取 |
 | `custom/team-review` | `remefs://skills/custom/team-review/SKILL.md` | 下一个使用它的批次自动检查文件版本 |
 
 - **只改说明正文**，等下一批任务。已经开始的这批和它的重试仍用原来的版本。

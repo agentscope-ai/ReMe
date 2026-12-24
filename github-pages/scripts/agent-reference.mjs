@@ -48,6 +48,17 @@ export function localizedParameters(schema, lang) {
   return result;
 }
 
+export function jobParameters(job, lang, stepParameters = {}) {
+  const parameters = localizedParameters(mergeConfig(stepParameters, job.parameters ?? {}), lang);
+  for (const [key, value] of Object.entries(job.defaults ?? {})) {
+    if (parameters.properties?.[key]) parameters.properties[key].default = value;
+  }
+  if (parameters.required) {
+    parameters.required = parameters.required.filter(key => !Object.hasOwn(job.defaults ?? {}, key));
+  }
+  return parameters;
+}
+
 export function mergeConfig(base, update) {
   const result = { ...base };
   for (const [key, value] of Object.entries(update)) {
@@ -161,7 +172,7 @@ export async function agentReference(root, lang, skillNames, defaults) {
     const configured = localizedText(job, "description", lang);
     const dynamic = !configured;
     const description = dynamic ? local(stepDefinitions, name + "_description") : configured.trim();
-    const parameters = localizedParameters(mergeConfig(stepDefinitions[name + "_parameters"] ?? {}, job.parameters ?? {}), lang);
+    const parameters = jobParameters(job, lang, stepDefinitions[name + "_parameters"]);
     const access = !published ? "batch" : ["upload", "download"].includes(name) ? "local" : "public";
     // Mirror TransferRequest on the client. The HTTP Job only sees the workspace side.
     if (access === "local") {

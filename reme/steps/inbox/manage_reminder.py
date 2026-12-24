@@ -12,6 +12,7 @@ from ..base_step import BaseStep
 
 @R.register("manage_reminder_step")
 class ManageReminderStep(BaseStep):
+    config_keys = frozenset()
     inbox = Ref(ReMeInbox, ComponentEnum.INBOX)
 
     def get_description(self, scope=None):

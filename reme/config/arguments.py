@@ -9,12 +9,12 @@ from typing import Any
 _LEADING_ZERO_RE = re.compile(r"^-?0\d")
 
 
-def parse_dot_notation(dot_list: list[str]) -> dict:
+def parse_kwargs(*args: str) -> dict:
     """Parse "key.subkey=value" strings into nested dict."""
     result: dict = {}
-    for item in dot_list:
-        if "=" not in item:
-            raise ValueError(f"Invalid dot notation format (missing '='): {item}")
+    for item in args:
+        if item.startswith("-") or "=" not in item:
+            raise ValueError(f"Expected key=value, got {item!r}")
         key_path, value_str = item.split("=", 1)
         keys = key_path.split(".")
         if not key_path or any(not key for key in keys):
@@ -44,7 +44,7 @@ def _convert_value(value_str: str) -> Any:
     lower = s.lower()
 
     # Handle special values (null, bool)
-    if lower in ("none", "null"):
+    if lower == "null":
         return None
     if lower == "true":
         return True
@@ -71,31 +71,8 @@ def _convert_value(value_str: str) -> Any:
     return s
 
 
-def _strip_arg_dashes(arg: str) -> str:
-    """Strip a single leading `--` or `-` prefix (not all leading dashes)."""
-    if arg.startswith("--"):
-        return arg[2:]
-    if arg.startswith("-"):
-        return arg[1:]
-    return arg
-
-
 def parse_action(arg: str) -> str:
     """Parse and validate one top-level CLI action."""
-    action = _strip_arg_dashes(arg)
-    if "=" in action:
+    if not arg or arg.startswith("-") or "=" in arg:
         raise ValueError(f"First argument must be action, got: {arg}")
-    return action
-
-
-def parse_kwargs(*args: str) -> dict:
-    """Parse application-style ``key=value`` CLI arguments."""
-    kvs: list[str] = []
-    for raw in args:
-        arg = _strip_arg_dashes(raw)
-        if "=" in arg:
-            kvs.append(arg)
-        else:
-            raise ValueError(f"Invalid argument format (expected key=value): {raw}")
-
-    return parse_dot_notation(kvs) if kvs else {}
+    return arg

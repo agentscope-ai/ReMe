@@ -28,8 +28,6 @@ If you only need the packaging steps, skip to [testing and packaging](./testing.
 
 Stop the [practice service](./index.md#start) and keep `finance-demo.yaml`. Save the configuration below as `finance-live.yaml`. It polls live sources and sends selected material to the model. Codex and Claude Code session collection stays off.
 
-> Upgrading from `finance-watch`? Stop the service and back up the workspace. Change the plugin name to `auto-finance` and the agent name from `finance_watch` to `auto-finance`. Task overrides, enablement and inbox state do not migrate automatically. Review custom tasks and pauses before restarting to avoid duplicate collection or reminders.
-
 Set `LLM_API_KEY` and `LLM_BASE_URL` in the environment or the project `.env`. The default Codex backend needs a Responses API endpoint. Use `LLM_MODEL_NAME` to select the model.
 
 ```yaml

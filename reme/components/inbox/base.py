@@ -5,6 +5,7 @@ import asyncio
 from ...constants import INBOX_DIR
 from ...core.component import BaseComponent
 from ...enumeration import ComponentEnum
+from ...schema.context import AgentSettings
 from ...schema.file_path import RemePath, portable_filename_key, validate_portable_filename
 from ..file_system import FileSystem
 from ..file_system.records import writable
@@ -22,6 +23,7 @@ class BaseInbox(BaseComponent):
         validate_portable_filename(self.name)
         if portable_filename_key(self.name) == "plugin":
             raise ValueError(f"Reserved inbox name: {self.name!r}")
+        self.settings_model = AgentSettings
         self.plugin_owned = False
         if self.app_context:
             agent = self.app_context.app_config.components.get(ComponentEnum.CONTEXT_AGENT, {}).get(self.name)
@@ -29,7 +31,9 @@ class BaseInbox(BaseComponent):
                 from ..context_agent import PluginContextAgent
 
                 backend = self.app_context.registry.get(ComponentEnum.CONTEXT_AGENT, agent.backend)
-                self.plugin_owned = backend is not None and issubclass(backend, PluginContextAgent)
+                if backend is not None:
+                    self.plugin_owned = issubclass(backend, PluginContextAgent)
+                    self.settings_model = backend.settings_model
         root = RemePath((INBOX_DIR, "plugin")) if self.plugin_owned else RemePath((INBOX_DIR,))
         self.root = root.child(self.name)
         self.state_path = self.root.child("inbox.json")

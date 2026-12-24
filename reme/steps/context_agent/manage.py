@@ -24,6 +24,8 @@ async def _status(agent: ContextAgent) -> dict:
 
 @R.register("manage_agent_step")
 class ManageAgentStep(ScopedStep):
+    config_keys = frozenset({"agent_names"})
+
     @classmethod
     def get_default_parameters(cls):
         definition = yaml.safe_load(files(__package__).joinpath("manage.yaml").read_text(encoding="utf-8"))

@@ -56,3 +56,29 @@ async def test_stream_reports_failed_response_once(partial):
     assert [chunk.chunk_type for chunk in events[-2:]] == ["error", "done"]
     assert len(events) == (3 if partial == "progress" else 2)
     assert events[-2].chunk
+
+
+def test_done_is_a_marker_without_content():
+    assert "done" not in StreamChunk().model_dump()
+    with pytest.raises(ValueError):
+        StreamChunk(chunk="tail", done=True)
+    with pytest.raises(ValueError, match="content"):
+        StreamChunk(chunk_type="done", chunk="tail")
+
+
+@pytest.mark.asyncio
+async def test_stream_tail_is_delivered_identically_over_http():
+    class Producer(StreamJob):
+        async def _run_steps(self, context):
+            await context.add_stream_chunk(StreamChunk(chunk="tail"))
+
+    job = Producer(name="tail")
+    async with job.stream() as chunks:
+        local = [chunk async for chunk in chunks]
+    assert [chunk.chunk_type for chunk in local] == ["content", "done"]
+    api = FastAPI()
+    register_stream(api, job, {job.name}, {})
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api), base_url="http://test") as client:
+        response = await client.post("/tail", json={})
+        data = [line[5:] async for line in response.aiter_lines() if line.startswith("data:")]
+    assert data == [local[0].model_dump_json(), "[DONE]"]

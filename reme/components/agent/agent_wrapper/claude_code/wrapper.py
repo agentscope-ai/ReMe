@@ -2,32 +2,23 @@
 
 import asyncio
 import os
-import sys
 from collections.abc import AsyncGenerator
-from contextlib import aclosing, asynccontextmanager
+from contextlib import aclosing
 from dataclasses import fields
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from .....constants import REME_IPV4_LOOPBACK_HOST
 from .....core.job_scope import agent_tool_definition, agent_tools, invoke_tool
 from .....core.registry import R
 from .....enumeration import ChunkEnum
-from .....schema import (
-    AgentReply,
-    SessionMessage,
-    SessionSnapshot,
-    SessionStatus,
-    StreamChunk,
-)
+from .....schema import AgentReply, StreamChunk
 from .....utils.concurrency import finish_cleanup
 from ...anthropic_relay import BaseAnthropicRelay
 from ..base import BaseAgentWrapper
-from ..session_append import check_guard, validate_append
-from . import append, events, session_history
-from .sessions import CcSessions, SessionData, input_frame, native_id
+from . import events
+from .sessions import CcSessions, SessionData
 
 if TYPE_CHECKING:
     from .....jobs import BaseJob
@@ -39,6 +30,18 @@ class CcAgentWrapper(BaseAgentWrapper):
 
     SDK_PACKAGE = "claude-agent-sdk"
     MCP_SERVER_NAME = "reme"
+    _CALL_OPTIONS = BaseAgentWrapper._CALL_OPTIONS | {"session_id", "model", "continue_conversation"}
+
+    @staticmethod
+    def _sdk_options():
+        from claude_agent_sdk import ClaudeAgentOptions
+
+        # ReMe owns the role, Skill catalog and structured output schema.
+        return {field.name for field in fields(ClaudeAgentOptions)} - {"system_prompt", "skills", "output_format"}
+
+    @classmethod
+    def config_options(cls):
+        return super().config_options() | cls._sdk_options() | {"api_key", "base_url", "sandbox_network_access"}
 
     def __init__(self, anthropic_relay: str | None = None, **kwargs):
         super().__init__(**kwargs)
@@ -73,47 +76,34 @@ class CcAgentWrapper(BaseAgentWrapper):
             config_dir=str((self.cwd / config_dir).resolve()),
         )
 
-    def _injection_options(self, session_id: str, data: SessionData, *, new: bool = False, overrides=None):
-        """Build a short-lived, tool-free client for native context injection."""
-        config = dict(self.kwargs if overrides is None else overrides)
-        config.update(
-            job_tools=[],
-            native_tools=False,
-            output_schema=None,
-            fork_session=False,
-            resume=None if new else session_id,
-            session_id=session_id if new else None,
-        )
-        options = self._build_options("", **config)
-        options.cwd = data.cwd
-        options.env["CLAUDE_CONFIG_DIR"] = data.config_dir
-        options.env["CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"] = "1"
-        return options
-
     @staticmethod
-    async def _inject(options, frames: list[dict]) -> None:
-        """Use the public streaming-input client and require a zero-inference receipt."""
+    async def _seed_session(options):
+        """Persist an empty native session without invoking a model."""
         from claude_agent_sdk import ClaudeSDKClient, ResultMessage
 
         async def inputs():
-            for frame in frames:
-                yield frame
+            yield {
+                "type": "user",
+                "session_id": options.session_id,
+                "uuid": str(uuid4()),
+                "parent_tool_use_id": None,
+                "message": {"role": "user", "content": [{"type": "text", "text": ""}]},
+                "isSynthetic": True,
+                "shouldQuery": False,
+                "client_composed": True,
+            }
 
         async with ClaudeSDKClient(options=options) as client:
             await client.query(inputs())
             async with asyncio.timeout(30):
                 async for message in client.receive_messages():
                     if isinstance(message, ResultMessage):
-                        CcAgentWrapper._check_append_result(message)
+                        if message.is_error or message.subtype != "success":
+                            raise RuntimeError(events.result_error_text(message))
+                        if message.num_turns or events.usage_from_message(message.usage).total_tokens:
+                            raise RuntimeError("Claude session creation unexpectedly invoked a model")
                         return
-            raise RuntimeError("Claude session append receipt not received")
-
-    @staticmethod
-    def _check_append_result(message):
-        if message.is_error or message.subtype != "success":
-            raise RuntimeError(events.result_error_text(message))
-        if message.num_turns != 0 or events.usage_from_message(message.usage).total_tokens:
-            raise RuntimeError("Claude session append unexpectedly invoked a model")
+            raise RuntimeError("Claude session creation receipt not received")
 
     async def _create_session(self, **kwargs) -> str:
         """Create or CLI-fork without inference, including a source's queued current input.
@@ -122,64 +112,46 @@ class CcAgentWrapper(BaseAgentWrapper):
         CLI --resume --fork-session also restores the running source's input queue.
         Neither path clones a tool process or interrupts the source execution.
         """
-        options = self._build_options("", **kwargs)
-        source = self._sessions.validate_id(options.resume) if options.resume else None
-        if source and options.session_id and not options.fork_session:
-            raise ValueError("session_id cannot be used with resume unless fork_session=True")
-        if source and not options.fork_session:
-            if not await self.session_exists(source):
-                raise FileNotFoundError(f"Claude session not found: {source}")
-            return source
-        if options.fork_session and source is None:
-            raise ValueError("fork_session=True requires resume")
-        session_id = self._sessions.validate_id(options.session_id or str(uuid4()))
-        if session_id == source:
-            raise ValueError("A fork must have a different session_id")
+        options = self._build_options("", **{**kwargs, "job_tools": [], "native_tools": False, "output_schema": None})
+        session_id = self._target(options)
+        if session_id == options.resume:
+            if not await self._session_exists(session_id):
+                raise FileNotFoundError(f"Claude session not found: {session_id}")
+            return session_id
         async with self._sessions.lease(session_id):
-            data = await self._fork_data(source, options) if source else self._sessions.location(options)
-            if source and "cwd" in kwargs and Path(options.cwd).resolve() != Path(data.cwd).resolve():
-                raise ValueError("resuming a Claude session requires its original cwd")
+            data = await self._location(options)
             if await self._sessions.exists(session_id, data, options.session_store):
                 raise FileExistsError(f"Claude session already exists: {session_id}")
-            data.hidden_ids.append(native_id(session_id, "seed"))
-
-            async def create():
-                await self._sessions.save(session_id, data)
-                injection = self._injection_options(session_id, data, new=True, overrides=kwargs)
-                if source:
-                    injection.resume, injection.fork_session = source, True
-                await self._inject(
-                    injection,
-                    [input_frame(session_id, native_id(session_id, "seed"), "")],
-                )
-                entries = await self._sessions.entries(session_id, data, options.session_store)
-                if not entries:
-                    raise RuntimeError("Claude empty session was not persisted")
-
-            await finish_cleanup(create())
+            await self._sessions.save(session_id, data)
+            await finish_cleanup(self._seed_session(options))
+            if not await self._sessions.entries(session_id, data, options.session_store):
+                raise RuntimeError("Claude empty session was not persisted")
         return session_id
 
-    async def _fork_data(self, source, options):
-        """Detach provenance and inherit only records already accepted by native history."""
-        runtime = self._sessions.runtimes.get(source)
-        data = (
-            runtime.data.model_copy(deep=True)
-            if runtime and runtime.data
-            else await self._sessions.load(source, self._sessions.location(options))
+    def _target(self, options):
+        source, target = self._sessions.resolve(
+            resume=options.resume, session_id=options.session_id, fork_session=options.fork_session
         )
-        entries = await self._sessions.entries(source, data, options.session_store)
-        if entries is None and runtime is None:
-            raise FileNotFoundError(f"Claude session not found: {source}")
-        accepted = {entry.get("uuid") for entry in entries or []}
-        data.appends = [record for record in data.appends if record.native_id in accepted]
-        data.hidden_ids.append(native_id(source, "seed"))
-        data.waiting = False
+        options.resume = source
+        options.session_id = None if target == source else target
+        options.env["CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"] = "1"
+        return target
+
+    async def _location(self, options):
+        data = self._sessions.location(options)
+        if options.resume:
+            data = await self._sessions.load(options.resume, data)
+            if options.fork_session and not self._sessions.in_use(options.resume):
+                if not await self._sessions.exists(options.resume, data, options.session_store):
+                    raise FileNotFoundError(f"Claude session not found: {options.resume}")
+            options.env["CLAUDE_CONFIG_DIR"] = data.config_dir
+            options.cwd = data.cwd
         return data
 
-    async def session_exists(self, session_id: str) -> bool:
+    async def _session_exists(self, session_id: str) -> bool:
         """Check live or persisted native state without calling a model."""
         session_id = self._sessions.validate_id(session_id)
-        if session_id in self._sessions.runtimes:
+        if self._sessions.in_use(session_id):
             return True
         data = await self._sessions.load(session_id, self._session_defaults())
         return await self._sessions.exists(session_id, data, self.kwargs.get("session_store"))
@@ -192,129 +164,14 @@ class CcAgentWrapper(BaseAgentWrapper):
         data = await self._sessions.load(session_id, self._session_defaults())
         return await asyncio.to_thread(self._sessions.native_path, session_id, data)
 
-    async def read_session(self, session_id: str) -> SessionSnapshot:
-        """Project native history and live partial output without acquiring the writer lease."""
-        session_id = self._sessions.validate_id(session_id)
-        data = await self._sessions.load(session_id, self._session_defaults())
-        entries = await self._sessions.entries(session_id, data, self.kwargs.get("session_store"))
-        runtime = self._sessions.runtimes.get(session_id)
-        if entries is None and runtime is None:
-            raise FileNotFoundError(f"Claude session not found: {session_id}")
-        messages = session_history.messages(session_id, entries or [], data, events.message_content_to_chunks)
-        if runtime is not None:
-            session_history.overlay_live(messages, runtime)
-        return SessionSnapshot(
-            session_id=session_id,
-            state=self._sessions.status(session_id, data),
-            messages=messages,
-            path=(
-                str(await asyncio.to_thread(self._sessions.native_path, session_id, data))
-                if self.kwargs.get("session_store") is None
-                else None
-            ),
-            last_turn_id=(
-                runtime.input.turn_id
-                if runtime and runtime.input is not None
-                else session_history.last_turn_id(entries or [], data) or data.last_turn_id
-            ),
-        )
-
-    async def get_session_status(self, session_id: str) -> SessionStatus:
-        """Expose native approval waits and application-owned execution."""
-        session_id = self._sessions.validate_id(session_id)
-        data = await self._sessions.load(session_id, self._session_defaults())
-        if session_id not in self._sessions.runtimes and not await self._sessions.exists(
-            session_id,
-            data,
-            self.kwargs.get("session_store"),
-        ):
-            raise FileNotFoundError(f"Claude session not found: {session_id}")
-        return self._sessions.status(session_id, data)
-
-    @asynccontextmanager
-    async def session_guard(self, session_id: str, *, expected_revision: str):
-        """Serialize silent decisions with both idle and active native appends."""
-        async with (
-            self._sessions.use(session_id) as runtime,
-            self._sessions.lease(session_id),
-            runtime.appends.lock,
-        ):
-            check_guard(await self.read_session(session_id), None, expected_revision)
-            yield
-
-    async def append_session(
-        self,
-        session_id: str,
-        content: str,
-        *,
-        message_id: str,
-        role: Literal["user", "assistant"] = "assistant",
-        timeout: float = 30,
-        expected_turn_id: str | None = None,
-        expected_revision: str | None = None,
-        delivery: str = "idle",
-    ) -> SessionMessage:
-        """Append through the live CLI, or resume an idle CLI, with the same durable receipt.
-
-        A second CLI can write the same transcript but cannot update a running
-        CLI's context. Active appends must use that invocation's own client.
-        """
-        session_id = self._sessions.validate_id(session_id)
-        validate_append(content, message_id, role, timeout, delivery)
-        async with asyncio.timeout(timeout), self._sessions.use(session_id) as runtime:
-            arguments = (session_id, runtime, content, message_id, role, delivery, expected_turn_id, expected_revision)
-            if delivery == "immediate":
-                async with runtime.appends.lock:
-                    if runtime.running and not runtime.finishing:
-                        pending, accepted = await append.prepare(self, *arguments)
-                        if pending is not None and runtime.client is not None:
-                            await append.submit(self, session_id, runtime, pending)
-                    else:
-                        pending = accepted = None
-                if accepted is not None:
-                    return accepted
-                if pending is not None:
-                    return await pending.wait()
-            async with self._sessions.lease(session_id):
-                async with runtime.appends.lock:
-                    pending, accepted = await append.prepare(self, *arguments)
-                if accepted is not None:
-                    return accepted
-
-                async def commit():
-                    await self._inject(
-                        self._injection_options(session_id, runtime.data),
-                        append.frames(session_id, runtime.data, pending.payload),
-                    )
-                    await append.commit(self, session_id, runtime)
-                    if not pending.receipt.done():
-                        raise RuntimeError("Claude acknowledged append without persisting its native message")
-
-                try:
-                    await finish_cleanup(commit())
-                except BaseException as exc:
-                    runtime.appends.fail(exc)
-                    raise
-                return await pending.wait()
-
-    @classmethod
-    def _make_tool(
-        cls,
-        job: "BaseJob",
-        tool_context_id: str | None = None,
-        injected_job_kwargs: dict[str, Any] | None = None,
-        names: frozenset[str] | None = None,
-    ):
+    @staticmethod
+    def _make_tool(job: "BaseJob", injected: dict, names: frozenset[str]):
         from claude_agent_sdk import SdkMcpTool
 
         from .....utils.mcp import image_content
 
-        injected = cls._resolve_injected_job_kwargs(
-            {"tool_context_id": tool_context_id, "injected_job_kwargs": injected_job_kwargs},
-        )
-
         async def run_job(args):
-            response = await invoke_tool(job, dict(args), injected, names if names is not None else {job.name})
+            response = await invoke_tool(job, dict(args), injected, names)
             text, previews = response.tool_content(getattr(job, "result_kind", "auto"))
             blocks = [{"type": "text", "text": text}] if text is not None else []
             blocks.extend(image_content(item).model_dump(by_alias=True, exclude_none=True) for item in previews)
@@ -322,7 +179,7 @@ class CcAgentWrapper(BaseAgentWrapper):
 
         description, parameters = agent_tool_definition(job, injected)
         return SdkMcpTool(
-            name=job.name.removeprefix("reme_"),
+            name=job.name,
             description=description,
             input_schema=parameters,
             handler=run_job,
@@ -354,16 +211,12 @@ class CcAgentWrapper(BaseAgentWrapper):
         if not isinstance(inputs, str):
             raise NotImplementedError("Only string input is supported for Claude Code.")
 
-        skip_keys = {"job_tools", "injected_job_kwargs", "output_schema", "api_key", "base_url", "credential"}
-        option_fields = {field.name for field in fields(ClaudeAgentOptions)}
-        option_kwargs = {key: value for key, value in kwargs.items() if key not in skip_keys and key in option_fields}
+        option_kwargs = {key: kwargs[key] for key in self._sdk_options() if key in kwargs}
         option_kwargs["system_prompt"] = {"type": "custom", "prompt": self.system_prompt, "snapshot": False}
         jobs = self._bound_tools(kwargs)
         names = frozenset(job.name for job in jobs)
-        sdk_tools = [
-            self._make_tool(job, kwargs.get("tool_context_id"), kwargs.get("injected_job_kwargs"), names)
-            for job in jobs
-        ]
+        injected = kwargs.get("injected_job_kwargs") or {}
+        sdk_tools = [self._make_tool(job, injected, names) for job in jobs]
         native_tools = kwargs.get("native_tools", self.native_tools)
         if not native_tools:
             option_kwargs.update(
@@ -466,12 +319,6 @@ class CcAgentWrapper(BaseAgentWrapper):
 
     # ----- reply / reply_stream --------------------------------------------
 
-    async def compact_session(self, session_id: str) -> None:
-        """Compact a Claude Code session through its native command."""
-        result = await self.reply("/compact", resume=session_id)
-        if result["status"] != "completed":
-            raise RuntimeError(result["error"] or f"Claude Code session compaction {result['status']}")
-
     async def _session_options(self, kwargs):
         options = await super()._session_options(kwargs)
         if options.get("continue_conversation"):
@@ -483,148 +330,26 @@ class CcAgentWrapper(BaseAgentWrapper):
                     self._sessions.location(sdk), sdk.session_store
                 )
             options["continue_conversation"] = False
-        if options.get("resume"):
-            options.pop("cwd", None)
         return options
 
     async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Keep one session lease through SDK shutdown and metadata publication."""
         options = self._build_options(inputs, stream=True, **kwargs)
-        if options.resume:
-            options.resume = self._sessions.validate_id(options.resume)
-            if options.session_id and not options.fork_session:
-                raise ValueError("session_id cannot be used with resume unless fork_session=True")
-        session_id = options.session_id or (options.resume if not options.fork_session else None) or str(uuid4())
-        session_id = self._sessions.validate_id(session_id)
-        if not options.resume or options.fork_session:
-            options.session_id = session_id
-        if options.fork_session and session_id == options.resume:
-            raise ValueError("A fork must have a different session_id")
-        options.env["CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"] = "1"
+        session_id = self._target(options)
         options.env["CLAUDE_CODE_BG_TASKS_REPORT_RUNNING"] = "1"
         turn_id = str(uuid4())
-        terminal = None
-        source = options.resume if options.fork_session else None
-        async with self._sessions.lease(session_id) as runtime:
-            runtime.running = True
-            try:
-                async with runtime.appends.lock:
-                    if not options.resume or options.fork_session:
-                        existing = await self._sessions.load(session_id, self._sessions.location(options))
-                        if await self._sessions.entries(session_id, existing, options.session_store) is not None:
-                            raise FileExistsError(f"Claude session already exists: {session_id}")
-                    if source:
-                        data = await self._fork_data(source, options)
+        async with self._sessions.lease(session_id):
+            data = await self._location(options)
+            if options.session_id and await self._sessions.exists(session_id, data, options.session_store):
+                raise FileExistsError(f"Claude session already exists: {session_id}")
+            await self._sessions.save(session_id, data)
+            async with aclosing(self._stream_reply(inputs, options, turn_id)) as stream:
+                async for chunk in stream:
+                    if chunk.chunk_type == ChunkEnum.REPLY_END:
+                        terminal = chunk
                     else:
-                        data = runtime.data or await self._sessions.load(session_id, self._sessions.location(options))
-                    runtime.data = data
-                    if options.resume:
-                        options.env["CLAUDE_CONFIG_DIR"] = data.config_dir
-                        if "cwd" in kwargs and Path(options.cwd).resolve() != Path(data.cwd).resolve():
-                            raise ValueError("resuming a Claude session requires its original cwd")
-                        options.cwd = data.cwd
-                    runtime.input = SessionMessage(
-                        id=turn_id,
-                        role="user",
-                        content=inputs,
-                        turn_id=turn_id,
-                        created_at=datetime.now(timezone.utc).isoformat(),
-                    )
-                    await self._sessions.save(session_id, data)
-                async with aclosing(self._stream_reply(inputs, options, turn_id)) as stream:
-                    async for chunk in stream:
-                        runtime.observe(chunk)
-                        if chunk.chunk_type == ChunkEnum.REPLY_END:
-                            terminal = chunk
-                        else:
-                            yield chunk
-            finally:
-                failure = sys.exception()
-
-                async def settle():
-                    try:
-                        if runtime.data is not None:
-                            await append.commit(self, session_id, runtime)
-                            async with runtime.appends.lock:
-                                data = runtime.data
-                                entries = await self._sessions.entries(session_id, data, options.session_store)
-                                if any(entry.get("uuid") == turn_id for entry in entries or []):
-                                    data.last_turn_id = turn_id
-                                    data.waiting = (
-                                        terminal.status == "waiting"
-                                        if terminal is not None
-                                        else runtime.state == "requires_action"
-                                    )
-                                await self._sessions.save(session_id, data)
-                    finally:
-                        runtime.appends.fail(
-                            RuntimeError(f"Claude invocation ended before append persistence: {failure!r}"),
-                        )
-                        runtime.client, runtime.data = None, None
-                        runtime.running, runtime.finishing = False, True
-
-                await finish_cleanup(settle())
-        if terminal is not None:
-            yield terminal
-
-    async def _stream_messages(self, *, prompt, options):
-        """Own one native client through model completion and all admitted appends.
-
-        Only the source result enters the normal reply parser. Subsequent
-        zero-inference results acknowledge queued input and must not replace
-        the model's reply, usage, or terminal status.
-        """
-        from claude_agent_sdk import ClaudeSDKClient, ResultMessage
-
-        session_id = options.session_id or options.resume
-        runtime = self._sessions.runtimes[session_id]
-        try:
-            async with ClaudeSDKClient(options=options) as client:
-                await client.query(prompt)
-                async with runtime.appends.lock:
-                    runtime.client = client
-                    for pending in runtime.appends.pending.values():
-                        await append.submit(self, session_id, runtime, pending)
-                complete = False
-                closing = False
-                async with aclosing(client.receive_messages()) as messages:
-                    while True:
-                        try:
-                            if complete and runtime.appends.pending:
-                                async with asyncio.timeout(30):
-                                    message = await anext(messages)
-                            else:
-                                message = await anext(messages)
-                        except StopAsyncIteration:
-                            break
-                        if isinstance(message, ResultMessage):
-                            if complete:
-                                self._check_append_result(message)
-                                async with asyncio.timeout(30):
-                                    while any(item.submitted for item in runtime.appends.pending.values()):
-                                        await append.commit(self, session_id, runtime)
-                                        if any(item.submitted for item in runtime.appends.pending.values()):
-                                            await asyncio.sleep(0.02)
-                                async with runtime.appends.lock:
-                                    for pending in runtime.appends.pending.values():
-                                        await append.submit(self, session_id, runtime, pending)
-                            else:
-                                complete = True
-                                async with runtime.appends.lock:
-                                    runtime.finishing = True
-                                    for pending in runtime.appends.pending.values():
-                                        await append.submit(self, session_id, runtime, pending)
-                                yield message
-                        else:
-                            yield message
-                        if complete and not runtime.appends.pending and not closing:
-                            # Match query()'s SDK handshake: let background/control work
-                            # settle, then close input and consume trailing native events.
-                            await client._query.wait_for_result_and_end_input()  # pylint: disable=protected-access
-                            closing = True
-        finally:
-            runtime.client = None
-            runtime.finishing = True
+                        yield chunk
+        yield terminal
 
     async def _stream_reply(self, inputs: str, opts: Any, turn_id: str) -> AsyncGenerator[StreamChunk, None]:
         """Stream one invocation, keeping model-message boundaries inside it."""
@@ -636,6 +361,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             StreamEvent,
             SystemMessage,
             UserMessage,
+            query,
         )
 
         block_states: dict[str | None, dict[int, events.BlockState]] = {}
@@ -657,7 +383,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             }
 
         try:
-            async with aclosing(self._stream_messages(prompt=prompt(), options=opts)) as stream:
+            async with aclosing(query(prompt=prompt(), options=opts)) as stream:
                 async for msg in stream:
                     current_session_id = getattr(msg, "session_id", None) or current_session_id
                     if not started:

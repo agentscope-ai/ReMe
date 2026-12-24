@@ -27,7 +27,7 @@ def skill_paths(refs) -> tuple[RemePath, ...]:
     paths = {}
     for ref in refs:
         root = CUSTOM if ref.startswith("custom/") else BUILTIN
-        name = ref.removeprefix(f"{root.name}/")
+        name = ref.removeprefix("custom/")
         validate_portable_filename(name)
         path = root.child(name).child("SKILL.md")
         previous = paths.setdefault(portable_filename_key(name), path)

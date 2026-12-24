@@ -17,7 +17,7 @@ def connection_config(arguments: dict, *, get_config_dir: Callable[[], str] | No
 
 
 def local_job_config(arguments: dict) -> tuple[str, dict, dict]:
-    """Split startup overrides from the original, unaliased Job arguments."""
+    """Split startup overrides from the Job arguments."""
     from ..schema import ApplicationConfig
     from .loader import resolve_app_config
 

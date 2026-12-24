@@ -75,16 +75,6 @@ const research = [
   ["performance"],
 ];
 const quickStart = ["introduction", "installation", "quick_start", "quick_start_agent", "quick_start_context"];
-const aliases = new Map();
-for (const lang of languages) {
-  aliases.set(`${lang}/start/index.html`, `/${lang}/start/introduction`);
-}
-function canonicalHtml(file) {
-  const html = publicPath(file + ".md").replace(/\.md$/, ".html");
-  if (html !== file + ".html") aliases.set(file + ".html", pageUrl(html));
-  return html;
-}
-
 const requiredFiles = [
   "index.html",
   "404.html",
@@ -98,10 +88,9 @@ const requiredFiles = [
     "index", "overview", ...research.flat(), "traffic", ...quickStart, ...principles.flat(), ...manual.flat(),
     "developers", "plugins/manifest", "plugins/job_step", "plugins/testing",
     "plugins/storage_backend", "plugins/index", "plugins/harness_connector", "plugins/domain_context_agent",
-    "plugins/auto-finance", "contributing", "blog/index", "blog/reme5", "reference/skills", "prompts",
-  ].map((page) => canonicalHtml(`${lang}/${page}`))),
+    "plugins/auto-finance", "contributing", "blog/index", "blog/reme5", "prompts/skills", "prompts",
+  ].map((page) => publicPath(`${lang}/${page}.md`).replace(/\.md$/, ".html"))),
   ...languages.map(lang => `${lang}/guide/configuration/llms.txt`),
-  ...languages.map(lang => `${lang}/start/index.html`),
 ];
 
 for (const relativePath of requiredFiles) await access(path.join(outputDir, relativePath));
@@ -252,7 +241,7 @@ for (const lang of languages) {
     assert.deepEqual(links(sidebar), entries, `unexpected prompt sidebar in ${route}`);
   }
   const guides = (await collectFiles(path.join(outputDir, lang)))
-    .filter((file) => !aliases.has(lang + "/" + file) && file.endsWith(".html") && !/^(index\.html|traffic\.html|prompts\.html|prompts\/skills\.html|blog\/)/.test(file))
+    .filter((file) => file.endsWith(".html") && !/^(index\.html|traffic\.html|prompts\.html|prompts\/skills\.html|blog\/)/.test(file))
     .map((file) => pageUrl(path.posix.join(lang, file)));
   assert.deepEqual(grouped.sort(), guides.sort(), "each guide must appear in exactly one sidebar group");
   assert.ok(home.includes(text.home.stars) && home.includes(text.home.forks));
@@ -291,14 +280,6 @@ const fragments = [];
 const anchors = new Map();
 for (const relativePath of [...outputFiles].filter((file) => file.endsWith(".html"))) {
   const html = await readFile(path.join(outputDir, relativePath), "utf8");
-  if (aliases.has(relativePath)) {
-    const target = aliases.get(relativePath);
-    const textAt = route => readFile(path.join(outputDir, route, "llms.txt"), "utf8");
-    assert.equal(await textAt(pageUrl(relativePath)), await textAt(target), relativePath);
-    assert.ok(html.includes(`location.replace("${target}" + location.search + location.hash)`), relativePath);
-    assert.ok(!sitemap.includes(`.io${pageUrl(relativePath)}<`), relativePath);
-    continue;
-  }
   assert.doesNotMatch(html, /class="(?:last-updated|VPDocFooterLastUpdated)\b/, relativePath);
   const currentUrl = new URL(pageUrl(relativePath), "https://reme.agentscope.io");
   const pageIds = new Set([...html.matchAll(/<[^>]*\sid="([^"]+)"/g)].map(match => match[1]));
@@ -336,11 +317,10 @@ for (const relativePath of [...outputFiles].filter((file) => file.endsWith(".htm
     }
     if (target.origin !== currentUrl.origin) continue;
     if (target.hash) fragments.push({ relativePath, href, target });
-    const linked = target.pathname.slice(1) + (target.pathname.endsWith("/") ? "index.html" : ".html");
-    if (aliases.has(linked) || !routeExists(target.pathname, outputFiles)) missingLinks.push(`${relativePath}: ${href}`);
+    if (!routeExists(target.pathname, outputFiles)) missingLinks.push(`${relativePath}: ${href}`);
   }
 }
-// Validate links in the text a reader copies or passes to an agent, including mirrors and old addresses.
+// Validate links in the text a reader copies or passes to an agent, including mirrored guides.
 const fullText = await readFile(path.join(outputDir, "llms-full.txt"), "utf8");
 const siteIndex = await readFile(path.join(outputDir, "llms.txt"), "utf8");
 const urls = [];

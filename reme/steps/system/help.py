@@ -20,7 +20,9 @@ def _format_params(parameters: dict, no_args: str) -> str:
         if name in required:
             parts.append(f"{name}:{ptype}*")
         elif "default" in schema:
-            parts.append(f"{name}:{ptype}={schema['default']}")
+            default = schema["default"]
+            text = default if isinstance(default, str) else json.dumps(default, ensure_ascii=False)
+            parts.append(f"{name}:{ptype}={text}")
         else:
             parts.append(f"{name}:{ptype}")
     return ", ".join(parts)
@@ -29,6 +31,8 @@ def _format_params(parameters: dict, no_args: str) -> str:
 @R.register("help_step")
 class HelpStep(BaseStep):
     """List visible jobs or show the complete description and schema of one."""
+
+    config_keys = frozenset()
 
     async def execute(self):
         assert self.context is not None

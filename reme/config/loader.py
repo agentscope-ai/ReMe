@@ -2,18 +2,11 @@
 
 import json
 from collections.abc import Callable, Mapping
-from importlib.metadata import EntryPoint
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from ..core.entry_point import (
-    CONFIG_ENTRY_POINT_GROUP,
-    find_entry_points,
-    load_entry_point,
-    unique_entry_point,
-)
 from .environment import expand_env_vars
 
 _CONFIG_DIR = Path(__file__).parent.parent / "builtin" / "config"
@@ -42,17 +35,6 @@ def _discover_configs() -> dict[str, Path]:
 _CONFIG_REGISTRY = _discover_configs()
 
 
-def _external_config_path(name: str, entry: EntryPoint | None) -> Path | None:
-    """Resolve an installed plugin config exposed through ``reme.configs``."""
-    if entry is None:
-        return None
-    value = load_entry_point(entry, invoke=True)
-    path = Path(value)
-    if path.suffix not in _SUPPORTED_EXTS or not path.is_file():
-        raise ValueError(f"Config entry point '{name}' did not resolve to a YAML or JSON file")
-    return path
-
-
 def _load_config(
     name_or_path: str,
     encoding: str = "utf-8",
@@ -62,22 +44,14 @@ def _load_config(
     sections: frozenset[str] | None = None,
     environment: Mapping[str, str] | None = None,
 ) -> dict:
-    """Load a built-in, installed-plugin, or direct YAML/JSON config."""
+    """Load a built-in preset or a YAML/JSON file."""
     if name_or_path in _stack:
         chain = " -> ".join((*_stack, name_or_path))
         raise ValueError(f"Circular config inheritance: {chain}")
 
     built_in = _CONFIG_REGISTRY.get(name_or_path)
-    external_entries = find_entry_points(CONFIG_ENTRY_POINT_GROUP, name_or_path)
-    if built_in is not None and external_entries:
-        raise ValueError(f"Config '{name_or_path}' is provided by both ReMe and an installed distribution")
     if built_in is not None:
         return _load_config_path(built_in, name_or_path, encoding, _stack, get_config_dir, sections, environment)
-
-    external_entry = unique_entry_point(external_entries, name_or_path, provider="Config")
-    external = _external_config_path(name_or_path, external_entry)
-    if external is not None:
-        return _load_config_path(external, name_or_path, encoding, _stack, get_config_dir, sections, environment)
 
     p = Path(name_or_path)
     if p.suffix in _SUPPORTED_EXTS:
@@ -169,7 +143,6 @@ def deep_merge_config(base: Mapping[str, Any], update: Mapping[str, Any], _path=
                 elif path == ("service",):
                     shared = {
                         "jobs",
-                        "cli_aliases",
                         "show_metadata",
                         "host",
                         "port",

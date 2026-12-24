@@ -93,7 +93,6 @@ async def test_codex_prompt_and_tools_survive_restart_and_fork_before_first_turn
             assert request.count("Original prompt.") + request.count("Replacement prompt.") == 1
 
         await check("Original prompt.", resume=source)
-        await check("Original prompt.", session_id=source)
         await check("Original prompt.", resume=child)
         await check("Original prompt.", resume=source, fork_session=True)
         await check("Replacement prompt.")

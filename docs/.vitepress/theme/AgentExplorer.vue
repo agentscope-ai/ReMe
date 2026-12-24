@@ -47,11 +47,9 @@ onMounted(() => {
 onUnmounted(() => document.getElementById("VPSidebarNav")?.removeEventListener("click", onSidebarClick));
 const selection = computed(() => {
   const [group, item, tab, view] = (ready.value ? hash.value : "").slice(1).split("/");
-  const kind: Kind = kinds.find(key => key === group)
-    ?? kinds.find(key => names.value[key].includes(group))
-    ?? frontmatter.value.initialView;
+  const kind: Kind = kinds.find(key => key === group) ?? frontmatter.value.initialView;
   const entries = names.value[kind];
-  const name = entries.includes(item) ? item : entries.includes(group) ? group : entries[0];
+  const name = entries.includes(item) ? item : entries[0];
   return { kind, name, tab, source: tab === "source" || view === "source" };
 });
 const kind = computed(() => selection.value.kind);
@@ -94,15 +92,7 @@ const tabs = computed(() => {
     count: Object.keys(tool.value.parameters.properties ?? {}).length,
   }];
 });
-const current = computed(() => {
-  let { tab } = selection.value;
-  if (kind.value === "tool") {
-    // Old tool source links opened the unformatted Step template.
-    if (tab === "source") tab = "template";
-    if (tab === "yaml") tab = "parameters";
-  }
-  return tabs.value.find(item => item.key === tab) ?? tabs.value[0];
-});
+const current = computed(() => tabs.value.find(item => item.key === selection.value.tab) ?? tabs.value[0]);
 const documentView = computed(() => {
   if (kind.value === "skill") return { ...skill.value, path: href("skill", name.value) };
   const tab = current.value;
@@ -111,7 +101,7 @@ const documentView = computed(() => {
   return { path: tab.path, source: JSON.stringify(schema, null, 2), schema };
 });
 
-// VitePress matches exact hashes. Keep the owning entry selected on subpanels and legacy links.
+// VitePress matches exact hashes. Keep the owning entry selected on subpanels.
 watch([ready, page, selection], (_, __, onCleanup) => {
   if (!ready.value) return;
   const route = withBase("/" + page.value.relativePath.replace(/\.md$/, ""));

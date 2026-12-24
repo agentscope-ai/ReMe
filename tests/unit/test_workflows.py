@@ -2,7 +2,7 @@
 
 import pytest
 
-from reme.config import resolve_app_config
+from reme.config import parse_action, parse_kwargs, resolve_app_config
 from reme.core.job_scope import service_tool_scope, visible_jobs
 from reme.daemon.launch_management import LaunchManagement
 from reme.schema.application_config import JobConfig
@@ -13,15 +13,20 @@ from reme.services.cli.local import _local_job
 @pytest.mark.parametrize(
     "options",
     [
-        {"enable_serve": False},
-        {"enable_tool": False},
+        {"exposur": "internal"},
+        {"defaults": {"_allowed_path": ["global"]}},
+        {"defaults": {"_context_agent": "demo"}},
+        {"allowed_paths": [""]},
+        {"backend": "cron", "close_timout": 5},
         {"backend": "background", "exposure": "http"},
         {"backend": "stream", "exposure": "tool"},
         {"init_steps": [{"backend": "setup"}]},
     ],
 )
 def test_invalid_job_configuration(options):
-    with pytest.raises(ValueError, match="exposure|init_steps"):
+    with pytest.raises(
+        ValueError, match="Unknown .* Job setting|exposure|init_steps|Reserved Job defaults|allowed_paths"
+    ):
         JobConfig(**options)
 
 
@@ -149,7 +154,7 @@ async def test_job_owns_input_and_each_step_is_fresh(make_app):
     with R.preserve(allow_mutation=True):
         R.register("echo_test")(Echo)
         step = {"backend": "echo_test", "label": "custom", "options": {"labels": []}}
-        job = {"steps": [step], "text": "default", "history": []}
+        job = {"steps": [step], "defaults": {"text": "default", "history": []}}
         app = make_app(jobs={"echo": job})
     async with app:
         first = await app.run_job("echo")
@@ -170,3 +175,162 @@ async def test_local_version_does_not_start_automatic_jobs(make_app):
         assert app.context.jobs["watch_codex"]._task is None
         assert app.context.jobs["run_auto_memory"]._task is None
     assert app.context.schedule_cron
+
+
+def test_cli_job_grammar():
+    assert parse_action("help") == "help"
+    assert parse_kwargs("job=python", "service.port=2444") == {"job": "python", "service": {"port": 2444}}
+    for invalid in ("", "-help", "job=python"):
+        with pytest.raises(ValueError):
+            parse_action(invalid)
+    for invalid in ("python", "--job=python", "service..port=2444"):
+        with pytest.raises(ValueError):
+            parse_kwargs(invalid)
+
+
+def test_typed_settings_reject_typos_and_allow_plugin_options(make_app):
+    from reme.services import create_service
+
+    with pytest.raises(ValueError, match="job_hstory_limit"):
+        make_app(job_hstory_limit=0)
+    with pytest.raises((ValueError, TypeError), match="mcp_enabld"):
+        create_service(make_app(service={"mcp_enabld": False}))
+    with pytest.raises(ValueError, match="transprt"):
+        create_service(make_app(service={"backend": "mcp", "transprt": "stdio"}))
+    assert JobConfig(backend="plugin", custom=True).constructor_options()["custom"] is True
+
+
+def test_mcp_transports_and_path():
+    from reme.components.client.mcp import MCPClient
+    from reme.services import MCPService
+
+    client = MCPClient(host="127.0.0.1", port=2323, mcp_path="/tools")
+    assert client.transport == MCPService().transport == "streamable-http"
+    assert str(client.build_transport().url) == "http://127.0.0.1:2323/tools"
+    for owner in (MCPService, MCPClient):
+        assert owner(transport="stdio").transport == "stdio"
+        with pytest.raises(ValueError, match="Unknown MCP transport"):
+            owner(transport="unexpected")
+
+
+def test_preset_discovery_only_reads_files(monkeypatch, tmp_path):
+    def unexpected():
+        pytest.fail("Reading a preset must not query installed packages")
+
+    monkeypatch.setattr("importlib.metadata.entry_points", unexpected)
+    config = tmp_path / "custom.yaml"
+    config.write_text("extends: file_system\nlanguage: zh\n")
+    for source in ("default", str(config)):
+        assert "shell" in resolve_app_config(config=source, plugins=[], log_config=False)["jobs"]
+
+
+@pytest.mark.parametrize(
+    ("group", "name", "option"),
+    [
+        ("connector", "local_codex", "enabled"),
+        ("inbox", "auto_memory", "min_itmes"),
+        ("keyword_index", "default", "source_dir"),
+        ("skill_catalog", "default", "file_sytem"),
+        ("as_llm", "default", "max_retrie"),
+    ],
+)
+def test_unknown_component_settings_fail_before_start(make_app, group, name, option):
+    with pytest.raises(TypeError, match=option):
+        make_app("default_as", components={group: {name: {option: False}}})
+
+
+def test_service_token_is_only_supplied_at_runtime(make_app, monkeypatch):
+    from reme.schema import ServiceConfig
+    from reme.services import create_service
+
+    with pytest.raises(ValueError, match="api_token") as error:
+        ServiceConfig.model_validate({"api_token": "private-value"})
+    assert "private-value" not in str(error.value)
+    with pytest.raises(ValueError, match="api_token"):
+        make_app(service={"api_token": "unused"})
+    monkeypatch.setenv("REME_API_TOKEN", "from-environment")
+    assert create_service(make_app()).api_token == "from-environment"
+
+
+def test_job_names_do_not_include_the_tool_prefix(make_app):
+    from reme.core.job_scope import tool_name
+
+    assert tool_name("version") == "reme_version"
+    with pytest.raises(ValueError, match="reme_"):
+        tool_name("reme_version")
+    with pytest.raises(ValueError, match="reme_"):
+        make_app(jobs={"reme_example": {}})
+
+
+@pytest.mark.parametrize("defaults", [{"limti": 1}, {"limit": 0}, {"response": {}}])
+def test_invalid_job_defaults_fail_before_start(make_app, defaults):
+    with pytest.raises(ValueError, match="default"):
+        make_app(jobs={"search": {"defaults": defaults}})
+
+
+@pytest.mark.asyncio
+async def test_public_job_defaults_match_execution(make_app):
+    from fastmcp import Client, FastMCP
+    from jsonschema import Draft202012Validator
+
+    from reme.services.mcp.tools import add_mcp_job
+
+    jobs = {
+        "shell": {"defaults": {"cmd": "echo configured"}},
+        "search": {"defaults": {"limit": 1, "query": "findme"}},
+    }
+    async with make_app(jobs=jobs) as app:
+        server = FastMCP("defaults")
+        names = set()
+        for name in jobs:
+            add_mcp_job(
+                server,
+                app.context.jobs[name],
+                registered_names=names,
+                injected_job_kwargs={},
+                tool_error_on_failure=True,
+            )
+        async with Client(server) as client:
+            tools = {t.name: t.input_schema for t in await client.list_tools()}
+            for name in jobs:
+                schema = tools[f"reme_{name}"]
+                assert (await app.run_job("help", job=name)).metadata["parameters"] == schema
+                assert Draft202012Validator(schema).is_valid({})
+            assert tools["reme_search"]["properties"]["limit"]["default"] == 1
+            assert tools["reme_shell"]["properties"]["cmd"]["default"] == "echo configured"
+            assert (await client.call_tool("reme_shell", {})).content[0].text == "configured\n"
+        assert (await app.run_job("shell", cmd="echo explicit")).answer == "explicit\n"
+        assert not (await app.run_job("shell", cmd="")).success
+        for path in ("a.md", "b.md"):
+            cmd = f"echo findme | tee --create-only remefs://global/{path}"
+            assert (await app.run_job("shell", cmd=cmd)).success
+        assert (await app.run_job("search")).answer.count("findme") == 1
+        assert (await app.run_job("search", limit=2)).answer.count("findme") == 2
+
+
+def test_job_schema_cannot_declare_separate_defaults(make_app):
+    with pytest.raises(ValueError, match="limit.*defaults"):
+        make_app(jobs={"search": {"parameters": {"properties": {"limit": {"default": 1}}}}})
+
+
+def test_cli_preserves_codex_none_effort(make_app):
+    assert parse_kwargs("value=null", "effort=none") == {"value": None, "effort": "none"}
+    app = make_app("default", **parse_kwargs("components.agent_wrapper.default.effort=none"))
+    wrapper = app.context.components["agent_wrapper"]["default"]
+    assert wrapper._turn_options(wrapper.kwargs)["effort"].value == "none"
+
+
+def test_private_injection_typos_fail_at_configuration(make_app):
+    from reme.services import create_service
+
+    options = {"injected_job_kwargs": {"_allowed_path": ["project"]}}
+    for backend in ("http", "mcp"):
+        with pytest.raises(ValueError, match="_allowed_path"):
+            create_service(make_app(service={"backend": backend, **options}))
+    with pytest.raises(ValueError, match="_allowed_path"):
+        make_app("default", components={"agent_wrapper": {"default": options}})
+
+
+def test_transfer_overwrite_must_be_selected_by_the_client(make_app):
+    with pytest.raises(ValueError, match="upload.*defaults"):
+        make_app(jobs={"upload": {"defaults": {"overwrite": True}}})

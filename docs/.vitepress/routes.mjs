@@ -34,9 +34,7 @@ export const sections = {
   },
 };
 
-const routes = new Map([
-  ["reference/skills", "prompts/skills"],
-]);
+const routes = new Map();
 for (const [tab, groups] of Object.entries(sections)) {
   for (const slug of Object.values(groups).flat()) {
     if (routes.has(slug)) throw new Error("Duplicate documentation route: " + slug);

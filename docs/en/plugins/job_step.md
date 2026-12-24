@@ -66,6 +66,8 @@ Each [invocation](../../../reme/jobs/base.py) builds a fresh step. Keep argument
 
 ## 3. Name the command and define its input {#job}
 
+Use the Job name `mail_status` in configuration and CLI calls. MCP adds the reserved `reme_` prefix when registering `reme_mail_status`.
+
 Save this as `mail_status/plugin.yaml`. Map `mail_status_step` to the class, then use it in the `mail_status` job.
 
 ```yaml
@@ -119,7 +121,7 @@ In the same environment in terminal two, query through CLI, HTTP and MCP in orde
 reme mail_status mail_id=42
 curl -sS http://127.0.0.1:2333/mail_status \
   -H 'Content-Type: application/json' -d '{"mail_id":43}'
-reme mail_status backend=mcp transport=streamable-http \
+reme mail_status backend=mcp \
   host=127.0.0.1 port=2333 mail_id=42
 ```
 

@@ -1,9 +1,8 @@
 """Application configuration models."""
 
 import os
-import re
 from pathlib import Path
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -19,6 +18,7 @@ from ..constants import (
 )
 from ..enumeration import component_type_name
 from .file_path import RemePath, workspace_relative
+from .request import private_argument
 
 _FILE_DIRS = ("project_dir", "resource_dir", "session_dir", "global_dir", "plugin_dir")
 
@@ -33,7 +33,7 @@ def _default_timezone() -> str:
 class ComponentConfig(BaseModel):
     """Base config for a component; extra fields allowed for backend-specific options."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="allow", hide_input_in_errors=True)
 
     backend: str = Field(default="", description="Backend implementation class name")
 
@@ -49,31 +49,26 @@ class ServiceConfig(ComponentConfig):
     mcp_path: str = DEFAULT_MCP_PATH
     jobs: list[str] | None = Field(default=None, description="Job allowlist. An empty list publishes nothing.")
     show_metadata: bool = False
-    cli_aliases: dict[str, str] = Field(default_factory=dict, description="CLI action names mapped to Job names")
+
+    @model_validator(mode="after")
+    def validate_listener_settings(self) -> Self:
+        if reserved := self.model_extra.keys() & {"api_token", "app_context"}:
+            raise ValueError(f"Unsupported service settings: {sorted(reserved)}")
+        return self
 
     @property
     def backend_options(self) -> dict:
         """Only pass listener settings to the selected service constructor."""
-        return self.model_dump(exclude={"jobs", "cli_aliases", "show_metadata", "api_token", "app_context"})
+        return self.model_dump(exclude={"jobs", "show_metadata"})
 
-    @model_validator(mode="after")
-    def validate_endpoint(self) -> Self:
-        if self.backend == "cli" or {"job", "job_args"}.intersection(self.model_extra or {}):
-            raise ValueError("Use 'reme start job=<name>' for local execution")
-        return self
 
-    @field_validator("cli_aliases")
-    @classmethod
-    def validate_cli_aliases(cls, aliases: dict[str, str]) -> dict[str, str]:
-        """Each shortcut must resolve directly to a Job callable with ordinary arguments."""
-        reserved = {"start", "plugins", "find_reme", "list", "mcp"} | FILE_TRANSFER_JOBS
-        for alias, job in aliases.items():
-            for name in (alias, job):
-                if not re.fullmatch(r"\w[\w.-]*", name) or name in reserved:
-                    raise ValueError(f"Invalid or reserved CLI name: {name!r}")
-            if job in aliases:
-                raise ValueError(f"CLI alias {alias!r} targets another alias: {job!r}")
-        return aliases
+_WORKER_OPTIONS = {"supervisor", "close_timeout"}
+_JOB_OPTIONS = {
+    "base": set(),
+    "stream": {"stream_queue_size"},
+    "background": _WORKER_OPTIONS,
+    "cron": _WORKER_OPTIONS | {"cron", "wake_on", "coalesce_seconds"},
+}
 
 
 class JobConfig(ComponentConfig):
@@ -85,6 +80,10 @@ class JobConfig(ComponentConfig):
     )
     result_kind: Literal["auto", "image"] = Field(default="auto", description="Tool result representation")
     parameters: dict = Field(default_factory=dict, description="Job-level parameters")
+    defaults: dict[str, object] = Field(default_factory=dict, description="Default arguments for each invocation")
+    allowed_paths: list[Annotated[str, Field(strict=True, min_length=1)]] | None = Field(
+        default=None, description="Additional workspace path limits applied to each invocation"
+    )
     steps: list[ComponentConfig] = Field(default_factory=list, description="Ordered step configs")
     init_steps: list[ComponentConfig] = Field(
         default_factory=list,
@@ -105,11 +104,21 @@ class JobConfig(ComponentConfig):
 
     @model_validator(mode="after")
     def validate_job(self) -> Self:
+        if reserved := sorted(filter(private_argument, self.defaults)):
+            raise ValueError(f"Reserved Job defaults: {reserved}")
+        properties = self.parameters.get("properties", {})
+        if not isinstance(properties, dict):
+            raise ValueError("Job parameter properties must be a mapping")
+        for name, rule in properties.items():
+            if isinstance(rule, dict) and "default" in rule:
+                raise ValueError(f"Set the Job default for {name!r} in defaults")
+        allowed = _JOB_OPTIONS.get(self.backend)
         for key, value in self.model_extra.items():
-            if key.startswith("description_") and not isinstance(value, str):
-                raise ValueError(f"{key} must be a string")
-        if {"enable_serve", "enable_tool"}.intersection(self.model_extra):
-            raise ValueError("Set Job visibility with exposure")
+            if key.startswith("description_"):
+                if not isinstance(value, str):
+                    raise ValueError(f"{key} must be a string")
+            elif allowed is not None and key not in allowed:
+                raise ValueError(f"Unknown {self.backend} Job setting: {key}")
         if self.backend == "background" and self.exposure != "internal":
             raise ValueError("Background Jobs require internal exposure")
         if self.backend == "stream" and self.exposure == "tool":
@@ -132,6 +141,8 @@ class JobConfig(ComponentConfig):
 
 class ApplicationConfig(BaseModel):
     """Root config for the ReMe application."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     app_name: str = Field(default_factory=lambda: os.getenv("APP_NAME", "ReMe"), description="Application display name")
     environment: dict[str, str] = Field(
@@ -169,31 +180,16 @@ class ApplicationConfig(BaseModel):
         description="Component registry keyed by type then name",
     )
 
-    @model_validator(mode="before")
+    @field_validator("jobs")
     @classmethod
-    def validate_directory_names(cls, values):
-        """Reject unknown directory settings instead of silently using default roots."""
-        if isinstance(values, dict):
-            for name in values:
-                if isinstance(name, str) and name.endswith("_dir") and name not in cls.model_fields:
-                    raise ValueError(f"Unknown workspace directory setting: {name}")
-        return values
+    def validate_job_names(cls, jobs):
+        from ..core.job_scope import tool_name
 
-    @model_validator(mode="after")
-    def validate_public_names(self) -> Self:
-        """Only the assembled application knows the complete set of configured Jobs."""
-        from ..core.job_scope import public_jobs, tool_name
-
-        conflicts = self.service.cli_aliases.keys() & self.jobs.keys()
-        if conflicts:
-            raise ValueError(f"CLI aliases shadow configured Jobs: {', '.join(sorted(conflicts))}")
-        published = {}
-        for name, job in public_jobs(self.jobs, self.service.jobs, tools_only=True):
-            tool = tool_name(name)
-            if tool in published:
-                raise ValueError(f"Conflicting tool name {tool!r} for Jobs {published[tool]!r} and {name!r}")
-            published[tool] = name
-        return self
+        for name, job in jobs.items():
+            tool_name(name)
+            if name in FILE_TRANSFER_JOBS and job.defaults:
+                raise ValueError(f"Transfer arguments are set by the client. Job {name!r} cannot specify defaults")
+        return jobs
 
     def workspace_path(self, value):
         """Expand directory settings only in configured path lists. Explicit URIs stay literal."""
