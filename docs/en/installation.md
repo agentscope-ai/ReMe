@@ -1,65 +1,43 @@
 # Install and run ReMe
 
-Start with the **file service**. Keep it running in one terminal and send commands from another. If it is already running, [check the connection](#verify).
+## Terminal 1 · Install and start the file service {#start}
 
-- **File service** (`reme start config=file_system`). Read, write and search notes, run Shell and Python, and look up existing summaries without a model. [Explore memory](./quick_start.md) and [Connect your agent](./quick_start_agent.md) can share this service.
-- **Full service** (`reme start`). This also collects conversations, updates summaries and supports reminders. To [explore context](./quick_start_context.md), finish step 2, then [configure a model and choose which logs to share](./quick_start_context.md#model) before you start the service.
-
-## 1. Prepare a Python environment
-
-ReMe 5 (`reme-ai` 0.5) requires Python 3.11 or later. Open two terminals in the same directory. The examples use Bash or Zsh.
-
-Create a virtual environment in terminal 1. If you already have one, activate it and [skip to step 2](#install).
+Use Python 3.11+ and run these commands in an empty directory. The file service requires no model or API key. If it’s already running, [check the connection](#verify).
 
 ```bash
-python3 --version
-python3 -m venv .venv
-source .venv/bin/activate
+pip install "reme-ai[core]>=0.5"
+reme start config=file_system
 ```
 
-## 2. Terminal 1 · Install ReMe {#install}
+When you see `127.0.0.1:2333`, leave terminal 1 running. Local storage saves notes in `.reme` under the current directory. Set `workspace_dir` at startup to choose another workspace.
 
-Install ReMe from [PyPI](https://pypi.org/project/reme-ai/) with the `core` extras to run all the quick start examples.
+## Terminal 2 · Check the connection {#verify}
 
 ```bash
-python -m pip install "reme-ai[core]>=0.5"
-python -m pip show reme-ai
+reme health_check
 ```
 
-The `reme-ai` package provides the `reme` command. Check that `Version` is `0.5` or later.
+Once you see `healthy`, [explore memory](./quick_start.md) or [connect your agent](./quick_start_agent.md). To summarize new conversations automatically, stop the file service, [configure a model and choose which logs to share](./quick_start_context.md#model), then run `reme start` for the full service.
 
-::: details Only using the file service with Local or SQLite storage?
-You can install just the base package. Run the command above later to add automatic summaries, SSH or SFTP.
+::: details Check Shell and Python
+Expect `Hello from ReMe` followed by `42`.
 
 ```bash
-python -m pip install "reme-ai>=0.5"
+reme shell cmd="echo Hello from ReMe"
+reme python code="print(6 * 7)"
 ```
 :::
 
-::: details Install from source
-[Download and extract the source ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip) or use an existing checkout. With the virtual environment active, run this command in the repository root, where `pyproject.toml` lives. Then return to the directory from step 1.
+## Other installation options {#install}
 
-```bash
-python -m pip install -e ".[core]"
-```
-:::
+The [PyPI package](https://pypi.org/project/reme-ai/) is called `reme-ai`. It provides the `reme` command.
 
-::: details Working on the Rust engine?
-The normal installation includes the pinned `reme-engine` package. To compile your own changes, install the [project’s Rust toolchain](../../rust/rust-toolchain.toml) and a system linker, then run `python -m pip install ./rust -e ".[core]"` from the repository root.
-:::
+- For file storage with Local or SQLite only, install the base package with `pip install "reme-ai>=0.5"`.
+- To run from source, [download and extract the source ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip) and run `pip install -e ".[core]"` in the repository root. For engine changes, see the [Rust guide](../../rust/README.md).
 
-## 3. Terminal 1 · Start the file service {#start}
+## Other storage backends {#storage}
 
-The default **Local** backend saves Markdown files that you can open directly. This command gives the tutorial its own workspace so you can return to the same notes later.
-
-```bash [Local]
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
-```
-
-When the service starts listening on `127.0.0.1:2333`, **leave terminal 1 open** and switch to terminal 2. You only pass `workspace_dir` at startup. It defaults to `.reme` inside the launch directory.
-
-:::: details Use SQLite, SSH or SFTP
-Choose one of these commands in place of the Local command above. Stop a running service with Ctrl+C before switching. For SSH and SFTP, install the `core` extras in [step 2](#install) first.
+Stop the file service with Ctrl+C and choose one of the commands below. SSH and SFTP require the `core` extras.
 
 ::: code-group
 
@@ -88,26 +66,6 @@ reme start config=file_system workspace_dir=.reme-shell-demo/sftp \
 :::
 
 SQLite saves notes in a database inside the workspace. SSH requires a remote shell and standard Unix tools. SFTP requires only the SFTP subsystem. Replace `user@example.com` and `/srv/notes` with your login and an existing, empty, writable directory. Each storage backend uses its configured location. See [Workspaces and storage](./file_system.md).
-::::
-
-## 4. Terminal 2 · Verify the service {#verify}
-
-Activate the environment in the same directory. If you use another environment, replace the first line.
-
-```bash
-source .venv/bin/activate
-reme version
-reme health_check
-```
-
-Check that the server version is `0.5` or later and that the health check returns `healthy`.
-
-```bash
-reme shell cmd="echo Hello from ReMe"
-reme python code="print(6 * 7)"
-```
-
-If you see `Hello from ReMe` followed by `42`, Shell and Python both work. Keep the service running and continue with [Explore memory](./quick_start.md) or [Connect your agent](./quick_start_agent.md).
 
 ## Service management and troubleshooting
 
@@ -119,7 +77,7 @@ Press Ctrl+C in terminal 1 to stop the service. To restart, return to the origin
 
 | What to check | Command |
 | --- | --- |
-| Package in the current Python environment | `python -m pip show reme-ai` |
+| Package in the current Python environment | `pip show reme-ai` |
 | ReMe service discovered on this machine | `reme find_reme` |
 | Version of the connected service | `reme version` |
 | Commands available to this client | `reme help` |

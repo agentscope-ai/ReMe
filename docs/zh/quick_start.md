@@ -4,13 +4,13 @@
 
 ## 开始之前
 
-按[安装与启动](./installation.md)在终端一启动文件服务，使用独立的演示工作区。保持服务运行，下面的命令都在终端二执行。多行命令请整段复制，包括最后单独一行的 `SH` 或 `PY`。
+在空目录中[启动文件服务](./installation.md)，保持终端一运行。在终端二执行以下命令。多行命令请整段复制，包括最后单独一行的 `SH` 或 `PY`。
 
 ```bash
 reme health_check
 ```
 
-看到 `healthy` 就可以开始。Local、SQLite、SSH 和 SFTP 使用相同的 `remefs://` 路径。请选择空的演示目录，以便复现示例结果。
+看到 `healthy` 就可以开始。Local、SQLite、SSH 和 SFTP 使用相同的 `remefs://` 路径。
 
 ## 1. 写入两份项目笔记 {#notes}
 
@@ -44,7 +44,7 @@ TODO trace message 42
 TODO test retry with the same message ID
 ```
 
-使用安装页的 Local 命令时，可以直接打开 `.reme-shell-demo/mailer/project/mailer/tue.md`。连接同一服务且有权读取它的助手，都可以用上面的 `remefs://` 路径。
+使用默认的本地存储时，可以直接打开 `.reme/project/mailer/tue.md`。连接同一服务且有权读取它的助手，都可以用上面的 `remefs://` 路径。
 
 ## 2. 按关键词找到证据 {#search}
 

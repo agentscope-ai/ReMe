@@ -261,8 +261,9 @@ const skillNames = (await readdir(skillsRoot, { withFileTypes: true }))
 async function projectExamples(lang) {
   const tutorial = await readFile(path.join(outputDir, lang, "quick_start.md"), "utf8");
   const installation = await readFile(path.join(outputDir, lang, "installation.md"), "utf8");
-  const start = installation.match(/^```bash \[Local\]\n([\s\S]*?)\n```$/m)?.[1];
-  const notes = tutorial.split("{#notes}")[1]?.match(/^```bash\n([\s\S]*?)\n```$/m)?.[1];
+  const command = (page, section) => page.split("{#" + section + "}")[1]?.match(/^```bash\n([\s\S]*?)\n```$/m)?.[1];
+  const start = command(installation, "start");
+  const notes = command(tutorial, "notes");
   if (!start || !notes) throw new Error(`Missing local demo setup in ${lang}`);
   // Only marked examples belong on the homepage. Other commands may also show their output.
   const examples = tutorial.split("<!-- home-demo -->").slice(1).map((section) => {

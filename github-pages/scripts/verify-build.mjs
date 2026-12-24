@@ -1,5 +1,5 @@
 import { mapMarkdownTargets } from "../../docs/.vitepress/markdown-links.mjs";
-import { publicPath, tabRoute } from "../../docs/.vitepress/routes.mjs";
+import { publicPath, sections, tabRoute } from "../../docs/.vitepress/routes.mjs";
 import assert from "node:assert/strict";
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
@@ -45,36 +45,12 @@ function routeExists(pathname, files) {
   return files.has(relativePath) || files.has(`${relativePath}.html`) || files.has(`${relativePath}/index.html`);
 }
 
-const indexGuides = ["indexes/full_text", "indexes/tags", "indexes/links", "indexes/context"];
-const principles = [
-  ["architecture"],
-  ["memory_fs", "shell_engine", "python_engine"],
-  ["indexes/overview", ...indexGuides],
-  ["memory", "data_collection", "inbox_scheduling", "context_agent", "proactive"],
-];
-const manual = [
-  ["guide", "integration", "mcp", "http_api"],
-  ["file_system", "memory_files", "memory_search", "shell", "python"],
-  ["context", "connector", "project_memory", "manage_agent", "reminder"],
-  ["configuration", "model_config", "skill_config", "runtime", "reference/jobs"],
-  ["deployment", "backup", "troubleshooting"],
-];
-const developers = [
-  ["developers", "plugins/", "plugins/manifest"],
-  ["plugins/harness_connector", "plugins/domain_context_agent", "plugins/storage_backend", "plugins/job_step"],
-  ["plugins/testing"],
-  ["plugins/auto-finance"],
-  ["overview", "contributing"],
-];
-const research = [
-  ["research"],
-  ["papers/reme", "papers/expg", "papers/home"],
-  ["benchmarks/longmemeval", "benchmarks/beam"],
-  ["benchmarks/memlens", "benchmarks/mobilemem"],
-  ["benchmarks/pibench"],
-  ["performance"],
-];
-const quickStart = ["introduction", "installation", "quick_start", "quick_start_agent", "quick_start_context"];
+const quickStart = Object.values(sections.start).flat();
+const manual = Object.values(sections.guide);
+const principles = Object.values(sections.principles);
+const developers = Object.values(sections.developers);
+const research = Object.values(sections.research);
+const pages = Object.values(sections).flatMap(section => Object.values(section).flat());
 const requiredFiles = [
   "index.html",
   "404.html",
@@ -85,11 +61,8 @@ const requiredFiles = [
   "llms.txt",
   "llms-full.txt",
   ...languages.flatMap((lang) => [
-    "index", "overview", ...research.flat(), "traffic", ...quickStart, ...principles.flat(), ...manual.flat(),
-    "developers", "plugins/manifest", "plugins/job_step", "plugins/testing",
-    "plugins/storage_backend", "plugins/index", "plugins/harness_connector", "plugins/domain_context_agent",
-    "plugins/auto-finance", "contributing", "blog/index", "blog/reme5", "prompts/skills", "prompts",
-  ].map((page) => publicPath(`${lang}/${page}.md`).replace(/\.md$/, ".html"))),
+    "index", ...pages, "traffic", "blog/index", "blog/reme5", "prompts/skills", "prompts",
+  ].map((slug) => publicPath(`${lang}/${slug.replace(/\/$/, "/index")}.md`).replace(/\.md$/, ".html"))),
   ...languages.map(lang => `${lang}/guide/configuration/llms.txt`),
 ];
 
@@ -154,8 +127,8 @@ for (const lang of languages) {
     assert.ok(links(performance).includes(`https://github.com${sourcePrefix}benchmark/performance/${file}`));
   }
   const nav = home.match(/<nav [^>]*VPNavBarMenu[^>]*>(.*?)<\/nav>/s)?.[1] ?? "";
-  const sections = ["introduction", "guide", "architecture", "developers"];
-  const routes = [...sections, "prompts", "research", "blog/"].map((slug) => `/${lang}/${tabRoute(slug)}`);
+  const entries = ["introduction", "guide", "architecture", "developers"];
+  const routes = [...entries, "prompts", "research", "blog/"].map((slug) => `/${lang}/${tabRoute(slug)}`);
   assert.deepEqual(links(nav), routes, `unexpected navigation for ${lang}`);
   const tabLabels = [...nav.matchAll(/<a\b[^>]*>.*?<span\b[^>]*>([^<]+)<\/span>.*?<\/a>/gs)]
     .map(([, label]) => label.replaceAll("&amp;", "&"));
@@ -163,7 +136,7 @@ for (const lang of languages) {
     .map(key => text.nav[key]), `unexpected tab labels for ${lang}`);
 
   const grouped = [];
-  for (const entry of [...sections, "research"]) {
+  for (const entry of [...entries, "research"]) {
     const html = await readFile(path.join(outputDir, lang, tabRoute(entry) + (entry.endsWith("/") ? "index.html" : ".html")), "utf8");
     const sidebar = checkSidebar(html, entry);
     for (const route of links(sidebar).filter(link => !link.includes("#"))) {

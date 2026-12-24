@@ -13,13 +13,11 @@
 
 ## 准备开发环境
 
-Fork [ReMe](https://github.com/agentscope-ai/ReMe)，克隆自己的仓库，从最新的 `main` 创建分支。在仓库根目录使用 Python 3.11+。示例适用于 Bash 和 Zsh，PowerShell 用 `.venv\Scripts\Activate.ps1` 激活环境。
+Fork [ReMe](https://github.com/agentscope-ai/ReMe)，克隆自己的仓库，从最新的 `main` 创建分支。在仓库根目录使用 Python 3.11+。示例适用于 Bash 和 Zsh。
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[core,dev]"
-python -m pip check
+pip install -e ".[core,dev]"
+pip check
 ```
 
 安装时会使用 [pyproject.toml](pyproject.toml) 指定的已发布版本 `reme-engine`，开发 Python 功能无需本地编译 Rust。修改引擎本身时，请参考 [Rust 开发指南](rust/README_ZH.md)和[引擎检查流程](.github/workflows/_build-engine.yml)。
@@ -35,7 +33,6 @@ reme start config=file_system workspace_dir=.reme-shell-demo/contributing
 在终端二进入同一仓库，执行以下命令。
 
 ```bash
-source .venv/bin/activate
 reme health_check
 reme shell cmd="mkdir -p remefs://project/demo"
 reme shell cmd="echo hello > remefs://project/demo/note.md"
@@ -90,7 +87,7 @@ python -m pytest tests/unit/test_file_system.py::test_http_and_mcp_share_workspa
 [Auto Finance 清单](plugins/auto-finance/src/reme_auto_finance/plugin.yaml) 将 Agent 与同名收件箱配对。默认预设的 `manage_agent` 会自动发现已加载的 Agent。可参考[插件测试](plugins/auto-finance/tests/test_auto_finance.py)核对未确认消息和重试结果。
 
 ```bash
-python -m pip install -e ./plugins/auto-finance
+pip install -e ./plugins/auto-finance
 reme plugins validate auto-finance
 python -m pytest plugins/auto-finance/tests -q --tb=short
 ```

@@ -55,35 +55,18 @@ ReMe 5 基于你授权的对话和外部数据构建**个人上下文层（Perso
 
 ## 🚀 快速开始
 
-### 安装
-
-ReMe 5（`reme-ai` 0.5）需要 Python 3.11 或更新版本。在同一目录打开两个终端，在终端一创建虚拟环境并安装 ReMe。
+准备 Python 3.11+ 和两个终端。在**终端一**安装 ReMe 并保持文件服务运行，无需模型或 API 密钥。
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade "reme-ai[core]>=0.5"
-```
-
-只需基础包或想从源码安装，请看[安装指南](https://reme.agentscope.io/zh/start/installation#install)。
-
-### 启动 ReMe 服务
-
-体验下方 Demo 时，在终端一启动**文件服务**并保持运行。无需配置模型，即可读写笔记、运行 Shell 和 Python、查询已有摘要。
-
-```bash
+pip install "reme-ai[core]>=0.5"
 reme start config=file_system
 ```
 
-若要自动整理新会话，先停止文件服务，[配置模型并授权读取会话日志](https://reme.agentscope.io/zh/start/quick_start_context)，再改用以下命令启动**完整服务**。
-
-```bash
-reme start
-```
+笔记保存在当前目录的 `.reme` 中。其他安装方式见[安装指南](https://reme.agentscope.io/zh/start/installation#install)。
 
 ### 5 分钟 ReMe Demo
 
-周一记下了“追踪 42 号邮件”。周二这件事还没做完，又多了一项“测试重试”。在**终端二**先用 `source .venv/bin/activate` 激活同一环境，再把两天的待办去重，写入一份模拟会话摘要。
+在**终端二**把周一和周二的待办去重，写成一份会话摘要。前两步成功时没有输出，第三步会显示结果。
 
 **1. 用 [`reme shell`](https://reme.agentscope.io/zh/guide/reference/jobs#shell) 写两份笔记**
 
@@ -134,6 +117,8 @@ reme list_context
 ```
 
 如果列表暂时为空，等索引刷新后再查一次。
+
+如需自动整理新会话，先停止文件服务，再按指南[配置模型并选择允许读取的日志](https://reme.agentscope.io/zh/start/quick_start_context)。
 
 ## 🔌 将 ReMe 接入你的 Agent
 

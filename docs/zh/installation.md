@@ -1,65 +1,43 @@
 # 安装与启动
 
-准备两个终端，一个运行服务，另一个发命令。第一次用，建议先启动**文件服务**。如果服务已经在运行，直接[验证连接](#verify)。
+## 终端一 · 安装并启动文件服务 {#start}
 
-- **文件服务**用 `reme start config=file_system` 启动。无需模型就能读写和搜索笔记、运行 Shell 和 Python、查询已有摘要。[体验记忆](./quick_start.md)和[接入你的 Agent](./quick_start_agent.md)可以共用它。
-- **完整服务**用 `reme start` 启动。它还会采集对话、自动整理摘要，并支持提醒。要[体验上下文](./quick_start_context.md)，完成第 2 步后先[配置模型并选择允许采集的日志](./quick_start_context.md#model)，再启动服务。
-
-## 1. 准备 Python 环境
-
-ReMe 5（`reme-ai` 0.5）需要 Python 3.11 或更新版本。在同一目录打开两个终端。以下示例使用 Bash 或 Zsh。
-
-在终端一创建虚拟环境。如果已有合适的环境，激活后直接进入[第 2 步](#install)。
+使用 Python 3.11+，在空目录里运行下面两条命令。文件服务无需模型或 API 密钥。服务已在运行时，直接[验证连接](#verify)。
 
 ```bash
-python3 --version
-python3 -m venv .venv
-source .venv/bin/activate
+pip install "reme-ai[core]>=0.5"
+reme start config=file_system
 ```
 
-## 2. 终端一 · 安装 ReMe {#install}
+看到 `127.0.0.1:2333` 后，保持终端一运行。默认使用本地存储，笔记保存在当前目录的 `.reme` 中。可在启动时用 `workspace_dir` 指定其他工作区。
 
-从 [PyPI](https://pypi.org/project/reme-ai/) 安装带 `core` 依赖的 ReMe，即可完成所有快速开始示例。
+## 终端二 · 验证连接 {#verify}
 
 ```bash
-python -m pip install "reme-ai[core]>=0.5"
-python -m pip show reme-ai
+reme health_check
 ```
 
-安装包名是 `reme-ai`，命令名是 `reme`。检查 `Version`，确认版本为 `0.5` 或更高。
+看到 `healthy` 即可[体验记忆](./quick_start.md)或[接入你的 Agent](./quick_start_agent.md)。如需自动整理新会话，先停止文件服务，[配置模型并选择允许读取的日志](./quick_start_context.md#model)，再用 `reme start` 启动完整服务。
 
-::: details 只用 Local 或 SQLite 体验文件服务
-可以只安装基础包。以后需要自动整理对话或使用 SSH、SFTP 时，再运行上面的安装命令补齐依赖。
+::: details 验证 Shell 和 Python
+下面两条命令应依次输出 `Hello from ReMe` 和 `42`。
 
 ```bash
-python -m pip install "reme-ai>=0.5"
+reme shell cmd="echo Hello from ReMe"
+reme python code="print(6 * 7)"
 ```
 :::
 
-::: details 从源码安装
-[下载源码 ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip) 并解压，或使用已有的 ReMe 源码。保持虚拟环境激活，在包含 `pyproject.toml` 的仓库根目录运行以下命令。安装后回到第 1 步的目录。
+## 其他安装方式 {#install}
 
-```bash
-python -m pip install -e ".[core]"
-```
-:::
+[PyPI](https://pypi.org/project/reme-ai/) 上的包名是 `reme-ai`，安装后使用 `reme` 命令。
 
-::: details 同时修改了 Rust 引擎？
-通常会自动安装项目指定版本的 `reme-engine`。需要编译自己的修改时，准备好[项目指定的 Rust 工具链](../../rust/rust-toolchain.toml)和链接工具，在仓库根目录运行 `python -m pip install ./rust -e ".[core]"`。
-:::
+- 只用 Local 或 SQLite 存储文件时，可以安装基础包 `pip install "reme-ai>=0.5"`。
+- 从源码运行时，[下载并解压源码](https://github.com/agentscope-ai/ReMe/archive/main.zip)，在仓库根目录运行 `pip install -e ".[core]"`。修改引擎时见 [Rust 开发指南](../../rust/README_ZH.md)。
 
-## 3. 终端一 · 启动文件服务 {#start}
+## 其他存储后端 {#storage}
 
-默认使用 **Local**，笔记是可以直接打开的 Markdown 文件。这里指定独立的演示工作区，方便你随时回到这批笔记。
-
-```bash [Local]
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
-```
-
-看到服务开始监听 `127.0.0.1:2333` 后，**保持终端一打开**，切到终端二。只在启动时指定 `workspace_dir`。省略时，工作区为启动目录下的 `.reme`。
-
-:::: details 改用 SQLite、SSH 或 SFTP
-下面三种启动方式任选一种，替代上面的 Local 命令。切换前请按 Ctrl+C 停止旧服务。SSH 和 SFTP 需要先在[第 2 步](#install)安装 `core` 依赖。
+按 Ctrl+C 停止文件服务，再任选一条命令启动。SSH 和 SFTP 需要 `core` 依赖。
 
 ::: code-group
 
@@ -88,26 +66,6 @@ reme start config=file_system workspace_dir=.reme-shell-demo/sftp \
 :::
 
 SQLite 将笔记保存在工作区的数据库中。SSH 需要远端提供 Shell 和常用 Unix 工具，SFTP 只需要 SFTP 子系统。请把 `user@example.com` 和 `/srv/notes` 换成自己的登录地址和已有的可写空目录。每个存储后端只访问配置指定的位置。详见[工作区与存储](./file_system.md)。
-::::
-
-## 4. 终端二 · 验证连接 {#verify}
-
-在同一目录激活刚才的环境。如果使用其他环境，请替换第一行。
-
-```bash
-source .venv/bin/activate
-reme version
-reme health_check
-```
-
-确认服务端版本为 `0.5` 或更高，健康检查返回 `healthy`。
-
-```bash
-reme shell cmd="echo Hello from ReMe"
-reme python code="print(6 * 7)"
-```
-
-依次看到 `Hello from ReMe` 和 `42`，说明 Shell 和 Python 都能运行。保持服务运行，继续[体验记忆](./quick_start.md)或[接入你的 Agent](./quick_start_agent.md)。
 
 ## 服务管理与排查
 
@@ -119,7 +77,7 @@ reme python code="print(6 * 7)"
 
 | 想确认什么 | 运行命令 |
 | --- | --- |
-| 当前 Python 环境安装了哪个包 | `python -m pip show reme-ai` |
+| 当前 Python 环境安装了哪个包 | `pip show reme-ai` |
 | 本机发现了哪个 ReMe 服务 | `reme find_reme` |
 | 当前连接的服务运行哪个版本 | `reme version` |
 | 这个服务允许调用哪些命令 | `reme help` |

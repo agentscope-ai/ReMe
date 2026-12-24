@@ -143,7 +143,7 @@ class ContextAgent(BaseComponent):
     def __init__(
         self,
         *,
-        agent_wrapper=None,
+        agent_wrapper="default",
         skill_catalog="default",
         skills=(),
         job_tools=(),

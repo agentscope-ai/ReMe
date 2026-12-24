@@ -4,7 +4,7 @@ Once ReMe is running, keep working in a supported harness such as Codex or Claud
 
 ## 1. Terminal 1 · Configure the model {#model}
 
-[Install ReMe with the `core` extras](./installation.md#install). Open two terminals in the same directory and activate the same Python environment in both. If the file service is still running, stop it with Ctrl+C in terminal 1.
+[Install ReMe with the `core` extras](./installation.md#start). If the file service is running, stop it with Ctrl+C.
 
 Choose a [model backend](./model_config.md) that matches your provider’s API. The model must support tool calling. All three backends can process sessions from both Codex and Claude Code, so you can keep using your usual client.
 
@@ -67,9 +67,7 @@ reme start \
 
 For custom directories, use the absolute paths where the clients write logs. Changing one path leaves the other source enabled. Choose a fresh workspace when switching log directories. See [Session collection](./connector.md#start).
 
-::: details Reuse your demo notes
-The default workspace is `.reme` in the launch directory. To reuse the Local workspace from the previous tutorials, start from the same directory and append `workspace_dir=.reme-shell-demo/mailer`. For other backends, also keep your [storage options](./installation.md#start).
-:::
+Start in the same directory to reuse the notes in `.reme`. For other backends, keep your [storage options](./installation.md#storage).
 
 ## 3. Discuss a proposal and read the first summary {#chat}
 

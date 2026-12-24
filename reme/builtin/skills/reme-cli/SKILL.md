@@ -16,7 +16,7 @@ reme health_check
 reme health_check host=127.0.0.1 port=2444 cli_json=true
 ```
 
-`healthy` means all components have started. Check `metadata.health.components` in the JSON response for component and index readiness. Use `reme help` to discover available jobs, `reme help job=python` or `reme help job=shell` for detailed methods, arguments and examples, and `reme version` for the server version. The `file_system` preset supports notes and memory queries. The `default` preset also provides Context Agent and reminder management.
+`healthy` means all components have started. Check `metadata.health.components` in the JSON response for component and index readiness. Use `reme help` to discover available jobs, `reme help job=python` or `reme help job=shell` for detailed methods, arguments and examples, and `reme version` for the server version. To start a local file service, run `reme start config=file_system` in another terminal. Session collection and reminders require the full service.
 
 Ordinary CLI output is convenient for reading and pipelines. Pass `cli_json=true` to ordinary jobs when checking `success`, `answer` or `metadata`. For Shell and Python, also check `exit_code`, `timed_out`, `truncated` and `changed_paths` in `metadata.reme_shell` or `metadata.reme_python`. An `rg` exit code of 1 means no match. After a failed or partial write, read the affected files before retrying.
 

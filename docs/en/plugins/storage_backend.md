@@ -4,7 +4,7 @@ For [SQLite, SSH or SFTP](../file_system.md), change the configuration. For anot
 
 ![The file system checks the URI and passes a root-relative path to Storage. Reading takes three methods. Index snapshots require additional write guarantees.](../../figure/reme5/storage.svg)
 
-Activate the [development environment](../developers.md#next). Try the SQLite configuration first or [skip to the read-only plugin](#readonly).
+Use the [development environment](../developers.md#next). Try the SQLite configuration first or [skip to the read-only plugin](#readonly).
 
 ## What do the three names mean? {#binding}
 
@@ -128,7 +128,7 @@ jobs:
 Install and start the service. Before publishing, [check the wheel](./testing.md#wheel) for `catalog_demo/plugin.yaml`.
 
 ```bash
-python -m pip install .
+pip install .
 reme plugins validate catalog-demo
 reme start config=catalog.yaml workspace_dir=.reme-demo-catalog
 ```

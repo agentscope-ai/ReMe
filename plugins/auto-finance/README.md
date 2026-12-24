@@ -4,10 +4,10 @@
 
 ## 先看一次改期是怎么处理的
 
-在仓库根目录用独立的 Python 3.11+ 环境安装并验证插件。安装需要联网，测试使用模拟时间和数据，无需模型密钥、行情账号或 Finance MCP 服务。
+在仓库根目录用 Python 3.11+ 安装并验证插件。安装需要联网，测试使用模拟时间和数据，无需模型密钥、行情账号或 Finance MCP 服务。
 
 ```bash
-python -m pip install -e ".[core,dev]" -e ./plugins/auto-finance
+pip install -e ".[core,dev]" -e ./plugins/auto-finance
 reme plugins validate auto-finance
 python -m pytest plugins/auto-finance/tests -q \
   -k "schedule_times_and_rescheduled_events or same_source_revision"

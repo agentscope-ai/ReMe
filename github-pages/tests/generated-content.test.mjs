@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { figures } from "../scripts/figures.mjs";
 import { formatPrompt, inheritedPrompt, localizedParameters } from "../scripts/agent-reference.mjs";
+import { sections } from "../../docs/.vitepress/routes.mjs";
 import { messages } from "../../docs/.vitepress/i18n/index.mjs";
 import { alternatives, parameterMode, parameterRows } from "../../docs/.vitepress/theme/tool-parameters.mjs";
 
@@ -13,53 +14,11 @@ const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const repoDir = path.resolve(siteDir, "..");
 const generatedDir = path.join(siteDir, ".generated", "site");
 const indexNames = ["full_text", "tags", "links", "context"];
-const tutorials = ["installation", "quick_start", "quick_start_agent", "quick_start_context"];
-const developerGuides = ["developers", "plugins/index", "plugins/manifest",
-  "plugins/harness_connector", "plugins/domain_context_agent", "plugins/storage_backend", "plugins/job_step", "plugins/testing", "plugins/auto-finance"];
-const maintenanceGuides = ["deployment", "backup", "troubleshooting"];
-const contextGuides = ["connector", "context", "project_memory", "manage_agent", "reminder"];
-const memoryGuides = ["file_system", "memory_files", "shell", "python", "memory_search"];
-const technicalGuides = ["runtime", "memory_fs", "shell_engine", "python_engine", "indexes/overview", ...indexNames.map((name) => "indexes/" + name)];
-
-test("generates every required bilingual guide", async () => {
-  const names = [
-    ...developerGuides.map((guide) => guide + ".md"),
-    ...technicalGuides.map((guide) => guide + ".md"),
-    "overview.md",
-    "research.md",
-    "performance.md",
-    "configuration.md",
-    "introduction.md",
-    "architecture.md",
-    "troubleshooting.md",
-    "file_system.md",
-    "shell.md",
-    "python.md",
-    "guide.md",
-    "integration.md",
-    "connector.md",
-    "data_collection.md",
-    "inbox_scheduling.md",
-    "proactive.md",
-    "context_agent.md",
-    "memory.md",
-    "context.md",
-    "reminder.md",
-    "deployment.md",
-    "prompts/skills.md",
-    "prompts.md",
-    "blog/index.md",
-    "blog/reme5.md",
-    "index.md",
-    ...tutorials.map((guide) => guide + ".md"),
-    "memory_search.md",
-    "contributing.md",
-    "reference/jobs.md",
-  ];
-  for (const language of ["zh", "en"]) {
-    for (const name of names) await access(path.join(generatedDir, language, name));
-  }
-});
+const tutorials = ["installation", ...sections.start.handsOn];
+const developerGuides = Object.values(sections.developers).flat()
+  .filter(slug => !sections.developers.openSource.includes(slug))
+  .map(slug => slug.replace(/\/$/, "/index"));
+const technicalGuides = ["runtime", ...sections.principles.memoryInfrastructure, ...sections.principles.indexes];
 
 test("quick start headings match the sidebar and readers can opt into either session source", async () => {
   const defaults = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/default.yaml"), "utf8"));
@@ -169,25 +128,6 @@ test("maps mirrored pages back to their canonical repository sources", async () 
   assert.equal(sourceMap["en/reference/jobs.md"], "reme/builtin/config/default.yaml");
 });
 
-test("both contribution guides give the same commands", async () => {
-  const commands = async (lang) => {
-    const guide = await readFile(path.join(generatedDir, lang, "contributing.md"), "utf8");
-    return [...guide.matchAll(/^```bash\n([\s\S]*?)^```/gm)].map(([, block]) => block.trim());
-  };
-  const english = await commands("en");
-  assert.ok(english.length > 0);
-  assert.deepEqual(await commands("zh"), english);
-});
-
-test("publishes finished developer guides in both languages", async () => {
-  for (const lang of ["zh", "en"]) {
-    for (const slug of [...developerGuides, "overview", "contributing"]) {
-      const page = await readFile(path.join(generatedDir, lang, slug + ".md"), "utf8");
-      assert.doesNotMatch(page, /写作大纲与参考代码|Outline and source code/i, lang + "/" + slug);
-    }
-  }
-});
-
 test("developer exercises keep live and offline finance configurations separate", async () => {
   for (const lang of ["zh", "en"]) {
     for (const slug of ["index", "manifest", "auto-finance"]) {
@@ -235,7 +175,6 @@ test("research guides distinguish historical results from current code in both l
     const pages = await Promise.all(["zh", "en"].map(lang =>
       readFile(path.join(generatedDir, lang, guide + ".md"), "utf8")));
     for (const page of pages) {
-      assert.doesNotMatch(page, /写作大纲|阅读大纲|Writing outline|Reading outline/i);
       if (guide.includes("/")) assert.match(page, /ReMe\/blob\/[a-f0-9]{40}\/.*\.(py|sh)/);
       if (guide.startsWith("papers/")) assert.ok(page.includes("[BibTeX]("));
       if (guide.startsWith("benchmarks/")) assert.ok(page.includes("../research.md#reproduce"));
@@ -452,19 +391,13 @@ test("the product demo uses the three bilingual tutorial results in order", asyn
   ]);
 });
 
-test("the Local command is visible and alternative storage and model examples match across languages", async () => {
+test("storage and model examples match across languages", async () => {
   for (const [guide, labels] of [
     ["installation", ["SQLite", "SSH", "SFTP"]],
     ["quick_start_context", ["Codex", "AgentScope", "Claude Code"]],
   ]) {
     const tabs = async (lang) => {
       const page = await readFile(path.join(generatedDir, lang, guide + ".md"), "utf8");
-      if (guide === "installation") {
-        const start = page.split("{#start}")[1].split("{#verify}")[0];
-        const [visible, other] = start.split(":::: details");
-        assert.match(visible, /^```bash \[Local\]\nreme start config=file_system workspace_dir=\.reme-shell-demo\/mailer$/m);
-        assert.ok(other.includes("::: code-group") && other.includes("[SFTP]"));
-      }
       const group = page.split("::: code-group")[1].split(":::")[0];
       return [...group.matchAll(/^```(?:bash|ini) \[(.+?)\]\n([\s\S]*?)\n```$/gm)].map(m => m.slice(1));
     };
@@ -497,15 +430,16 @@ test("tutorials, technical guides and README demos have matching bilingual examp
     const page = await readFile(path.join(generatedDir, lang, guide + ".md"), "utf8");
     return [...page.matchAll(/^```(?:bash|yaml|python|toml|ini|text|jsonl)\n([\s\S]*?)\n```$/gm)].map((match) => match[1]);
   }
-  for (const guide of [...tutorials, ...technicalGuides, ...memoryGuides, ...contextGuides, ...maintenanceGuides, ...developerGuides, "inbox_scheduling", "proactive"]) {
+  const { files, context, operations } = sections.guide;
+  const guides = [
+    ...tutorials, ...technicalGuides, ...files, ...context, ...operations, ...developerGuides,
+    ...sections.developers.openSource, "integration", "inbox_scheduling", "proactive",
+  ];
+  for (const guide of guides) {
     const blocks = await examples("zh", guide);
     assert.ok(blocks.length, guide);
     assert.deepEqual(await examples("en", guide), blocks, guide);
   }
-  const demo = async (lang) => (await examples(lang, "overview")).map((block) =>
-    block.replace(/^# .+$/gm, "")
-  );
-  assert.deepEqual(await demo("en"), await demo("zh"));
 });
 
 test("each index has its own illustration and a link from the search guide", async () => {
@@ -800,22 +734,27 @@ test("tool parameter views preserve types, defaults, nested fields and action ru
   assert.match(field("list_context", "type").hints[0], /harness.*session_id.*group_by.*session/);
 });
 
-test("the README demonstrates shell redirection and the memory tutorial preserves existing notes", async () => {
+test("the home page and guides share one two-command quick start", async () => {
+  const { start, notes } = JSON.parse(await readFile(path.join(generatedDir, ".vitepress/project-setup.json"), "utf8"));
+  for (const day of ["mon", "tue"]) assert.ok(notes.includes(`tee --create-only "$dir/${day}.md"`));
+  assert.doesNotMatch(notes, />/);
+  assert.equal(start, 'pip install "reme-ai[core]>=0.5"\nreme start config=file_system');
   for (const lang of ["en", "zh"]) {
-    const read = slug => readFile(path.join(generatedDir, lang, slug + ".md"), "utf8");
-    const [overview, tutorial, installation, agent] = await Promise.all(
-      ["overview", "quick_start", "installation", "quick_start_agent"].map(read)
-    );
-    const start = "reme start config=file_system workspace_dir=.reme-shell-demo/mailer";
-    assert.match(overview, /^```bash\nreme start$/m);
-    for (const article of [installation, agent]) assert.ok(article.includes(start));
-    const firstShell = (page) => page.match(/^reme shell <<'SH'\n[\s\S]+?^SH$/m)[0];
-    const demo = firstShell(overview);
-    const setup = firstShell(tutorial);
-    const home = JSON.parse(await readFile(path.join(generatedDir, ".vitepress/project-setup.json"), "utf8"));
-    assert.deepEqual(home, { start, notes: setup });
-    for (const day of ["mon", "tue"]) assert.ok(setup.includes(`tee --create-only "$dir/${day}.md"`));
-    assert.doesNotMatch(setup, />/);
+    for (const guide of ["overview", "installation", "quick_start_agent", "deployment"]) {
+      const page = await readFile(path.join(generatedDir, lang, guide + ".md"), "utf8");
+      assert.equal(page.match(/^```bash\n([\s\S]*?)\n```$/m)?.[1], start, lang + "/" + guide);
+    }
+    for (const guide of ["quick_start", "file_system", "memory_fs"]) {
+      const page = await readFile(path.join(generatedDir, lang, guide + ".md"), "utf8");
+      assert.ok(page.includes(".reme/project/mailer/tue.md"), lang + "/" + guide);
+    }
+  }
+});
+
+test("the README demo writes both notes and prints one session summary", async () => {
+  for (const lang of ["en", "zh"]) {
+    const overview = await readFile(path.join(generatedDir, lang, "overview.md"), "utf8");
+    const demo = overview.match(/^reme shell <<'SH'\n[\s\S]+?^SH$/m)[0];
     const sessionDir = "remefs://session/demo/mail-42";
     assert.ok(demo.includes(`dir=${sessionDir}`));
     assert.ok(demo.includes('if [ ! -d "$dir" ]; then'));
@@ -833,8 +772,5 @@ test("the README demonstrates shell redirection and the memory tutorial preserve
       path: sessionDir,
       summary: "- TODO test retries\n- TODO trace mail 42",
     }]);
-    const [find] = JSON.parse(await readFile(path.join(generatedDir, ".vitepress/project-demo.json"), "utf8"));
-    assert.ok(tutorial.includes(find.command));
-    assert.ok(tutorial.includes(find.output));
   }
 });

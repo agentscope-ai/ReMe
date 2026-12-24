@@ -7,7 +7,7 @@ Use `reme` to send commands to a running service. You can work directly in the t
 
 ## Check the connection
 
-Keep the [file service](./installation.md#start) running. In terminal two, activate the same Python environment. The first command lists locally discoverable services with their host, port and process ID.
+Keep the [file service](./installation.md#start) running. Run these commands in terminal 2. The first command lists locally discoverable services with their host, port and process ID.
 
 ```bash
 reme find_reme

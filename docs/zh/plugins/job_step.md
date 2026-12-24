@@ -2,7 +2,7 @@
 
 给 CLI、HTTP 和 MCP 增加同一条投递状态查询。用两条固定记录区分服务端已接收（`accepted`）和收件人已收到（`delivered`）。
 
-激活[开发环境](../developers.md#next)，从仓库外的空目录开始。无需模型或邮箱。
+准备好[开发环境](../developers.md#next)，从仓库外的空目录开始。无需模型或邮箱。
 
 ## 先看一条现成命令 {#version}
 
@@ -105,7 +105,7 @@ service:
 
 ```bash
 reme plugins validate .
-python -m pip install -e .
+pip install -e .
 reme start config=status.yaml workspace_dir=./demo job=mail_status mail_id=42
 ```
 
@@ -115,7 +115,7 @@ reme start config=status.yaml workspace_dir=./demo job=mail_status mail_id=42
 reme start config=status.yaml workspace_dir=./demo
 ```
 
-激活终端二的同一环境。依次从 CLI、HTTP 和 MCP 查询。
+在终端二使用同一环境。依次从 CLI、HTTP 和 MCP 查询。
 
 ```bash
 reme mail_status mail_id=42

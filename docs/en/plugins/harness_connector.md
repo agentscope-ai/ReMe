@@ -2,7 +2,7 @@
 
 A harness hosts conversations, as Codex and Claude Code do. Use four synthetic messages to verify that a new source ingests each message once across restarts. No model is needed.
 
-Activate the [development environment](../developers.md#next) and run this outside the repository. Stay in `mail-sample/` for the remaining steps.
+Use the [development environment](../developers.md#next) and run this outside the repository. Stay in `mail-sample/` for the remaining steps.
 
 ```bash
 mkdir -p mail-sample/mail_plugin mail-sample/sessions
@@ -111,7 +111,7 @@ With `job=watch_mail`, the CLI runs a single local poll with other schedules off
 ```bash
 export MAIL_SAMPLE_ROOT="$PWD"
 reme plugins validate .
-python -m pip install -e .
+pip install -e .
 reme plugins list --config mail.yaml
 reme start config=mail.yaml job=watch_mail workspace_dir=./workspace
 reme start config=mail.yaml job=watch_mail workspace_dir=./workspace

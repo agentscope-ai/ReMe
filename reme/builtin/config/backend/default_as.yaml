@@ -21,7 +21,6 @@ components:
   agent_wrapper:
     default:
       backend: agentscope
-      as_llm: default
       effort: *effort
       permission_mode: bypass
       react_config:

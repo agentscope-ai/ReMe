@@ -55,14 +55,12 @@ reme shell cmd="echo hello"
 
 ## 准备示例环境 {#next}
 
-在 [ReMe 仓库](https://github.com/agentscope-ai/ReMe/tree/main/) 根目录用 Python 3.11 或更新版本创建开发环境。已有这个仓库的开发环境时，激活后即可继续。
+使用 Python 3.11+，在 [ReMe 仓库](https://github.com/agentscope-ai/ReMe/tree/main/) 根目录运行以下命令。
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[core,dev]"
+pip install -e ".[core,dev]"
 ```
 
-示例使用 Bash 或 Zsh。安装和校验会执行包内代码，请使用可信来源。每个新终端都需激活同一个环境。
+示例使用 Bash 或 Zsh。安装和校验会执行包内代码，请使用可信来源。
 
 在仓库外为每个示例单建目录，复用开发环境。切换示例前先停掉占用同一端口的服务。先验证一个最小输入，再把模拟数据换成自己的来源，检查重复输入、权限和失败重试。

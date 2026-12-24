@@ -4,10 +4,10 @@ A meeting moves from Wednesday to Friday. Update the date now and assess the dec
 
 ## Follow a rescheduled meeting
 
-Run these commands from the repository root in a Python 3.11+ virtual environment. Installation needs a network connection. Tests use simulated time and data without a model key, market account or Finance MCP service.
+Use Python 3.11+ at the repository root. Installation needs a network connection. Tests use simulated time and data without a model key, market account or Finance MCP service.
 
 ```bash
-python -m pip install -e ".[core,dev]" -e ./plugins/auto-finance
+pip install -e ".[core,dev]" -e ./plugins/auto-finance
 reme plugins validate auto-finance
 python -m pytest plugins/auto-finance/tests -q \
   -k "schedule_times_and_rescheduled_events or same_source_revision"

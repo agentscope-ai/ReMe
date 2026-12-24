@@ -13,10 +13,10 @@ def prepare_context(config, *, environment=None, manager=None, managed=False):
     runtime = build(config, environment=environment)
     raw = dict(runtime.config)
     if managed:
-        from .loader import _CONFIG_DIR, _read_config_file
+        from .loader import _MANAGED_CONFIG, _read_config_file
 
         jobs = raw.get("jobs", {})
-        private = _read_config_file(_CONFIG_DIR / "_managed.yaml", environment=environment)["jobs"]
+        private = _read_config_file(_MANAGED_CONFIG, environment=environment)["jobs"]
         for name in private:
             if name in jobs:
                 raise ValueError(f"{name} is reserved")

@@ -7,7 +7,7 @@
 
 ## 先确认连的是哪个服务
 
-保持[文件服务](./installation.md#start)运行，在终端二激活同一个 Python 环境。第一条命令列出本机发现的服务地址、端口和进程 ID。
+保持[文件服务](./installation.md#start)运行，在终端二运行以下命令。第一条命令列出本机发现的服务地址、端口和进程 ID。
 
 ```bash
 reme find_reme

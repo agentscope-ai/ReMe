@@ -61,7 +61,9 @@ class RemoteStorage(BaseStorage):
         try:
             self._ssh = importlib.import_module("asyncssh")
         except ImportError as exc:
-            raise FileSystemError("missing_dependency", "install reme-ai[core] for SSH and SFTP storage") from exc
+            raise FileSystemError(
+                "missing_dependency", 'Run pip install "reme-ai[core]>=0.5" for SSH and SFTP storage'
+            ) from exc
         config = self.config
         username, _, host = config.host.rpartition("@")
         options = {}

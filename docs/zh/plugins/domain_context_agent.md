@@ -2,7 +2,7 @@
 
 让 `auto-mail` 处理一条重复投递事件。模拟助手第一次发出提醒但暂不确认，第二次重试，第三次没有新输入。验证三次运行后只有一条提醒，无需连接邮箱或模型。
 
-激活[开发环境](../developers.md#next)，在仓库外运行以下命令。
+准备好[开发环境](../developers.md#next)，在仓库外运行以下命令。
 
 ```bash
 mkdir -p auto-mail/src/reme_auto_mail auto-mail/tests
@@ -82,7 +82,7 @@ task_zh: |-
 
 ## 4. 多久查一次？几条才开始处理？ {#schedule}
 
-保存为 `src/reme_auto_mail/plugin.yaml`。`cron` 每五分钟启动一次任务，先采集再处理。`min_items: 1` 让一条事件就能进入处理流程。详见[消息与调度](../inbox_scheduling.md)。
+保存为 `src/reme_auto_mail/plugin.yaml`。`cron` 每五分钟启动一次任务，先采集再处理。`min_items: 1` 让一条事件就能进入处理流程。助手默认使用 `agent_wrapper.default`。详见[消息与调度](../inbox_scheduling.md)。
 
 ```yaml
 backends:
@@ -98,7 +98,6 @@ application_defaults:
     context_agent:
       auto-mail:
         backend: auto-mail
-        agent_wrapper: default
         personal_agent_id: remy
         job_tools: [read_inbox, shell, view_image, python, apply_patch, list_frontmatter, list_tags, update_frontmatter, search, traverse, manage_reminder]
         skills: [reme-fs-mcp, reme-record]
@@ -171,7 +170,7 @@ async def replay(root):
 
 ```bash
 reme plugins validate .
-python -m pip install -e .
+pip install -e .
 python -m pytest tests -q
 reme start 'plugins=["auto-mail"]' job=manage_agent action=get_task agent_name=auto-mail workspace_dir=./offline
 ```

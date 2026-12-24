@@ -6,7 +6,7 @@ ReMe 会在后台读取你允许的目录里的新对话。你不用安装 Skill
 
 ## 1. 终端一 · 配置模型 {#model}
 
-按[安装指南](./installation.md#install)安装带 `core` 依赖的 ReMe。在同一目录打开两个终端，激活同一个 Python 环境。如果文件服务仍在运行，先在终端一按 Ctrl+C 停止它。
+[安装带 `core` 依赖的 ReMe](./installation.md#start)。如果文件服务仍在运行，先按 Ctrl+C 停止它。
 
 **这里选的是用哪个模型整理对话。** 看看你的模型服务支持哪种接口，再选下面对应的[模型后端](./model_config.md)。模型要能调用工具。无论选哪一种，你都可以继续用 Codex 或 Claude Code 聊天。
 
@@ -69,9 +69,7 @@ reme start \
 
 自定义目录要换成客户端写日志的绝对路径。只改一个目录时，另一个仍会启用。更换日志目录时请用新工作区，详见[会话采集](./connector.md#start)。
 
-::: details 继续使用之前的演示笔记
-默认工作区是启动目录下的 `.reme`。要沿用前两篇的 Local 工作区，在原目录启动并追加 `workspace_dir=.reme-shell-demo/mailer`。如果使用了其他存储，还要保留[原来的存储参数](./installation.md#start)。
-:::
+在原目录启动就能沿用 `.reme` 里的笔记。使用其他存储时，保留[相应的存储参数](./installation.md#storage)。
 
 ## 3. 讨论一个方案，查看第一份摘要 {#chat}
 

@@ -6,14 +6,14 @@ Use a terminal for a local session or Docker Compose to keep the service running
 
 ## Run locally {#local}
 
-[Install ReMe](./installation.md), then start the service in terminal one. Note the working directory.
+Use Python 3.11+ in terminal 1 to install and start the file service. The workspace defaults to `.reme` under the current directory.
 
 ```bash
-pwd
-reme start config=file_system workspace_dir="$PWD/.reme"
+pip install "reme-ai[core]>=0.5"
+reme start config=file_system
 ```
 
-In the same Python environment in terminal two, check local discovery, component health and access to the project directory. An empty directory is fine.
+In terminal 2, check service discovery, component health and access to the project directory. It may be empty.
 
 ```bash
 reme find_reme

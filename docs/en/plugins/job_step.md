@@ -2,7 +2,7 @@
 
 Add one delivery lookup to CLI, HTTP and MCP. Two fixed records distinguish server acceptance (`accepted`) from receipt by the addressee (`delivered`).
 
-Activate the [development environment](../developers.md#next) and start in an empty directory outside the repository. No mailbox or model is needed.
+Use the [development environment](../developers.md#next) and start in an empty directory outside the repository. No mailbox or model is needed.
 
 ## Start with a built-in command {#version}
 
@@ -105,7 +105,7 @@ service:
 
 ```bash
 reme plugins validate .
-python -m pip install -e .
+pip install -e .
 reme start config=status.yaml workspace_dir=./demo job=mail_status mail_id=42
 ```
 

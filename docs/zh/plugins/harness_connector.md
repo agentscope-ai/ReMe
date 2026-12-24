@@ -2,7 +2,7 @@
 
 Harness 是承载对话的工具，如 Codex 和 Claude Code。这里用四条模拟消息接入一个新来源，验证重启后每条只采集一次，无需模型。
 
-激活[开发环境](../developers.md#next)，在仓库外运行以下命令。后续都在 `mail-sample/` 下操作。
+准备好[开发环境](../developers.md#next)，在仓库外运行以下命令。后续都在 `mail-sample/` 下操作。
 
 ```bash
 mkdir -p mail-sample/mail_plugin mail-sample/sessions
@@ -111,7 +111,7 @@ plugins: [mail-plugin]
 ```bash
 export MAIL_SAMPLE_ROOT="$PWD"
 reme plugins validate .
-python -m pip install -e .
+pip install -e .
 reme plugins list --config mail.yaml
 reme start config=mail.yaml job=watch_mail workspace_dir=./workspace
 reme start config=mail.yaml job=watch_mail workspace_dir=./workspace

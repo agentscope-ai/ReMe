@@ -4,16 +4,15 @@
 
 ## 第一次运行，先用本机文件
 
-[安装好 ReMe](./installation.md) 后，在终端一进入准备放演示数据的目录。已有演示服务在运行时，直接去终端二。
+[安装 ReMe](./installation.md) 后，在终端一进入存放笔记的目录，启动文件服务。如果服务已经运行，直接在终端二检查连接。
 
 ```bash
-pwd
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
+reme start config=file_system
 ```
 
-记住 `pwd` 打印的目录。这个例子把工作区放在它下面的 `.reme-shell-demo/mailer`。没传 `workspace_dir` 时，默认用启动目录下的 `.reme`。
+默认工作区是启动目录下的 `.reme`。可以在启动时用 `workspace_dir` 选择其他目录。
 
-在终端二激活同一个 Python 环境，确认服务在线，再列出项目。第一次用，项目目录可能是空的。
+在终端二检查服务并列出项目。新工作区的项目目录可能为空。
 
 ```bash
 reme health_check
@@ -29,9 +28,9 @@ reme shell cmd="ls remefs://project"
 | 从哪儿打开 | 用哪个地址 |
 | --- | --- |
 | ReMe 的 Shell、Python、MCP 或 HTTP | `remefs://project/mailer/tue.md` |
-| 本机编辑器，从启动目录算起 | `.reme-shell-demo/mailer/project/mailer/tue.md` |
+| 本机编辑器，从启动目录算起 | `.reme/project/mailer/tue.md` |
 
-前一个 `mailer` 属于工作区名字，后一个是项目名。可以把工作区换个名字，项目里的路径照旧。文件名有空格时，ReMe 可能返回 `a%20b.md`。把[返回的路径](../../reme/schema/file_path.py)原样传给下一个工具，编辑器里看到的文件名是 `a b.md`。
+工作区换了位置，`remefs://` 路径仍然相同。文件名有空格时，ReMe 可能返回 `a%20b.md`。把[返回的路径](../../reme/schema/file_path.py)原样传给下一个工具，编辑器里看到的文件名是 `a b.md`。
 
 ## Shell 与 Python 如何共享文件
 
@@ -70,7 +69,7 @@ reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').splitline
 | 把笔记放到有远程命令行的服务器上 | [SSH](../../reme/components/storage/ssh.py) | 能登录，远端有 Shell 和常用 Unix 命令 |
 | 远端只提供文件传输服务 | [SFTP](../../reme/components/storage/sftp.py) | SFTP 可用，目标目录可写 |
 
-停止当前服务，按[安装页的存储示例](./installation.md#start)选择启动命令。SSH 和 SFTP 需要 [`core` 依赖](./installation.md#install)和已有的可写远端目录。SQLite 示例中的 `notes` 实例把数据写到新工作区的 `storage/sqlite/notes.db`。
+停止当前服务，按[安装页的存储示例](./installation.md#storage)选择启动命令。SSH 和 SFTP 需要 `core` 依赖和已有的可写远端目录。SQLite 示例中的 `notes` 实例把数据写到新工作区的 `storage/sqlite/notes.db`。
 
 每个存储后端只访问配置指定的位置。少量文件可用[下载和上传](./integration.md#file-transfers)传输。项目绑定和会话进度也要纳入[工作区备份](./backup.md)。
 

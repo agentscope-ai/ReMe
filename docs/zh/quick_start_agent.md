@@ -6,25 +6,25 @@
 
 ## 1. 终端一 · 安装并启动 ReMe {#connect}
 
-服务已经在运行就直接进入[第 2 步](#cli)。第一次用 ReMe，先按[安装与启动](./installation.md)装好，再在终端一运行下面的命令。
+服务已在运行时，直接[验证 CLI](#cli)。首次使用需要 Python 3.11+。在终端一运行以下命令并保持服务运行。
 
 ```bash
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
+pip install "reme-ai[core]>=0.5"
+reme start config=file_system
 ```
 
-保持终端一运行。这里沿用[体验记忆](./quick_start.md)的本地工作区。如果之前选了其他存储后端，重启时沿用[原来的启动命令](./installation.md#start)。
+要继续使用[体验记忆](./quick_start.md)中的笔记，请在原目录启动。其他存储后端见[启动示例](./installation.md#storage)。
 
-## 2. 终端二 · 手动验证 CLI {#cli}
+## 2. 终端二 · 验证 CLI {#cli}
 
-在终端二激活刚才安装 ReMe 的环境。如果使用 Codex CLI 或 Claude Code，再进入你想让助手工作的项目根目录。
+使用 Codex CLI 或 Claude Code 时，进入目标项目的根目录。
 
 ```bash
 command -v reme
-reme version
 reme health_check
 ```
 
-记下 `reme` 的绝对路径。确认服务端版本为 `0.5` 或更高，健康检查返回 `healthy`。如果结果不符，先[检查连接](#troubleshooting)。
+记下 `reme` 的绝对路径。健康检查应返回 `healthy`，否则先[检查连接](#troubleshooting)。
 
 ## 3. 给助手安装 `reme-cli` Skill {#skill}
 

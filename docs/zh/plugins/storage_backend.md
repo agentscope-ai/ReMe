@@ -4,7 +4,7 @@
 
 ![工作区 URI 经权限校验后变成根目录相对路径。只读访问需要三个方法，发布索引快照还需要写入保证](../../figure/reme5/storage.svg)
 
-激活[开发环境](../developers.md#next)。可以先试 SQLite 配置，也可[直接实现只读插件](#readonly)。
+准备好[开发环境](../developers.md#next)。可以先试 SQLite 配置，也可[直接实现只读插件](#readonly)。
 
 ## 先分清三个名字 {#binding}
 
@@ -128,7 +128,7 @@ jobs:
 安装并启动。发布前[检查 wheel](./testing.md#wheel) 是否包含 `catalog_demo/plugin.yaml`。
 
 ```bash
-python -m pip install .
+pip install .
 reme plugins validate catalog-demo
 reme start config=catalog.yaml workspace_dir=.reme-demo-catalog
 ```

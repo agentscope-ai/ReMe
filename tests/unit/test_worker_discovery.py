@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from reme.daemon import discovery
-from reme.services.cli import remote
+from reme.services.cli import remote, start
 
 
 @pytest.mark.skipif(os.name != "posix", reason="PID hints require per-user POSIX permissions")
@@ -95,16 +95,21 @@ def test_cli_without_process_listing(monkeypatch, target):
     assert client_cls(**options).base_url == f"http://{host}:{port}"
 
 
-@pytest.mark.asyncio
-async def test_find_reme_without_process_listing(monkeypatch):
+def test_find_reme_without_process_listing(monkeypatch, capsys):
     """A successful health probe is enough when the PID is unavailable."""
     monkeypatch.setattr(discovery.psutil, "process_iter", Mock(side_effect=PermissionError("sandbox")))
     probe = AsyncMock(return_value="reme")
     monkeypatch.setattr(discovery, "find_reme", probe)
-    assert await discovery.locate_reme() == (discovery.REME_DEFAULT_HOST, discovery.REME_DEFAULT_PORT, None)
+    start.cli_find_reme()
+    assert (
+        capsys.readouterr().out.strip()
+        == f"HOST={discovery.REME_DEFAULT_HOST} PORT={discovery.REME_DEFAULT_PORT} PID=unknown"
+    )
 
     probe.return_value = "free"
-    assert await discovery.locate_reme() is None
+    with pytest.raises(SystemExit, match="1"):
+        start.cli_find_reme()
+    assert "reme start config=file_system" in capsys.readouterr().err
 
 
 def test_loopback_import_and_registration():

@@ -4,16 +4,15 @@
 
 ## Start with local files
 
-After [installing ReMe](./installation.md), open a terminal where you want the demo data. If your demo service is already running, go straight to terminal two.
+After [installing ReMe](./installation.md), start the file service in the directory where you want your notes. If it’s already running, skip to terminal 2.
 
 ```bash
-pwd
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
+reme start config=file_system
 ```
 
-Note the directory printed by `pwd`. This command uses `.reme-shell-demo/mailer` under it. Omitting `workspace_dir` selects `.reme` under the launch directory.
+The workspace defaults to `.reme` under the launch directory. Set `workspace_dir` at startup to choose another directory.
 
-Activate the same Python environment in terminal two. Check the service and list projects. A new workspace may have none.
+In terminal 2, check the service and list projects. A new workspace may have none.
 
 ```bash
 reme health_check
@@ -29,9 +28,9 @@ Take Tuesday’s [quick start note](./quick_start.md#notes). With the default Lo
 | Where | Path |
 | --- | --- |
 | ReMe Shell, Python, MCP or HTTP | `remefs://project/mailer/tue.md` |
-| Local editor, relative to the launch directory | `.reme-shell-demo/mailer/project/mailer/tue.md` |
+| Local editor, relative to the launch directory | `.reme/project/mailer/tue.md` |
 
-The first `mailer` names the workspace and the second names the project. The project path stays the same in a differently named workspace. A local file named `a b.md` may appear as `a%20b.md`. Pass the [returned path](../../reme/schema/file_path.py) unchanged to the next tool.
+The `remefs://` path stays the same when the workspace moves. A local file named `a b.md` may appear as `a%20b.md`. Pass the [returned path](../../reme/schema/file_path.py) unchanged to the next tool.
 
 ## How Shell and Python share files
 
@@ -70,7 +69,7 @@ Both [built-in presets](../../reme/builtin/config/file_system.yaml) allow extern
 | Store notes on a remote shell account | [SSH](../../reme/components/storage/ssh.py) | Login, shell and standard Unix tools |
 | Use a file-transfer-only account | [SFTP](../../reme/components/storage/sftp.py) | Working SFTP and writable directory |
 
-Stop the current service and choose a [storage example](./installation.md#start). SSH and SFTP require the [`core` dependencies](./installation.md#install) and an existing writable remote directory. The SQLite example stores the `notes` database at `storage/sqlite/notes.db` in the new workspace.
+Stop the current service and choose a [storage example](./installation.md#storage). SSH and SFTP require the `core` dependencies and an existing writable remote directory. The SQLite example stores the `notes` database at `storage/sqlite/notes.db` in the new workspace.
 
 Each backend uses its configured location. Use [download and upload](./integration.md#file-transfers) to transfer individual files. Include project bindings and session progress in your [workspace backup](./backup.md).
 

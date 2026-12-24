@@ -20,7 +20,7 @@ Open the URL printed by VitePress. Restart the server after editing a source fil
 2. Add new guides to the appropriate group in [routes.mjs](../docs/.vitepress/routes.mjs). Keep navigation labels and placeholders in sync in [zh.json](../docs/.vitepress/i18n/zh.json) and [en.json](../docs/.vitepress/i18n/en.json).
 3. Link to the source file, such as `../../CONTRIBUTING_ZH.md` from `docs/zh/developers.md`. The site maps it to the public route. For generated pages without a source guide, use the public URL, such as [Skills](https://reme.agentscope.io/zh/prompts/skills).
 
-The homepage uses the Local startup command in `installation.md` and the notes, commands and results in `quick_start.md`. Keep the paired `bash` and `text` blocks identical across languages. Run the demo in a fresh workspace after edits.
+The homepage uses the install and start commands in `installation.md` and the notes, commands and results in `quick_start.md`. Keep the paired `bash` and `text` blocks identical across languages. Run the demo in a fresh workspace after edits.
 
 For technical illustrations, edit [figures.mjs](./scripts/figures.mjs), run `npm run figures` and include the resulting [SVGs](../docs/figure/). Check both themes and reduced motion. The ReMe wordmark and interactive homepage illustration are maintained separately.
 

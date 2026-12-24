@@ -55,14 +55,12 @@ To use SQLite, [change the storage configuration](./file_system.md). Clients sti
 
 ## Prepare a development environment {#next}
 
-At the [ReMe repository](https://github.com/agentscope-ai/ReMe/tree/main/) root, create an environment with Python 3.11 or later. If you already have one for this checkout, activate it instead.
+Use Python 3.11+ and run this command at the [repository root](https://github.com/agentscope-ai/ReMe/tree/main/).
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[core,dev]"
+pip install -e ".[core,dev]"
 ```
 
-Examples use Bash or Zsh. Installation and validation run package code, so use trusted sources. Activate the same environment in each terminal.
+Examples use Bash or Zsh. Installation and validation run package code, so use trusted sources.
 
 Use a separate directory outside the repository for each example and reuse your development environment. Stop any service on the same port before switching. Verify one small input, replace the fixture with your source, then check replays, permissions and retries.

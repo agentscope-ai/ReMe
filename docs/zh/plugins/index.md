@@ -69,7 +69,6 @@ reme start config=finance-demo.yaml workspace_dir=.reme-shell-demo/finance
 保持服务运行，在终端二检查服务、助手和任务模板。
 
 ```bash
-source .venv/bin/activate
 reme health_check
 reme manage_agent action=list agent_name=auto-finance
 reme manage_agent action=get_task agent_name=auto-finance
@@ -106,12 +105,11 @@ reme manage_agent action=get_task agent_name=auto-finance
 
 ## 常见问题 {#troubleshooting}
 
-**明明装过，为什么还提示 `not installed`？** 在报错的那个终端检查路径。使用上面的虚拟环境时，前两个路径都应指向同一个 `.venv/bin`。
+**明明装过，为什么还提示 `not installed`？** 在报错的终端确认 `python`、`pip` 和 `reme` 来自同一环境。
 
 ```bash
-command -v python
-command -v reme
-python -m pip show reme-auto-finance
+command -v python pip reme
+pip show reme-auto-finance
 ```
 
 **为什么校验目录成功，按名字校验却失败？** `reme plugins validate ./plugins/auto-finance` 可以直接读源码，检查完不会替你安装。按插件名校验时，要能在当前环境里找到安装入口。见[两种校验方式](../../../reme/plugin/validation.py)。

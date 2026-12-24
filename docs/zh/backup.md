@@ -29,7 +29,7 @@
 暂停写入和同步任务。本机服务按 Ctrl+C，Compose 按[部署步骤](./deployment.md#docker-compose)执行 `down`。等服务退出后，在原启动目录检查备份来源。
 
 ```bash
-src="$PWD/.reme-shell-demo/mailer"
+src="$PWD/.reme"
 ls -la "$src"
 ```
 

@@ -9,13 +9,14 @@
 
 ## 写一份自己的配置
 
-在启动目录新建 `mailer.yaml`。第一行的意思是“先照着文件预设来，下面只写我想改的地方”。
+内置预设直接写名称，例如 `file_system`。自定义配置写文件路径，支持 YAML 和 JSON。`extends` 中的相对路径从当前配置文件所在目录算起。
+
+在启动目录新建 `mailer.yaml`，继承文件服务预设，只写需要改的设置。
 
 ```yaml
 extends: file_system
 language: zh
 service:
-  host: 127.0.0.1
   port: 2444
 ```
 

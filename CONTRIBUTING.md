@@ -13,13 +13,11 @@ Use the [developer guide](docs/en/developers.md#extensions) to choose a connecto
 
 ## Set up a checkout
 
-Fork [ReMe](https://github.com/agentscope-ai/ReMe), clone your fork and branch from the latest `main`. From the repository root, use Python 3.11+ with Bash or Zsh. In PowerShell, activate with `.venv\Scripts\Activate.ps1`.
+Fork [ReMe](https://github.com/agentscope-ai/ReMe), clone your fork and branch from the latest `main`. From the repository root, use Python 3.11+ with Bash or Zsh.
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e ".[core,dev]"
-python -m pip check
+pip install -e ".[core,dev]"
+pip check
 ```
 
 This installs the published `reme-engine` pinned in [pyproject.toml](pyproject.toml). Python development needs no local Rust build. For changes to the engine itself, follow the [Rust guide](rust/README.md) and [engine checks](.github/workflows/_build-engine.yml).
@@ -35,7 +33,6 @@ reme start config=file_system workspace_dir=.reme-shell-demo/contributing
 Open terminal two in the same checkout.
 
 ```bash
-source .venv/bin/activate
 reme health_check
 reme shell cmd="mkdir -p remefs://project/demo"
 reme shell cmd="echo hello > remefs://project/demo/note.md"
@@ -90,7 +87,7 @@ Start with an existing note and one new event. For example, a team relies on a p
 The [Auto Finance manifest](plugins/auto-finance/src/reme_auto_finance/plugin.yaml) pairs an agent with a same-name inbox. The default `manage_agent` job discovers loaded agents automatically. Follow its [tests](plugins/auto-finance/tests/test_auto_finance.py) to check pending messages and retries.
 
 ```bash
-python -m pip install -e ./plugins/auto-finance
+pip install -e ./plugins/auto-finance
 reme plugins validate auto-finance
 python -m pytest plugins/auto-finance/tests -q --tb=short
 ```

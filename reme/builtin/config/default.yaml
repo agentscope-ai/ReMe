@@ -59,33 +59,27 @@ components:
 
   inbox:
     auto_memory: {backend: harness, min_items: 1}
-
-    auto-dream: {backend: harness, min_items: 5, max_wait_seconds: 3600}
-
-    auto-project: {backend: harness, min_items: 5, max_wait_seconds: 3600}
-
+    auto-dream: {backend: harness}
+    auto-project: {backend: harness}
     remy: {backend: reme}
 
   skill_catalog:
-    default: {backend: local, file_system: default}
+    default: {backend: local}
 
   context_agent:
     auto_memory:
       backend: memory
-      agent_wrapper: default
       job_tools: &memory_tools [read_inbox, shell, view_image, python, apply_patch, list_frontmatter, list_tags, update_frontmatter, search, traverse]
       skills: &memory_skills [reme-fs-mcp, reme-record]
 
     auto-dream:
       backend: dream
-      agent_wrapper: default
       personal_agent_id: remy
       job_tools: [read_inbox, shell, view_image, python, apply_patch, list_frontmatter, list_tags, update_frontmatter, search, traverse, manage_reminder]
       skills: *memory_skills
 
     auto-project:
       backend: project
-      agent_wrapper: default
       job_tools: *memory_tools
       skills: *memory_skills
 

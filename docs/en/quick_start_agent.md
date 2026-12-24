@@ -6,25 +6,25 @@ Test the connection in two sessions. Ask your agent to save a project convention
 
 ## 1. Terminal 1 · Install and start ReMe {#connect}
 
-If your service is running, skip to [step 2](#cli). On a first run, [install ReMe](./installation.md), then run this command in terminal 1.
+If your service is running, [verify the CLI](#cli). For a first run, use Python 3.11+ in terminal 1 and leave the service running.
 
 ```bash
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
+pip install "reme-ai[core]>=0.5"
+reme start config=file_system
 ```
 
-Leave terminal 1 open. This uses the local workspace from [Explore memory](./quick_start.md). If you chose another storage backend, reuse its [original start command](./installation.md#start) when restarting.
+Start in the same directory to reuse your [tutorial notes](./quick_start.md). See [other storage backends](./installation.md#storage) for additional options.
 
-## 2. Terminal 2 · Verify the CLI manually {#cli}
+## 2. Terminal 2 · Verify the CLI {#cli}
 
-In terminal 2, activate the environment where you installed ReMe. For Codex CLI or Claude Code, then go to the root of the project where the agent will work.
+For Codex CLI or Claude Code, go to the root of your project.
 
 ```bash
 command -v reme
-reme version
 reme health_check
 ```
 
-Note the absolute path to `reme`. Check that the server version is `0.5` or later and the health check returns `healthy`. If they differ, [troubleshoot the connection](#troubleshooting) first.
+Note the absolute path to `reme`. If the health check does not return `healthy`, [check the connection](#troubleshooting).
 
 ## 3. Install the `reme-cli` skill {#skill}
 

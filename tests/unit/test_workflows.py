@@ -3,6 +3,7 @@
 import pytest
 
 from reme.config import parse_action, parse_kwargs, resolve_app_config
+from reme.config.start import connection_config
 from reme.core.job_scope import service_tool_scope, visible_jobs
 from reme.daemon.launch_management import LaunchManagement
 from reme.schema.application_config import JobConfig
@@ -105,9 +106,13 @@ def test_agent_context_budgets():
 
 
 def test_worker_preparation_does_not_start_resources(tmp_path, make_app):
+    from reme.config.loader import _MANAGED_CONFIG
+
     assert "restart_service" not in make_app().context.jobs
     with pytest.raises(FileNotFoundError):
         resolve_app_config(config="_managed", log_config=False)
+    with pytest.raises(ValueError, match="supervised workers"):
+        resolve_app_config(config=str(_MANAGED_CONFIG), log_config=False)
     root = tmp_path / "cold"
     args = {"config": "file_system", "workspace_dir": str(root), "service": {"port": "29001"}}
     manager = LaunchManagement({"cli_args": args, "env": {}}, {}, {}, {})
@@ -213,15 +218,53 @@ def test_mcp_transports_and_path():
             owner(transport="unexpected")
 
 
-def test_preset_discovery_only_reads_files(monkeypatch, tmp_path):
-    def unexpected():
-        pytest.fail("Reading a preset must not query installed packages")
+def test_config_paths_follow_the_declaring_file(tmp_path, monkeypatch):
+    root = tmp_path / "service"
+    profiles = root / "profiles"
+    profiles.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    (root / "active.yaml").write_text("extends: [file_system, profiles/custom.yml]\nservice: {port: 2444}\n")
+    (profiles / "custom.yml").write_text("extends: local.json\nlanguage: zh\n")
+    (profiles / "local.json").write_text('{"service":{"host":"localhost","port":2555}}')
+
+    service = connection_config({"config": "active.yaml"}, get_config_dir=lambda: str(root))
+    assert service == {"service": {"backend": "http", "host": "localhost", "port": 2444}}
+    config = resolve_app_config(config="service/active.yaml", service={"port": 2666}, log_config=False)
+    assert config["service"] == {**service["service"], "port": 2666}
+    assert config["language"] == "zh" and "shell" in config["jobs"]
+
+    (profiles / "local.json").write_text('{"extends":"../active.yaml"}')
+    with pytest.raises(ValueError, match="Circular config inheritance"):
+        resolve_app_config(config="service/active.yaml", log_config=False)
+
+
+def test_preset_names_and_config_files_are_unambiguous(tmp_path, monkeypatch):
+    def unexpected(**kwargs):
+        pytest.fail("Resolving a config must not query installed plugins")
 
     monkeypatch.setattr("importlib.metadata.entry_points", unexpected)
-    config = tmp_path / "custom.yaml"
-    config.write_text("extends: file_system\nlanguage: zh\n")
-    for source in ("default", str(config)):
-        assert "shell" in resolve_app_config(config=source, plugins=[], log_config=False)["jobs"]
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        resolve_app_config(config="file_system.yaml", log_config=False)
+    (tmp_path / "file_system.yaml").write_text("language: zh")
+    assert resolve_app_config(config="file_system.yaml", log_config=False) == {"language": "zh"}
+    assert "shell" in resolve_app_config(config="file_system", log_config=False)["jobs"]
+    with pytest.raises(ValueError, match="config name"):
+        resolve_app_config(config=None, log_config=False)
+
+
+@pytest.mark.asyncio
+async def test_agent_defaults_bind_the_shared_components(make_app):
+    async with make_app("default_as") as app:
+        components = app.context.components
+        wrapper = components["agent_wrapper"]["default"]
+        assert wrapper.as_llm is components["as_llm"]["default"]
+        for name in ("auto_memory", "auto-project", "auto-dream"):
+            agent = components["context_agent"][name]
+            assert agent.agent_wrapper is wrapper
+            assert agent.skill_catalog.file_system is components["file_system"]["default"]
+            assert agent.inbox.min_items == (1 if name == "auto_memory" else 5)
+            assert agent.inbox.max_wait_seconds == 3600
 
 
 @pytest.mark.parametrize(

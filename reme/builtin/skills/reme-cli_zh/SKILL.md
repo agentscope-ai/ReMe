@@ -16,7 +16,7 @@ reme health_check
 reme health_check host=127.0.0.1 port=2444 cli_json=true
 ```
 
-`healthy` 表示组件均已启动。JSON 响应的 `metadata.health.components` 可查看组件和索引就绪状态。用 `reme help` 查看可用 Job，`reme help job=python` 或 `reme help job=shell` 展开单个 Job 的方法、参数和示例，`reme version` 查看服务端版本。`file_system` 预设支持笔记和记忆查询，`default` 还提供 Context Agent 和提醒管理。
+`healthy` 表示组件均已启动。JSON 响应的 `metadata.health.components` 可查看组件和索引就绪状态。用 `reme help` 查看可用 Job，`reme help job=python` 或 `reme help job=shell` 展开单个 Job 的方法、参数和示例，`reme version` 查看服务端版本。需要启动本地文件服务时，在另一个终端运行 `reme start config=file_system`。采集会话和管理提醒需要完整服务。
 
 普通输出方便阅读和使用管道。需要检查 `success`、`answer` 或 `metadata` 时，普通 Job 可传 `cli_json=true`。Shell 和 Python 还要查看 `metadata.reme_shell` 或 `metadata.reme_python` 中的 `exit_code`、`timed_out`、`truncated` 和 `changed_paths`。`rg` 退出码为 1 表示没有匹配。写入失败或部分完成时，先核对受影响的文件，再决定如何重试。
 

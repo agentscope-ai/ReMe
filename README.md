@@ -55,35 +55,18 @@ ReMe 5 builds a **Personal Context Layer** from the conversations and external d
 
 ## 🚀 Quick Start
 
-### Installation
-
-ReMe 5 (`reme-ai` 0.5) requires Python 3.11 or later. Open two terminals in the same directory. In terminal 1, create a virtual environment and install ReMe.
+Use Python 3.11+ and two terminals. In **terminal 1**, install ReMe and leave the file service running. No model or API key is required.
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade "reme-ai[core]>=0.5"
-```
-
-For a minimal install or to run from source, see the [installation guide](https://reme.agentscope.io/en/start/installation#install).
-
-### Start the ReMe Service
-
-For the demo, start the **file service** in terminal 1 and leave it running. You can read and write notes, run Shell and Python, and query existing summaries without a model.
-
-```bash
+pip install "reme-ai[core]>=0.5"
 reme start config=file_system
 ```
 
-To summarize new conversations automatically, stop the file service, [configure a model and grant access to session logs](https://reme.agentscope.io/en/start/quick_start_context), then start the **full service** instead.
-
-```bash
-reme start
-```
+The service stores notes in `.reme` under the current directory. See [installation options](https://reme.agentscope.io/en/start/installation#install) for other setups.
 
 ### 5-Minute ReMe Demo
 
-Monday’s task is to trace email 42. On Tuesday, that task is still open and you also need to test retries. In **terminal 2**, run `source .venv/bin/activate`, then combine both days’ tasks into a simulated session summary without duplicates.
+In **terminal 2**, combine Monday’s and Tuesday’s tasks into one summary. The first two commands write files silently. The third prints the result.
 
 **1. Write two notes with [`reme shell`](https://reme.agentscope.io/en/guide/reference/jobs#shell)**
 
@@ -134,6 +117,8 @@ reme list_context
 ```
 
 If the list is empty, wait for the index to refresh and try again.
+
+To summarize new conversations, stop the file service and [set up a model and choose which logs to share](https://reme.agentscope.io/en/start/quick_start_context).
 
 ## 🔌 Connect Your Agent to ReMe
 

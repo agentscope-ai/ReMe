@@ -43,7 +43,7 @@ const demo = computed(() => steps.value[step.value])
   <details class="demo-setup">
     <summary>{{ text.demo.run }}</summary>
     <div class="setup-body">
-      <p><a :href="url('installation') + '#install'">{{ text.demo.install }}</a> · {{ text.demo.prepare }}</p>
+      <p><a :href="url('installation')">{{ text.demo.install }}</a> · {{ text.demo.prepare }}</p>
       <section v-for="key in (['start', 'notes'] as const)" :key="key">
         <h4>{{ text.demo[key] }}</h4>
         <div class="setup-command">

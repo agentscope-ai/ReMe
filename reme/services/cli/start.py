@@ -26,7 +26,7 @@ def precheck_start(config: ServiceConfig) -> bool:
         return False
     if status == "occupied":
         print(
-            f"port {port} occupied. Start on another port: reme start service.port=<other_port>",
+            f"port {port} occupied. Add service.port=<other_port> to your start command.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -37,7 +37,7 @@ def cli_find_reme() -> None:
     """Handle `reme find_reme`: print HOST/PORT/PID or a hint to start reme."""
     found = asyncio.run(locate_reme())
     if not found:
-        print("reme not started. Try: reme start", file=sys.stderr)
+        print("No ReMe service found. Start the file service with reme start config=file_system", file=sys.stderr)
         sys.exit(1)
     host, port, pid = found
     print(f"HOST={host} PORT={port} PID={pid or 'unknown'}")

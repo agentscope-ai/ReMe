@@ -31,7 +31,7 @@ The server accepted mail 42 before the client timed out.
 
 1. **解析路径。** [RemePath](../../reme/schema/file_path.py) 解析 `remefs://` 下的路径段。这里的 `project` 是工作区里的目录。服务从启动配置中确定工作区，客户端当前所在的目录不会改变这次读取的位置。
 2. **检查权限。** [文件 Step](../../reme/steps/file_system/_base.py) 确定本次请求的访问范围。[ScopedFileOps](../../reme/components/file_system/runtime/files.py) 在访问存储前核对路径和操作。对某份笔记有读权限，也可能无权把结果重定向到同一目录。
-3. **读取内容。** [FileSystem](../../reme/components/file_system/service.py) 使用配置的 Storage。以默认 Local 和教程的工作区为例，实际文件是服务启动目录下的 `.reme-shell-demo/mailer/project/mailer/tue.md`。
+3. **读取内容。** [FileSystem](../../reme/components/file_system/service.py) 使用配置的 Storage。以默认 Local 和教程的工作区为例，实际文件是服务启动目录下的 `.reme/project/mailer/tue.md`。
 
 | 后端 | 相同路径的内容在哪里 | 读写方式 |
 | --- | --- | --- |

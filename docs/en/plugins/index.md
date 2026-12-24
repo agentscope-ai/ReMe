@@ -69,7 +69,6 @@ reme start config=finance-demo.yaml workspace_dir=.reme-shell-demo/finance
 Leave the service running. Check health, agent status and the task template in terminal two.
 
 ```bash
-source .venv/bin/activate
 reme health_check
 reme manage_agent action=list agent_name=auto-finance
 reme manage_agent action=get_task agent_name=auto-finance
@@ -104,12 +103,11 @@ Uninstalling leaves workspace memory in place. See [Backup and recovery](../back
 
 ## Troubleshooting {#troubleshooting}
 
-**Why does it say `not installed` after installation?** Check paths in the failing terminal. With the environment above, both commands should resolve under the same `.venv/bin`.
+**Why does it say `not installed` after installation?** In the affected terminal, check that `python`, `pip` and `reme` use the same environment.
 
 ```bash
-command -v python
-command -v reme
-python -m pip show reme-auto-finance
+command -v python pip reme
+pip show reme-auto-finance
 ```
 
 **Why does validation by directory work but validation by name fail?** `reme plugins validate ./plugins/auto-finance` can read a source tree without installing it. Name-based validation needs the installed entry point in this environment. See [validation code](../../../reme/plugin/validation.py).

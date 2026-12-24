@@ -6,10 +6,7 @@ components:
     local: {backend: local}
 
   file_system:
-    default:
-      backend: base
-      # Shell and Python share this allowlist. python also grants the python3 alias.
-      commands: null  # null inherits all commands, [] allows none.
+    default: {backend: base}
 
   keyword_index:
     default:

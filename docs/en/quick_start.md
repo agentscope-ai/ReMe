@@ -4,13 +4,13 @@ Email 42 arrived twice. Is it safe to raise the retry limit from one to three? I
 
 ## Before you start
 
-[Install and run ReMe](./installation.md) in terminal 1 using the separate demo workspace. Keep the file service running. Use terminal 2 for the commands below. Copy each multiline block in full, including the closing `SH` or `PY` on its own line.
+In an empty directory, [install and start the file service](./installation.md) in terminal 1. Keep the file service running. Use terminal 2 for the commands below. Copy each multiline block in full, including the closing `SH` or `PY` on its own line.
 
 ```bash
 reme health_check
 ```
 
-Once you see `healthy`, continue. Local, SQLite, SSH and SFTP all use the same `remefs://` paths. Start with an empty demo directory to reproduce the results.
+Once you see `healthy`, continue. Local, SQLite, SSH and SFTP all use the same `remefs://` paths.
 
 ## 1. Write two project notes {#notes}
 
@@ -44,7 +44,7 @@ TODO trace message 42
 TODO test retry with the same message ID
 ```
 
-With the Local command from the installation guide, you can open `.reme-shell-demo/mailer/project/mailer/tue.md` directly. Any agent connected to the same service with read access can use the `remefs://` path above.
+With local storage, you can open `.reme/project/mailer/tue.md` directly. Any agent connected to the same service with read access can use the `remefs://` path above.
 
 ## 2. Find evidence by keyword {#search}
 

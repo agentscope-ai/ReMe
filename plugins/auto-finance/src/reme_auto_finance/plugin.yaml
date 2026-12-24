@@ -15,7 +15,6 @@ application_defaults:
         backend: auto-finance
         metals: ${FINANCE_METALS_ENABLED:-0}
         personal_agent_id: remy
-        agent_wrapper: default
         job_tools: [read_inbox, shell, view_image, python, apply_patch, list_frontmatter, list_tags, update_frontmatter, search, traverse, manage_reminder]
         skills: [reme-fs-mcp, reme-record]
   jobs:

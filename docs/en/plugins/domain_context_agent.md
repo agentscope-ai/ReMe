@@ -2,7 +2,7 @@
 
 Give `auto-mail` one duplicate-delivery event. A mock agent posts a reminder, retries the unacknowledged batch, then finds no new input. Verify that three runs leave one reminder without connecting to a mailbox or model.
 
-Activate the [development environment](../developers.md#next) and run this outside the repository.
+Use the [development environment](../developers.md#next) and run this outside the repository.
 
 ```bash
 mkdir -p auto-mail/src/reme_auto_mail auto-mail/tests
@@ -82,7 +82,7 @@ To replace the entire role, define `system_prompt` in the same file, optionally 
 
 ## 4. How often to poll and when to process {#schedule}
 
-Save as `src/reme_auto_mail/plugin.yaml`. Every five minutes `cron` starts collection followed by processing. With `min_items: 1`, a single event qualifies. See [Messages and scheduling](../inbox_scheduling.md).
+Save as `src/reme_auto_mail/plugin.yaml`. Every five minutes `cron` starts collection followed by processing. With `min_items: 1`, a single event qualifies. The agent uses `agent_wrapper.default` unless you specify another wrapper. See [Messages and scheduling](../inbox_scheduling.md).
 
 ```yaml
 backends:
@@ -98,7 +98,6 @@ application_defaults:
     context_agent:
       auto-mail:
         backend: auto-mail
-        agent_wrapper: default
         personal_agent_id: remy
         job_tools: [read_inbox, shell, view_image, python, apply_patch, list_frontmatter, list_tags, update_frontmatter, search, traverse, manage_reminder]
         skills: [reme-fs-mcp, reme-record]
@@ -171,7 +170,7 @@ async def replay(root):
 
 ```bash
 reme plugins validate .
-python -m pip install -e .
+pip install -e .
 python -m pytest tests -q
 reme start 'plugins=["auto-mail"]' job=manage_agent action=get_task agent_name=auto-mail workspace_dir=./offline
 ```

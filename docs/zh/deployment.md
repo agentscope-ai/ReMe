@@ -6,14 +6,14 @@
 
 ## 在本机启动 {#local}
 
-[安装 ReMe](./installation.md) 后，在终端一启动服务，记下工作目录。
+在终端一用 Python 3.11+ 安装并启动文件服务。工作区默认为当前目录的 `.reme`。
 
 ```bash
-pwd
-reme start config=file_system workspace_dir="$PWD/.reme"
+pip install "reme-ai[core]>=0.5"
+reme start config=file_system
 ```
 
-在终端二激活同一个 Python 环境，确认能找到服务、组件已启动、项目目录可读。新目录可以为空。
+在终端二确认能找到服务、组件已启动、项目目录可读。新目录可以为空。
 
 ```bash
 reme find_reme

@@ -9,13 +9,14 @@ Keep recurring settings in YAML and pass one-off overrides at startup. This exam
 
 ## Create your own configuration
 
-Create `mailer.yaml` in the launch directory. The first line inherits the file preset. The remaining lines specify your changes.
+Use a name such as `file_system` for a built-in preset or a path for a YAML or JSON file. Relative paths in `extends` start from the directory containing the declaring file.
+
+Create `mailer.yaml` in the launch directory. Inherit the file service preset and specify only your changes.
 
 ```yaml
 extends: file_system
 language: zh
 service:
-  host: 127.0.0.1
   port: 2444
 ```
 

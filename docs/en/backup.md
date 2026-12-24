@@ -29,7 +29,7 @@ Record a known note path, keyword and project. This Bash example backs up the [q
 Pause writes and sync tasks. Stop a local service with Ctrl+C or use Compose [`down`](./deployment.md#docker-compose). Wait for shutdown, then check the source from the original launch directory.
 
 ```bash
-src="$PWD/.reme-shell-demo/mailer"
+src="$PWD/.reme"
 ls -la "$src"
 ```
 
