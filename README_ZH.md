@@ -57,15 +57,15 @@ ReMe 5 基于你授权的对话和外部数据构建**个人上下文层（Perso
 
 ### 安装
 
-使用 Python 3.11+ 和 ReMe 5（`reme-ai` 0.5）。[下载匹配的源码](https://github.com/agentscope-ai/ReMe/archive/b1ce7acc9af47572e41a9cbf0e64518ea242b6e4.zip)并解压，或使用已有的 ReMe 5 源码。在包含 `pyproject.toml` 的目录打开两个终端，在终端一运行以下命令。
+ReMe 5（`reme-ai` 0.5）需要 Python 3.11 或更新版本。在同一目录打开两个终端，在终端一创建虚拟环境并安装 ReMe。
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e ".[core]"
+python -m pip install --upgrade "reme-ai[core]>=0.5"
 ```
 
-当 PyPI 提供 0.5 或更新版本时，也可按[安装指南](https://reme.agentscope.io/zh/start/installation#install)从 PyPI 安装或升级。
+只需基础包或想从源码安装，请看[安装指南](https://reme.agentscope.io/zh/start/installation#install)。
 
 ### 启动 ReMe 服务
 

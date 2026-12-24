@@ -55,7 +55,7 @@ reme shell cmd="echo hello"
 
 ## 准备示例环境 {#next}
 
-在 [ReMe 仓库](https://github.com/agentscope-ai/ReMe) 根目录用 Python 3.11 或更新版本创建开发环境。已有这个仓库的开发环境时，激活后即可继续。
+在 [ReMe 仓库](https://github.com/agentscope-ai/ReMe/tree/main/) 根目录用 Python 3.11 或更新版本创建开发环境。已有这个仓库的开发环境时，激活后即可继续。
 
 ```bash
 python3 -m venv .venv

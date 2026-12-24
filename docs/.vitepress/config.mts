@@ -60,7 +60,8 @@ function resolveLink(file: string, href: string, portable = false): string {
   const site = portable ? siteOrigin : "";
   if (target.startsWith(repository + "/")) {
     return target.replace(repository + "/blob/main/", sourceBase)
-      .replace(repository + "/tree/main/", repository + "/tree/" + sourceRef + "/");
+      .replace(repository + "/tree/main/", repository + "/tree/" + sourceRef + "/")
+      .replace(repository + "/archive/main.zip", repository + "/archive/" + sourceRef + ".zip");
   }
   if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(target)) return target;
   if (target.startsWith("#")) return portable ? site + "/" + guideRoute(file) + target : target;

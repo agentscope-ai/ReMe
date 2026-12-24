@@ -125,7 +125,7 @@ npm test
 npm run build
 ```
 
-Open both translations from the sidebar. Follow an inline link and check the title, selected tab and destination section. Run example commands in a fresh workspace and compare the output. Return to the repository root with `cd ..`.
+Run `npm run preview` and open both translations from the sidebar. Follow an inline link and check the title, selected tab and destination section. Run example commands in a fresh workspace and compare the output. Stop the preview with Ctrl+C and return to the repository root with `cd ..`.
 
 ## Open a pull request
 

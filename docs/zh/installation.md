@@ -7,9 +7,9 @@
 
 ## 1. 准备 Python 环境
 
-本教程使用 **ReMe 5（`reme-ai` 0.5）**。0.4 系列缺少这里用到的 `file_system` 预设和 `reme-cli` Skill。可以[下载与教程匹配的源码 ZIP](https://github.com/agentscope-ai/ReMe/archive/b1ce7acc9af47572e41a9cbf0e64518ea242b6e4.zip) 并解压，或使用已有的 ReMe 5 源码。
+ReMe 5（`reme-ai` 0.5）需要 Python 3.11 或更新版本。在同一目录打开两个终端。以下示例使用 Bash 或 Zsh。
 
-在包含 `pyproject.toml` 的仓库根目录打开两个终端。以下命令使用 Bash 或 Zsh，需要 Python 3.11 或更新版本。在终端一创建虚拟环境。如果已有合适的环境，在两个终端分别激活它，直接进入[第 2 步](#install)。
+在终端一创建虚拟环境。如果已有合适的环境，激活后直接进入[第 2 步](#install)。
 
 ```bash
 python3 --version
@@ -19,29 +19,28 @@ source .venv/bin/activate
 
 ## 2. 终端一 · 安装 ReMe {#install}
 
-用 Local 或 SQLite 体验文件服务，安装基础包就够了。如果准备自动整理对话，或使用 SSH、SFTP，请直接安装下方带 `core` 的版本。
-
-```bash
-python -m pip install -e .
-python -m pip show reme-ai
-```
-
-安装包名是 `reme-ai`，命令名是 `reme`。检查 `Version`，确认安装的是 `0.5` 系列。
-
-::: details 安装完整服务或远程存储所需的 core 依赖
-在同一个环境和源码目录中运行。已经装过基础包也可以直接补装。
-
-```bash
-python -m pip install -e ".[core]"
-python -m pip show reme-ai
-```
-:::
-
-::: details 从 PyPI 安装或升级
-当 [PyPI](https://pypi.org/project/reme-ai/) 提供 0.5 或更新版本时，可以在虚拟环境中用下面的命令代替源码安装。若找不到符合条件的版本，请用上面的源码方式。升级前先停止旧服务，升级后再启动。
+从 [PyPI](https://pypi.org/project/reme-ai/) 安装带 `core` 依赖的 ReMe，即可完成所有快速开始示例。升级前先停止旧服务。
 
 ```bash
 python -m pip install --upgrade "reme-ai[core]>=0.5"
+python -m pip show reme-ai
+```
+
+安装包名是 `reme-ai`，命令名是 `reme`。检查 `Version`，确认版本为 `0.5` 或更高。
+
+::: details 只用 Local 或 SQLite 体验文件服务
+可以只安装基础包。以后需要自动整理对话或使用 SSH、SFTP 时，再运行上面的安装命令补齐依赖。
+
+```bash
+python -m pip install --upgrade "reme-ai>=0.5"
+```
+:::
+
+::: details 从源码安装
+[下载源码 ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip) 并解压，或使用已有的 ReMe 源码。保持虚拟环境激活，在包含 `pyproject.toml` 的仓库根目录运行以下命令。安装后回到第 1 步的目录。
+
+```bash
+python -m pip install -e ".[core]"
 ```
 :::
 
@@ -101,7 +100,7 @@ reme version
 reme health_check
 ```
 
-第一条确认服务端版本属于 `0.5` 系列，第二条返回 `healthy` 表示组件已启动。
+确认服务端版本为 `0.5` 或更高，健康检查返回 `healthy`。
 
 ```bash
 reme shell cmd="echo Hello from ReMe"

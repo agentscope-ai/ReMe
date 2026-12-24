@@ -55,7 +55,7 @@ To use SQLite, [change the storage configuration](./file_system.md). Clients sti
 
 ## Prepare a development environment {#next}
 
-At the [ReMe repository](https://github.com/agentscope-ai/ReMe) root, create an environment with Python 3.11 or later. If you already have one for this checkout, activate it instead.
+At the [ReMe repository](https://github.com/agentscope-ai/ReMe/tree/main/) root, create an environment with Python 3.11 or later. If you already have one for this checkout, activate it instead.
 
 ```bash
 python3 -m venv .venv

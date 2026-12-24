@@ -143,6 +143,11 @@ for (const lang of languages) {
   for (const guide of ["introduction", "quick_start", "quick_start_agent", "reminder", "plugins/"]) {
     assert.ok(homeLinks.includes(`/${lang}/${tabRoute(guide)}`), `missing home link to ${lang}/${guide}`);
   }
+  const installation = await readFile(path.join(outputDir, lang, "start/installation.html"), "utf8");
+  const archive = `https://github.com/agentscope-ai/ReMe/archive/${sourceRef}.zip`;
+  assert.ok(bodyLinks(installation).includes(archive), `wrong source archive for ${lang}`);
+  const markdown = await readFile(path.join(outputDir, lang, "start/installation/llms.txt"), "utf8");
+  assert.ok(markdown.includes(`(${archive})`), `wrong source archive in ${lang} Markdown`);
   const overview = await readFile(path.join(outputDir, lang, "developers/overview.html"), "utf8");
   assert.match(overview, /<img [^>]*data-diagram[^>]*reme-overview-animated/);
   assert.doesNotMatch(overview, /<img [^>]*data-diagram[^>]*reme_logo/);

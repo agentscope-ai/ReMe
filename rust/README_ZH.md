@@ -288,7 +288,7 @@ python -I -m pytest -c rust/pyproject.toml rust/python_tests -q
 
 构建先生成 sdist，再从 sdist 构建 wheel。Rust 测试覆盖操作行为、流生命周期、预算、独立 BM25 公式对照、分词、更新原子性和缓存校验。Python 测试调用实际安装的扩展，检查包信息、类型文件和线程调用。引擎 CI 检查 rustfmt 和 Clippy。在 `rust/` 目录运行 `cargo fmt --all` 可自动格式化代码。
 
-参见[小文件读取与搜索评测](https://github.com/agentscope-ai/ReMe/tree/main/benchmark/performance)。
+参见[小文件读取与搜索评测](https://reme.agentscope.io/zh/research/performance)。
 
 `ci-rust.yml` 验证原生包。`_build-engine.yml` 为独立的 `release-engine.yml` 构建 crate、sdist 和各平台 wheel。`engine-v<VERSION>` 标签对应 Cargo 版本；手动运行可以选择发布目标，也可以只构建。发布需要仓库配置 crates.io token 和 PyPI trusted publisher。
 

@@ -21,6 +21,7 @@ test("export links in prose and HTML without rewriting runnable examples or prom
 
 test("links from repository guides also resolve before site generation", async () => {
   const files = ["README.md", "README_ZH.md", "CONTRIBUTING.md", "CONTRIBUTING_ZH.md",
+    "github-pages/README.md", "rust/README.md", "rust/README_ZH.md",
     "benchmark/performance/README.md", "benchmark/performance/README_ZH.md", "plugins/auto-finance/README.md"];
   for (const language of languages) {
     const dir = path.join("docs", language);

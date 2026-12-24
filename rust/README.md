@@ -288,7 +288,7 @@ python -I -m pytest -c rust/pyproject.toml rust/python_tests -q
 
 The build first creates an sdist, then builds the wheel from that sdist. Rust tests cover operation behavior, stream lifecycle, budgets, independent BM25 scoring, tokenization, transactional updates, and cache validation. Python tests exercise the installed extension, package metadata/types, and threaded use. Engine CI checks rustfmt and Clippy. Run `cargo fmt --all` in `rust/` to apply formatting.
 
-See [small-file read and search benchmarks](https://github.com/agentscope-ai/ReMe/tree/main/benchmark/performance).
+See [small-file read and search benchmarks](https://reme.agentscope.io/en/research/performance).
 
 `ci-rust.yml` validates the native package. `_build-engine.yml` builds the crate, sdist and platform wheels for the independent `release-engine.yml` workflow. `engine-v<VERSION>` tags select the Cargo version; manual runs can select registry publication or build-only validation. Publishing requires the repository's crates.io token and PyPI trusted publisher setup.
 

@@ -7,9 +7,9 @@ Start with the **file service**. Keep it running in one terminal and send comman
 
 ## 1. Prepare a Python environment
 
-This tutorial uses **ReMe 5 (`reme-ai` 0.5)**. The 0.4 releases lack the `file_system` preset and the `reme-cli` skill used here. [Download the matching source ZIP](https://github.com/agentscope-ai/ReMe/archive/b1ce7acc9af47572e41a9cbf0e64518ea242b6e4.zip) and extract it, or use an existing ReMe 5 checkout.
+ReMe 5 (`reme-ai` 0.5) requires Python 3.11 or later. Open two terminals in the same directory. The examples use Bash or Zsh.
 
-Open two terminals in the repository root, the directory containing `pyproject.toml`. The examples use Bash or Zsh and require Python 3.11 or later. Create an environment in terminal 1. If you already have one, activate it in both terminals and [skip to step 2](#install).
+Create a virtual environment in terminal 1. If you already have one, activate it and [skip to step 2](#install).
 
 ```bash
 python3 --version
@@ -19,29 +19,28 @@ source .venv/bin/activate
 
 ## 2. Terminal 1 · Install ReMe {#install}
 
-The base package supports the file service with Local or SQLite storage. For automatic summaries, SSH or SFTP, use the `core` installation below instead.
-
-```bash
-python -m pip install -e .
-python -m pip show reme-ai
-```
-
-The `reme-ai` package provides the `reme` command. Check that `Version` starts with `0.5`.
-
-::: details Install the core extras for the full service or remote storage
-Run these commands in the same environment and source directory. This also works if you already installed the base package.
-
-```bash
-python -m pip install -e ".[core]"
-python -m pip show reme-ai
-```
-:::
-
-::: details Install or upgrade from PyPI
-Once [PyPI](https://pypi.org/project/reme-ai/) offers 0.5 or later, you can use this command in your environment in place of the source install. If no matching release is available, use the source instructions above. Stop the old service before upgrading and restart it afterward.
+Install ReMe from [PyPI](https://pypi.org/project/reme-ai/) with the `core` extras to run all the quick start examples. If you’re upgrading, stop the old service first.
 
 ```bash
 python -m pip install --upgrade "reme-ai[core]>=0.5"
+python -m pip show reme-ai
+```
+
+The `reme-ai` package provides the `reme` command. Check that `Version` is `0.5` or later.
+
+::: details Only using the file service with Local or SQLite storage?
+You can install just the base package. Run the command above later to add automatic summaries, SSH or SFTP.
+
+```bash
+python -m pip install --upgrade "reme-ai>=0.5"
+```
+:::
+
+::: details Install from source
+[Download and extract the source ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip) or use an existing checkout. With the virtual environment active, run this command in the repository root, where `pyproject.toml` lives. Then return to the directory from step 1.
+
+```bash
+python -m pip install -e ".[core]"
 ```
 :::
 
@@ -101,7 +100,7 @@ reme version
 reme health_check
 ```
 
-Check that the server version starts with `0.5` and that the health check returns `healthy`.
+Check that the server version is `0.5` or later and that the health check returns `healthy`.
 
 ```bash
 reme shell cmd="echo Hello from ReMe"

@@ -4,7 +4,7 @@ Once ReMe is running, keep working in a supported harness such as Codex or Claud
 
 ## 1. Terminal 1 · Configure the model {#model}
 
-[Install ReMe](./installation.md) with the `core` extras. Open two terminals in the same directory and activate the same Python environment in both. If the file service is still running, stop it with Ctrl+C in terminal 1. If you installed only the base package, run `python -m pip install -e ".[core]"` in the source root to add the dependencies.
+[Install ReMe with the `core` extras](./installation.md#install). Open two terminals in the same directory and activate the same Python environment in both. If the file service is still running, stop it with Ctrl+C in terminal 1.
 
 Choose a [model backend](./model_config.md) that matches your provider’s API. The model must support tool calling. All three backends can process sessions from both Codex and Claude Code, so you can keep using your usual client.
 

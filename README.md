@@ -57,15 +57,15 @@ ReMe 5 builds a **Personal Context Layer** from the conversations and external d
 
 ### Installation
 
-Use Python 3.11+ and ReMe 5 (`reme-ai` 0.5). [Download and extract the matching source](https://github.com/agentscope-ai/ReMe/archive/b1ce7acc9af47572e41a9cbf0e64518ea242b6e4.zip) or use an existing ReMe 5 checkout. Open two terminals in the directory containing `pyproject.toml`. In terminal 1, run the following commands.
+ReMe 5 (`reme-ai` 0.5) requires Python 3.11 or later. Open two terminals in the same directory. In terminal 1, create a virtual environment and install ReMe.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e ".[core]"
+python -m pip install --upgrade "reme-ai[core]>=0.5"
 ```
 
-Once PyPI offers 0.5 or later, follow the [installation guide](https://reme.agentscope.io/en/start/installation#install) to install or upgrade from PyPI.
+For a minimal install or to run from source, see the [installation guide](https://reme.agentscope.io/en/start/installation#install).
 
 ### Start the ReMe Service
 
