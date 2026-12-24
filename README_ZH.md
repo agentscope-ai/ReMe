@@ -146,13 +146,11 @@ reme list_context
 
 ## 🧠 ReMe 如何工作？
 
-在 `mail-42` 示例中，Python 脚本把两项待办写入 `SUMMARY.md`。开启自动整理后，Context Agent 也能根据你授权的对话更新会话摘要。用 [`reme list_context`](https://reme.agentscope.io/zh/guide/context) 读取已有摘要无需调用模型。
+**ReMeFS 负责存储和访问记忆，统一上下文层负责持续整理和共享记忆。** 两层共用同一组 Markdown 文件，Agent 随时可以回到原文核实依据。
 
 ### ReMe 文件系统（ReMeFS）
 
-在上面的 `reme shell` 示例中，[CLI](reme/reme.py) 把脚本发给 ReMe 服务，服务按 [`shell` 的配置](reme/builtin/config/file_system.yaml)调用 [`ShellStep`](reme/steps/file_system/execution.py)。命令和路径通过权限检查后，[虚拟 Shell](https://reme.agentscope.io/zh/principles/shell_engine) 执行管道和重定向，将待办写入 `mon.md` 和 `tue.md`。
-
-Python 脚本和 Agent 可以用相同的 `remefs://` 路径读取这两份 Markdown 笔记。Agent 还能[按关键词、标签或链接查找原文](https://reme.agentscope.io/zh/guide/memory_search)，用 `reme apply_patch` 修改内容。所有索引都能从文件重建。
+Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或链接查找原文](https://reme.agentscope.io/zh/guide/memory_search)，再用 `reme apply_patch` 修改内容。ReMe 可以从文件重建所有索引。
 
 | 要做什么 | `reme` 子命令 |
 | --- | --- |
@@ -163,11 +161,11 @@ Python 脚本和 Agent 可以用相同的 `remefs://` 路径读取这两份 Mark
 
 ### 统一上下文层（Context Layer）
 
-假设你开始处理周二新增的 `TODO test retries`，在同一次 Codex 会话里记录了两次测试。复用消息 ID 重试时，收件人只收到一封邮件。重启服务后再试，却收到了两封。
+周二，你用 Codex 测试邮件重试。用同一个消息 ID 重发邮件，服务重启前收件人只收到一封，重启后却收到两封。
 
-1. **采集原文。** [数据连接器](https://reme.agentscope.io/zh/guide/connector)将授权会话中的新消息保存到 `remefs://resource/`。其他数据源可通过[插件](https://reme.agentscope.io/zh/developers/plugins/)接入。
-2. **更新结论。** [Context Agent](https://reme.agentscope.io/zh/principles/context_agent) 对照两次测试，把摘要修订为“同一进程内可以去重，重启后仍会重复投递”，并在笔记中保留原文路径和行号。
-3. **跨会话接手。** Claude Code 从同一工作区读取摘要，沿引用核对测试记录，再检查重启后去重记录是否还在。
+1. **采集原文。** [数据连接器](https://reme.agentscope.io/zh/guide/connector)将授权的 Codex 会话中的新消息保存到 `remefs://resource/`。
+2. **更新摘要。** [Context Agent](https://reme.agentscope.io/zh/principles/context_agent) 将“服务重启后去重失效”写入 `SUMMARY.md`，并在笔记中引用两次测试记录。
+3. **跨会话接手。** Claude Code 用 [`reme list_context`](https://reme.agentscope.io/zh/guide/context) 读取摘要，核对原文，接着排查原因。
 
 | 内置 Context Agent | 记忆范围 | 值得留下什么 |
 | --- | --- | --- |

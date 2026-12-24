@@ -146,13 +146,11 @@ Keep ReMe running and follow the [setup guide](https://reme.agentscope.io/en/sta
 
 ## 🧠 How ReMe Works
 
-In the `mail-42` demo, a Python script wrote two tasks to `SUMMARY.md`. With automatic summarization enabled, Context Agents can also update summaries from conversations you authorize. [`reme list_context`](https://reme.agentscope.io/en/guide/context) reads either kind of summary without calling a model.
+**ReMeFS lets agents store and retrieve memories. The unified context layer organizes and shares them across sessions.** Both layers use the same Markdown files, so agents can check the original notes.
 
 ### ReMe File System (ReMeFS)
 
-In the `reme shell` demo, the [CLI](reme/reme.py) sends your script to the ReMe service. The [configured `shell` job](reme/builtin/config/file_system.yaml) calls [`ShellStep`](reme/steps/file_system/execution.py). Once the commands and paths pass permission checks, the [virtual shell](https://reme.agentscope.io/en/principles/shell_engine) runs the pipeline and redirects the output to `mon.md` and `tue.md`.
-
-Python scripts and agents can read both Markdown notes using the same `remefs://` paths. Agents can [find passages by keyword, tag or link](https://reme.agentscope.io/en/guide/memory_search) and edit them with `reme apply_patch`. ReMe can rebuild every index from the files.
+Agents read and write notes using `remefs://` paths. They can [find passages by keyword, tag or link](https://reme.agentscope.io/en/guide/memory_search) and edit them with `reme apply_patch`. ReMe can rebuild every index from the files.
 
 | Task | `reme` subcommands |
 | --- | --- |
@@ -163,11 +161,11 @@ Python scripts and agents can read both Markdown notes using the same `remefs://
 
 ### Unified Context Layer
 
-Take Tuesday’s new task, `TODO test retries`. Suppose you record two tests in one Codex session. When you retry with the same message ID, the recipient gets one email. After a service restart, the same test delivers two.
+On Tuesday, you test email retries with Codex. Retrying the same message ID delivers one email before a service restart and two afterward.
 
-1. **Capture the evidence.** [Data connectors](https://reme.agentscope.io/en/guide/connector) save new messages from authorized sessions under `remefs://resource/`. [Plugins](https://reme.agentscope.io/en/developers/plugins/) can connect other sources.
-2. **Revise the conclusion.** A [Context Agent](https://reme.agentscope.io/en/principles/context_agent) compares both tests and updates the summary to say that deduplication works within one process but fails after a restart. The notes retain the original file paths and line numbers.
-3. **Resume in another session.** Claude Code reads the summary in the same workspace, follows the references to verify the tests and checks whether the deduplication records survive a restart.
+1. **Capture the evidence.** A [data connector](https://reme.agentscope.io/en/guide/connector) saves new messages from your authorized Codex session under `remefs://resource/`.
+2. **Update the summary.** A [Context Agent](https://reme.agentscope.io/en/principles/context_agent) records “Deduplication fails after a restart” in `SUMMARY.md` and cites both tests in the notes.
+3. **Resume in another session.** Claude Code reads the summary with [`reme list_context`](https://reme.agentscope.io/en/guide/context), checks the cited tests and investigates the cause.
 
 | Built-in Context Agent | Scope | Example of what to remember |
 | --- | --- | --- |
