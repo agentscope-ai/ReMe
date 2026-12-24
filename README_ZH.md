@@ -36,7 +36,7 @@
 
 - **Memory as File, File as Memory。** 你可以直接编辑、备份和迁移 Agent 写下的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把已有的 Markdown 文件放进工作区的笔记目录，Agent 也能通过[正文、标签和链接](https://reme.agentscope.io/zh/guide/memory_search)找到它们。索引可以从文件重建。
 - **Agent 原生的文件操作体验。** Agent 可以用 [Shell](https://reme.agentscope.io/zh/guide/shell) 管道定位原文，用 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 在一次沙箱调用中汇总多份笔记里的待办、去重并写回。无论使用本地目录、SQLite、SSH/SFTP 还是[自定义存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)，Agent 都用同一套 `remefs://` 路径。
-- **跨应用、跨会话的多 Agent 协作。** 昨天你用 Codex 排查邮件重复发送的问题，今天换 Claude Code 接手。它可以在同一个 ReMe 工作区[查阅项目摘要](https://reme.agentscope.io/zh/guide/context)，了解哪些原因已经排除、下一步该验证什么，还能沿着引用核对原始对话。
+- **跨应用、跨会话的多 Agent 协作。** 昨天你用 Codex 排查邮件重复发送的问题，今天换 Claude Code 接手。它可以在同一个 ReMe 工作区[查阅上次的会话摘要](https://reme.agentscope.io/zh/guide/context)，了解哪些原因已经排除、下一步该验证什么，还能沿着引用核对原始对话。
 - **可扩展的领域 Context Agent。** 你可以[通过插件接入自定义数据源](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent)，让 Context Agent 结合已有记忆判断哪些变化值得关注。例如，经济数据推迟发布时，[Auto Finance 插件](https://reme.agentscope.io/zh/developers/plugins/auto-finance)可以更新笔记中的发布日期。如果延期会影响你周五要交的报告，它还可以把变化和依据写入个人助手的[提醒收件箱](https://reme.agentscope.io/zh/guide/reminder)。
 
 ## 📰 最新动态
@@ -93,78 +93,59 @@ reme start
 
 ### 5 分钟 ReMe Demo
 
-在**终端二**激活同一个 Python 环境，检查服务是否已就绪。
+周一记下了“追踪 42 号邮件”。周二这件事还没做完，又多了一项“测试重试”。用文件服务模拟这次会话，把两天的待办整理成一份摘要，无需配置模型。
 
-```bash
-reme health_check
-```
+在**终端二**激活同一个 Python 环境，运行 `reme health_check`。看到 `healthy` 后开始。
 
-看到 `healthy` 后，就可以开始读写笔记了。
+**1. 用 [`reme shell`](https://reme.agentscope.io/zh/guide/reference/jobs#shell) 写两份笔记**
 
-**[`reme shell`](https://reme.agentscope.io/zh/guide/reference/jobs#shell) 写入并查找待办事项**
-
-如果 `mailer` 目录已存在，脚本只搜索已有笔记。
+用管道 `|` 把第一项待办传给 `tee`，写入 `mon.md`，再用 `>` 把同一项写入 `tue.md`。用 `>>` 给周二追加一项。
 
 ```bash
 reme shell <<'SH'
-if [ ! -d remefs://project/mailer ]; then
-  mkdir -p remefs://project/mailer
-  for file in mon.md tue.md; do
-    echo 'TODO trace mail 42' > "remefs://project/mailer/$file"
-  done
-  echo 'TODO test retries' >> remefs://project/mailer/tue.md
+dir=remefs://session/demo/mail-42
+if [ ! -d "$dir" ]; then
+  mkdir -p "$dir"
+  echo 'TODO trace mail 42' | tee "$dir/mon.md" > "$dir/tue.md"
+  echo 'TODO test retries' >> "$dir/tue.md"
 fi
-grep -rn '^TODO ' remefs://project/mailer | head -n 5
 SH
 ```
 
-**输出**
+**2. 用 [`reme python`](https://reme.agentscope.io/zh/guide/reference/jobs#python) 去重并写入会话摘要**
 
-```text
-remefs://project/mailer/mon.md:1:TODO trace mail 42
-remefs://project/mailer/tue.md:1:TODO trace mail 42
-remefs://project/mailer/tue.md:2:TODO test retries
-```
-
-**[`reme python`](https://reme.agentscope.io/zh/guide/reference/jobs#python) 打印去重后的两项任务**
+`--create-only` 只新建 `SUMMARY.md`，重复运行时保留已有摘要。
 
 ```bash
 reme python <<'PY'
-root = "remefs://project/mailer"
-mon = f"{root}/mon.md"
-tue = f"{root}/tue.md"
-hits = reme.grep("-h", "^TODO ", mon, tue)
-tasks = set(hits.splitlines())
-for task in sorted(tasks):
-    print(task)
+root = "remefs://session/demo/mail-42"
+notes = reme.cat(f"{root}/mon.md", f"{root}/tue.md")
+tasks = sorted(set(notes.splitlines()))
+summary = "\n".join(f"- {task}" for task in tasks)
+reme.tee("--create-only", f"{root}/SUMMARY.md", stdin=summary)
 PY
 ```
 
-**输出**
-
-```text
-TODO test retries
-TODO trace mail 42
-```
-
-**[`reme list_context`](https://reme.agentscope.io/zh/guide/reference/jobs#list-context) 查询最近更新的会话摘要**
-
-**这一步可选。** 文件服务可以直接查询已有摘要。要生成新摘要，请启动完整服务，在已授权的 Harness 中完成一轮对话，等 ReMe 整理后再查询。
+**3. 用 [`reme list_context`](https://reme.agentscope.io/zh/guide/reference/jobs#list-context) 读回摘要**
 
 ```bash
-reme list_context type=session limit=1
+reme list_context
 ```
 
-**会话条目示例**（`session.items[0]`）
+**返回的会话列表（`session.items`，以空工作区为例）**
 
 ```json
-{
-  "summary": "Trace mail 42 and test retries.",
-  "path": "remefs://session/codex/mail-42",
-  "harness": "codex",
-  "session_id": "mail-42"
-}
+[
+  {
+    "harness": "demo",
+    "session_id": "mail-42",
+    "path": "remefs://session/demo/mail-42",
+    "summary": "- TODO test retries\n- TODO trace mail 42"
+  }
+]
 ```
+
+如果列表暂时为空，等索引刷新后再查一次。
 
 ## 🤝 将 ReMe 接入你的 Agent
 
@@ -176,9 +157,9 @@ reme list_context type=session limit=1
 | [Claude Code](https://code.claude.com/docs/zh-CN/skills) | 保存到项目根目录下的 `.claude/skills/reme-cli/SKILL.md` |
 | [QwenPaw](https://qwenpaw.agentscope.io/docs/skills/?lang=zh) | 用 `qwenpaw skills install` 在目标 Agent 的工作区安装并启用 |
 
-新开会话，让 Agent 使用 `reme-cli` 运行 [`reme health_check`](https://reme.agentscope.io/zh/guide/reference/jobs#health-check)。看到 `healthy` 后，试试让它查找刚才写入的笔记。
+新开会话，让 Agent 使用 `reme-cli` 运行 [`reme health_check`](https://reme.agentscope.io/zh/guide/reference/jobs#health-check)。看到 `healthy` 后，让它核对刚才的会话摘要。
 
-> 请用 ReMe 查看 `remefs://project/mailer/` 下的 `mon.md` 和 `tue.md`。哪项待办在两份笔记里都出现了？请给出原文、文件路径和行号。
+> 请用 ReMe 读取来源为 `demo`、ID 为 `mail-42` 的会话摘要，再到返回的 `path` 下查看 `mon.md` 和 `tue.md`。摘要中的哪项待办在两份笔记里都出现了？请给出原文、文件路径和行号。
 
 你应该能在两份笔记的第 1 行看到 `TODO trace mail 42`。
 
@@ -199,7 +180,7 @@ ReMe 把笔记保存为 Markdown 文件。Agent 可以[按关键词、标签或�
 | 修改正文、查看或更新文件头 | [`apply_patch`](https://reme.agentscope.io/zh/guide/reference/jobs#apply-patch) · [`list_frontmatter`](https://reme.agentscope.io/zh/guide/reference/jobs#list-frontmatter) · [`update_frontmatter`](https://reme.agentscope.io/zh/guide/reference/jobs#update-frontmatter) |
 | 预览图片、上传或下载文件 | [`view_image`](https://reme.agentscope.io/zh/guide/reference/jobs#view-image) · [`upload`](https://reme.agentscope.io/zh/guide/reference/jobs#upload) · [`download`](https://reme.agentscope.io/zh/guide/reference/jobs#download) |
 
-以前面 Demo 里的 `reme shell` 为例，[CLI](reme/reme.py) 把脚本发给 ReMe 服务，服务按 [`shell` 的配置](reme/builtin/config/file_system.yaml)调用 [`ShellStep`](reme/steps/file_system/execution.py)。命令和路径通过权限检查后，[虚拟 Shell](https://reme.agentscope.io/zh/principles/shell_engine) 执行管道。`grep` 逐行找出待办，`head` 取够 5 行就能让上游提前停止搜索。
+以前面 Demo 里的 `reme shell` 为例，[CLI](reme/reme.py) 把脚本发给 ReMe 服务，服务按 [`shell` 的配置](reme/builtin/config/file_system.yaml)调用 [`ShellStep`](reme/steps/file_system/execution.py)。命令和路径通过权限检查后，[虚拟 Shell](https://reme.agentscope.io/zh/principles/shell_engine) 执行管道和重定向，将待办写入 ReMeFS 中的两份笔记。
 
 ### 统一上下文层（Context Layer）
 
@@ -215,16 +196,7 @@ ReMe 把笔记保存为 Markdown 文件。Agent 可以[按关键词、标签或�
 | `auto-project` | [已绑定的项目](https://reme.agentscope.io/zh/guide/project_memory) | 团队决定在解决重复投递前，暂不增加重试次数。 |
 | `auto-dream` | 全局 | 用户明确要求今后的测试报告都先写结论。 |
 
-以前面 Demo 中的 `mail-42` 会话为例，先用 `harness` 和 `session_id` 查摘要，再把返回的 `path` 传给 `list_frontmatter` 查看相关笔记。实际使用时，换成你查到的会话信息和目录。
-
-```bash
-reme list_context harness=codex session_id=mail-42
-reme list_frontmatter path=remefs://session/codex/mail-42
-```
-
-**查询已有摘要无需配置模型。** `summary` 是 `SUMMARY.md` 的非空正文。要自动整理新会话，先[配置模型并授权读取会话日志](https://reme.agentscope.io/zh/start/quick_start_context)。首次采集默认从日志末尾开始，请在服务启动后完成一轮新对话。
-
-[查看整理进度](https://reme.agentscope.io/zh/guide/manage_agent#status) · [查询待处理提醒](https://reme.agentscope.io/zh/guide/reminder) · [排查采集问题](https://reme.agentscope.io/zh/guide/connector#check)
+[自动整理会话](https://reme.agentscope.io/zh/start/quick_start_context) · [查看整理进度](https://reme.agentscope.io/zh/guide/manage_agent#status) · [查询待处理提醒](https://reme.agentscope.io/zh/guide/reminder) · [排查采集问题](https://reme.agentscope.io/zh/guide/connector#check)
 
 ## 🤝 社区与贡献
 

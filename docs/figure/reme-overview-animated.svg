@@ -163,9 +163,9 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
       <rect x="9" y="61" width="534" height="23" rx="5"/>
       <rect x="9" y="63" width="3" height="19" rx="1.5"/>
     </g>
-    <text x="20" y="77" class="mono code ink" style="text-anchor:start"><tspan class="teal">ls</tspan> remefs://project</text>
-<text x="20" y="101" class="mono code ink" style="text-anchor:start"><tspan class="teal">cat</tspan> remefs://project/mailer/mon.md</text>
-<text x="20" y="125" class="mono code ink" style="text-anchor:start"><tspan class="teal">grep</tspan> -rn <tspan class="blue">'^TODO '</tspan> remefs://project/mailer</text>
+    <text x="20" y="77" class="mono code ink" style="text-anchor:start">dir=<tspan class="blue">remefs://session/demo/mail-42</tspan></text>
+<text x="20" y="101" class="mono code ink" style="text-anchor:start"><tspan class="teal">cat</tspan> <tspan class="blue">"$dir/mon.md"</tspan></text>
+<text x="20" y="125" class="mono code ink" style="text-anchor:start"><tspan class="teal">grep</tspan> -rn <tspan class="blue">'^TODO '</tspan> <tspan class="blue">"$dir"</tspan></text>
   </g>
 <g id="python" transform="translate(0 154)" style="--at:4.6s">
     <rect class="frame" width="552" height="210" rx="15"/>
@@ -176,7 +176,7 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
       <rect x="9" y="57" width="534" height="20" rx="5"/>
       <rect x="9" y="59" width="3" height="16" rx="1.5"/>
     </g>
-    <text x="20" y="73" class="mono code ink" style="text-anchor:start">root = <tspan class="blue">"remefs://project/mailer"</tspan></text>
+    <text x="20" y="73" class="mono code ink" style="text-anchor:start">root = <tspan class="blue">"remefs://session/demo/mail-42"</tspan></text>
 <text x="20" y="94" class="mono code ink" style="text-anchor:start">mon = <tspan class="blue">f"{root}/mon.md"</tspan></text>
 <text x="20" y="115" class="mono code ink" style="text-anchor:start">tue = <tspan class="blue">f"{root}/tue.md"</tspan></text>
 <text x="20" y="136" class="mono code ink" style="text-anchor:start">hits = <tspan class="teal">reme.grep</tspan>(<tspan class="blue">"-h"</tspan>, <tspan class="blue">"^TODO "</tspan>, mon, tue)</text>
@@ -196,8 +196,8 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
 <text x="68" y="139" class="mono file blue" style="text-anchor:start">preferences.md</text>
 <text x="68" y="172" class="mono file blue" style="text-anchor:start">profile.md</text>
 <text x="68" y="205" class="mono file blue" style="text-anchor:start">DRAFT.md</text>
-<rect class="hit" x="39" y="216" width="109" height="29" rx="6" style="--at:0.92s"/>
-<rect class="hit" x="39" y="216" width="109" height="29" rx="6" style="--at:3.77s"/>
+<rect class="hit" x="39" y="251" width="109" height="29" rx="6" style="--at:0.92s"/>
+<rect class="hit" x="39" y="251" width="109" height="29" rx="6" style="--at:3.77s"/>
 <text x="45" y="237" class="mono dir ink" style="text-anchor:start">project/</text>
 <text x="45" y="272" class="mono dir ink" style="text-anchor:start">session/</text>
 <text x="45" y="307" class="mono dir ink" style="text-anchor:start">plugin/</text>

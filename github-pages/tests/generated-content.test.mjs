@@ -741,13 +741,23 @@ test("the README demonstrates shell redirection and the memory tutorial preserve
     assert.deepEqual(home, { start, notes: setup });
     for (const day of ["mon", "tue"]) assert.ok(setup.includes(`tee --create-only "$dir/${day}.md"`));
     assert.doesNotMatch(setup, />/);
-    assert.ok(demo.includes("for file in mon.md tue.md; do"));
-    assert.ok(demo.includes(`echo 'TODO trace mail 42' > "remefs://project/mailer/$file"`));
-    assert.ok(demo.includes("echo 'TODO test retries' >> remefs://project/mailer/tue.md"));
-    assert.ok(demo.includes("grep -rn '^TODO ' remefs://project/mailer | head -n 5"));
-    assert.ok(overview.includes("remefs://project/mailer/mon.md:1:TODO trace mail 42"));
-    assert.ok(overview.includes('reme.grep("-h", "^TODO ", mon, tue)'));
-    assert.ok(overview.includes("tasks = set(hits.splitlines())"));
+    const sessionDir = "remefs://session/demo/mail-42";
+    assert.ok(demo.includes(`dir=${sessionDir}`));
+    assert.ok(demo.includes('if [ ! -d "$dir" ]; then'));
+    assert.ok(demo.includes(`echo 'TODO trace mail 42' | tee "$dir/mon.md" > "$dir/tue.md"`));
+    assert.ok(demo.includes(`echo 'TODO test retries' >> "$dir/tue.md"`));
+    assert.ok(overview.includes(`root = "${sessionDir}"`));
+    assert.ok(overview.includes('reme.cat(f"{root}/mon.md", f"{root}/tue.md")'));
+    assert.ok(overview.includes("sorted(set(notes.splitlines()))"));
+    assert.ok(overview.includes('reme.tee("--create-only", f"{root}/SUMMARY.md", stdin=summary)'));
+    assert.deepEqual(overview.match(/^reme list_context\b.*$/gm), ["reme list_context"]);
+    const sessions = JSON.parse(overview.match(/^```json\n([\s\S]+?)\n```$/m)[1]);
+    assert.deepEqual(sessions, [{
+      harness: "demo",
+      session_id: "mail-42",
+      path: sessionDir,
+      summary: "- TODO test retries\n- TODO trace mail 42",
+    }]);
     const [find] = JSON.parse(await readFile(path.join(generatedDir, ".vitepress/project-demo.json"), "utf8"));
     assert.ok(tutorial.includes(find.command));
     assert.ok(tutorial.includes(find.output));

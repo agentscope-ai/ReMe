@@ -126,12 +126,12 @@ function toolPanel(tool, y, title, icon, lines) {
 }
 
 const shellPanel = toolPanel("shell", 0, "Linux-style shell", "M21 16L32 27 21 38M37 38H49", [
-  '<tspan class="teal">ls</tspan> remefs://project',
-  '<tspan class="teal">cat</tspan> remefs://project/mailer/mon.md',
-  `<tspan class="teal">grep</tspan> -rn <tspan class="blue">'^TODO '</tspan> remefs://project/mailer`,
+  'dir=<tspan class="blue">remefs://session/demo/mail-42</tspan>',
+  '<tspan class="teal">cat</tspan> <tspan class="blue">"$dir/mon.md"</tspan>',
+  `<tspan class="teal">grep</tspan> -rn <tspan class="blue">'^TODO '</tspan> <tspan class="blue">"$dir"</tspan>`,
 ]);
 const pythonPanel = toolPanel("python", 154, "CodeAct", "M28 19L20 27 28 35M44 19L52 27 44 35M39 15L32 39", [
-  'root = <tspan class="blue">"remefs://project/mailer"</tspan>',
+  'root = <tspan class="blue">"remefs://session/demo/mail-42"</tspan>',
   'mon = <tspan class="blue">f"{root}/mon.md"</tspan>',
   'tue = <tspan class="blue">f"{root}/tue.md"</tspan>',
   'hits = <tspan class="teal">reme.grep</tspan>(<tspan class="blue">"-h"</tspan>, <tspan class="blue">"^TODO "</tspan>, mon, tue)',
@@ -313,7 +313,7 @@ draw(
         t(68, 106 + 33 * i, file, "mono file", "blue", "start"),
       ),
       ...[timeline.shell + 0.72, timeline.python + 0.72].map((start) =>
-        `<rect class="hit" x="39" y="216" width="109" height="29" rx="6" ${cue(start)}/>`),
+        `<rect class="hit" x="39" y="251" width="109" height="29" rx="6" ${cue(start)}/>`),
       ...["project/", "session/", "plugin/", "resource/"].map((dir, i) =>
         t(45, 237 + 35 * i, dir, "mono dir", "ink", "start"),
       ),

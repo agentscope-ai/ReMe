@@ -36,7 +36,7 @@
 
 - **Memory as File, File as Memory.** You can edit, back up and move the [Markdown notes](https://reme.agentscope.io/en/guide/memory_files) your agents write. Add your own Markdown files to a notes directory in the workspace, and agents can find them by [text, tag or link](https://reme.agentscope.io/en/guide/memory_search). ReMe can rebuild the indexes from the files.
 - **Familiar file operations for agents.** Agents can use [Shell](https://reme.agentscope.io/en/guide/shell) pipelines to locate the original text. With [Python CodeAct](https://reme.agentscope.io/en/guide/python), they can collect tasks from several notes, remove duplicates and save the results in one sandboxed call. The same `remefs://` paths work with local directories, SQLite, SSH/SFTP and [custom storage backends](https://reme.agentscope.io/en/developers/plugins/storage_backend).
-- **Collaboration across apps and sessions.** Yesterday you used Codex to investigate duplicate emails. Today Claude Code can pick up where Codex left off. It can [read the project summary](https://reme.agentscope.io/en/guide/context) in the same ReMe workspace, see which causes you ruled out and what to test next, and follow citations back to the original conversation.
+- **Collaboration across apps and sessions.** Yesterday you used Codex to investigate duplicate emails. Today Claude Code can pick up where Codex left off. It can [read the previous session’s summary](https://reme.agentscope.io/en/guide/context) in the same ReMe workspace, see which causes you ruled out and what to test next, and follow citations back to the original conversation.
 - **Context Agents for your domain.** [Connect your own data sources through plugins](https://reme.agentscope.io/en/developers/plugins/domain_context_agent) so a Context Agent can use existing notes to decide which changes matter. For example, if an economic data release is delayed, [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) can update the release date in your notes. If the delay affects a report due Friday, it can send a reminder with supporting evidence to your personal assistant’s [inbox](https://reme.agentscope.io/en/guide/reminder).
 
 ## 📰 Latest Updates
@@ -93,78 +93,59 @@ reme start
 
 ### 5-Minute ReMe Demo
 
-In **terminal 2**, activate the same Python environment and check that the service is ready.
+Monday’s task is to trace email 42. On Tuesday, that task is still open and you also need to test retries. Use the file service to turn both days’ notes into one simulated session summary. No model is required.
 
-```bash
-reme health_check
-```
+In **terminal 2**, activate the same Python environment and run `reme health_check`. Continue when you see `healthy`.
 
-Once you see `healthy`, you can start working with notes.
+**1. Write two notes with [`reme shell`](https://reme.agentscope.io/en/guide/reference/jobs#shell)**
 
-**[`reme shell`](https://reme.agentscope.io/en/guide/reference/jobs#shell) — Write two notes and find their tasks**
-
-If the `mailer` directory already exists, the script only searches the existing notes.
+Pipe the first task to `tee` with `|` to write `mon.md`. Redirect the same task to `tue.md` with `>`, then append Tuesday’s extra task with `>>`.
 
 ```bash
 reme shell <<'SH'
-if [ ! -d remefs://project/mailer ]; then
-  mkdir -p remefs://project/mailer
-  for file in mon.md tue.md; do
-    echo 'TODO trace mail 42' > "remefs://project/mailer/$file"
-  done
-  echo 'TODO test retries' >> remefs://project/mailer/tue.md
+dir=remefs://session/demo/mail-42
+if [ ! -d "$dir" ]; then
+  mkdir -p "$dir"
+  echo 'TODO trace mail 42' | tee "$dir/mon.md" > "$dir/tue.md"
+  echo 'TODO test retries' >> "$dir/tue.md"
 fi
-grep -rn '^TODO ' remefs://project/mailer | head -n 5
 SH
 ```
 
-**Output**
+**2. Remove duplicates and save a session summary with [`reme python`](https://reme.agentscope.io/en/guide/reference/jobs#python)**
 
-```text
-remefs://project/mailer/mon.md:1:TODO trace mail 42
-remefs://project/mailer/tue.md:1:TODO trace mail 42
-remefs://project/mailer/tue.md:2:TODO test retries
-```
-
-**[`reme python`](https://reme.agentscope.io/en/guide/reference/jobs#python) — Print the two unique tasks**
+The `--create-only` flag keeps an existing `SUMMARY.md` intact if you run the demo again.
 
 ```bash
 reme python <<'PY'
-root = "remefs://project/mailer"
-mon = f"{root}/mon.md"
-tue = f"{root}/tue.md"
-hits = reme.grep("-h", "^TODO ", mon, tue)
-tasks = set(hits.splitlines())
-for task in sorted(tasks):
-    print(task)
+root = "remefs://session/demo/mail-42"
+notes = reme.cat(f"{root}/mon.md", f"{root}/tue.md")
+tasks = sorted(set(notes.splitlines()))
+summary = "\n".join(f"- {task}" for task in tasks)
+reme.tee("--create-only", f"{root}/SUMMARY.md", stdin=summary)
 PY
 ```
 
-**Output**
-
-```text
-TODO test retries
-TODO trace mail 42
-```
-
-**[`reme list_context`](https://reme.agentscope.io/en/guide/reference/jobs#list-context) — Read the most recently updated session summary**
-
-**This step is optional.** The file service can query existing summaries. To generate a new one, start the full service, complete a turn in an authorized harness and wait for ReMe to summarize it.
+**3. Read the summary with [`reme list_context`](https://reme.agentscope.io/en/guide/reference/jobs#list-context)**
 
 ```bash
-reme list_context type=session limit=1
+reme list_context
 ```
 
-**Sample session entry** (`session.items[0]`)
+**Returned session list (`session.items` in a fresh workspace)**
 
 ```json
-{
-  "summary": "Trace mail 42 and test retries.",
-  "path": "remefs://session/codex/mail-42",
-  "harness": "codex",
-  "session_id": "mail-42"
-}
+[
+  {
+    "harness": "demo",
+    "session_id": "mail-42",
+    "path": "remefs://session/demo/mail-42",
+    "summary": "- TODO test retries\n- TODO trace mail 42"
+  }
+]
 ```
+
+If the list is empty, wait for the index to refresh and try again.
 
 ## 🤝 Connect Your Agent to ReMe
 
@@ -176,9 +157,9 @@ Keep the ReMe service running and install the [`reme-cli` skill](reme/builtin/sk
 | [Claude Code](https://code.claude.com/docs/en/skills) | Save the file at `.claude/skills/reme-cli/SKILL.md` relative to the project root. |
 | [QwenPaw](https://qwenpaw.agentscope.io/docs/skills/?lang=en) | Run `qwenpaw skills install` to install and enable the skill in the target agent’s workspace. |
 
-Start a new session and ask your agent to use `reme-cli` to run [`reme health_check`](https://reme.agentscope.io/en/guide/reference/jobs#health-check). Once it returns `healthy`, ask about the notes from the demo.
+Start a new session and ask your agent to use `reme-cli` to run [`reme health_check`](https://reme.agentscope.io/en/guide/reference/jobs#health-check). Once it returns `healthy`, ask the agent to verify the session summary from the demo.
 
-> Use ReMe to read `mon.md` and `tue.md` in `remefs://project/mailer/`. Which task appears in both notes? Quote the task and give both file paths and line numbers.
+> Use ReMe to read the summary for session `mail-42` from source `demo`. Open `mon.md` and `tue.md` under the returned `path`. Which task in the summary appears in both notes? Quote the task and give both file paths and line numbers.
 
 The agent should find `TODO trace mail 42` on line 1 of both notes.
 
@@ -199,7 +180,7 @@ ReMe stores notes as Markdown files. An agent can [find notes by keyword, tag or
 | Edit text, inspect or update front matter | [`apply_patch`](https://reme.agentscope.io/en/guide/reference/jobs#apply-patch) · [`list_frontmatter`](https://reme.agentscope.io/en/guide/reference/jobs#list-frontmatter) · [`update_frontmatter`](https://reme.agentscope.io/en/guide/reference/jobs#update-frontmatter) |
 | Preview images and transfer files | [`view_image`](https://reme.agentscope.io/en/guide/reference/jobs#view-image) · [`upload`](https://reme.agentscope.io/en/guide/reference/jobs#upload) · [`download`](https://reme.agentscope.io/en/guide/reference/jobs#download) |
 
-In the `reme shell` demo, the [CLI](reme/reme.py) sends the script to the ReMe service. The service uses the [`shell` configuration](reme/builtin/config/file_system.yaml) to call [`ShellStep`](reme/steps/file_system/execution.py). Once the commands and paths pass permission checks, the [virtual shell](https://reme.agentscope.io/en/principles/shell_engine) runs the pipeline. As `grep` finds tasks, `head` can stop the search after five matches.
+In the `reme shell` demo, the [CLI](reme/reme.py) sends the script to the ReMe service. The service uses the [`shell` configuration](reme/builtin/config/file_system.yaml) to call [`ShellStep`](reme/steps/file_system/execution.py). Once the commands and paths pass permission checks, the [virtual shell](https://reme.agentscope.io/en/principles/shell_engine) runs the pipeline and redirects the output to write both notes in ReMeFS.
 
 ### Unified Context Layer
 
@@ -215,16 +196,7 @@ Yesterday, Codex retried sending an email with the same message ID. The recipien
 | `auto-project` | [Mapped project](https://reme.agentscope.io/en/guide/project_memory) | The team decided to fix duplicate delivery before increasing the retry limit. |
 | `auto-dream` | Global | The user asked for all future test reports to start with the conclusion. |
 
-For the demo session `mail-42`, look up the summary by `harness` and `session_id`, then pass the returned `path` to `list_frontmatter` to find related notes. Substitute the values from your own session.
-
-```bash
-reme list_context harness=codex session_id=mail-42
-reme list_frontmatter path=remefs://session/codex/mail-42
-```
-
-**Reading existing summaries requires no model.** Each `summary` contains the nonempty body of a `SUMMARY.md` file. To organize new conversations automatically, [configure a model and authorize access to session logs](https://reme.agentscope.io/en/start/quick_start_context). By default, capture starts at the end of each log, so complete a new turn after starting ReMe.
-
-[Check agent progress](https://reme.agentscope.io/en/guide/manage_agent#status) · [View pending reminders](https://reme.agentscope.io/en/guide/reminder) · [Troubleshoot capture](https://reme.agentscope.io/en/guide/connector#check)
+[Summarize conversations automatically](https://reme.agentscope.io/en/start/quick_start_context) · [Check agent progress](https://reme.agentscope.io/en/guide/manage_agent#status) · [View pending reminders](https://reme.agentscope.io/en/guide/reminder) · [Troubleshoot capture](https://reme.agentscope.io/en/guide/connector#check)
 
 ## 🤝 Community and Contributing
 
