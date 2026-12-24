@@ -34,10 +34,10 @@
 
 ## Why ReMe?
 
-- **Memory as File, File as Memory.** You can edit, back up and move the [Markdown notes](https://reme.agentscope.io/en/guide/memory_files) your agents write. Add your own Markdown files to a notes directory in the workspace, and agents can find them by [text, tag or link](https://reme.agentscope.io/en/guide/memory_search). ReMe can rebuild the indexes from the files.
-- **Familiar file operations for agents.** Agents can use [Shell](https://reme.agentscope.io/en/guide/shell) pipelines to locate the original text. With [Python CodeAct](https://reme.agentscope.io/en/guide/python), they can collect tasks from several notes, remove duplicates and save the results in one sandboxed call. The same `remefs://` paths work with local directories, SQLite, SSH/SFTP and [custom storage backends](https://reme.agentscope.io/en/developers/plugins/storage_backend).
-- **Collaboration across apps and sessions.** Yesterday you used Codex to investigate duplicate emails. Today Claude Code can pick up where Codex left off. It can [read the previous session’s summary](https://reme.agentscope.io/en/guide/context) in the same ReMe workspace, see which causes you ruled out and what to test next, and follow citations back to the original conversation.
-- **Context Agents for your domain.** [Connect your own data sources through plugins](https://reme.agentscope.io/en/developers/plugins/domain_context_agent) so a Context Agent can use existing notes to decide which changes matter. For example, if an economic data release is delayed, [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) can update the release date in your notes. If the delay affects a report due Friday, it can send a reminder with supporting evidence to your personal assistant’s [inbox](https://reme.agentscope.io/en/guide/reminder).
+- **Memory as File, File as Memory.** Edit, back up or move your agents’ [Markdown notes](https://reme.agentscope.io/en/guide/memory_files). Add your own notes to the workspace so agents can find them by [text, tag or link](https://reme.agentscope.io/en/guide/memory_search).
+- **Familiar tools for agents.** Use [Shell](https://reme.agentscope.io/en/guide/shell) to find the source text and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to deduplicate tasks across notes. The same `remefs://` paths work [across storage backends](https://reme.agentscope.io/en/developers/plugins/storage_backend).
+- **Collaboration across apps and sessions.** Claude Code can [read yesterday’s Codex session summary](https://reme.agentscope.io/en/guide/context) to see which causes of duplicate emails you ruled out and what to test next.
+- **Context Agents for your domain.** [Connect your own data sources through plugins](https://reme.agentscope.io/en/developers/plugins/domain_context_agent). [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) can update release dates in your notes and [alert you](https://reme.agentscope.io/en/guide/reminder) if a delay affects Friday’s report.
 
 ## 📰 Latest Updates
 
@@ -149,7 +149,7 @@ If the list is empty, wait for the index to refresh and try again.
 
 ## 🤝 Connect Your Agent to ReMe
 
-Keep the ReMe service running and install the [`reme-cli` skill](reme/builtin/skills/reme-cli/SKILL.md) in your harness. Your agent can then run ReMe CLI commands through Bash or another terminal tool to read and write notes and look up context.
+Keep the file service running and install the [`reme-cli` skill](reme/builtin/skills/reme-cli/SKILL.md) in your agent client (harness). Your agent can run `reme` commands through Bash or another terminal tool to read and write notes and look up context. ReMe needs no model for these tasks.
 
 | Harness (official setup guide) | How to install `reme-cli` |
 | --- | --- |
@@ -157,11 +157,13 @@ Keep the ReMe service running and install the [`reme-cli` skill](reme/builtin/sk
 | [Claude Code](https://code.claude.com/docs/en/skills) | Save the file at `.claude/skills/reme-cli/SKILL.md` relative to the project root. |
 | [QwenPaw](https://qwenpaw.agentscope.io/docs/skills/?lang=en) | Run `qwenpaw skills install` to install and enable the skill in the target agent’s workspace. |
 
-Start a new session and ask your agent to use `reme-cli` to run [`reme health_check`](https://reme.agentscope.io/en/guide/reference/jobs#health-check). Once it returns `healthy`, ask the agent to verify the session summary from the demo.
+Start a new session and ask your agent to run [`reme health_check`](https://reme.agentscope.io/en/guide/reference/jobs#health-check) using `reme-cli`. A `healthy` response confirms that the agent can reach ReMe. If you ran the demo, try this follow-up.
 
-> Use ReMe to read the summary for session `mail-42` from source `demo`. Open `mon.md` and `tue.md` under the returned `path`. Which task in the summary appears in both notes? Quote the task and give both file paths and line numbers.
+> Use ReMe to read the summary for session `mail-42` from source `demo`. Which task appears in both Monday’s and Tuesday’s notes? Check both notes, quote the task and give the file paths and line numbers.
 
 The agent should find `TODO trace mail 42` on line 1 of both notes.
+
+**Installing the skill does not enable session capture.** To summarize new Codex or Claude Code conversations automatically, [configure a model and grant access to session logs](https://reme.agentscope.io/en/start/quick_start_context).
 
 [Install and verify the skill](https://reme.agentscope.io/en/start/quick_start_agent#skill) · [CLI](https://reme.agentscope.io/en/guide/integration) · [MCP](https://reme.agentscope.io/en/guide/mcp) · [HTTP API](https://reme.agentscope.io/en/guide/http_api)
 

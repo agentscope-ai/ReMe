@@ -34,10 +34,10 @@
 
 ## 为什么用 ReMe？
 
-- **Memory as File, File as Memory。** 你可以直接编辑、备份和迁移 Agent 写下的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把已有的 Markdown 文件放进工作区的笔记目录，Agent 也能通过[正文、标签和链接](https://reme.agentscope.io/zh/guide/memory_search)找到它们。索引可以从文件重建。
-- **Agent 原生的文件操作体验。** Agent 可以用 [Shell](https://reme.agentscope.io/zh/guide/shell) 管道定位原文，用 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 在一次沙箱调用中汇总多份笔记里的待办、去重并写回。无论使用本地目录、SQLite、SSH/SFTP 还是[自定义存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)，Agent 都用同一套 `remefs://` 路径。
-- **跨应用、跨会话的多 Agent 协作。** 昨天你用 Codex 排查邮件重复发送的问题，今天换 Claude Code 接手。它可以在同一个 ReMe 工作区[查阅上次的会话摘要](https://reme.agentscope.io/zh/guide/context)，了解哪些原因已经排除、下一步该验证什么，还能沿着引用核对原始对话。
-- **可扩展的领域 Context Agent。** 你可以[通过插件接入自定义数据源](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent)，让 Context Agent 结合已有记忆判断哪些变化值得关注。例如，经济数据推迟发布时，[Auto Finance 插件](https://reme.agentscope.io/zh/developers/plugins/auto-finance)可以更新笔记中的发布日期。如果延期会影响你周五要交的报告，它还可以把变化和依据写入个人助手的[提醒收件箱](https://reme.agentscope.io/zh/guide/reminder)。
+- **Memory as File, File as Memory。** 你可以编辑、备份和迁移 Agent 写的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把自己的笔记放进工作区，Agent 也能按[正文、标签或链接](https://reme.agentscope.io/zh/guide/memory_search)查找。
+- **Agent 熟悉的文件操作。** 用 [Shell](https://reme.agentscope.io/zh/guide/shell) 定位原文，用 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 汇总多份笔记里的待办并去重。切换[存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)时，`remefs://` 路径保持不变。
+- **跨应用、跨会话协作。** Claude Code 可以[查阅昨天的 Codex 会话摘要](https://reme.agentscope.io/zh/guide/context)，接着排查邮件重复发送的问题，了解已排除的原因和下一步要做的测试。
+- **面向特定领域的 Context Agent。** 你可以[通过插件接入自己的数据源](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent)。例如，[Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) 能更新笔记中的经济数据发布日期，延期影响周五的报告时还会[提醒你](https://reme.agentscope.io/zh/guide/reminder)。
 
 ## 📰 最新动态
 
@@ -149,7 +149,7 @@ reme list_context
 
 ## 🤝 将 ReMe 接入你的 Agent
 
-保持 ReMe 服务运行，给你的 Harness 安装 [`reme-cli` Skill](reme/builtin/skills/reme-cli_zh/SKILL.md)。Agent 就可以通过 Bash 等终端工具运行 ReMe CLI 命令，读写笔记、查询上下文。
+保持上面的文件服务运行，按下表给你的 Agent 客户端（Harness）安装 [`reme-cli` Skill](reme/builtin/skills/reme-cli_zh/SKILL.md)。Agent 通过 Bash 等终端工具执行 `reme` 命令，读写笔记、查询上下文，无需给 ReMe 配置模型。
 
 | Harness（官方安装说明） | 如何安装 `reme-cli` |
 | --- | --- |
@@ -157,11 +157,13 @@ reme list_context
 | [Claude Code](https://code.claude.com/docs/zh-CN/skills) | 保存到项目根目录下的 `.claude/skills/reme-cli/SKILL.md` |
 | [QwenPaw](https://qwenpaw.agentscope.io/docs/skills/?lang=zh) | 用 `qwenpaw skills install` 在目标 Agent 的工作区安装并启用 |
 
-新开会话，让 Agent 使用 `reme-cli` 运行 [`reme health_check`](https://reme.agentscope.io/zh/guide/reference/jobs#health-check)。看到 `healthy` 后，让它核对刚才的会话摘要。
+新开会话，让 Agent 使用 `reme-cli` 运行 [`reme health_check`](https://reme.agentscope.io/zh/guide/reference/jobs#health-check)。返回 `healthy` 就说明 Agent 能连上 ReMe。跑过上面的 Demo 后，可以接着问它。
 
-> 请用 ReMe 读取来源为 `demo`、ID 为 `mail-42` 的会话摘要，再到返回的 `path` 下查看 `mon.md` 和 `tue.md`。摘要中的哪项待办在两份笔记里都出现了？请给出原文、文件路径和行号。
+> 请用 ReMe 查看 `demo` 来源的 `mail-42` 会话摘要。哪项待办在周一和周二都出现了？请核对两份笔记，给出原文、文件路径和行号。
 
 你应该能在两份笔记的第 1 行看到 `TODO trace mail 42`。
+
+**安装 Skill 不会开启会话采集。** 如需自动整理 Codex 或 Claude Code 的新对话，请[配置模型并授权读取会话日志](https://reme.agentscope.io/zh/start/quick_start_context)。
 
 [安装并验证 Skill](https://reme.agentscope.io/zh/start/quick_start_agent#skill) · [CLI](https://reme.agentscope.io/zh/guide/integration) · [MCP](https://reme.agentscope.io/zh/guide/mcp) · [HTTP API](https://reme.agentscope.io/zh/guide/http_api)
 
