@@ -49,15 +49,14 @@
 
 需要 Python 3.11+。
 
-**从 pip 安装**
-
 ```bash
 python -m pip install "reme-ai[core]"
 ```
 
-**从源码安装**
+<details>
+<summary>从源码安装</summary>
 
-可编辑安装默认使用项目指定版本的 `reme-engine`，修改 Python 代码无需重新编译 Rust。
+可编辑安装会自动使用项目指定版本的 `reme-engine`，修改 Python 代码无需重新编译 Rust。
 
 ```bash
 git clone https://github.com/agentscope-ai/ReMe.git
@@ -65,41 +64,56 @@ cd ReMe
 python -m pip install -e ".[core]"
 ```
 
-如果同时修改了 Rust 引擎，准备好 Rust 1.100.1 和链接工具，把最后一条命令换成 `python -m pip install ./rust -e ".[core]"`，即可在编译引擎的同时安装 `reme-ai`。
+</details>
 
 ### 启动 ReMe 服务
 
-在第一个终端启动服务并保持运行。ReMe 默认监听 `127.0.0.1:2333`，将笔记保存在当前目录下的 `.reme/` 工作区。
+在**终端一**选择一种模式启动服务，并保持终端打开。ReMe 默认监听 `127.0.0.1:2333`，笔记保存在启动目录下的 `.reme/` 工作区。
 
-ReMe 默认启用[上下文层](https://reme.agentscope.io/zh/start/quick_start_context)，监听 [Harness 的会话日志目录](https://reme.agentscope.io/zh/guide/connector)，并调用模型整理新增对话。启动前请[配置模型并确认授权范围](https://reme.agentscope.io/zh/guide/configuration)。
+| 启动模式 | 功能 | 需要配置模型 |
+| --- | --- | --- |
+| 文件服务 | 读写和搜索笔记、运行 Shell 和 Python、查询已有摘要 | 否 |
+| 完整服务 | 包含文件服务的全部功能，还会自动采集你授权的会话并更新记忆 | 是 |
+
+**首次体验，推荐启动文件服务。**
+
+```bash
+reme start config=file_system
+```
+
+ReMe 默认使用本地文件存储，也支持 [SQLite、SSH/SFTP](https://reme.agentscope.io/zh/start/installation#start) 和[自定义存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)。切换存储后端时，Agent 仍使用相同的 `remefs://` 路径。
+
+如需自动整理会话，请先[配置模型并授权读取会话日志](https://reme.agentscope.io/zh/start/quick_start_context)，再启动**完整服务**。如果文件服务已在运行，先按 Ctrl+C 停止它，在同一目录启动完整服务即可沿用原有笔记。
 
 ```bash
 reme start
-
-# 自定义端口和工作区，使用 SQLite 存储笔记
-# reme start \
-#   service.port=2444 \
-#   workspace_dir=.reme-demo \
-#   components.storage.sqlite.backend=sqlite \
-#   components.file_system.default.storage=sqlite
-
-# 纯文件服务
-# reme start config=file_system
 ```
+
+[安装与启动](https://reme.agentscope.io/zh/start/installation) · [配置指南](https://reme.agentscope.io/zh/guide/configuration) · [工作区与存储](https://reme.agentscope.io/zh/guide/file_system)
 
 ### 5 分钟 ReMe Demo
 
-在第二个终端激活同一个 Python 环境。如果使用了上面的自定义端口，请在每条命令中加上 `port=2444`，例如 `reme health_check port=2444`。
+在**终端二**激活同一个 Python 环境，检查服务是否已就绪。
+
+```bash
+reme health_check
+```
+
+看到 `healthy` 后，就可以开始读写笔记了。
 
 **[`reme shell`](https://reme.agentscope.io/zh/guide/reference/jobs#shell) 写入并查找待办事项**
 
+如果 `mailer` 目录已存在，脚本只搜索已有笔记。
+
 ```bash
 reme shell <<'SH'
-mkdir -p remefs://project/mailer
-for file in mon.md tue.md; do
-  echo 'TODO trace mail 42' > "remefs://project/mailer/$file"
-done
-echo 'TODO test retries' >> remefs://project/mailer/tue.md
+if [ ! -d remefs://project/mailer ]; then
+  mkdir -p remefs://project/mailer
+  for file in mon.md tue.md; do
+    echo 'TODO trace mail 42' > "remefs://project/mailer/$file"
+  done
+  echo 'TODO test retries' >> remefs://project/mailer/tue.md
+fi
 grep -rn '^TODO ' remefs://project/mailer | head -n 5
 SH
 ```
@@ -135,7 +149,7 @@ TODO trace mail 42
 
 **[`reme list_context`](https://reme.agentscope.io/zh/guide/reference/jobs#list-context) 查询最近更新的会话摘要**
 
-用 `reme start` 启动服务后，在已授权的 Harness 中完成一轮对话，等 ReMe 生成摘要后再查询。
+**这一步可选。** 文件服务可以直接查询已有摘要。要生成新摘要，请启动完整服务，在已授权的 Harness 中完成一轮对话，等 ReMe 整理后再查询。
 
 ```bash
 reme list_context type=session limit=1

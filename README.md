@@ -49,13 +49,12 @@
 
 Requires Python 3.11+.
 
-**Install with pip**
-
 ```bash
 python -m pip install "reme-ai[core]"
 ```
 
-**Install from source**
+<details>
+<summary>Install from source</summary>
 
 An editable install uses the pinned `reme-engine` package. You can edit Python code without rebuilding Rust.
 
@@ -65,41 +64,56 @@ cd ReMe
 python -m pip install -e ".[core]"
 ```
 
-If you also changed the Rust engine, install Rust 1.100.1 and a system linker, then replace the last command with `python -m pip install ./rust -e ".[core]"` to build the engine and install `reme-ai` together.
+</details>
 
 ### Start the ReMe Service
 
-Start the service in your first terminal and leave it running. By default, ReMe listens on `127.0.0.1:2333` and stores notes as local files in the `.reme/` workspace under the current directory.
+In **terminal 1**, choose one mode and leave the service running. By default, ReMe listens on `127.0.0.1:2333` and stores notes in the `.reme/` workspace under the directory where you start the service.
 
-The [context layer](https://reme.agentscope.io/en/start/quick_start_context) is enabled by default. It watches [session log directories for connected harnesses](https://reme.agentscope.io/en/guide/connector) and uses a model to summarize new conversations. Before starting, [configure the model and confirm which directories ReMe can read](https://reme.agentscope.io/en/guide/configuration).
+| Mode | Features | Requires a model |
+| --- | --- | --- |
+| File service | Read, write and search notes, run Shell and Python, and query existing summaries | No |
+| Full service | All file service features, plus automatic collection of authorized conversations and updates to memory | Yes |
+
+**For your first run, start the file service.**
+
+```bash
+reme start config=file_system
+```
+
+ReMe stores notes in local files by default. It also supports [SQLite, SSH and SFTP](https://reme.agentscope.io/en/start/installation#start) as well as [custom storage backends](https://reme.agentscope.io/en/developers/plugins/storage_backend). Agents use the same `remefs://` paths across all backends.
+
+To summarize new conversations automatically, [configure a model and grant access to session logs](https://reme.agentscope.io/en/start/quick_start_context) before starting the **full service**. If the file service is running, stop it with Ctrl+C and start the full service in the same directory to keep using your notes.
 
 ```bash
 reme start
-
-# Set a custom port and workspace, and store notes in SQLite
-# reme start \
-#   service.port=2444 \
-#   workspace_dir=.reme-demo \
-#   components.storage.sqlite.backend=sqlite \
-#   components.file_system.default.storage=sqlite
-
-# File service only
-# reme start config=file_system
 ```
+
+[Installation and startup](https://reme.agentscope.io/en/start/installation) · [Configuration](https://reme.agentscope.io/en/guide/configuration) · [Workspace and storage](https://reme.agentscope.io/en/guide/file_system)
 
 ### 5-Minute ReMe Demo
 
-Open a second terminal in the same Python environment. If you used the custom port above, add `port=2444` to each command, for example `reme health_check port=2444`.
+In **terminal 2**, activate the same Python environment and check that the service is ready.
+
+```bash
+reme health_check
+```
+
+Once you see `healthy`, you can start working with notes.
 
 **[`reme shell`](https://reme.agentscope.io/en/guide/reference/jobs#shell) — Write two notes and find their tasks**
 
+If the `mailer` directory already exists, the script only searches the existing notes.
+
 ```bash
 reme shell <<'SH'
-mkdir -p remefs://project/mailer
-for file in mon.md tue.md; do
-  echo 'TODO trace mail 42' > "remefs://project/mailer/$file"
-done
-echo 'TODO test retries' >> remefs://project/mailer/tue.md
+if [ ! -d remefs://project/mailer ]; then
+  mkdir -p remefs://project/mailer
+  for file in mon.md tue.md; do
+    echo 'TODO trace mail 42' > "remefs://project/mailer/$file"
+  done
+  echo 'TODO test retries' >> remefs://project/mailer/tue.md
+fi
 grep -rn '^TODO ' remefs://project/mailer | head -n 5
 SH
 ```
@@ -135,7 +149,7 @@ TODO trace mail 42
 
 **[`reme list_context`](https://reme.agentscope.io/en/guide/reference/jobs#list-context) — Read the most recently updated session summary**
 
-With `reme start` running, complete a turn in an authorized harness and wait for ReMe to generate the summary.
+**This step is optional.** The file service can query existing summaries. To generate a new one, start the full service, complete a turn in an authorized harness and wait for ReMe to summarize it.
 
 ```bash
 reme list_context type=session limit=1
