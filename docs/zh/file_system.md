@@ -77,6 +77,8 @@ reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').splitline
 
 第一次保存，用 `tee --create-only` 防止覆盖同名文件。改已有笔记时，先取版本号，保存时带上它。具体写法见 [Python 的版本检查](./python.md#version)。
 
+使用 Local 时，如果保存途中有人移走了笔记所在的目录，即使在原位置新建同名目录，ReMe 也会停止这次保存并返回 `file_conflict`。请先确认笔记现在的位置，重新读取内容和版本，再决定是否保存。
+
 ## 接下来想做什么？
 
 - <span id="用一份补丁修改多个文件"></span>[用补丁修改多个文件](./memory_files.md#multiple)

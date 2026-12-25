@@ -1,7 +1,9 @@
 """Core workspace operations and public entry points."""
 
+import asyncio
 import base64
 import json
+import os
 import subprocess
 import sys
 from io import BytesIO
@@ -366,6 +368,47 @@ async def test_edit_rejects_external_write_between_read_and_commit(make_app, mon
                 result = await app.run_job(job, path=path, key="description", value="edited")
         assert not result.success and result.metadata["file_system"]["error"]["code"] == "file_conflict"
         assert (await app.run_job("shell", cmd=f"cat {path}")).answer == "original\nconcurrent\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name == "nt", reason="Windows pins the open directory against moves")
+@pytest.mark.parametrize(("child", "recreate"), [("", True), ("", False), ("/nested", True)])
+async def test_local_write_rejects_moved_parent(make_app, tmp_path, monkeypatch, child, recreate):
+    async with make_app() as app:
+        root = "remefs://project"
+        source, target = f"{root}/drafts{child}", f"{root}/published{child}"
+        assert (await app.run_job("shell", cmd=f"mkdir -p {source}; echo original > {source}/note.md")).success
+        storage = app.context.components["storage"]["local"]
+        io = storage._io
+        staged, resume = asyncio.Event(), asyncio.Event()
+
+        async def pause_after_sync(function, *args):
+            result = await io(function, *args)
+            if function is os.fsync and not staged.is_set():
+                staged.set()
+                await resume.wait()
+            return result
+
+        monkeypatch.setattr(storage, "_io", pause_after_sync)
+        early = asyncio.create_task(app.run_job("shell", cmd=f"echo draft > {source}/note.md"))
+        try:
+            async with asyncio.timeout(10):
+                await staged.wait()
+                assert (await app.run_job("shell", cmd=f"mv {root}/drafts {root}/published")).success
+                assert (await app.run_job("shell", cmd=f"echo final > {target}/note.md")).success
+                if recreate:
+                    assert (await app.run_job("shell", cmd=f"mkdir -p {source}")).success
+        finally:
+            resume.set()
+            result = await early
+
+        data = result.metadata["reme_shell"]
+        assert not result.success and data["error"]["code"] == "file_conflict", data
+        assert not data["changed_paths"]
+        project = tmp_path / "workspace/project"
+        assert (project / f"published{child}/note.md").read_bytes() == b"final\n"
+        assert not (project / f"drafts{child}/note.md").exists()
+        assert not list(project.rglob(".reme-*"))
 
 
 @pytest.mark.asyncio

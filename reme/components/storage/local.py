@@ -90,6 +90,7 @@ class LocalStorage(BaseStorage):
     async def _start(self):
         self._root_fd = None
         self._locks = WeakValueDictionary()
+        self._publish_lock = asyncio.Lock()
         self._os = os
         if os.name == "nt":
             self._os = WindowsIO()
@@ -265,9 +266,21 @@ class LocalStorage(BaseStorage):
         if condition.kind == "version" and (info is None or info.version != condition.version):
             raise FileSystemError("file_conflict", f"file version changed: {path}")
 
+    def _check_parent(self, path, original):
+        """The staged file travels with a renamed directory, even if its old name is reused."""
+        try:
+            with self._parent(path) as (current, _):
+                if os.path.samestat(original, self._os.stat(".", dir_fd=current, follow_symlinks=False)):
+                    return
+        except FileSystemError as exc:
+            if exc.code not in {"not_found", "not_directory"}:
+                raise
+        raise FileSystemError("file_conflict", f"parent directory changed while writing: {path}")
+
     async def write_bytes(self, path, data, *, condition):
         async with self._locked(path):
             with self._parent(path) as (parent, name), self._staging_name() as temporary:
+                original = self._os.stat(".", dir_fd=parent, follow_symlinks=False)
                 descriptor = self._os.open(
                     temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | self._os.O_NOFOLLOW, 0o600, dir_fd=parent
                 )
@@ -285,6 +298,7 @@ class LocalStorage(BaseStorage):
                         self._os.close(descriptor)
 
                     def publish():
+                        self._check_parent(path, original)
                         self._condition(path, condition)
                         if condition.kind == "missing":
                             self._os.link(temporary, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
@@ -293,7 +307,9 @@ class LocalStorage(BaseStorage):
                             self._os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
                         return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
 
-                    return await self._io(publish)
+                    # Only the final checks, replacement and receipt need to exclude renames.
+                    async with self._publish_lock:
+                        return await self._io(publish)
                 finally:
                     try:
                         self._os.unlink(temporary, dir_fd=parent)
@@ -349,7 +365,7 @@ class LocalStorage(BaseStorage):
                         raise _error(OSError(ctypes.get_errno(), "rename failed"), src)
                 return BackendMutationReceipt((src, dst), self._stat_sync(dst).version, True)
 
-        async with self._locked(src, dst):
+        async with self._locked(src, dst), self._publish_lock:
             return await self._io(rename)
 
     async def unlink(self, path, *, expected_version=None):
