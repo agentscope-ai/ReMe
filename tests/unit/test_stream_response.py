@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from contextlib import aclosing, asynccontextmanager, contextmanager
 
 import httpx
 import pytest
@@ -222,22 +223,58 @@ async def test_a_producer_that_stops_without_done_fails():
             await anext(chunks)
 
 
+@contextmanager
+def no_unhandled_task_errors():
+    loop = asyncio.get_running_loop()
+    errors = []
+    previous = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _, context: errors.append(context["message"]))
+    try:
+        yield
+    finally:
+        loop.set_exception_handler(previous)
+    assert not errors
+
+
 @pytest.mark.asyncio
 async def test_stream_joins_a_failed_producer_before_the_first_read():
     class Producer(StreamJob):
         async def __call__(self, **kwargs):
             raise ValueError("startup failed")
 
-    loop = asyncio.get_running_loop()
-    errors = []
-    previous = loop.get_exception_handler()
-    loop.set_exception_handler(lambda _, context: errors.append(context["message"]))
-    try:
+    with no_unhandled_task_errors():
         async with Producer().stream():
             await asyncio.sleep(0)
-    finally:
-        loop.set_exception_handler(previous)
-    assert not errors
+
+
+@pytest.mark.asyncio
+async def test_http_disconnect_joins_a_read_that_failed_during_a_heartbeat(monkeypatch):
+    from reme.schema import Request
+
+    release, failed = asyncio.Event(), asyncio.Event()
+
+    class Producer(StreamJob):
+        @asynccontextmanager
+        async def stream(self, **kwargs):
+            async def events():
+                yield StreamChunk(chunk="progress")
+                await release.wait()
+                failed.set()
+                raise ValueError("late failure")
+
+            yield events()
+
+    monkeypatch.setattr("reme.services.http.routes._SSE_HEARTBEAT_INTERVAL", 0.01)
+    api = FastAPI()
+    register_stream(api, Producer(name="stream"), {"stream"}, {})
+    body = (await api.routes[-1].endpoint(Request())).body_iterator
+    with no_unhandled_task_errors():
+        async with asyncio.timeout(5), aclosing(body):
+            assert (await anext(body)).startswith(b":")
+            assert (await anext(body)).startswith(b"data:")
+            assert (await anext(body)).startswith(b":")
+            release.set()
+            await failed.wait()
 
 
 @pytest.mark.asyncio

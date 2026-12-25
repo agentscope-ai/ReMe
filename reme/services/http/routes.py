@@ -70,26 +70,26 @@ def register_stream(api: FastAPI, job: StreamJob, registered_names: set[str], in
 
         async def body() -> AsyncGenerator[bytes, None]:
             async with job.stream(_visible_jobs=registered_names, **arguments) as chunks:
-                pending = None
-                try:
-                    yield b": keep-alive\n\n"
-                    while True:
-                        pending = asyncio.create_task(anext(chunks))
+                yield b": keep-alive\n\n"
+                while True:
+                    pending = asyncio.create_task(anext(chunks))
+                    try:
                         while not (await asyncio.wait({pending}, timeout=_SSE_HEARTBEAT_INTERVAL))[0]:
                             yield b": keep-alive\n\n"
-                        try:
-                            chunk = pending.result()
-                        except StopAsyncIteration:
-                            return
-                        # Unicode line separators also split lines in HTTP clients such as httpx.
-                        if chunk.chunk_type == ChunkEnum.DONE:
-                            yield f"data:{REME_SSE_DONE_MARKER}\n\n".encode()
-                            return
-                        yield f"data:{chunk.model_dump_json(ensure_ascii=True)}\n\n".encode()
-                finally:
-                    if pending is not None and not pending.done():
+                    except BaseException:
+                        # A read can finish while the heartbeat is in flight.
                         pending.cancel()
                         await _finish_stream_cleanup(asyncio.gather(pending, return_exceptions=True))
+                        raise
+                    try:
+                        chunk = pending.result()
+                    except StopAsyncIteration:
+                        return
+                    # Unicode line separators also split lines in HTTP clients such as httpx.
+                    if chunk.chunk_type == ChunkEnum.DONE:
+                        yield f"data:{REME_SSE_DONE_MARKER}\n\n".encode()
+                        return
+                    yield f"data:{chunk.model_dump_json(ensure_ascii=True)}\n\n".encode()
 
         return _SSEResponse(
             body(),
