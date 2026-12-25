@@ -374,13 +374,15 @@ async def test_claude_distinguishes_missing_usage_from_zero(make_app, monkeypatc
             session_id=options.session_id,
             result="failed",
             usage=reported,
+            api_error_status=503,
         )
 
     monkeypatch.setattr("claude_agent_sdk.query", query)
     wrapper = CcAgentWrapper(app_context=make_app().context, job_tools=[])
     reply = await wrapper.reply("test")
     assert reply["status"] == "failed" and reply["usage"] == expected
-    assert any(event["chunk_type"] == "error" for event in reply["events"])
+    (error,) = [event for event in reply["events"] if event["chunk_type"] == "error"]
+    assert error["metadata"]["api_error_status"] == reply["raw"]["api_error_status"] == 503
     snapshots = [event["chunk"] for event in reply["events"] if event["chunk_type"] == "usage"]
     assert snapshots == ([] if expected is None else [expected])
 
@@ -419,6 +421,7 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
             session_id=target,
             result="ok",
             usage={"input_tokens": 3, "output_tokens": 1},
+            permission_denials=[{"tool_name": "read"}],
         )
 
     monkeypatch.setattr("claude_agent_sdk.query", query)
@@ -446,6 +449,9 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         assert first["usage"]["input_tokens"] == 3
         usage = next(event for event in first["events"] if event["chunk_type"] == "usage")
         assert usage["chunk"] == first["usage"]
+        assert usage["metadata"]["native"]["permission_denials"] == [{"tool_name": "read"}]
+        details = {"model_usage", "permission_denials", "deferred_tool_use", "api_error_status"}
+        assert details.isdisjoint(usage["metadata"])
         (end,) = [event for event in first["events"] if event["chunk_type"] == "reply_end"]
         assert end is first["events"][-1]
         assert end["session_id"] == end["chunk"]["session_id"] == session

@@ -1,6 +1,6 @@
 """Normalize Claude SDK events and completed message blocks."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .....enumeration import ChunkEnum
@@ -190,10 +190,6 @@ def result_message_to_chunks(msg: "ResultMessage", usage: TokenUsage | None) -> 
                     "stop_reason": msg.stop_reason,
                     "num_turns": msg.num_turns,
                     "total_cost_usd": msg.total_cost_usd,
-                    "model_usage": msg.model_usage,
-                    "permission_denials": msg.permission_denials,
-                    "deferred_tool_use": asdict(msg.deferred_tool_use) if msg.deferred_tool_use else None,
-                    "api_error_status": msg.api_error_status,
                 },
             )
         )
