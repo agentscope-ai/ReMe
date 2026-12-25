@@ -48,6 +48,10 @@ def parse_plugin_manifest(text: str, *, plugin_name: str) -> PluginManifest:
 
 def load_package_manifest(package: str, *, plugin_name: str) -> PluginManifest:
     """Read plugin.yaml from an importable package."""
+    from ..core.registry import R
+
+    # resources.files may run the package's __init__ before reading the manifest.
+    R.freeze()
     try:
         path = resources.files(package).joinpath(PLUGIN_MANIFEST)
     except ModuleNotFoundError as exc:

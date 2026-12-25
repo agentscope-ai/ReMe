@@ -32,13 +32,6 @@ class CcSessions(FileSessions):
         session_id = self.validate_id(session_id)
         return self.files.path(f"{session_id}.json")
 
-    @staticmethod
-    def location(options: Any) -> SessionData:
-        """Match the effective subprocess cwd and CLAUDE_CONFIG_DIR without global env changes."""
-        cwd = Path(options.cwd).resolve()
-        config_dir = Path(options.env["CLAUDE_CONFIG_DIR"]).expanduser()
-        return SessionData(cwd=str(cwd), config_dir=str((cwd / config_dir).resolve()))
-
     async def load(self, session_id: str, default: SessionData) -> SessionData:
         """Resolve a session in the configured native storage."""
         path = self.path(session_id)

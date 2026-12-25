@@ -29,8 +29,8 @@ description: 查工具用法和示例。核对原文和配图，按标签和链�
 +
 +## 依据
 +
-+- 投递约定 `resource_path=remefs://resource/claude_code/c19.jsonl generation=g2 turn_id=t3 ranges=[[1,2]]`
-+- 同进程测试 `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
++- 投递约定 `resource_path=remefs://resource/claude_code/c19/messages.jsonl generation=g2 turn_id=t3 ranges=[[1,2]]`
++- 同进程测试 `resource_path=remefs://resource/codex/s42/messages.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
 *** Update File: remefs://project/mailer/SUMMARY.md
 @@
 +Mailer 自动重试复用原请求编号，用户主动重发才换新编号。同一进程内已验证去重，重启后还没测，先不增加重试次数。见 [[./重试验证.md|验证条件]]。
@@ -46,8 +46,8 @@ description: 查工具用法和示例。核对原文和配图，按标签和链�
 -同一进程内，复用编号只投递一次，换新编号会再投递一封。重启后还没测。原故障缺少请求编号，线上原因未确认。
 +同一进程内和重启后，复用编号都只投递一次。同一进程内换新编号会再投递一封。原故障缺少请求编号，线上原因未确认。
 @@
- - 同进程测试 `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
-+- 重启测试 `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t8 ranges=[[4,6]]`
+ - 同进程测试 `resource_path=remefs://resource/codex/s42/messages.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
++- 重启测试 `resource_path=remefs://resource/codex/s42/messages.jsonl generation=g1 turn_id=t8 ranges=[[4,6]]`
 *** Update File: remefs://project/mailer/SUMMARY.md
 @@
 -Mailer 自动重试复用原请求编号，用户主动重发才换新编号。同一进程内已验证去重，重启后还没测，先不增加重试次数。见 [[./重试验证.md|验证条件]]。

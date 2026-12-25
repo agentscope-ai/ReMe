@@ -28,10 +28,25 @@ def normalize_connect_host(host: str) -> str:
     return host
 
 
+def validate_service_address(host: str, port: int) -> None:
+    """Check a network address without changing the server's bind host."""
+    if not isinstance(host, str) or not host or any(char.isspace() for char in host):
+        raise ValueError("Expected a non-empty service host without whitespace")
+    if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+        raise ValueError("Expected a service port between 1 and 65535")
+
+
+def connect_address(host: str, port: int) -> tuple[str, int]:
+    """Convert a valid listener to a client destination."""
+    validate_service_address(host, port)
+    return normalize_connect_host(host), port
+
+
 # The caller selects disk paths. These Jobs only receive a scoped byte channel.
 FILE_TRANSFER_JOBS = frozenset({"upload", "download"})
 
-# Private workspace roots shared by their owners and directory validation.
+# Private workspace paths shared by their owners and directory validation.
+WORKSPACE_LOCK_FILE = ".reme.lock"
 INBOX_DIR = "agents"
 SKILLS_DIR = "skills"
 # Keep device location data outside ordinary workspace grants.

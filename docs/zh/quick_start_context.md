@@ -43,6 +43,8 @@ CC_LLM_API_KEY=your-api-key
 
 **选中的对话内容会发送给上一步配置的模型。** 默认同时读取 `~/.codex/sessions` 和 `~/.claude/projects` 里的新对话。第一次体验，建议只开启你要用的客户端。下面的单来源命令会关闭另一个客户端的采集任务。
 
+**OpenClaw 和 Hermes 默认关闭。** 在下面选定的启动命令后加 `jobs.watch_openclaw.enabled=true` 开启 OpenClaw，加 `jobs.watch_hermes.enabled=true` 开启 Hermes。两个参数可以一起用。只想采集这两个来源时，见[会话采集示例](./connector.md#sqlite)。
+
 按日志来源选一条命令。示例使用默认模型后端。使用 AgentScope 时，把开头的 `reme start` 换成 `reme start config=default_as`。使用 Claude Code 模型后端时，换成 `reme start config=default_cc`。保留其余参数。
 
 ::: code-group

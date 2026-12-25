@@ -12,6 +12,7 @@ class ComponentEnum(str, Enum):
 
     STORAGE = "storage"
     CONNECTOR = "connector"
+    RESOURCE_STORE = "resource_store"
     FILE_SYSTEM = "file_system"
 
     FILE_GRAPH = "file_graph"

@@ -41,6 +41,8 @@ backends:
 
 `backend: finance_sources` 指向 [`connector.py`](../../../plugins/auto-finance/src/reme_auto_finance/connector.py) 中的 `FinanceConnector` 类，另一项指向 [`agent.py`](../../../plugins/auto-finance/src/reme_auto_finance/agent.py) 中的助手。
 
+在 `plugin.yaml` 中声明插件后端，只有启用插件的应用能用到它们。加载插件包前，内置注册表已经冻结，插件使用 `@R.register(...)` 会报错。
+
 ### application_defaults 里写的是怎么配合 {#defaults}
 
 ```yaml
@@ -49,6 +51,7 @@ application_defaults:
     connector:
       finance_sources:
         backend: finance_sources
+        inbox: auto-finance
     inbox:
       auto-finance: {backend: message, min_items: 1}
     context_agent:
@@ -60,7 +63,7 @@ application_defaults:
       backend: cron
       cron: "*/5 * * * *"
       steps:
-        - {backend: collect_connector_step, connector: finance_sources, inbox: auto-finance}
+        - {backend: collect_connector_step, connector: finance_sources}
         - {backend: run_context_agent_step, context_agent: auto-finance}
 ```
 

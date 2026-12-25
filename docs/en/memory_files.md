@@ -60,7 +60,7 @@ reme update_frontmatter path=remefs://project/mail-practice/draft.md \
   key=review 'value={"done":true,"attempts":2}'
 ```
 
-[`update_frontmatter`](../../reme/steps/file_system/update_frontmatter.py) changes one top-level field of an existing file. It adds a missing header and preserves the body. The result reports `changed` and the current `version`.
+[`update_frontmatter`](../../reme/steps/file_system/update_frontmatter.py) updates one top-level field in an existing file. It preserves the names and values of other fields and the Markdown body, adding a header if needed. Submitting the same value again returns `changed=false` and leaves the file’s `version` unchanged.
 
 | Goal | What to watch for |
 | --- | --- |

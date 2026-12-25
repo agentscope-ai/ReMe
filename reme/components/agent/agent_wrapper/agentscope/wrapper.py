@@ -11,29 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from agentscope.agent import Agent, ContextConfig, InjectionConfig, ModelConfig, ReActConfig
-from agentscope.event import (
-    DataBlockDeltaEvent,
-    DataBlockEndEvent,
-    DataBlockStartEvent,
-    ExceedMaxItersEvent,
-    ModelCallEndEvent,
-    ModelCallStartEvent,
-    ReplyEndEvent,
-    ReplyStartEvent,
-    TextBlockDeltaEvent,
-    TextBlockEndEvent,
-    TextBlockStartEvent,
-    ThinkingBlockDeltaEvent,
-    ThinkingBlockEndEvent,
-    ThinkingBlockStartEvent,
-    ToolCallDeltaEvent,
-    ToolCallEndEvent,
-    ToolCallStartEvent,
-    ToolResultDataDeltaEvent,
-    ToolResultEndEvent,
-    ToolResultStartEvent,
-    ToolResultTextDeltaEvent,
-)
+from agentscope.event import EventBase, EventType, ModelCallEndEvent, ReplyEndEvent
 from agentscope.message import Base64Source, DataBlock, Msg, TextBlock, UserMsg
 from agentscope.permission import (
     PermissionBehavior,
@@ -60,7 +38,7 @@ from agentscope.tool import (
 from .....core.job_scope import agent_tool_definition, agent_tools, invoke_tool, tool_name
 from .....core.registry import R
 from .....enumeration import ChunkEnum
-from .....schema import AgentReply, StreamChunk, TokenUsage
+from .....schema import AgentOutcome, StreamChunk, TokenUsage
 from .....schema.stream_chunk import stream_status
 from .....utils.concurrency import finish_cleanup
 from .....utils.mcp import image_content
@@ -69,6 +47,33 @@ from ...as_llm.hosted_search import SearchModelMixin
 from ...environment import agent_timezone
 from ..base import BaseAgentWrapper
 from .session_store import DEFAULT_SESSION_MAX_BYTES, AsSessionStore
+
+# Each SDK block event has exactly one operation and at most one payload field.
+_BLOCK_EVENTS = {
+    EventType.TEXT_BLOCK_START: (ChunkEnum.CONTENT, "start", None),
+    EventType.TEXT_BLOCK_DELTA: (ChunkEnum.CONTENT, "delta", "delta"),
+    EventType.TEXT_BLOCK_END: (ChunkEnum.CONTENT, "end", "text"),
+    EventType.THINKING_BLOCK_START: (ChunkEnum.THINK, "start", None),
+    EventType.THINKING_BLOCK_DELTA: (ChunkEnum.THINK, "delta", "delta"),
+    EventType.THINKING_BLOCK_END: (ChunkEnum.THINK, "end", None),
+    EventType.DATA_BLOCK_START: (ChunkEnum.DATA, "start", None),
+    EventType.DATA_BLOCK_DELTA: (ChunkEnum.DATA, "delta", "data"),
+    EventType.DATA_BLOCK_END: (ChunkEnum.DATA, "end", None),
+    EventType.TOOL_CALL_START: (ChunkEnum.TOOL_CALL, "start", None),
+    EventType.TOOL_CALL_DELTA: (ChunkEnum.TOOL_CALL, "delta", "delta"),
+    EventType.TOOL_CALL_END: (ChunkEnum.TOOL_CALL, "end", None),
+    EventType.TOOL_RESULT_START: (ChunkEnum.TOOL_RESULT, "start", None),
+    EventType.TOOL_RESULT_TEXT_DELTA: (ChunkEnum.TOOL_RESULT, "delta", "delta"),
+    EventType.TOOL_RESULT_DATA_DELTA: (ChunkEnum.TOOL_RESULT, "delta", "data"),
+    EventType.TOOL_RESULT_END: (ChunkEnum.TOOL_RESULT, "end", None),
+}
+_DATA_EVENTS = {
+    EventType.HINT_BLOCK,
+    EventType.USER_CONFIRM_RESULT,
+    EventType.USER_INTERRUPT,
+    EventType.EXTERNAL_EXECUTION_RESULT,
+    EventType.CUSTOM,
+}
 
 
 class WorkspaceBackend(LocalBackend):
@@ -167,11 +172,6 @@ class AsAgentWrapper(BaseAgentWrapper):
         "toolkit",
         "sequential_tool_calls",
     }
-
-    @staticmethod
-    def _agentscope_usage(usage: Any) -> TokenUsage:
-        """Normalize AgentScope's portable input/output usage."""
-        return TokenUsage.from_provider(usage)
 
     def __init__(
         self,
@@ -371,13 +371,50 @@ class AsAgentWrapper(BaseAgentWrapper):
 
         return agent, inputs
 
-    async def _finish_reply(self, agent: Agent, last_msg: Msg, kwargs: dict) -> AgentReply:
+    async def _finish_reply(
+        self,
+        agent: Agent,
+        last_msg: Msg,
+        native_end: dict | None,
+        output_schema: dict | None,
+        model_reason: str | None,
+    ) -> AgentOutcome:
         """Preserve the native message and optional structured-model response."""
-        usage = self._agentscope_usage(last_msg.usage) if last_msg.usage is not None else None
+        usage = TokenUsage.from_provider(last_msg.usage) if last_msg.usage is not None else None
 
-        message = last_msg.model_dump(mode="json")
-        raw = {"message": message}
-        reason = message["finished_reason"]
+        raw = {"message": last_msg.model_dump(mode="json")}
+        reason = native_end["finished_reason"] if native_end else None
+        # AgentScope may mark the reply completed even when the last model call was filtered.
+        if reason == "completed" and model_reason == "content_filter":
+            reason = model_reason
+        structured_output = last_msg.structured_output
+
+        if usage is None:
+            self.logger.error("AgentScope did not return token usage; token accounting is unavailable for this reply.")
+
+        try:
+            if reason == "completed" and output_schema is not None:
+                res = await agent.model.generate_structured_output(
+                    messages=agent.state.context,
+                    structured_model=output_schema,
+                )
+                raw["structured_response"] = self._serialize(res)
+                structured_output = res.content
+                reason = res.finished_reason
+                if res.usage is None:
+                    usage = None
+                    self.logger.error(
+                        "AgentScope did not return structured-output token usage; token accounting is unavailable.",
+                    )
+                elif usage is not None:
+                    usage = TokenUsage.combine([usage, TokenUsage.from_provider(res.usage)])
+        finally:
+            if usage is not None:
+                self._record_token_usage(usage)
+
+        task = asyncio.current_task()
+        if task is not None and task.cancelling():
+            raise asyncio.CancelledError()
         status = "completed"
         error = None
         if reason is None:
@@ -386,40 +423,8 @@ class AsAgentWrapper(BaseAgentWrapper):
             status = "interrupted"
         elif reason != "completed":
             status = "failed"
-            error = (message.get("error") or {}).get("message") or f"AgentScope reply ended: {reason}"
-        structured_output = message.get("structured_output")
-
-        if usage is None:
-            self.logger.error("AgentScope did not return token usage; token accounting is unavailable for this reply.")
-
-        try:
-            output_schema: dict | None = kwargs.get("output_schema")
-            if status == "completed" and output_schema is not None:
-                assert self.as_llm is not None, "AsAgentWrapper requires a bound as_llm component with a valid model."
-                model = getattr(agent, "model", None) or self.as_llm.model
-                assert model is not None, "AsAgentWrapper requires a bound as_llm component with a valid model."
-                res = await model.generate_structured_output(
-                    messages=agent.state.context,
-                    structured_model=output_schema,
-                )
-                raw["structured_response"] = self._serialize(res)
-                structured_output = res.content
-                if raw["structured_response"]["finished_reason"] == "interrupted":
-                    status = "interrupted"
-                if res.usage is None:
-                    usage = None
-                    self.logger.error(
-                        "AgentScope did not return structured-output token usage; token accounting is unavailable.",
-                    )
-                elif usage is not None:
-                    usage = TokenUsage.combine([usage, self._agentscope_usage(res.usage)])
-        finally:
-            if usage is not None:
-                self._record_token_usage(usage)
-
-        task = asyncio.current_task()
-        if task is not None and task.cancelling():
-            raise asyncio.CancelledError()
+            detail = native_end["error"] if native_end else None
+            error = detail["message"] if detail else f"AgentScope reply ended: {reason}"
         return self._reply_result(
             session_id=agent.state.session_id,
             result=last_msg.get_text_content(),
@@ -442,83 +447,54 @@ class AsAgentWrapper(BaseAgentWrapper):
 
     # ----- StreamChunk conversion -------------------------------------------
 
-    @classmethod
-    # pylint: disable=too-many-return-statements
-    def _event_to_chunk(cls, event: Any) -> StreamChunk:
-        """Normalize block operations while retaining native fields and unknown events."""
+    @staticmethod
+    def _event_to_chunk(event: EventBase) -> StreamChunk:
+        """Project the native event once, keeping its complete payload for replay."""
         native = event.model_dump(mode="json")
-        operation = (
-            "start" if str(event.type).endswith("START") else "end" if str(event.type).endswith("END") else "delta"
-        )
-        metadata = {"native": native}
-        common = {
-            "event": operation,
-            "turn_id": getattr(event, "reply_id", None),
-            "message_id": getattr(event, "reply_id", None),
-            "chunk": None,
-            "metadata": metadata,
-        }
-        if isinstance(event, ReplyStartEvent):
-            return cls._chunk(ChunkEnum.REPLY_START, **common, session_id=event.session_id, status="running")
-        if isinstance(event, ReplyEndEvent):
-            metadata["finished_reason"] = native["finished_reason"]
-            metadata["error"] = (native.get("error") or {}).get("message")
-            return cls._chunk(
-                ChunkEnum.REPLY_END,
+        kind = native["type"]
+        reply_id = native.get("reply_id")
+        common = {"turn_id": reply_id, "message_id": reply_id, "metadata": {"native": native}}
+        if block := _BLOCK_EVENTS.get(kind):
+            chunk_type, operation, field = block
+            value = native.get(field) if field else None
+            if url := native.get("url"):
+                value = {"url": url}
+            return StreamChunk(
+                chunk_type=chunk_type,
                 **common,
-                session_id=event.session_id,
-                status=stream_status(event.finished_reason) or "waiting",
+                event=operation,
+                chunk=value,
+                block_id=native.get("block_id"),
+                tool_call_id=native.get("tool_call_id"),
+                tool_call_name=native.get("tool_call_name"),
+                media_type=native.get("media_type"),
+                status=stream_status(native.get("state")),
             )
-
-        for classes, chunk_type in (
-            ((TextBlockStartEvent, TextBlockDeltaEvent, TextBlockEndEvent), ChunkEnum.CONTENT),
-            ((ThinkingBlockStartEvent, ThinkingBlockDeltaEvent, ThinkingBlockEndEvent), ChunkEnum.THINK),
-            ((DataBlockStartEvent, DataBlockDeltaEvent, DataBlockEndEvent), ChunkEnum.DATA),
-            ((ToolCallStartEvent, ToolCallDeltaEvent, ToolCallEndEvent), ChunkEnum.TOOL_CALL),
-            (
-                (ToolResultStartEvent, ToolResultTextDeltaEvent, ToolResultDataDeltaEvent, ToolResultEndEvent),
-                ChunkEnum.TOOL_RESULT,
-            ),
-        ):
-            if isinstance(event, classes):
-                common["chunk"] = getattr(event, "delta", getattr(event, "text", getattr(event, "data", None)))
-                if getattr(event, "url", None):
-                    common["chunk"] = {"url": event.url}
-                return cls._chunk(
-                    chunk_type,
-                    **common,
-                    block_id=getattr(event, "block_id", None),
-                    tool_call_id=getattr(event, "tool_call_id", None),
-                    tool_call_name=getattr(event, "tool_call_name", None),
-                    media_type=getattr(event, "media_type", None),
-                    status=stream_status(getattr(event, "state", None)),
-                )
-        if isinstance(event, ModelCallStartEvent):
-            return cls._chunk(ChunkEnum.USAGE, **common)
-        if isinstance(event, ModelCallEndEvent):
-            usage = TokenUsage(input_tokens=event.input_tokens, output_tokens=event.output_tokens)
-            common["chunk"] = usage.model_dump()
-            metadata["usage"] = usage.model_dump()
-            return cls._chunk(
-                ChunkEnum.USAGE,
+        if kind == EventType.REPLY_START:
+            return StreamChunk(
+                chunk_type=ChunkEnum.REPLY_START,
                 **common,
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
+                event="start",
+                chunk=None,
+                session_id=native["session_id"],
+                status="running",
             )
-        if isinstance(event, ExceedMaxItersEvent):
-            common["chunk"] = "Exceeded max iterations"
-            return cls._chunk(ChunkEnum.ERROR, **common)
-        common["chunk"] = native
-        common["event"] = "end"
-        approval = str(event.type) in {"REQUIRE_USER_CONFIRM", "REQUIRE_EXTERNAL_EXECUTION"}
-        return cls._chunk(
-            ChunkEnum.APPROVAL if approval else ChunkEnum.DATA,
+        if kind == EventType.MODEL_CALL_START:
+            return StreamChunk(chunk_type=ChunkEnum.USAGE, **common, event="start", chunk=None)
+        approval = kind in (EventType.REQUIRE_USER_CONFIRM, EventType.REQUIRE_EXTERNAL_EXECUTION)
+        if not approval and kind not in _DATA_EVENTS:
+            common["metadata"]["visibility"] = "diagnostic"
+            return StreamChunk(chunk_type=ChunkEnum.DATA, **common, event="end", chunk=None)
+        return StreamChunk(
+            chunk_type=ChunkEnum.APPROVAL if approval else ChunkEnum.DATA,
             **common,
+            event="end",
+            chunk=native,
             status="waiting" if approval else None,
         )
 
-    @classmethod
-    def _search_chunks(cls, events, session_id, turn_id):
+    @staticmethod
+    def _search_chunks(events, session_id, turn_id):
         while events:
             kind, identifier, native = events.popleft()
             action = native.get("action") or {"type": "search", **native.get("input", {})}
@@ -533,8 +509,8 @@ class AsAgentWrapper(BaseAgentWrapper):
                 payload["action"] = action
             if kind == "result":
                 payload["result"] = content
-            yield cls._chunk(
-                ChunkEnum.TOOL_CALL if kind == "call" else ChunkEnum.TOOL_RESULT,
+            yield StreamChunk(
+                chunk_type=ChunkEnum.TOOL_CALL if kind == "call" else ChunkEnum.TOOL_RESULT,
                 event="start" if kind == "call" else "end",
                 session_id=session_id,
                 turn_id=turn_id,
@@ -551,9 +527,10 @@ class AsAgentWrapper(BaseAgentWrapper):
         async with self._sessions.open(kwargs, PermissionMode(kwargs.get("permission_mode", "bypass"))) as state:
             agent, inputs = await self._build_agent(inputs, state=state, **kwargs)
             search_events = agent.model.search_events if isinstance(agent.model, SearchModelMixin) else None
-            last_msg, terminal = None, None
+            last_msg = native_end = result = None
             turn_id = None
             model_usages = []
+            model_reason = None
             finishing = False
             try:
                 async with aclosing(agent.reply_stream(inputs, yield_final_msg=True)) as stream:
@@ -563,43 +540,47 @@ class AsAgentWrapper(BaseAgentWrapper):
                         if isinstance(event, Msg):
                             last_msg = event
                             continue
+                        if isinstance(event, ReplyEndEvent):
+                            native_end = event.model_dump(mode="json")
+                            turn_id = event.reply_id
+                            continue
                         if isinstance(event, ModelCallEndEvent):
-                            model_usages.append(self._agentscope_usage(event))
-                        chunk = self._event_to_chunk(event)
+                            model_reason = event.finished_reason
+                            usage = TokenUsage.from_provider(event)
+                            model_usages.append(usage)
+                            chunk = StreamChunk.from_usage(
+                                usage,
+                                turn_id=event.reply_id,
+                                message_id=event.reply_id,
+                                metadata={"native": event.model_dump(mode="json")},
+                            )
+                        else:
+                            chunk = self._event_to_chunk(event)
                         chunk.session_id = chunk.session_id or agent.state.session_id
                         turn_id = chunk.turn_id or turn_id
-                        if isinstance(event, ReplyEndEvent):
-                            terminal = chunk
-                        else:
-                            yield chunk
+                        yield chunk
                 if last_msg is None:
                     raise RuntimeError("AgentScope final message not received")
-                if terminal is None:
-                    if last_msg.finished_reason is not None:
-                        raise RuntimeError("AgentScope reply_end not received")
-                    terminal = self._chunk(
-                        ChunkEnum.REPLY_END,
-                        event="end",
-                        chunk=None,
-                        session_id=agent.state.session_id,
-                        turn_id=last_msg.id,
-                        status="waiting",
-                    )
+                if native_end is None and last_msg.finished_reason is not None:
+                    raise RuntimeError("AgentScope reply_end not received")
                 finishing = True
-                result = await self._finish_reply(agent, last_msg, kwargs)
-                terminal.chunk = {key: value for key, value in result.items() if key != "events"}
-                terminal.status = result["status"]
-                terminal.metadata["error"] = result["error"]
+                result = await self._finish_reply(
+                    agent, last_msg, native_end, kwargs.get("output_schema"), model_reason
+                )
             finally:
                 if not finishing and model_usages:
                     self._record_token_usage(TokenUsage.combine(model_usages))
-                try:
-                    await finish_cleanup(self._sessions.save(agent.state))
-                except (OSError, ValueError) as exc:
-                    if not finishing or terminal is None or not isinstance(terminal.chunk, dict):
-                        raise
-                    error = f"Could not save AgentScope session: {exc}"
-                    terminal.status = "failed"
-                    terminal.metadata["error"] = error
-                    terminal.chunk.update(status="failed", error=error)
-        yield terminal
+                if agent_tools.get() is None:
+                    try:
+                        await finish_cleanup(self._sessions.save(agent.state))
+                    except (OSError, ValueError) as exc:
+                        if result is None:
+                            raise
+                        result.update(status="failed", error=f"Could not save AgentScope session: {exc}")
+        reply_id = native_end["reply_id"] if native_end else None
+        yield self._reply_end(
+            result,
+            reply_id or last_msg.id,
+            message_id=reply_id,
+            metadata={"native": native_end} if native_end else {},
+        )

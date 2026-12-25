@@ -1,268 +1,156 @@
-"""Commit one native file at a time. An Inbox failure leaves its cursor replayable."""
+"""Keep the parser and durable read position isolated for each source."""
 
-import asyncio
-import base64
 import json
-from copy import deepcopy
+from collections.abc import Iterable
+from dataclasses import dataclass
 from hashlib import sha256
-from pathlib import Path
-from time import time
-from uuid import uuid4
 
 from ....schema.context import Session
-from ....schema.file_path import RemePath
-from ....schema.file_system import FileSystemError
+from ....schema.file_system import FileSystemError, WriteCondition
 from ...file_system.records import existing, save
-from .sessions import Transcript, encode
+from ..store import check_writes
+from .sessions import decode_cursor, encode
 
 
-def excerpt(row, limit):
-    """Keep both ends of the redacted message across text blocks, leaving attachments in place."""
-    omitted = sum(len(part["text"]) for part in row["content"] if part["type"] == "text") - limit
-    if omitted <= 0:
-        return row
+@dataclass(frozen=True)
+class SessionBatch:
+    """One ordered slice of a session. Only the source interprets its cursor."""
 
-    head = (limit + 1) // 2
-    tail = head + omitted
-    offset = 0
-    parts = []
-    for part in row["content"]:
-        if part["type"] != "text":
-            parts.append(part)
-            continue
-        text = part["text"]
-        end = offset + len(text)
-        marker = f"\n…[已省略 {omitted} 个字符]…\n" if offset <= head < end else ""
-        kept = text[: max(0, head - offset)] + marker + text[max(0, tail - offset) :]
-        if kept:
-            parts.append({**part, "text": kept})
-        offset = end
+    session_id: str
+    path: str
+    previous: dict | None
+    cursor: dict
+    records: Iterable[tuple[int, dict]]
+    boundary: int = -1
+    reset: bool = False
 
-    # Replays must still detect changes in the discarded middle of a message.
-    return {**row, "content": parts, "omitted_chars": omitted, "message_sha256": sha256(encode(row)).hexdigest()}
+    def reset_state(self, progress):
+        progress.clear()
 
+    def accept(self, progress, row, historical):
+        return True
 
-async def store_image(files, root, part):
-    from reme_engine import view_image_bytes
-
-    data = part.pop("data")
-    try:
-        if data.startswith("data:image/"):
-            data = data.split(";base64,", 1)[-1]
-        raw = base64.b64decode(data, validate=True)
-        if len(raw) > min(files.call.limits.max_file_bytes, 10 << 20):
-            raise ValueError("Attachment too large")
-        media, ext = next(
-            (
-                (kind, suffix)
-                for signature, kind, suffix in (
-                    (b"\x89PNG\r\n\x1a\n", "image/png", "png"),
-                    (b"\xff\xd8\xff", "image/jpeg", "jpg"),
-                    (b"GIF8", "image/gif", "gif"),
-                    (b"RIFF", "image/webp", "webp"),
-                )
-                if raw.startswith(signature)
-            ),
-            (None, None),
-        )
-        if not media:
-            raise ValueError("Unsupported image")
-        await asyncio.to_thread(view_image_bytes, raw, detail="high")
-    except (AttributeError, TypeError, ValueError, OSError):
-        part.update(missing=True)
-        return
-    path = root.child(sha256(raw).hexdigest() + "." + ext)
-    previous = await existing(files, path)
-    if previous is None:
-        await save(files, path, raw, None)
-    elif previous.data != raw:
-        raise ValueError("Conflicting attachment")
-    part.update(media_type=media, path=str(path))
+    async def prepare(self, watcher, messages, *, progress=None):
+        """Materialize any deferred input before publishing the session."""
 
 
 class Journal:
     def __init__(self, watcher):
         self.watcher = watcher
-        self.fs = watcher.file_system
-        self.reader = watcher._reader
-        self.root = str(watcher.root.resolve())
-        self.resource = RemePath.from_relative(watcher.app_context.app_config.resource_dir)
+        self.store = watcher.store
+        self.fs = self.store.file_system
+        self.root = str(watcher.journal_root)
+        self.resource = self.store.resource
         self.folder = self.resource.child(watcher.backend)
-        self.images = self.resource.child("images")
-        self.sessions = {}
+        self.paths = {}
+        self.cursors = {}
         self.baseline_path = self.folder.child("baseline.json")
-        self.baseline_version = None
         self.baseline = {}
+        self.waiting_since_ns = None
+        self.baseline_version = None
+        self._saved_sources = 0
+        self._pages = {}
+
+    @property
+    def needs_baseline(self):
+        return self.watcher.start_at == "end" and self.baseline_version is None
 
     async def restore(self, scope):
-        # Rust canonicalizes Windows roots with an extended path prefix. Keep its
-        # checkpoint spelling separate from the Python-owned session records.
-        native_root = str(self.reader.root)
-        cursors = {}
         async with self.fs.files(scope=scope) as files:
             await files.mkdir(self.folder, parents=True)
-            await files.mkdir(self.images, parents=True)
             baseline = await existing(files, self.baseline_path)
-            paths = [
-                entry.path async for entry in files.iterdir(self.folder) if entry.path.name.endswith(".cursor.json")
-            ]
-        for path in paths:
-            async with self.fs.files(scope=scope) as files:
-                record = json.loads(await files.collect(path))
+        async for session, record, _ in self.store.checkpoints(scope, self.watcher.backend):
             if record["root"] != self.root:
                 raise ValueError("Session cursor belongs to another root")
-            relative = record["path"]
-            cursors[relative] = record["cursor"]
-            self.sessions[relative] = Session(self.watcher.backend, path.name.removesuffix(".cursor.json"))
-        if cursors:
-            self.reader.restore_files(encode(cursors))
-
-        # The initial scan can span several polls. Save its boundaries before committing
-        # any file, including when the root was empty and logs appear during downtime.
+            self.paths[session.session_id] = record["path"]
+            self.cursors[session.session_id] = record["cursor"]
         if baseline:
             checkpoint = json.loads(baseline.data)
-            if checkpoint["root"] != native_root:
+            if "pages" in checkpoint:
+                data = bytearray()
+                for digest in checkpoint["pages"]:
+                    path = self.folder.child(f"baseline-{digest}.bin")
+                    async with self.fs.files(scope=scope) as files:
+                        page = await files.read_blob(path)
+                    if sha256(page.data).hexdigest() != digest:
+                        raise ValueError("Invalid baseline page")
+                    self._pages[path] = page.version
+                    data.extend(page.data)
+                checkpoint = json.loads(data)
+            if checkpoint["root"] != self.root:
                 raise ValueError("Session baseline belongs to another root")
             self.baseline_version = baseline.version
-        elif not cursors and self.watcher.start_at == "end":
-            await self.watcher._read_native(self.reader.baseline)
-            data = self.reader.checkpoint()
+            self.baseline = checkpoint["sources"]
+            self.waiting_since_ns = checkpoint["waiting_since_ns"]
+            self._saved_sources = len(self.baseline)
+
+    async def save_baseline(self, scope, sources, *, waiting_since_ns=None):
+        # Even an empty first scan has a boundary. Save it before any delivery.
+        data = encode({"root": self.root, "sources": sources, "waiting_since_ns": waiting_since_ns})
+        limits = self.fs.limits
+        size = min(limits.max_file_bytes, limits.max_total_read_bytes, limits.max_total_write_bytes)
+        pages = {}
+        if len(data) > size:
+            # Publish one consistent cutoff. A partial set of pages cannot replace it.
+            digests = []
+            for offset in range(0, len(data), size):
+                chunk = data[offset : offset + size]
+                digest = sha256(chunk).hexdigest()
+                digests.append(digest)
+                path = self.folder.child(f"baseline-{digest}.bin")
+                async with self.fs.files(scope=scope) as files:
+                    previous = await existing(files, path)
+                    if previous and previous.data != chunk:
+                        raise ValueError("Conflicting baseline page")
+                    pages[path] = await save(files, path, chunk, previous)
+            data = encode({"pages": digests})
+        async with self.fs.files(scope=scope) as files:
+            version = self.baseline_version
+            condition = WriteCondition("version", version) if version else WriteCondition("missing")
+            self.baseline_version = (await files.write_bytes(self.baseline_path, data, condition=condition)).version
+        self.baseline = sources
+        self._saved_sources = len(sources)
+        self.waiting_since_ns = waiting_since_ns
+        retired, self._pages = self._pages, pages
+        for path in retired.keys() - pages.keys():
             async with self.fs.files(scope=scope) as files:
-                self.baseline_version = await save(files, self.baseline_path, data, None)
-            checkpoint = json.loads(data)
-            # Replay history to reconstruct turns still open at the boundary.
-            self.reader.close()
-            self.reader = self.watcher._reader = self.watcher.open_reader()
-        else:
-            return
-        for path, cursor in checkpoint["files"].items():
-            relative = Path(path).as_posix()
-            if relative not in cursors and cursor["offset"]:
-                self.baseline[relative] = cursor
+                await files.unlink(path, version=retired[path])
 
-    async def poll(self, scope):
-        batch = await self.watcher._read_native(self.reader.poll)
-        failures = len(batch.errors)
-        offsets = {}
-        for chunk in batch.chunks:
-            if not chunk.end:
-                # An empty or partial first record has no session identity yet.
-                continue
-            try:
-                offsets[chunk.path] = await self.commit(chunk, scope)
-                self.baseline.pop(chunk.path.as_posix(), None)
-            except Exception as exc:
-                failures += 1
-                self.watcher.logger.warning(f"Paused {chunk.path}: {type(exc).__name__}: {exc}")
-        self.reader.ack(batch, offsets)
-        if self.baseline_version and self.sessions and not self.baseline:
-            # Each remaining boundary now lives in its own session record.
-            async with self.fs.files(scope=scope) as files:
-                await files.unlink(self.baseline_path, version=self.baseline_version)
-            self.baseline_version = None
-        return {"files": len(offsets), "failed_files": failures, "has_more": batch.has_more}
+    async def finish_baseline(self, scope):
+        # Even when the final session has finished, the source remains initialized.
+        if len(self.baseline) != self._saved_sources:
+            await self.save_baseline(scope, self.baseline)
 
-    async def _history_boundary(self, chunk, meta):
-        """Only skip history while the original end-of-log signature still matches."""
-        initial = self.baseline.get(chunk.path.as_posix())
-        if initial and "baseline" not in meta:
-            meta.update(baseline=initial["offset"], baseline_signature=initial["signature"])
-        boundary = meta.get("baseline", 0)
-        if not boundary or chunk.start:
-            return boundary
-        # A file may be rewritten even before its first chunk has a durable cursor.
-        try:
-            if boundary <= chunk.end:
-                if json.loads(chunk.cursor_at(boundary))["signature"] == meta.get("baseline_signature"):
-                    return boundary
-            elif initial and chunk.stamp.size >= boundary:
-                # A scan budget may split a file before its first historical boundary.
-                await self.watcher._read_native(lambda: self.reader.previous_record(chunk.path, encode(initial)))
-                return boundary
-        except ValueError:
-            # The old offset is no longer a complete record or its signature changed.
-            pass
-        meta.pop("baseline_signature", None)
-        return 0
-
-    async def _parse(self, session, chunk, meta):
-        """Replay from the last committed boundary when delivery was interrupted."""
-        relative = chunk.path.as_posix()
-        boundary = await self._history_boundary(chunk, meta)
-        if chunk.reset:
-            meta.pop("pending", None)
-        field = "parser" if meta.get("offset") == chunk.start else "before"
-        before = {} if chunk.reset else meta.get(field, {})
-        state = deepcopy(before)
-        state.setdefault("session_id", session.session_id)
-        messages = meta.pop("pending", [])
-        offset = chunk.start
-        for line in chunk.data.splitlines(keepends=True):
-            record = json.loads(line)
+    def _parse(self, batch, progress):
+        # Parser state belongs to the committed cursor. A failed delivery always
+        # replays the same input, even if the transcript write already succeeded.
+        if batch.reset:
+            batch.reset_state(progress)
+        state = progress.setdefault("parser", {"session_id": batch.session_id})
+        messages = progress.pop("pending", [])
+        boundary = progress.pop("boundary", batch.boundary)
+        position = None
+        for position, record in batch.records:
             row = self.watcher.parse(record, state)
-            if state["session_id"] != session.session_id:
-                raise ValueError("Session changed inside one log")
-            offset += len(line)
-            if row:
+            if state["session_id"] != batch.session_id:
+                raise ValueError("Session changed inside one batch")
+            if row and batch.accept(progress, row, position <= boundary):
                 messages.append(row)
-            if offset <= boundary:
-                if not state.get("active"):
+            if position <= boundary:
+                # Carry only turns still open at the initial end of history.
+                if "open_turns" in state:
+                    # Claude can close one overlapping request without a visible reply.
+                    messages = [m for m in messages if m["turn_id"] in state["open_turns"]]
+                elif not state.get("active"):
                     messages.clear()
                 elif row and row.get("phase") == "final_answer":
-                    # Another turn is still open at the initial end-of-log boundary.
                     messages = [m for m in messages if m["turn_id"] != row["turn_id"]]
-        meta.update(root=self.root, path=relative, parser=state, before=before, offset=offset, baseline=boundary)
-        if offset < boundary:
-            # A historical turn can straddle native poll boundaries.
-            meta["pending"] = messages
+        if position is None:
+            raise ValueError("Expected a nonempty session batch")
+        if position < boundary:
+            progress.update(pending=messages, boundary=boundary)
             return []
         return messages
-
-    async def _append(self, files, session, meta, messages):
-        path = session.path(self.resource)
-        raw = await existing(files, path)
-        # An interrupted cleanup can leave the expired copy in place. Replace only
-        # that exact file with the new generation, using its version for the write.
-        retired = meta.pop("retired_version", None)
-        data = raw.data if raw and not (retired and raw.version == retired) else b""
-        # A crash may leave the latest append on disk without its metadata.
-        # Only replay an uncommitted tail over the exact previous prefix.
-        committed = meta.get("size", 0) if meta.get("version") else 0
-        if meta.get("version"):
-            if not raw or sha256(data[:committed]).hexdigest() != meta["digest"]:
-                raise ValueError("Original transcript changed or disappeared")
-        else:
-            meta["generation"] = uuid4().hex
-        rows = [json.loads(line) for line in data.splitlines()]
-        pending = {(r["turn_id"], r["message_id"]) for r in map(json.loads, data[committed:].splitlines())}
-        known = {(row["turn_id"], row["message_id"]): row for row in rows}
-        added = []
-        for row in messages:
-            key = row["turn_id"], row["message_id"]
-            for part in row["content"]:
-                if part["type"] == "data":
-                    await store_image(files, self.images, part)
-                    if (key not in known or key in pending) and "path" in part:
-                        meta.setdefault("images", {})[part["path"]] = time()
-            if key in known:
-                pending.discard(key)
-                previous = known[key]
-                if previous != row and previous.get("message_sha256") != sha256(encode(row)).hexdigest():
-                    raise ValueError("Conflicting message identity")
-                continue
-            row = excerpt(row, self.watcher.max_message_chars)
-            known[key] = row
-            added.append(row)
-        if pending:
-            raise ValueError("Unexpected transcript tail")
-        if added:
-            data += b"".join(encode(row) + b"\n" for row in added)
-            meta["version"] = await save(files, path, data, raw)
-            rows.extend(added)
-        elif raw:
-            meta["version"] = raw.version
-        meta.update(size=len(data), digest=sha256(data).hexdigest())
-        return Transcript(session, path, meta, rows)
 
     async def _deliver(self, source, messages):
         completed = {r["turn_id"] for r in messages if r.get("phase") == "final_answer"}
@@ -273,40 +161,63 @@ class Journal:
             for inbox in self.watcher.recipients:
                 await inbox.put(ref, generation=turn["generation"], source=source)
 
-    async def commit(self, chunk, scope):
-        relative = chunk.path.as_posix()
-        session = self.sessions.get(relative)
-        if session is None or chunk.reset:
-            first = json.loads(chunk.data.partition(b"\n")[0])
-            key = (
-                first.get("payload", {}).get("id") if first.get("type") == "session_meta" else first.get("sessionId")
-            ) or (session.session_id if session else chunk.path.stem)
-            session = Session(self.watcher.backend, key)
-        cursor_path = session.path(self.resource, ".cursor.json")
-        meta_path = session.path(self.resource, ".session.json")
+    async def commit(self, scope, batch: SessionBatch):
+        session = Session(self.watcher.backend, batch.session_id)
+        cursor_path = session.path(self.resource, "cursor.json")
+        meta_path = session.path(self.resource, "meta.json")
         async with self.fs.files(scope=scope) as files:
             previous = await existing(files, cursor_path)
             old = await existing(files, meta_path)
             meta = json.loads(old.data) if old else {}
-            cursor = json.loads(previous.data) if previous else {}
-            for record in (meta, cursor):
-                if record and (record["root"], record["path"]) != (self.root, relative):
+            if old and (not isinstance(meta, dict) or not meta.get("cursor")):
+                raise ValueError("Invalid session ownership record")
+            progress = decode_cursor(previous, session) if previous else {}
+            for record in (meta, progress):
+                if record and (record["root"], record["path"]) != (self.root, batch.path):
                     raise ValueError("Conflicting session owner")
-            if cursor and not chunk.reset and cursor["cursor"]["offset"] != chunk.start:
+            if progress.get("cursor") != batch.previous:
                 raise ValueError("Session cursor moved")
-            messages = await self._parse(session, chunk, meta)
+            if meta.get("retired_version"):
+                # Only cleanup may remove receipts across all inboxes.
+                raise ValueError("Session retirement is incomplete")
+            if old and not previous and meta.get("pending_first") is not True:
+                raise ValueError("Missing cursor for an existing session")
+            if batch.reset and progress.get("pending"):
+                # Check any open questions against the replacement before discarding their references.
+                await batch.prepare(self.watcher, progress["pending"])
+            messages = self._parse(batch, progress)
+            await batch.prepare(self.watcher, messages, progress=progress)
+            self.watcher.check_source()
+            await files.mkdir(cursor_path.parent, parents=True)
+            progress.update(root=self.root, path=batch.path, cursor=batch.cursor)
+            check_writes(files, len(encode(progress)))
+            if not previous:
+                # The first delivery may be interrupted before it can publish a cursor.
+                meta["pending_first"] = True
+            else:
+                meta.pop("pending_first", None)
+            meta.update(root=self.root, path=batch.path, cursor=batch.cursor)
             if messages:
-                source = await self._append(files, session, meta, messages)
-            await save(files, meta_path, meta, old)
+                source, old = await self.store.append(
+                    files, session, meta, messages, self.watcher.max_message_chars, old=old
+                )
+            elif meta.get("creation") and not meta.get("version"):
+                raise ValueError("Expected the uncommitted session input")
+            if previous:
+                meta.pop("creation", None)
+            meta_version = await save(files, meta_path, meta, old)
 
         if messages:
             await self._deliver(source, messages)
-        progress = {"root": self.root, "path": relative, "cursor": json.loads(chunk.cursor_at(chunk.end))}
         async with self.fs.files(scope=scope) as files:
             try:
                 await save(files, cursor_path, progress, previous)
             except FileSystemError:
                 if json.loads(await files.collect(cursor_path)) != progress:
                     raise
-        self.sessions[relative] = session
-        return chunk.end
+            self.paths[session.session_id] = batch.path
+            self.cursors[session.session_id] = batch.cursor
+            if not previous:
+                meta.pop("pending_first")
+                meta.pop("creation", None)
+                await files.write_bytes(meta_path, encode(meta), condition=WriteCondition("version", meta_version))

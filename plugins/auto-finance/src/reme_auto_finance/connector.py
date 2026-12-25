@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from finance_mcp.components.news import cls, rolling
 from finance_mcp.components.news.catalog import SOURCES
 
-from reme.components.connector import BaseConnector, Page
+from reme.components.connector import BaseMessageConnector, Page
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -32,34 +32,49 @@ def slot(source, at, releases):
     return int(at.timestamp()) // seconds * seconds
 
 
-def changes(source, rows, previous, at):
-    """Baseline old headlines and distant meetings without flooding the first review."""
+def changes(source, rows, prior, at):
+    """Merge only observed IDs. The inbox commits this candidate with the page and backlog."""
     calendar = source.endswith("_calendar")
-    seen = {}
+    today = at.date().isoformat()
+    horizon = (at.date() + timedelta(days=7)).isoformat()
+    since = at - timedelta(hours=1)
+    seen = prior.get("seen", {}).copy()
+    dates = prior.get("dates", {}).copy()
     items = []
     for row in rows:
+        key = row["news_id"]
         if calendar:
             day = row["scheduled_at"][:10]
-            if not at.date().isoformat() <= day <= (at.date() + timedelta(days=7)).isoformat():
-                if row["news_id"] not in previous or day < at.date().isoformat():
-                    continue
-        key = row["news_id"]
+            if day < today or (day > horizon and key not in seen):
+                continue
+            dates[key] = row["scheduled_at"]
+        else:
+            # Preserve the source's precision when recording the last observation.
+            dates[key] = today if row["time_precision"] == "day" else at.isoformat()
         digest = fingerprint(row)
-        seen[key] = digest
-        if previous.get(key) == digest:
+        if seen.get(key) == digest:
             continue
-        if not calendar and not previous:
-            stamp = row["published_at"]
+        seen[key] = digest
+        if not calendar and not prior.get("seen"):
+            published = row["published_at"]
             if row["time_precision"] == "day":
-                if stamp != at.date().isoformat():
+                if published != today:
                     continue
-            elif datetime.fromisoformat(stamp) < at - timedelta(hours=1):
+            elif datetime.fromisoformat(published) < since:
                 continue
         items.append({**row, "source": source, "kind": "schedule" if calendar else "news"})
-    return items, seen
+
+    for key, stamp in list(dates.items()):
+        if stamp < (today if calendar or "T" not in stamp else since.isoformat()):
+            del seen[key], dates[key]
+    # MessageInbox enforces the file budget on the encoded cursor, backlog and queued items together.
+    state = {"seen": seen, "dates": dates}
+    if source == "nbs_calendar":
+        state["releases"] = list(dates.values())
+    return items, state
 
 
-class FinanceConnector(BaseConnector):
+class FinanceConnector(BaseMessageConnector):
     """One page and independent source checkpoints commit atomically in MessageInbox."""
 
     def __init__(self, *, feeds, **kwargs):
@@ -80,10 +95,8 @@ class FinanceConnector(BaseConnector):
                 if "slot" in prior and prior["slot"] >= due:
                     return [], prior
                 rows = await rolling.download(source)
-                items, seen = changes(source, rows, prior.get("seen", {}), at)
-                state = {"slot": due, "seen": seen}
-                if source == "nbs_calendar":
-                    state["releases"] = [row["scheduled_at"] for row in rows]
+                items, state = changes(source, rows, prior, at)
+                state["slot"] = due
                 return items, state
         except Exception as exc:
             self.logger.warning(f"Skipping unavailable finance source {source} ({type(exc).__name__})")
@@ -102,7 +115,7 @@ class FinanceConnector(BaseConnector):
         results = await asyncio.gather(
             *(self.poll(name, feeds_state.get(name, {}), at, request.limit, releases) for name in self.feeds)
         )
-        states = {}
+        states = feeds_state.copy()
         items = []
         for name, (batch, state) in zip(self.feeds, results, strict=True):
             states[name] = state

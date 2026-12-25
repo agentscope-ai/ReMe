@@ -15,9 +15,10 @@ from ..constants import (
     INBOX_DIR,
     LOCATION_DIR,
     SKILLS_DIR,
+    validate_service_address,
 )
 from ..enumeration import component_type_name
-from .file_path import RemePath, workspace_relative
+from .file_path import RemePath, portable_filename_key, workspace_relative
 from .request import private_argument
 
 _FILE_DIRS = ("project_dir", "resource_dir", "session_dir", "global_dir", "plugin_dir")
@@ -45,13 +46,20 @@ class ServiceConfig(ComponentConfig):
     """Service settings shared by application startup and CLI discovery."""
 
     host: str = REME_DEFAULT_HOST
-    port: int = REME_DEFAULT_PORT
+    port: int = Field(default=REME_DEFAULT_PORT, strict=True)
     mcp_path: str = DEFAULT_MCP_PATH
     jobs: list[str] | None = Field(default=None, description="Job allowlist. An empty list publishes nothing.")
     show_metadata: bool = False
 
+    @field_validator("port", mode="before")
+    @classmethod
+    def parse_port(cls, value):
+        """Allow numeric settings from the environment without coercing booleans or floats."""
+        return int(value) if isinstance(value, str) and value.isdecimal() else value
+
     @model_validator(mode="after")
     def validate_listener_settings(self) -> Self:
+        validate_service_address(self.host, self.port)
         if reserved := self.model_extra.keys() & {"api_token", "app_context"}:
             raise ValueError(f"Unsupported service settings: {sorted(reserved)}")
         return self
@@ -139,10 +147,44 @@ class JobConfig(ComponentConfig):
         return self.steps + self.init_steps
 
 
-class ApplicationConfig(BaseModel):
-    """Root config for the ReMe application."""
+class WorkspaceDirectories(BaseModel):
+    """Workspace-relative directories shared by applications and standalone components."""
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    resource_dir: str = Field(default="resource", description="Subdirectory for external assets")
+    agent_dir: str = "reme_agents"
+    storage_dir: str = "storage"
+    index_dir: str = "indexes"
+    project_dir: str = "project"
+    session_dir: str = "session"
+    plugin_dir: str = "plugin"
+    global_dir: str = "global"
+
+    @field_validator("agent_dir", *_FILE_DIRS, "storage_dir", "index_dir")
+    @classmethod
+    def validate_workspace_subdirectory(cls, value: str) -> str:
+        """Require a normalized workspace-relative subdirectory."""
+        return workspace_relative(value)
+
+    @property
+    def file_roots(self) -> tuple[RemePath, ...]:
+        """Directories initialized by a writable workspace file system."""
+        return tuple(map(self.workspace_path, _FILE_DIRS))
+
+    def workspace_path(self, value):
+        """Expand directory settings only in configured path lists. Explicit URIs stay literal."""
+        if not isinstance(value, str) or value.startswith("remefs://"):
+            return RemePath.parse(value)
+        root, *parts = value.split("/")
+        if root not in _FILE_DIRS:
+            raise ValueError(f"Expected a workspace directory setting or remefs:// URI, got {value!r}")
+        path = RemePath.from_relative(getattr(self, root))
+        return path.join(parts) if parts else path
+
+
+class ApplicationConfig(WorkspaceDirectories):
+    """Root config for the ReMe application."""
 
     app_name: str = Field(default_factory=lambda: os.getenv("APP_NAME", "ReMe"), description="Application display name")
     environment: dict[str, str] = Field(
@@ -154,14 +196,6 @@ class ApplicationConfig(BaseModel):
         description="Workspace root directory for runtime files",
         validate_default=True,
     )
-    resource_dir: str = Field(default="resource", description="Subdirectory for external assets")
-    agent_dir: str = "reme_agents"
-    storage_dir: str = "storage"
-    index_dir: str = "indexes"
-    project_dir: str = "project"
-    session_dir: str = "session"
-    plugin_dir: str = "plugin"
-    global_dir: str = "global"
     enable_logo: bool = Field(default=True, description="Show ASCII logo on startup")
     timezone: str | None = Field(
         default_factory=_default_timezone,
@@ -191,30 +225,20 @@ class ApplicationConfig(BaseModel):
                 raise ValueError(f"Transfer arguments are set by the client. Job {name!r} cannot specify defaults")
         return jobs
 
-    def workspace_path(self, value):
-        """Expand directory settings only in configured path lists. Explicit URIs stay literal."""
-        if not isinstance(value, str) or value.startswith("remefs://"):
-            return RemePath.parse(value)
-        root, *parts = value.split("/")
-        if root not in _FILE_DIRS:
-            raise ValueError(f"Expected a workspace directory setting or remefs:// URI, got {value!r}")
-        path = RemePath.from_relative(getattr(self, root))
-        return path.join(parts) if parts else path
-
     @model_validator(mode="after")
     def validate_directory_scopes(self) -> Self:
         """Keep ordinary note grants from exposing agent state, transcripts or read-only notes."""
         if not self.components.get("file_system"):
             return self
         reserved = (self.agent_dir, self.storage_dir, self.index_dir, INBOX_DIR, LOCATION_DIR)
-        private = [RemePath.from_relative(path.casefold()) for path in reserved]
+        private = [RemePath.from_relative(portable_filename_key(path)) for path in reserved]
         if self.components.get("skill_catalog"):
             skills = RemePath((SKILLS_DIR,))
             if any(skills.is_within(p) or p.is_within(skills) for p in private):
                 raise ValueError("Skill directory overlaps a private workspace directory")
             private.append(skills)
         for key in _FILE_DIRS:
-            root = RemePath.from_relative(getattr(self, key).casefold())
+            root = RemePath.from_relative(portable_filename_key(getattr(self, key)))
             for other in private:
                 if root.is_within(other) or other.is_within(root):
                     raise ValueError(f"{key} overlaps a directory with different permissions: {other}")
@@ -254,16 +278,3 @@ class ApplicationConfig(BaseModel):
     def normalize_workspace_dir(cls, value) -> str:
         """Expand home-relative paths once so every component sees the same absolute workspace."""
         return str(Path(value).expanduser().resolve(strict=False))
-
-    @field_validator(
-        "agent_dir",
-        *_FILE_DIRS,
-        "storage_dir",
-        "index_dir",
-    )
-    @classmethod
-    def validate_workspace_subdirectory(cls, value: str) -> str:
-        """Require a normalized workspace-relative subdirectory."""
-        if value == ".":
-            raise ValueError("a workspace subdirectory must be below the workspace root")
-        return workspace_relative(value)

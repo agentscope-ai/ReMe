@@ -76,14 +76,19 @@ class Session:
     def __post_init__(self):
         RemePath((self.harness, self.session_id))
         validate_portable_filename(self.harness)
-        validate_portable_filename(self.session_id, suffix=".session.json")
+        validate_portable_filename(self.session_id)
+        if portable_filename_key(self.session_id) == "baseline.json":
+            raise ValueError("Reserved session directory name: baseline.json")
 
     @property
     def key(self):
         return f"{self.harness}/{self.session_id}"
 
-    def path(self, root, suffix=".jsonl"):
-        return root.child(self.harness).child(self.session_id + suffix)
+    def folder(self, root):
+        return root.child(self.harness).child(self.session_id)
+
+    def path(self, root, name="messages.jsonl"):
+        return self.folder(root).child(name)
 
 
 class Reference(BaseModel):

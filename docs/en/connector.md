@@ -1,19 +1,21 @@
 # Capture sessions
 
-Codex and Claude Code write local conversation logs. ReMe reads new messages in the directories you select and passes completed turns to background agents. Capture works without a skill. To let your chat client look up notes too, [connect your agent](./quick_start_agent.md).
+ReMe supports Codex, Claude Code, OpenClaw and Hermes. ReMe reads new messages in the directories you select and passes completed turns to background agents. Capture works without a skill. To let your chat client look up notes too, [connect your agent](./quick_start_agent.md).
 
 ## Choose the log directories {#start}
 
 [Configure the model](./quick_start_context.md#model) that will organize conversations. **Conversations in the selected directories may be sent to that model.** For manual notes and queries alone, use `reme start config=file_system`.
 
-By default ReMe watches both locations below. Logs must be readable on the service host. For remote development, check which machine actually stores them.
+Codex and Claude Code are enabled by default. OpenClaw and Hermes are opt-in. Logs must be readable on the service host. For remote development, check which machine actually stores them.
 
 | Client | Default root | Files relative to root | Environment variable |
 | --- | --- | --- | --- |
 | Codex | `~/.codex/sessions` | `*/*/*/rollout-*.jsonl` | `REME_CODEX_SESSIONS` |
 | Claude Code | `~/.claude/projects` | `*/*.jsonl` | `REME_CLAUDE_PROJECTS` |
+| OpenClaw | `~/.openclaw/agents` | `*/agent/openclaw-agent.sqlite` | `REME_OPENCLAW_AGENTS` |
+| Hermes | `~/.hermes` | `state.db` | `REME_HERMES_HOME` |
 
-[Choose one or both sources at startup](./quick_start_context.md#start). **Changing one `root` leaves the other source enabled.** For Codex only, add `jobs.watch_claude.enabled=false`. For Claude Code only, add `jobs.watch_codex.enabled=false`.
+[Choose which default sources to keep at startup](./quick_start_context.md#start). **Changing one `root` leaves the other source enabled.** For Codex only, add `jobs.watch_claude.enabled=false`. For Claude Code only, add `jobs.watch_codex.enabled=false`.
 
 For example, use AgentScope to process Codex conversations in a specific directory.
 
@@ -24,11 +26,42 @@ reme start config=default_as jobs.watch_claude.enabled=false \
 
 For `/data/codex/sessions/2026/06/01/rollout-demo.jsonl`, stop at `sessions`. CLI options override environment variables. Use a new workspace when switching sources to avoid reusing the previous reading position.
 
+## Enable OpenClaw and Hermes {#sqlite}
+
+**OpenClaw and Hermes are off by default.** Setting a directory only tells ReMe where to look. Choose one command to start capture. If ReMe is already running, stop the existing service first.
+
+::: code-group
+
+```bash [Add OpenClaw]
+reme start jobs.watch_openclaw.enabled=true
+```
+
+```bash [Add Hermes]
+reme start jobs.watch_hermes.enabled=true
+```
+
+```bash [All four sources]
+reme start jobs.watch_openclaw.enabled=true jobs.watch_hermes.enabled=true
+```
+
+```bash [OpenClaw and Hermes only]
+reme start jobs.watch_codex.enabled=false jobs.watch_claude.enabled=false \
+  jobs.watch_openclaw.enabled=true jobs.watch_hermes.enabled=true
+```
+
+:::
+
+The first three commands keep Codex and Claude Code enabled. For OpenClaw alone or Hermes alone, use the last command and omit the other source’s `enabled=true` argument. You can also [save these settings in YAML](./configuration.md#roots).
+
+Set `components.connector.local_openclaw.root` to the `agents` directory. ReMe reads the regular SQLite database for each agent. The agent name prefixes the session ID so `main.s42` and `work.s42` stay separate. Archived JSONL, incognito databases and PostgreSQL are outside this watcher’s scope.
+
+Set `components.connector.local_hermes.root` to one Hermes profile directory containing `state.db`. To select a different profile, set `REME_HERMES_HOME` before starting ReMe, for example `REME_HERMES_HOME=/data/hermes/profiles/work`. Both watchers read only committed rows. By default the first poll skips completed historical turns. To [import history](#history), set the corresponding component’s `start_at` to `beginning`.
+
 ## Finish a turn and check three stages {#check}
 
 Wait for startup, then chat in your client. For example, “Email 42 arrived, but the client timed out. What two things should we verify before retrying?” Wait for the final reply. The default service checks logs every minute. Processing and indexing take additional time.
 
-Run these in terminal two. For Claude Code, replace `codex` in the first command with `claude_code`.
+Run these in terminal two. Replace `codex` in the first command with `claude_code`, `openclaw` or `hermes` for the other sources.
 
 ```bash
 reme shell cmd="ls remefs://resource/codex | head -n 5"
@@ -48,7 +81,9 @@ If a tool is running or the client is waiting for confirmation or clarification,
 
 ## Why are earlier conversations missing? {#history}
 
-The first scan starts at the end of existing logs (`start_at=end`). Restarts reuse valid saved positions. To process approved history from the beginning, use a fresh workspace and a separate directory containing just those logs, with the nesting shown above.
+The first scan starts at the end of existing logs (`start_at=end`). ReMe saves that initial boundary and resumes each session separately on restart. A missing or damaged cursor pauses the affected session while other sessions continue. When a Codex or Claude Code log is replaced, ReMe checks the turns and messages again. Previously completed turns stay out of the inbox, and an open turn can still receive its reply. To process approved history from the beginning, use a fresh workspace and a separate directory containing just those logs, with the nesting shown above.
+
+The cursor keeps individual fingerprints for the latest 64 skipped messages and a single digest for the earlier sequence. ReMe can rebuild a lookup of earlier message IDs from the approved log. Replaying the same history or appending an old message again leaves it out of the inbox. If the earlier sequence changes or ends before it can be verified, collection pauses for that file. Keep the original log and cursor together when investigating a pause.
 
 To import only approved Codex history, save this as `history.yaml` and replace `root`. Start with a small sample. Larger imports may require more model calls.
 
@@ -70,12 +105,32 @@ Stop any service using the same port. To import only Claude Code history, replac
 reme start config=history.yaml workspace_dir=./history-workspace
 ```
 
+## When a JSONL source is unavailable or a record is too large {#recovery}
+
+Codex and Claude Code report `source_ready=false` while the log directory is missing. A saved cursor takes priority when the directory returns. With `start_at=end` on an uninitialized source, ReMe records the time of the first missing scan, including across restarts. At first discovery it treats files last modified by that time as history. If the file system reports that the directory itself already existed, all its initial contents count as history. Mount existing logs before startup when timestamps are unreliable or files may change while disconnected.
+
+Codex and Claude Code watch the directory at the configured path. If you move it and create a new directory there, ReMe switches to the new directory and discards uncommitted records from the old one. If a symbolic link replaces the directory, collection pauses with `source_ready=false`. When a real directory returns, collection resumes from saved positions.
+
+Each JSONL record can occupy **20 MiB (20,971,520 bytes) including the newline** by default. If replay encounters a larger record, the affected file pauses. Check `failed_files` and the warning for the file name. Other sessions can continue.
+
+1. Check the size and contents of the record. A higher limit can increase memory use.
+2. Restart with the same workspace, source root and settings. Raise only the affected connector's `max_record_bytes`. For a record up to 24 MiB, add `components.connector.local_claude.max_record_bytes=25165824` to your start command. For Codex, use `local_codex`.
+3. Verify that the file resumes and the original open turn receives its reply. Keep the original logs, baseline and cursor files intact. Deleting a cursor will not reimport history.
+
+If a write stops between saving a session copy and its metadata, the inbox keeps earlier turns queued. The watcher replays the source to verify the pending bytes before delivery resumes.
+
 <a id="retention"></a>
 
 ## How long are copies kept?
 
-Client logs stay in place. ReMe saves processed `<session_id>.jsonl` files under `remefs://resource/codex/` or `remefs://resource/claude_code/`. The adjacent `.session.json` tracks the source version and `.cursor.json` records read progress. By default, messages keep up to 1,000 text characters, preserving both ends of long messages. Redaction can miss sensitive details. Review the selected directories first.
+Client logs stay in place. Each session has its own folder at `remefs://resource/<harness>/<session_id>/`. It contains the processed messages in `messages.jsonl` and the session’s attachments in `images/`. By default, messages keep up to 1,000 text characters, preserving both ends of long messages. Redaction can miss sensitive details. Review the selected directories first.
 
-The [default configuration](../../reme/builtin/config/default.yaml) runs [cleanup](../../reme/steps/connector/cleanup_resource.py) daily at 03:00. Images under `resource/images/` default to seven days and session copies to 90 days. Pending work can defer cleanup. Notes live separately, so cited sources can expire while summaries remain.
+The [default preset](../../reme/builtin/config/default.yaml) runs [cleanup](../../reme/components/connector/harness/cleanup.py) daily at 03:00. Active sessions and sessions with pending inbox entries are protected. Images expire seven days after the last message referencing them. Transcripts expire 90 days after their last modification, together with any remaining attachments. ReMe keeps `cursor.json` and `meta.json` to resume collection and detect expired citations. Summaries and notes remain available. If cleanup stops midway, ReMe retains the identity of the old copy until every inbox has removed its receipts. The next cleanup finishes that work before collection can resume for the session.
+
+Before deleting a Codex or Claude Code transcript, ReMe saves the message count and an ordered digest in the cursor. If the client replaces the log, ReMe verifies that history before delivering new turns. A changed or incomplete history pauses collection for that file. Replacing a log with an identical copy cannot restore expired messages or images.
+
+Before saving the first copy of a session, ReMe checks known write limits and records the files it plans to create in `meta.json`. A failed first cursor write is retried. If the cursor was saved but clearing temporary metadata failed, ReMe reports the error and resumes from that cursor on the next poll. Even if the source log disappears, cleanup applies the same retention periods to verified copies from the failed attempt. It preserves pre-existing files, user edits and evidence needed by pending inbox entries.
+
+When appending to an existing session, ReMe records new attachments in `meta.json` before writing them. If collection stops mid-write, the previous transcript and cursor remain the basis for verification. After replay, cleanup still covers the new attachments and leaves identical files that were already there untouched.
 
 See [Data collection](./data_collection.md) for turn detection or [Harness Connector](./plugins/harness_connector.md) to support another log format.

@@ -149,8 +149,8 @@ async def test_four_summary_roots_and_isolated_filters(make_app, storage, preset
 
 async def test_project_routing_is_independent_of_session_visibility(make_app, tmp_path):
     root = tmp_path / "workspace/resource/codex"
-    root.mkdir(parents=True)
-    (root / "unwritten.session.json").write_text('{"version":"v"}')
+    (root / "unwritten").mkdir(parents=True)
+    (root / "unwritten/meta.json").write_text('{"version":"v"}')
     async with make_app("default") as app:
         for name, path in (("mailer", "/work/mailer"), ("admin", "/work/mailer/admin")):
             bound = await app.run_job("manage_agent", action="bind", project_name=name, paths=[path])
@@ -341,7 +341,7 @@ async def test_connector_does_not_replay_a_session_after_restart(make_app, tmp_p
         {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "a", "last_agent_message": "answer"}},
     ]
     source.write_text("".join(json.dumps(event) + "\n" for event in events))
-    log = tmp_path / "workspace/resource/codex/abc.jsonl"
+    log = tmp_path / "workspace/resource/codex/abc/messages.jsonl"
     async with make_app("default") as app:
         assert (await app.run_job("watch_codex")).success
         assert not log.exists()

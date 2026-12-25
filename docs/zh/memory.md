@@ -54,7 +54,7 @@ memory_tags: [重试, 去重]
 
 ## 依据
 
-- 同进程测试 `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
+- 同进程测试 `resource_path=remefs://resource/codex/s42/messages.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
 ```
 
 ## 每批都可以整理旧记忆

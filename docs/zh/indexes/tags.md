@@ -17,6 +17,8 @@ tue.md → mail, retry   retry → tue.md
 
 [默认上限](../../../reme/components/index/tag/base.py)是每个标签 64 个字符、每篇笔记 20 个标签。直接编辑文件时索引取前 20 个有效且不同的标签。通过 `update_frontmatter` 写入时，规范化并去重后仍超限会被拒绝。
 
+空白合并为下划线后、大小写折叠后，标签都要满足长度上限。例如上限为 6 时，`Straße` 折叠为 7 个字符的 `strasse`，不会进入索引。`list_tags` 返回的每个标签都可以直接用于搜索。
+
 ## 比较任一命中和全部命中
 
 先完成[搜索笔记中的标签练习](../memory_search.md#tags)，在 `mail-tags` 副本上比较两种条件。
@@ -32,6 +34,10 @@ reme search 'tags=["mail","retry"]' tag_match=all path=remefs://project/mail-tag
 | `list_tags` | `mail` 有 2 份文件，`retry` 有 1 份 |
 | `any`，默认值 | 带其中一个标签就行，返回 `mon.md` 和 `tue.md` |
 | `all` | 两个标签都要有，只返回 `tue.md` |
+
+使用 `tag_match=all` 时，只要有一个标签超过长度上限，或不含任何字母、汉字或数字，查询就会返回空结果。例如，查询 `["mail","💡"]` 时，`all` 找不到任何笔记，`any` 则会返回两篇笔记。加上关键词查询时也遵循这条规则。
+
+按关键词搜索时，省略 `tags` 或传入 `tags=[]` 都会取消标签限制。传入 `tags=["   "]` 时，唯一的标签只含空格，`all` 和 `any` 都找不到文件。
 
 ## 用 list_tags 查看标签和文件数 {#list-tags}
 
@@ -78,7 +84,7 @@ reme search query=mail 'tags=["retry"]' path=remefs://project/mail-tags limit=1 
 
 [组合检索](../../../reme/steps/index/search.py)要求标签与全文索引使用同一存储。它先按标签把候选集合缩小到 `tue.md`，再交给[全文索引](./full_text.md)排名。若标签已经更新、全文索引仍持有旧版本，组合查询会暂时跳过版本不一致的文件。稍后重查即可。添加文件头后，请以返回的实际行号为准。
 
-[标签统计](../../../reme/steps/index/list_tags.py)也先过滤路径、读取权限和文件版本，再统计文件数。两名权限不同的调用者即使查询同一个目录，看到的标签数也可能不同。
+[标签索引](../../../reme/components/index/tag/local.py)只统计指定路径下、调用者可读且内容仍与索引一致的文件。两名权限不同的调用者即使查询同一个目录，看到的标签数也可能不同。
 
 ## 两个人同时改标签怎么办
 

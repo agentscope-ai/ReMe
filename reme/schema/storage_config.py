@@ -1,7 +1,7 @@
 """Storage backend configuration."""
 
 from pydantic import Field, field_validator
-from .file_path import BackendPath, workspace_relative
+from .file_path import directory_parts, workspace_relative
 from .common import StrictModel, PositiveInt
 
 
@@ -15,10 +15,7 @@ class LocalStorageConfig(StorageConfig):
     @field_validator("path")
     @classmethod
     def relative_path(cls, value):
-        path = workspace_relative(value, allow_root=True)
-        if path != ".":
-            BackendPath(tuple(path.split("/")))
-        return path
+        return workspace_relative(value, allow_root=True)
 
 
 class SSHStorageConfig(StorageConfig):
@@ -32,7 +29,7 @@ class SSHStorageConfig(StorageConfig):
     @field_validator("path")
     @classmethod
     def remote_directory(cls, value):
-        if not value.startswith("/") or any(part in ("", ".", "..") for part in value.split("/")[1:]):
+        if not value.startswith("/") or value == "/":
             raise ValueError("SSH storage requires an absolute directory below /")
-        BackendPath(tuple(value.split("/")[1:]))
+        directory_parts(value[1:])
         return value

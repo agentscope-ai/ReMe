@@ -1,15 +1,18 @@
 """SFTP-only storage. Never request a remote shell or exec channel."""
 
-from dataclasses import replace
+import asyncio
 import stat
 import uuid
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
+from itertools import count
 
 from ...core.registry import R
 from ...schema.file_system_error import FileSystemError
-from ...schema.storage import BackendFileInfo
+from ...schema.storage import UnsupportedEntry, listed_child
 from ._remote import RemoteStorage, chunks
+from .base import PosixFileInfo
 
 
 @R.register("sftp")
@@ -20,6 +23,8 @@ class SFTPStorage(RemoteStorage):
     def __init__(self, *, backend="sftp", **kwargs):
         super().__init__(backend=backend, **kwargs)
         self._revisions = {}
+        self._move_sequence = count(1)
+        self._directory_moves = {}
 
     async def _prepare(self):
         self._client = await self._connection.start_sftp_client()
@@ -58,13 +63,22 @@ class SFTPStorage(RemoteStorage):
             kind = "symlink"
         # SFTP v3 has only second-resolution mtimes. Distinguish same-size writes by this instance.
         version = f"{attrs.size}:{attrs.mtime}:{attrs.mtime_ns}:{self._revisions.get(path, '')}"
-        return BackendFileInfo(
+        if self._directory_moves:
+            # The most recent ancestor move also covers files never written through ReMe.
+            moves = (self._directory_moves.get(path.parts[:i]) for i in range(1, len(path.parts)))
+            latest = max(filter(None, moves), default=None)
+            if latest:
+                version += f":{latest[1]}"
+        return PosixFileInfo(
             path,
             kind,
             attrs.size,
             datetime.fromtimestamp(attrs.mtime, timezone.utc) if attrs.mtime is not None else None,
             version,
             datetime.fromtimestamp(attrs.atime, timezone.utc) if attrs.atime is not None else None,
+            mode=attrs.permissions,
+            uid=attrs.uid,
+            gid=attrs.gid,
         )
 
     async def _stat(self, path):
@@ -74,17 +88,20 @@ class SFTPStorage(RemoteStorage):
         self._check_path(path)
         async with self._request():
             name = await self._checked(path, directory=True)
-            entries = self._client.scandir(name)
+            # Ask for raw names so decoding a single entry cannot close the cursor.
+            entries = self._client.scandir(name.encode("utf-8"))
         try:
             while True:
                 async with self._request():
                     entry = await anext(entries, None)
                 if entry is None:
                     return
-                if entry.filename in (".", ".."):
+                if entry.filename in (b".", b".."):
                     continue
-                child = path.child(entry.filename)
-                if not self._private(child):
+                child = listed_child(path, entry.filename)
+                if isinstance(child, UnsupportedEntry):
+                    yield child
+                elif not self._private(child):
                     yield self._info(child, entry.attrs)
         finally:
             async with self._request():
@@ -99,6 +116,11 @@ class SFTPStorage(RemoteStorage):
         finally:
             async with self._request():
                 await handle.close()
+
+    async def _check_writable(self, path):
+        # Request write access alone. Neither create nor truncate the remote file.
+        async with self._client.open(await self._checked(path), self._ssh.FXF_WRITE):
+            pass
 
     @asynccontextmanager
     async def _upload(self, path, data):
@@ -115,14 +137,38 @@ class SFTPStorage(RemoteStorage):
                     await handle.close()
             yield
 
+    async def _replace(self, path, target, previous):
+        published = False
+        try:
+            async with self._client.open(await self._checked(path), self._ssh.FXF_WRITE) as handle:
+                attrs = await handle.stat()
+                mode = previous.replacement_mode(attrs.uid, attrs.gid)
+                if mode is not None and (attrs.permissions is None or stat.S_IMODE(attrs.permissions) != mode):
+                    # Pin the file across publication only when we need to change its permissions.
+                    await self._change("rename", path, target, overwrite=True)
+                    published = True
+                    await handle.chmod(mode)
+                    return
+        except (OSError, self._ssh.Error, asyncio.CancelledError) as exc:
+            if not published:
+                raise
+            raise FileSystemError(
+                self._error_code(exc), "cannot restore file permissions", changed_paths=[target]
+            ) from exc
+        # Some servers, including Windows, reject renames of open files.
+        await self._change("rename", path, target, overwrite=True)
+
     async def _change(self, method, path, target=None, *, overwrite=False, times=None):
         name = await self._checked(path)
         client = self._client
-        if method == "rename":
+        if method in ("rename", "rename_directory"):
             dst = await self._checked(target)
             rename = client.posix_rename if overwrite else client.rename
             await rename(name, dst)
             self._revisions[target] = uuid.uuid4().hex
+            if method == "rename_directory":
+                self._directory_moves[path.parts] = (next(self._move_sequence), uuid.uuid4().hex)
+                self._directory_moves[target.parts] = (next(self._move_sequence), self._revisions[target])
         elif method == "set_times":
             attrs = await client.lstat(name)
             atime, mtime = times

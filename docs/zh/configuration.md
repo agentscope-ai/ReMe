@@ -6,6 +6,7 @@
 
 - [`file_system`](../../reme/builtin/config/file_system.yaml) 支持读写文件、搜索和查询已有摘要，无需模型。
 - [`default`](../../reme/builtin/config/default.yaml) 增加会话采集、自动整理和提醒。启动前先[选模型后端](./model_config.md)，确认[允许读取的日志](#roots)。
+- [`connector`](../../reme/builtin/config/connector.yaml) 在 `file_system` 上增加可选的[屏幕采集](#screen-capture)，默认关闭。这个预设不启动会话采集和 Context Agent。
 
 ## 写一份自己的配置
 
@@ -41,10 +42,12 @@ reme help job=shell port=2444
 reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
 ```
 
-- **启动服务**时用 `service.port`，表示在哪儿等请求。**调用服务**时用 `port`，表示去哪里找它。点号表示配置里的下一层，见[参数解析](../../reme/config/arguments.py)。
+- **启动服务**时用 `service.port`，表示在哪儿等请求。**调用服务**时用 `port`，表示去哪里找它。端口号范围是 1 到 65535。点号表示配置里的下一层，见[参数解析](../../reme/config/arguments.py)。
 - [配置合并](../../reme/config/loader.py)时，改 `service.port` 会保留 `service.host`。列表会整份替换。比如只写 `skills: [custom/team-review]`，原来的两项 Skill 就不在列表里了。更换组件的 `backend` 时要重新填写新后端需要的设置。
 
 应用、内置组件、Job 和 Step 会校验配置字段。把 `commands` 拼成 `comands` 会导致启动失败。关闭 Codex 采集请设置 `jobs.watch_codex.enabled=false`。服务令牌使用环境变量 `REME_API_TOKEN`。
+
+ReMe 在工作区根目录用 `.reme.lock` 防止两个服务同时写入。配置工作区子目录或本地存储挂载点时，请避开这个顶层名称。
 
 在 Job 的 `defaults` 中设置调用默认值。例如，`jobs.search.defaults.limit=3` 让一次搜索默认返回最多 3 个文件，`reme help job=search` 和 MCP 工具说明也会显示 3。调用时传入的 `limit` 优先。命令行用 `null` 表示空值，`effort=none` 中的 `none` 是字符串。
 
@@ -58,7 +61,42 @@ reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
 
 ## 选择会话目录 {#roots}
 
-完整服务默认采集 Codex 和 Claude Code 的新对话。**只改一项路径，另一项仍然启用。** 按[采集会话](./connector.md#start)指定目录或禁用不需要的来源。启动参数优先于环境变量，已有读取进度保存在工作区。
+完整服务默认采集 Codex 和 Claude Code 的新对话，**OpenClaw 和 Hermes 默认关闭**。要保留默认来源并开启这两项，把下面的配置保存为 `watchers.yaml`。只想增加一个来源时，删掉另一个来源所在的行。
+
+```yaml
+extends: default
+jobs:
+  watch_openclaw: {enabled: true}
+  watch_hermes: {enabled: true}
+```
+
+```bash
+reme start config=watchers.yaml
+```
+
+修改目录不会改变采集开关。见[采集会话](./connector.md#sqlite)了解如何指定目录、用启动参数临时开启采集或关闭默认来源。启动参数优先于环境变量，已有读取进度保存在工作区。
+
+## 开启屏幕采集 {#screen-capture}
+
+安装 [`reme-ai[core]`](./installation.md#start) 并取得录屏权限后，运行以下命令。仅指定 `config=connector` 时不会截屏。
+
+```bash
+reme start config=connector jobs.capture_screen.enabled=true
+```
+
+服务每 5 分钟检查一次各个显示器。停止服务后，去掉 `jobs.capture_screen.enabled=true` 再启动即可关闭采集。已有截图仍按保留期限清理，详见[截图的保存和去重](./data_collection.md#screen-capture)。
+
+## 配置采集副本的保留时间 {#retention}
+
+`cleanup_resources` 在服务运行期间每天凌晨 3 点执行。下表列出各预设的默认值。启动时可以单独修改天数，例如 `reme start config=connector components.resource_store.screenshots.ttl_days=1`。保留天数必须为正整数，设为 `null` 可关闭对应的到期检查。
+
+| 预设 | 配置项 | 默认天数 |
+| --- | --- | --- |
+| `default` | `components.resource_store.harness.session_ttl_days` | 90 |
+| `default` | `components.resource_store.harness.image_ttl_days` | 7 |
+| `connector` | `components.resource_store.screenshots.ttl_days` | 3 |
+
+关闭会话图片的独立到期检查后，图片仍会[随会话原文一起清理](./connector.md#retention)。
 
 ## 配置 Skill {#skills}
 
@@ -128,9 +166,31 @@ components:
       native_tools: false
 ```
 
+用 `cwd` 指定原生工具的工作目录，默认为工作区根目录。相对路径从这里算起，绝对路径指向宿主机目录。
+
 [后台助手](./context_agent.md)每批开启独立会话，从 `components.context_agent.<名称>.job_tools` 选择工具，关闭原生工具。角色取自 [`system_prompt`](../../reme/components/context_agent/base.yaml)，与普通会话的 `base_system_prompt` 独立。[任务正文](./manage_agent.md#task)作为用户消息单独传入。
 
 `reply`、`reply_stream` 和 `create_session` 不接受临时覆盖提示词和工具。Codex 续聊或复制会话时沿用原系统提示词，改配置后请新开会话验证。
+
+在 `agent_wrapper` 中用 `output_schema` 指定默认输出格式。调用 `reply()` 或 `reply_stream()` 时，可将 `output_schema` 设为 JSON Schema 字典或 Pydantic 模型类，也可用 `output_schema=None` 关闭结构化输出。传入的值只影响本次调用。
+
+会话收尾后，后端将最终结果 [`AgentOutcome`](../../reme/schema/agent_reply.py) 放入 `reply_end.chunk`，只发送一次 `reply_end`。`reply_end.event` 为 `end`，状态只能是 `completed`、`failed`、`interrupted` 或 `waiting`。事件的 `status` 和 `session_id` 必须与最终结果一致。错误信息见 `reply_end.chunk.error`。
+
+`reply()` 通过 `collect_reply()` 按顺序收集 `events`，将结果和事件一起作为 `AgentReply` 返回。`reply_end` 之后只允许出现一次可选的传输结束标记 `DONE`。收到这个标记时，收集器会把它保存在 `events` 中。使用 `collect_reply(stream, on_chunk)` 时，收集器先保存事件和最终结果，再调用回调。回调中对事件的修改不会改变已收集的内容。
+
+模型返回用量时，`total_tokens` 等于 `input_tokens` 加上 `output_tokens`。
+
+Codex 的最终结果以 `reply_end.status` 为准。设置 `output_schema` 后，如果模型返回的 JSON 无效，即使 `reply_end.metadata.native.payload.turn.status` 为 `completed`，最终状态也会是 `failed`。
+
+一条 Codex 通知即使拆成多个片段，也只在 `metadata.native` 中保存一次原始数据。每次收到 `usage` 事件时，`chunk` 表示本轮截至目前的用量。用最新值替换上一次的值，避免重复累加。会话累计用量见 `metadata.native.payload.tokenUsage.total`。
+
+一条 Claude Code 消息拆成多个片段时，只有第一个片段的 `metadata.native` 保存完整的原始消息。分模型用量、权限拒绝记录、待处理的工具请求和 API 错误码可从 `reply["raw"]` 读取。
+
+Claude Code 的 `usage` 事件在 `chunk` 字段中返回用量对象，保留明确上报的零值。如果最终结果中输入和输出的 token 数都未上报，`reply["usage"]` 为 `None`，也不会发送最终的 `usage` 事件。
+
+AgentScope 达到迭代上限时，ReMe 在 `reply_end` 中报告一次失败。SDK 的结束原因见 `reply_end.metadata.native.finished_reason`。
+
+AgentScope 的 `usage` 事件用 `chunk` 记录单次模型调用的用量，`metadata.native` 保留原始事件。设置 `output_schema` 后，AgentScope 会在回复成功后额外调用一次模型，结果保存在 `reply["raw"]["structured_response"]` 中。如果这次调用被内容过滤，最终状态为 `failed`。两个阶段都返回用量时，`reply["usage"]` 包含两者的总和。
 
 AgentScope 在同一工作区共享会话。每个会话状态文件默认最多 256 MiB，可用 `components.agent_wrapper.default.session_max_bytes` 设置字节数。同一目录下的 AgentScope 实例应使用相同的值。保存超限时，本轮返回失败并保留回复内容，磁盘上一次成功保存的状态保持不变。
 

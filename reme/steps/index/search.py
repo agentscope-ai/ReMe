@@ -6,13 +6,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...components.index.keyword import BaseKeywordIndex
-from ...components.index.source import STALE_SOURCE_ERRORS, matches_source
 from ...components.index.tag import BaseTagIndex
 from ...core.dependencies import Ref
 from ...core.registry import R
 from ...enumeration import ComponentEnum
 from ...schema.file_path import RemePath, RemeUri
-from ...schema.file_system_error import FileSystemError
 from ..file_system._base import ScopedStep
 
 
@@ -51,37 +49,6 @@ async def require_indexes(response, **indexes):
     return not missing
 
 
-def tag_sources(index, scope, names):
-    """Resolve internal tag keys once, before checking visibility and source versions."""
-    for name in names:
-        path = RemePath.from_relative(name)
-        if scope.allows(path) and (source := index.sources.get(str(path))):
-            yield path, source
-
-
-async def live_paths(index, scope, paths):
-    # Capture the tag generation before the first await.
-    selected = list(tag_sources(index, scope, paths))
-    visible = []
-    async with index.file_system.files(scope=scope) as files:
-        for path, source in selected:
-            try:
-                if source.pending_checksum:
-                    current = matches_source(source, await files.read_blob(path))
-                else:
-                    info = await files.stat(path)
-                    current = info.kind == "file" and info.version == source.version
-            except FileSystemError as exc:
-                if exc.code not in STALE_SOURCE_ERRORS:
-                    raise
-                current = False
-            if current:
-                visible.append((path, source))
-            else:
-                index.enqueue_path(path)
-    return [path for path, source in visible if index.sources.get(str(path)) is source]
-
-
 @R.register("search_step")
 class SearchStep(IndexQueryStep):
     operation = "search"
@@ -92,8 +59,8 @@ class SearchStep(IndexQueryStep):
         response = self.context.response
         request = SearchRequest.model_validate(self.context.arguments)
         query = request.query.strip()
-        tags = list(dict.fromkeys(t.strip() for t in request.tags if t.strip()))
-        if not query and not tags:
+        tags = list(dict.fromkeys(t.strip() for t in request.tags))
+        if not query and not any(tags):
             raise ValueError("Provide a query or at least one tag")
         if query and "page" in request.model_fields_set:
             raise ValueError("page is only valid for tag-only searches")
@@ -112,7 +79,7 @@ class SearchStep(IndexQueryStep):
             tag_scope = await self.query_scope(index, request.path)
             candidates = await index.paths_for_tags(tags, match_all=request.tag_match == "all")
             if not query:
-                visible = await live_paths(index, tag_scope, candidates)
+                visible = await index.live_paths(candidates, scope=tag_scope)
                 start = (request.page - 1) * request.limit
                 page = visible[start : start + request.limit]
                 response.answer = {
@@ -127,10 +94,7 @@ class SearchStep(IndexQueryStep):
                 raise ValueError("Combined search requires a common storage")
             # Match immutable tag versions inside BM25's ranking lock, before top-k.
             # The keyword index verifies the live source again before returning text.
-            versions = {
-                str(path): (source.version, source.pending_checksum)
-                for path, source in tag_sources(index, tag_scope, candidates)
-            }
+            versions = {str(path): source for path, source in index.scoped_sources(candidates, scope=tag_scope)}
         scope = await self.query_scope(self.keyword_index, request.path)
         examined, hits = await self.keyword_index.search_passages(
             query, request.limit, scope=scope, context_lines=request.context_lines, source_versions=versions

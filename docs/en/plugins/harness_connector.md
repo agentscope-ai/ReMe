@@ -10,6 +10,8 @@ cd mail-sample
 touch mail_plugin/__init__.py
 ```
 
+For one JSONL file per session, extend [BaseJsonlWatcher](../../../reme/components/connector/harness/base_jsonl.py), set `pattern` and implement `parse`. For SQLite, extend [BaseSQLiteWatcher](../../../reme/components/connector/harness/base_sqlite.py). See [Hermes](../../../reme/components/connector/harness/hermes.py) for session and record queries, session identity and decoding. Both inherit store and inbox bindings from [BaseHarnessWatcher](../../../reme/components/connector/harness/base.py). Each source’s [Journal](../../../reme/components/connector/harness/journal.py) tracks its cursor and delivers references. The shared [HarnessStore](../../../reme/components/connector/harness/store.py) stores messages and images per session.
+
 ## Define a small input
 
 Assume one session per file with one question and one final answer per turn. Save this as `sessions/mail.jsonl` with a trailing newline.
@@ -33,10 +35,10 @@ The first `sessionId` gives session `s1`. The [collector](../../../reme/componen
 Implement [`parse`](../../../reme/components/connector/harness/base.py) in `mail_plugin/watcher.py`. Remember the user’s turn ID and match the final reply to it.
 
 ```python
-from reme.components.connector import BaseHarnessAgentWatcher
+from reme.components.connector import BaseJsonlWatcher
 from reme.components.connector.harness.base import content, message
 
-class MailWatcher(BaseHarnessAgentWatcher):
+class MailWatcher(BaseJsonlWatcher):
     pattern = "sessions/*.jsonl"
 
     def parse(self, record, state):
@@ -54,7 +56,7 @@ A real `assistant` event can also indicate progress or tool use. Check the sourc
 
 ## How does the job find the log? {#watch}
 
-Save as `mail_plugin/plugin.yaml`. The [watch step](../../../reme/steps/connector/harness_watch.py) in `watch_mail` selects `mail_source`, which uses `mail_log` to parse files. `start_at: beginning` includes existing samples in a new workspace. `agent_names` selects recipients.
+Save as `mail_plugin/plugin.yaml`. The [watch step](../../../reme/steps/connector/collection.py) in `watch_mail` selects `mail_source`, which uses `mail_log` to parse files. `start_at: beginning` includes existing samples in a new workspace. `agent_names` selects recipients.
 
 ```yaml
 backends:
@@ -72,7 +74,7 @@ application_defaults:
       backend: cron
       cron: "* * * * *"
       steps:
-        - {backend: harness_watch_step, connector: mail_source}
+        - {backend: collect_connector_step, connector: mail_source}
 ```
 
 Save the entry point and packaging rules in `pyproject.toml`.
@@ -99,11 +101,15 @@ mail_plugin = ["plugin.yaml"]
 
 ## Run two offline polls {#verify}
 
-Save the following as `mail.yaml`.
+Save the following as `mail.yaml`. Include `mail_log` in the shared store’s source list so both collection and cleanup cover the new directory. Keep the existing sources when replacing the list.
 
 ```yaml
 extends: default
 plugins: [mail-plugin]
+components:
+  resource_store:
+    harness:
+      sources: [codex, claude_code, openclaw, hermes, mail_log]
 ```
 
 With `job=watch_mail`, the CLI runs a single local poll with other schedules off and no model calls. Set the sample root before validating and installing.
@@ -117,7 +123,7 @@ reme start config=mail.yaml job=watch_mail workspace_dir=./workspace
 reme start config=mail.yaml job=watch_mail workspace_dir=./workspace
 ```
 
-In a fresh workspace, expect `files=1` and `failed_files=0` on the first poll, then `files=0` and `failed_files=0`. Check `workspace/resource/mail_log/s1.jsonl` for exactly two messages, `m1` and `m2`. The adjacent `s1.cursor.json` tracks progress. If both polls read zero files, check the root, glob and final newline.
+In a fresh workspace, expect `files=1` and `failed_files=0` on the first poll, then `files=0` and `failed_files=0`. Check `workspace/resource/mail_log/s1/messages.jsonl` for exactly two messages, `m1` and `m2`. The adjacent `cursor.json` tracks progress. If both polls read zero files, check the root, glob and final newline.
 
 ## Append a turn and check restart behavior {#resume}
 
@@ -131,19 +137,19 @@ JSONL
 reme start config=mail.yaml job=watch_mail workspace_dir=./workspace
 python - <<'PY'
 import json
-with open("workspace/resource/mail_log/s1.jsonl") as f:
+with open("workspace/resource/mail_log/s1/messages.jsonl") as f:
     ids = [json.loads(line)["message_id"] for line in f]
 assert ids == ["m1", "m2", "m3", "m4"], ids
 print(ids)
 PY
 ```
 
-Expect `files=1` again, with each of the four IDs appearing once. `s1.cursor.json` stores the reading position. This job only collects messages, so it produces no summary.
+Expect `files=1` again, with each of the four IDs appearing once. `cursor.json` stores the reading position. This job only collects messages, so it produces no summary.
 
 ## Before using real logs
 
 1. Inspect `resource/mail_log/` and the pending auto_memory batch. Check message identity and working directory. Append another turn, restart and poll again. Earlier turns should appear only once.
 2. Simulate write failures and log truncation. Verify cursor recovery, redaction and length limits. The watcher and its inboxes must share a file system.
-3. Test authorized source reads, context queries and cleanup. The [default preset](../../../reme/builtin/config/default.yaml) and [cleanup code](../../../reme/steps/connector/cleanup_resource.py) explicitly name two built-in sources. This manifest demonstrates collection only. Complete those integrations and tests before shipping a new source.
+3. Test authorized source reads, context queries and cleanup. For external citations, add `mail_log` to `session_sources` in the [Shell configuration](../../../reme/builtin/config/file_system.yaml). Check that an expired generation can no longer be read using its old citation.
 
 For delivery events without a user and assistant conversation, use a [domain agent](./domain_context_agent.md). Before sharing this watcher, [inspect the wheel](./testing.md#wheel) and replay both turns with the installed copy.

@@ -8,8 +8,9 @@ from datetime import datetime, timezone
 
 from ...core.registry import R
 from ...schema.file_system_error import FileSystemError
-from ...schema.storage import BackendFileInfo
+from ...schema.storage import UnsupportedEntry, listed_child
 from ._remote import RemoteStorage, chunks
+from .base import PosixFileInfo
 
 _STATUS = {40: "invalid_path", 41: "not_found", 42: "already_exists", 43: "not_directory", 44: "permission_denied"}
 
@@ -22,7 +23,9 @@ class SSHStorage(RemoteStorage):
     async def _prepare(self):
         system = await self._run("uname -s")
         self._gnu = system.strip() == b"Linux"
-        self._format = "stat -c '%f %s %Y %X %i %y %z'" if self._gnu else "stat -f '%p %z %m %a %i %Fm %Fc'"
+        self._format = (
+            "stat -c '%f %s %Y %X %d %i %u %g %y %z'" if self._gnu else "stat -f '%p %z %m %a %d %i %u %g %Fm %Fc'"
+        )
 
     def _guard(self, path, *, directory=False):
         # Check each component before using it. Always quote the complete absolute name.
@@ -41,25 +44,30 @@ class SSHStorage(RemoteStorage):
         if code != 0:
             raise FileSystemError(_STATUS.get(code, "io_error"), f"SSH file operation failed (exit {code})")
 
-    async def _run(self, command):
+    async def _run(self, command, *, published=None):
         result = await self._connection.run("sh -c " + shlex.quote(command), encoding=None)
+        if published is not None and result.exit_status == 45:
+            raise FileSystemError("io_error", "cannot restore file permissions", changed_paths=[published])
         self._status(result.exit_status)
         return result.stdout
 
     def _info(self, path, raw):
-        mode, size, mtime, atime, identity, stamp = raw.strip().split(maxsplit=5)
+        mode, size, mtime, atime, device, inode, uid, gid, stamp = raw.strip().split(maxsplit=8)
         bits = int(mode, 16 if self._gnu else 8)
         kind = "directory" if stat.S_ISDIR(bits) else "file" if stat.S_ISREG(bits) else "special"
         if stat.S_ISLNK(bits):
             kind = "symlink"
-        return BackendFileInfo(
+        return PosixFileInfo(
             path,
             kind,
             int(size),
             datetime.fromtimestamp(int(mtime), timezone.utc),
-            f"{identity.decode()}:{int(size)}:{stamp.decode()}",
+            f"{inode.decode()}:{int(size)}:{stamp.decode()}",
             datetime.fromtimestamp(int(atime), timezone.utc),
-            file_id=identity.decode(),
+            file_id=f"{device.decode()}:{inode.decode()}",
+            mode=bits,
+            uid=int(uid),
+            gid=int(gid),
         )
 
     async def _stat(self, path):
@@ -94,8 +102,10 @@ class SSHStorage(RemoteStorage):
                     raw = await process.stdout.readline()
                 if not raw.endswith(b"\n"):
                     raise FileSystemError("io_error", "truncated SSH file metadata")
-                child = path.child(filename[2:-1].decode())
-                if not self._private(child):
+                child = listed_child(path, filename[2:-1])
+                if isinstance(child, UnsupportedEntry):
+                    yield child
+                elif not self._private(child):
                     yield self._info(child, raw)
 
     @asynccontextmanager
@@ -114,6 +124,10 @@ class SSHStorage(RemoteStorage):
                     return exc.partial
 
             yield read
+
+    async def _check_writable(self, path):
+        name = shlex.quote(self._path(path))
+        await self._run(self._guard(path) + f"test -w {name} || exit 44")
 
     @asynccontextmanager
     async def _upload(self, path, data):
@@ -135,16 +149,25 @@ class SSHStorage(RemoteStorage):
                     self._status((await process.wait()).exit_status)
                 yield
 
-    async def _change(self, method, path, target=None, *, overwrite=False, times=None):
+    async def _replace(self, path, target, previous):
+        staged = await self._stat(path)
+        mode = previous.replacement_mode(staged.uid, staged.gid)
+        await self._change("rename", path, target, overwrite=True, mode=mode)
+
+    async def _change(self, method, path, target=None, *, overwrite=False, times=None, mode=None):
         name = shlex.quote(self._path(path))
         command = self._guard(path)
-        if method == "rename":
+        if method in ("rename", "rename_directory"):
             dst = shlex.quote(self._path(target))
             command += self._guard(target) + f"test ! -d {dst} || exit 42; "
             flags = "-f" if overwrite else "-n"
             if self._gnu:
                 flags += " -T"
+            if mode is not None:
+                command += f"exec 3<{name} || exit 44; test -e /dev/fd/3 || exit 44; "
             command += f"mv {flags} {name} {dst} || exit 1; test ! -e {name} || exit 42"
+            if mode is not None:
+                command += f"; chmod {mode:03o} /dev/fd/3 || exit 45"
         elif method == "set_times":
             for flag, value in zip(("-a", "-m"), times):
                 if value is not None:
@@ -152,4 +175,4 @@ class SSHStorage(RemoteStorage):
                     command += f"TZ=UTC touch -c {flag} -t {stamp} {name} || exit 1; "
         else:
             command += {"unlink": "unlink", "mkdir": "mkdir", "rmdir": "rmdir"}[method] + " " + name
-        await self._run(command)
+        await self._run(command, published=target)

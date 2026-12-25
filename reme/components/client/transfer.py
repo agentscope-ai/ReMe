@@ -5,18 +5,18 @@ import json
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 
 from ...constants import FILE_TRANSFER_JOBS
-from ...schema.application_config import ApplicationConfig
+from ...core.job_scope import is_tool_job
 from ...schema.file_path import RemePath
 from ...schema.file_system_error import FileSystemError
 from ...schema.file_transfer import TransferRequest
 from ...schema.response import Response
 from ...utils.prompt import PromptHandler
 from ..file_system import CallScope, FileSystem
+from ..file_system.records import writable
 from ..file_system.transfer import (
     FILE,
     chunks,
@@ -37,27 +37,34 @@ class TransferError(ValueError):
         super().__init__(json.dumps({"error": message, "progress": self.progress}, ensure_ascii=False))
 
 
+class _ClientDisk(LocalStorage):
+    """Client-selected paths use the drive root and have no ReMe workspace directories."""
+
+    def __init__(self, path: Path):
+        super().__init__()
+        self._anchor = Path(path.anchor)
+        self._reserved = ()
+
+    @property
+    def workspace_path(self) -> Path:
+        return self._anchor
+
+
 @asynccontextmanager
-async def local_files(local_path):
+async def local_files(local_path, *, write: bool):
     path = Path(local_path)
     if not path.is_absolute() or not path.name or ".." in path.parts:
         raise ValueError("local_path must name an absolute file or directory")
     # Pinned directory traversal rejects symlinks in every path component.
     root = RemePath(tuple(path.parts[1:]))
-    context = SimpleNamespace(app_config=ApplicationConfig(workspace_dir=path.anchor))
-    async with LocalStorage(app_context=context, _client_disk=True) as storage:
-        async with FileSystem(storage=storage) as fs:
-            # Parent creation may traverse missing ancestors; all targets are
-            # constructed from the client's chosen path and validated members.
-            scope = CallScope(read_paths=[RemePath()], write_paths=[RemePath()])
-            async with fs.files(scope=scope) as files:
-                yield files, root
+    scope = writable(root) if write else CallScope(read_paths=[root])
+    async with _ClientDisk(path) as storage, FileSystem(storage=storage) as fs, fs.files(scope=scope) as files:
+        yield files, root
 
 
 class TransferTool:
     """Bind a disk grant to a local Job or the HTTP client on the agent machine."""
 
-    exposure = "tool"
     result_kind = "auto"
     single_step = None
 
@@ -84,10 +91,24 @@ class TransferTool:
         grant = prompt.prompt_format("grant", directory=directory)
         self.description = f"{description}\n\n{grant}".strip()
 
+    @property
+    def enabled(self) -> bool:
+        return self.job.enabled if self.job is not None else self.client is not None
+
+    @property
+    def exposure(self) -> str:
+        return self.job.exposure if self.job is not None else "tool"
+
+    @property
+    def backend(self) -> str:
+        return self.job.backend if self.job is not None else "base"
+
     async def __call__(self, **arguments):
         # tool_arguments has already rejected caller-supplied private fields.
         trusted = {k: arguments.pop(k) for k in list(arguments) if k.startswith("_")}
         try:
+            if not is_tool_job(self):
+                raise ValueError(f"Job is unavailable as a transfer tool: {self.name}")
             request = TransferRequest.model_validate(arguments)
             path = Path(request.local_path)
             if not path.is_absolute() or ".." in path.parts or not path.is_relative_to(self.directory):
@@ -160,7 +181,7 @@ async def transfer(action, *, local_path, remefs_path, overwrite=False, client=N
         raise ValueError("overwrite must be a boolean")
     uri = str(RemePath.parse(remefs_path))
     progress = {"local_path": str(local_path), "remefs_path": uri}
-    async with local_files(local_path) as (files, root):
+    async with local_files(local_path, write=action == "download") as (files, root):
         limits = files.call.limits
         try:
             async with asyncio.timeout(limits.max_timeout):

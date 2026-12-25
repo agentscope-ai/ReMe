@@ -71,11 +71,11 @@ reme shell cmd="cat remefs://session/codex/mail-42/retry-checks.md"
 
 To verify a transcript excerpt, read the cited `resource_path` and `ranges` and pass its `generation` to [Shell](./shell.md) as `expected_generation`. Flag any evidence that has expired or falls outside your access scope.
 
-Suppose the note cites lines 8–10 of `mail-42.jsonl` at generation `g1`. Replace the path, line numbers and generation together with the values from your note.
+Suppose the note cites lines 8–10 of `mail-42/messages.jsonl` at generation `g1`. Replace the path, line numbers and generation together with the values from your note.
 
 ```bash
 reme shell expected_generation=g1 \
-  cmd="sed -n '8,10p' remefs://resource/codex/mail-42.jsonl"
+  cmd="sed -n '8,10p' remefs://resource/codex/mail-42/messages.jsonl"
 ```
 
 Line numbers refer to ReMe’s captured copy. Specify one session file per call. `source_expired` means the citation expired or the source changed. Keep the generation check. Today’s line 8 may describe a different event. Check the original log if authorized, or state that only the note remains available.

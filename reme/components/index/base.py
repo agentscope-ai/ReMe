@@ -2,7 +2,7 @@
 
 import asyncio
 from abc import abstractmethod
-from types import SimpleNamespace
+from typing import NamedTuple
 
 from ...core.component import BaseComponent
 from ...schema.file_path import RemePath
@@ -11,7 +11,7 @@ from ...utils.concurrency import finish_cleanup
 from ..file_system import CallScope, FileSystem
 from .markdown import FRONTMATTER_PARSER
 from .snapshot import InvalidSnapshot, SnapshotStore, bucket_for, encode
-from .source import UNCHANGED, DocumentError, SourceBatch, SourceReader
+from .source import UNCHANGED, DocumentError, SourceBatch, SourceReader, is_stale_source, matches_source, read_candidate
 
 
 class BaseIndex(BaseComponent):
@@ -115,10 +115,8 @@ class BaseIndex(BaseComponent):
             async with self.file_system.files(scope=self.source_scope) as files:
                 seen = 0
                 try:
-                    async for info in files.iterdir(root, maintenance=True):
+                    async for info in files.iterdir(root, maintenance=True, skip_unsupported=True):
                         seen += 1
-                        if seen % 128 == 0:
-                            await asyncio.sleep(0)
                         if info.kind == "directory":
                             if not any(info.path.is_within(excluded) for excluded in self.excluded_dirs):
                                 directories.append(info.path)
@@ -127,9 +125,11 @@ class BaseIndex(BaseComponent):
                 except FileSystemError as exc:
                     if seen or root not in self.source_dirs:
                         raise
-                    if exc.code == "not_directory":
-                        continue
-                    if exc.code != "not_found" or await files.exists(root):
+                    if exc.code not in {"not_found", "not_directory"}:
+                        raise
+                    # Never infer an empty root from an interrupted listing.
+                    current = await files.exists(root)
+                    if current is not None and current.kind != "file":
                         raise
             await asyncio.sleep(0)
 
@@ -170,7 +170,9 @@ class BaseIndex(BaseComponent):
                     return UNCHANGED
                 if exc.code in {"invalid_encoding", "limit_exceeded"}:
                     self.logger.warning(f"Cannot index {path} ({exc.code}), retrying on reconciliation")
-                elif exc.code not in {"not_found", "is_directory", "not_directory"}:
+                elif is_stale_source(exc):
+                    self.source_reader.discard(path, previous, self._batch)
+                else:
                     raise
             return None
 
@@ -245,6 +247,11 @@ class BaseIndex(BaseComponent):
             raise
 
 
+class SourceVersion(NamedTuple):
+    version: str | None
+    pending_checksum: str | None
+
+
 class RecordIndex(BaseIndex):
     """Publish per-file JSONL records one changed bucket at a time."""
 
@@ -253,7 +260,7 @@ class RecordIndex(BaseIndex):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.groups = {}
-        self.sources = {}
+        self.sources: dict[str, SourceVersion] = {}
         self.source_snapshot_valid = False
 
     @property
@@ -274,6 +281,23 @@ class RecordIndex(BaseIndex):
     @abstractmethod
     def project(self, updates, *, replace):
         """Apply prepared entries without yielding to concurrent readers."""
+
+    async def source_is_current(self, files, path, source: SourceVersion):
+        """Verify a query result and queue stale sources for the next refresh."""
+        try:
+            if source.pending_checksum is not None:
+                blob = await read_candidate(files, path, source)
+                if blob is not None and matches_source(source, blob):
+                    return True
+            elif source.version is not None:
+                info = await files.stat(path)
+                if info.kind == "file" and info.version == source.version:
+                    return True
+        except FileSystemError as exc:
+            if not is_stale_source(exc):
+                raise
+        self.enqueue_path(path)
+        return False
 
     def record_path(self, record):
         return record["path"]
@@ -316,7 +340,7 @@ class RecordIndex(BaseIndex):
         versions, updates = {}, {}
         for key, row in changes.items():
             if row is not None:
-                versions[key] = SimpleNamespace(version=row["version"], pending_checksum=row["pending_checksum"])
+                versions[key] = SourceVersion(row["version"], row["pending_checksum"])
             updates[RemePath.parse(key).relative] = self.prepare_record(row)
         return versions, updates
 

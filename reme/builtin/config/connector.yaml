@@ -1,9 +1,11 @@
-# Optional local screen sampling. Explicitly enable only with capture permission.
+# Screen capture requires explicit permission. Cleanup can run without capturing.
 extends: file_system
 
 components:
+  resource_store:
+    screenshots: {backend: snapshot, ttl_days: 3}
   connector:
-    screenshots: {backend: screen_capture}
+    screenshots: {backend: screen_capture, store: screenshots}
 
 jobs:
   capture_screen:
@@ -13,3 +15,10 @@ jobs:
     cron: "*/5 * * * *"
     steps:
       - {backend: collect_connector_step, connector: screenshots}
+
+  cleanup_resources:
+    backend: cron
+    description: Delete expired screen captures.
+    cron: "0 3 * * *"
+    steps:
+      - {backend: cleanup_resource_step, store: screenshots}

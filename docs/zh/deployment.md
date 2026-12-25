@@ -1,6 +1,6 @@
 # 部署服务
 
-临时使用可以在本机启动，长期运行可选 Docker Compose。两种方式都用 `file_system`，无需模型。**同一个工作区只启动一个服务。** 已有数据时先[确认存储位置](./file_system.md)并[备份](./backup.md)。
+临时使用可以在本机启动，长期运行可选 Docker Compose。两种方式都用 `file_system`，无需模型。**同一个工作区只启动一个服务。** 已有数据时先[确认存储位置](./file_system.md)。
 
 <a id="本地服务"></a>
 
@@ -100,10 +100,8 @@ REME_API_TOKEN="$(sed -n 's/^REME_API_TOKEN=//p' "$REME_ENV_FILE")" \
 
 在环境文件中设 `REME_CODEX_SESSIONS=/logs/codex`，选择相应的 `REME_CONFIG` 和模型凭据。按[采集指南](./connector.md#start)关闭不需要的来源，重启后[检查新会话](./connector.md#check)。[容器入口](../../scripts/reme_container.py)负责把环境设置传给服务。
 
-## 哪些数据需要保留
+## 重启后检查工作区
 
-备份时记录镜像、配置和工作区路径。使用远端存储时，`/data` 只包含部分数据，按[备份清单](./backup.md#scope)逐项核对。
+使用 SSH 或 SFTP 存储时，除了本机挂载的 `/data`，还要核对[配置的远端目录](./file_system.md)。
 
-## 检查与恢复
-
-在测试目录[写入笔记](./quick_start.md#notes)，重启后从相同路径读回。看不到文件时先[核对挂载](./troubleshooting.md#workspace)。确需恢复时，[在新目录验证副本](./backup.md#restore)，保留原目录。
+在测试目录[写入笔记](./quick_start.md#notes)，重启后从相同路径读回。看不到文件时先[核对挂载](./troubleshooting.md#workspace)。

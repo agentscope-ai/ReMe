@@ -5,15 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass
+from contextlib import aclosing, asynccontextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .....core.job_scope import agent_tools
 from .....core.registry import R
-from .....enumeration import ChunkEnum
-from .....schema import AgentReply, StreamChunk, TokenUsage
+from .....schema import AgentOutcome, StreamChunk, TokenUsage
 from .....utils.concurrency import finish_cleanup
 from ...codex_app_server import BaseCodexAppServer, SdkCodexAppServer
 from ..base import BaseAgentWrapper
@@ -21,24 +19,14 @@ from .events import event_to_chunks
 
 if TYPE_CHECKING:
     from openai_codex import AsyncThread, RunInput
-    from openai_codex.types import Notification
 
 
-@dataclass
-class _TurnUsage:
-    """Invocation-local usage derived from monotonic thread counters."""
-
-    baseline: TokenUsage
-    usage: TokenUsage | None = None
-
-    def update(self, total: TokenUsage) -> None:
-        """Keep reported spending separate from synthetic context estimates."""
-        current = TokenUsage(
-            input_tokens=max(0, total.input_tokens - self.baseline.input_tokens),
-            output_tokens=max(0, total.output_tokens - self.baseline.output_tokens),
-        )
-        if current.total_tokens or self.usage is not None:
-            self.usage = current
+def _turn_usage(total: TokenUsage, baseline: TokenUsage) -> TokenUsage:
+    """Measure this turn against the counters recorded before dispatch."""
+    return TokenUsage(
+        input_tokens=max(0, total.input_tokens - baseline.input_tokens),
+        output_tokens=max(0, total.output_tokens - baseline.output_tokens),
+    )
 
 
 @R.register("codex")
@@ -77,7 +65,8 @@ class CodexAgentWrapper(BaseAgentWrapper):
 
         resume = kwargs.get("resume")
         config = dict(kwargs.get("config") or {})
-        if agent_tools.get() is not None:
+        context_batch = agent_tools.get() is not None
+        if context_batch:
             # Only ReMe's role, configured Skill catalog, task and bound tools belong in a batch.
             for key in ("features.memories", "features.hooks", "skills.include_instructions"):
                 config.pop(key, None)
@@ -110,7 +99,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
         fork = kwargs.get("fork_session")
         if fork or not resume:
             options.update(
-                ephemeral=kwargs.get("ephemeral"),
+                ephemeral=context_batch or kwargs.get("ephemeral"),
                 thread_source=self._enum(ThreadSource, kwargs.get("thread_source")),
             )
         if fork:
@@ -130,25 +119,29 @@ class CodexAgentWrapper(BaseAgentWrapper):
             )
         return options
 
+    async def _session_server(self) -> BaseCodexAppServer:
+        """Use the same Codex home for session creation, turns and path lookup."""
+        await self.start()
+        return self.app_server.for_context() if agent_tools.get() is not None else self.app_server
+
     @asynccontextmanager
     async def _session(
         self,
         kwargs: dict[str, Any],
         *,
-        server: BaseCodexAppServer | None = None,
         keep_empty: bool = False,
-    ) -> AsyncIterator[AsyncThread]:
+    ) -> AsyncIterator[tuple[BaseCodexAppServer, AsyncThread]]:
+        """Keep a session on its selected server through dispatch and cleanup."""
         thread_id = kwargs.get("resume") or ""
         fork = bool(kwargs.get("fork_session"))
         if fork and not thread_id:
             raise ValueError("fork_session=True requires resume")
         jobs = self._bound_tools(kwargs)
-        BaseCodexAppServer.validate_job_tools(jobs)
-        await self.start()
+        server = await self._session_server()
+        thread = None
         self._active += 1
         self._idle.clear()
         try:
-            server = server or self.app_server
             async with server.thread(
                 thread_id,
                 fork=fork,
@@ -159,7 +152,12 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 injected=kwargs.get("injected_job_kwargs") or {},
                 keep_empty=keep_empty,
             ) as thread:
-                yield thread
+                yield server, thread
+        except BaseException:
+            if keep_empty and thread is not None and (fork or not thread_id):
+                with suppress(Exception, asyncio.CancelledError):
+                    await finish_cleanup(server.release_session(thread.id))
+            raise
         finally:
             self._active -= 1
             if not self._active:
@@ -174,26 +172,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
         except Exception as exc:
             self.logger.warning(f"Failed to interrupt Codex turn {turn.id}: {exc}")
 
-    async def _turn_stream(
-        self, server: BaseCodexAppServer, turn: Any, usage: _TurnUsage
-    ) -> AsyncIterator[Notification]:
-        """Observe only this turn's reported spending, including compaction calls."""
-        stream = turn.stream()
-        try:
-            async for event in stream:
-                if event.method == "thread/tokenUsage/updated":
-                    if event.payload.turn_id != turn.id:
-                        continue
-                    total = server.update_token_usage(
-                        turn.thread_id,
-                        TokenUsage.from_provider(event.payload.token_usage.total),
-                    )
-                    usage.update(total)
-                yield event
-        finally:
-            await stream.aclose()
-
-    def _finish_reply(self, session_id, completed, items, native_usage, usage, output_schema) -> AgentReply:
+    def _finish_reply(self, session_id, completed, items, native_usage, usage, output_schema) -> AgentOutcome:
         """Build the native TurnResult and portable outcome from this turn's events."""
         from openai_codex import TurnResult
 
@@ -245,21 +224,13 @@ class CodexAgentWrapper(BaseAgentWrapper):
 
     async def _create_session(self, **kwargs) -> str:
         """Start an empty thread with the current instructions and tools."""
-        created = kwargs.get("fork_session") or not kwargs.get("resume")
-        thread = None
-        try:
-            async with self._session(kwargs, keep_empty=True) as thread:
-                return thread.id
-        except BaseException:
-            if created and thread is not None:
-                with suppress(Exception, asyncio.CancelledError):
-                    await finish_cleanup(self.app_server.release_session(thread.id))
-            raise
+        async with self._session(kwargs, keep_empty=True) as (_, thread):
+            return thread.id
 
     async def get_session_path(self, session_id: str) -> Path | None:
         """Locate the native session file without loading its history or waiting for a turn."""
-        await self.start()
-        return await self.app_server.get_session_path(session_id)
+        server = await self._session_server()
+        return await server.get_session_path(session_id)
 
     def _turn_options(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Resolve persistent turn settings, excluding invocation-scoped output schemas."""
@@ -281,50 +252,49 @@ class CodexAgentWrapper(BaseAgentWrapper):
 
     async def _reply_stream(self, inputs: RunInput, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Execute once, retaining every notification and a complete terminal outcome."""
+        from openai_codex.generated.notification_registry import notification_turn_id
+
         output_schema = kwargs.get("output_schema")
-        emitted_usage = None
-        await self.start()
-        server = self.app_server.for_context() if agent_tools.get() is not None else self.app_server
-        async with self._session(kwargs, server=server) as thread:
-            usage = _TurnUsage(await server.token_usage(thread.id))
+        async with self._session(kwargs) as (server, thread):
+            baseline = await server.token_usage(thread.id)
             turn = await server.turn(thread, inputs, output_schema=output_schema)
-            stream = self._turn_stream(server, turn, usage)
-            items, native_usage, completed, terminal = [], None, None, None
-            try:
-                async for event in stream:
-                    payload = event.payload
-                    if event.method == "item/completed" and payload.turn_id == turn.id:
-                        items.append(payload.item)
-                    elif event.method == "thread/tokenUsage/updated" and payload.turn_id == turn.id:
-                        native_usage = payload.token_usage
-                    elif event.method == "turn/completed" and payload.turn.id == turn.id:
-                        completed = payload.turn
-                    update = usage.usage if usage.usage != emitted_usage else None
-                    chunks = event_to_chunks(event, thread.id, usage=update)
-                    if event.method == "thread/tokenUsage/updated":
-                        emitted_usage = usage.usage
-                    if not chunks:
-                        chunks = [self._chunk(ChunkEnum.DATA, chunk=None, metadata={"visibility": "diagnostic"})]
-                    for chunk in chunks:
-                        chunk.metadata.pop("native", None)
-                    chunks[0].metadata["native"] = {"method": event.method, "payload": self._serialize(payload)}
-                    for chunk in chunks:
-                        chunk.session_id = thread.id
-                        chunk.turn_id = chunk.turn_id or turn.id
-                        if chunk.chunk_type == ChunkEnum.REPLY_END:
-                            terminal = chunk
+            items = []
+            usage = native_usage = completed = None
+            async with aclosing(turn.stream()) as stream:
+                try:
+                    async for event in stream:
+                        method, payload = event.method, event.payload
+                        event_turn = notification_turn_id(payload)
+                        if event_turn is not None and event_turn != turn.id:
+                            continue
+                        update = None
+                        if method == "item/completed":
+                            items.append(payload.item)
+                        elif method == "thread/tokenUsage/updated":
+                            native_usage = payload.token_usage
+                            total = server.update_token_usage(thread.id, TokenUsage.from_provider(native_usage.total))
+                            current = _turn_usage(total, baseline)
+                            if current.total_tokens and current != usage:
+                                update = usage = current
+                        native = self._serialize(event)
+                        chunks = event_to_chunks(native, thread.id, turn.id, usage=update)
+                        if method == "turn/completed":
+                            completed = payload.turn
+                            native_completion = native
                         else:
+                            self._attach_native(chunks, native, session_id=thread.id, turn_id=turn.id)
+                        for chunk in chunks:
                             yield chunk
-                if completed is None or terminal is None:
-                    raise RuntimeError("Codex turn completed event not received")
-                result = self._finish_reply(thread.id, completed, items, native_usage, usage.usage, output_schema)
-            finally:
-                if usage.usage is not None:
-                    self._record_token_usage(usage.usage)
-                if completed is None:
-                    await self._interrupt(turn)
-                await stream.aclose()
-        terminal.chunk = {key: value for key, value in result.items() if key != "events"}
-        terminal.status = result["status"]
-        terminal.metadata["error"] = result["error"]
-        yield terminal
+                    if completed is None:
+                        raise RuntimeError("Codex turn completed event not received")
+                    result = self._finish_reply(thread.id, completed, items, native_usage, usage, output_schema)
+                finally:
+                    if usage is not None:
+                        self._record_token_usage(usage)
+                    if completed is None:
+                        await self._interrupt(turn)
+        yield self._reply_end(
+            result,
+            completed.id,
+            metadata={"native": native_completion, "duration_ms": completed.duration_ms},
+        )

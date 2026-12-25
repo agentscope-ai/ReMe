@@ -62,7 +62,7 @@ File computation requires `file_computation` and `resolved_limits`. Session capt
 
 1. Check the server’s startup directory. Starting in a repo yesterday and at home today creates two different default `.reme` locations. The client’s `pwd` cannot reveal the server’s directory.
 2. Check the [original storage settings](./file_system.md). Match the SQLite instance name, the Docker host path mounted at `/data`, or the SSH or SFTP host, account and remote directory.
-3. Stop the misconfigured service and restart with the correct settings. If both locations received writes, [back up both](./backup.md#archive) before combining them.
+3. Stop the misconfigured service and restart with the correct settings. If both locations received writes, compare the changed files before combining them.
 
 <a id="search-check"></a>
 

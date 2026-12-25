@@ -36,10 +36,10 @@ reme_auto_mail = ["*.yaml"]
 Save as `src/reme_auto_mail/connector.py`. Resume at `request.cursor` and return at most `request.limit` items. Return `None` for no change, or empty `items` with a new `next_cursor` to advance only the cursor.
 
 ```python
-from reme.components.connector import BaseConnector, FetchRequest, Page
+from reme.components.connector import BaseMessageConnector, FetchRequest, Page
 
 
-class MailConnector(BaseConnector):
+class MailConnector(BaseMessageConnector):
     async def fetch(self, request: FetchRequest) -> Page | None:
         if request.cursor:
             return None
@@ -48,6 +48,8 @@ class MailConnector(BaseConnector):
 ```
 
 The [inbox](../../../reme/components/inbox/message.py) saves events and the collection cursor together. Acknowledgement is separate, so collection can continue with work pending. Page by event sequence and use the mail ID to connect failures and recoveries.
+
+Before acknowledging a batch, ReMe checks that each queue ID still holds the message the agent read. If a plugin corrects a message under the same ID, the batch stays queued for a fresh read. New arrivals and changes to queue timestamps do not interfere with acknowledgement.
 
 ## 3. Define the agent and its task
 
@@ -92,7 +94,7 @@ backends:
 application_defaults:
   components:
     connector:
-      mail_events: {backend: mail_events}
+      mail_events: {backend: mail_events, inbox: auto-mail}
     inbox:
       auto-mail: {backend: message, min_items: 1}
     context_agent:
@@ -106,7 +108,7 @@ application_defaults:
       backend: cron
       cron: "*/5 * * * *"
       steps:
-        - {backend: collect_connector_step, connector: mail_events, inbox: auto-mail}
+        - {backend: collect_connector_step, connector: mail_events}
         - {backend: run_context_agent_step, context_agent: auto-mail}
 ```
 

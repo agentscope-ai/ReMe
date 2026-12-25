@@ -55,7 +55,7 @@ def test_native_sdks_use_app_timezone_without_changing_parent(make_app, monkeypa
     codex = CodexAgentWrapper(app_context=context)
     server = SdkCodexAppServer(app_context=context)
     claude = CcAgentWrapper(app_context=context)
-    options = claude._build_options("hello", env={"TZ": "Europe/London"})
+    options = claude._build_options(env={"TZ": "Europe/London"})
     check_instructions(codex._thread_options({})["base_instructions"])
     check_instructions(options.system_prompt["prompt"])
     for env in (server._client_config().env, options.env):

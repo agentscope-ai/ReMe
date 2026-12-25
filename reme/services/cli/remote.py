@@ -7,6 +7,7 @@ from ...config.start import connection_config
 from ...constants import FILE_TRANSFER_JOBS, MCP_HTTP, SSE_MEDIA_TYPE, normalize_connect_host
 from ...daemon.discovery import running_app_config
 from ...enumeration import ComponentEnum
+from ...utils.execution import decode_job_response
 from .output import json_requested, transfer_error, write_response
 from .stdin import fill_stdin
 
@@ -19,19 +20,24 @@ _CLIENT_KWARGS = _HTTP_OPTIONS.union(*_MCP_OPTIONS.values())
 
 
 def _client_runtime(kwargs: dict):
-    """Select a matching worker before resolving its plugins and client settings."""
+    """Use the discovered listener directly for built-in clients."""
     if "service" in kwargs:
         raise ValueError("Use host and port to connect to a service")
     preset = kwargs.pop("config", None)
     config = running_app_config(**{key: kwargs[key] for key in ("host", "port") if key in kwargs})
     if config is None:
         config = connection_config({"config": preset} if preset is not None else {})
-    elif config.get("service", {}).get("backend") == "http" and not config.get("plugins"):
-        return config["service"], None
+    else:
+        service = config.get("service") or {}
+        # The worker owns its Job plugins. Only a custom client needs local registration.
+        if (kwargs.get("backend") or service.get("backend") or "http") in ("http", "mcp"):
+            return service, None
     from ...plugin import resolve_plugin_runtime
+    from ...schema import ServiceConfig
 
     runtime = resolve_plugin_runtime(config)
-    return runtime.config.get("service") or {}, runtime.registry
+    service = ServiceConfig.model_validate(runtime.config.get("service", {}))
+    return service.model_dump(exclude_unset=True), runtime.registry
 
 
 def call_server(job_name: str, /, **kwargs):
@@ -115,7 +121,11 @@ def _local_http(host, options, job_name, payload, as_json):
             if response.headers.get_content_type() == SSE_MEDIA_TYPE:
                 _print_local_stream(response)
             else:
-                write_response(json.load(response), show_metadata=options.get("show_metadata", False), as_json=as_json)
+                write_response(
+                    decode_job_response(response.read()),
+                    show_metadata=options.get("show_metadata", False),
+                    as_json=as_json,
+                )
     except (OSError, ValueError, RuntimeError) as exc:
         raise SystemExit(str(exc)) from None
 
@@ -123,7 +133,7 @@ def _local_http(host, options, job_name, payload, as_json):
 async def _send_request(client_cls, client_kwargs, backend, job_name, payload, as_json):
     import httpx
     from ...components.client.base import display_chunks
-    from ...components.client.http import HttpClient, event_chunks
+    from ...components.client.http import HttpClient
     from ...components.client.mcp import MCPClient
     from ...schema.file_system_error import FileSystemError
 
@@ -135,16 +145,12 @@ async def _send_request(client_cls, client_kwargs, backend, job_name, payload, a
                 return
             if client_cls is HttpClient and job_name != "list":
                 async with client.job_response(job_name, payload) as response:
-                    if response.headers.get("content-type", "").startswith(SSE_MEDIA_TYPE):
-                        async for text in display_chunks(event_chunks(response.aiter_lines())):
+                    if isinstance(response, dict):
+                        write_response(response, show_metadata=client.show_metadata, as_json=as_json)
+                    else:
+                        async for text in display_chunks(response):
                             print(text, end="", flush=True)
                         print()
-                    else:
-                        write_response(
-                            json.loads(await response.aread()),
-                            show_metadata=client_kwargs.get("show_metadata", False),
-                            as_json=as_json,
-                        )
                 return
             if client_cls is MCPClient and job_name != "list":
                 from ...core.job_scope import tool_name

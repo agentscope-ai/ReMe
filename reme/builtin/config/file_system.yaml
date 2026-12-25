@@ -43,8 +43,8 @@ jobs:
       Count with wc, sort and deduplicate with sort and uniq, transform text with cut, paste, comm, tr, sed or awk, and process JSON with jq. Use jq -s to collect JSON values into an array, and ."key" for quoted keys.
       Print with echo or printf, generate sequences with seq and batch arguments with xargs. Use date +%FT%T%z for application time with UTC offset, date -u +%FT%TZ for UTC and sleep to wait.
       Use base64 for encoding and decoding, xxd for hex dumps, od -c for individual bytes, and md5sum or sha256sum for checksums.
-      Manage files and directories with mkdir, rmdir, touch, cp, mv and rm. Overwriting files with cp or mv requires --overwrite.
-      Use > to replace, >> to append, tee --create-only to create a new file and sed -i to edit in place. After failure, check files listed under [Modified] before retrying.
+      Manage files and directories with mkdir, rmdir, touch, cp, mv and rm. cp and mv overwrite regular files by default. A trailing slash requires a directory.
+      Use > to replace or >> to append. Place either after done or fi to save the whole block’s output. Use tee --create-only to create a new file and sed -i to edit in place. After failure, check files listed under [Modified] before retrying.
 
       Pipe output with |, read a file with < or supply multiline input with <<EOF and a closing EOF on its own line. Separate commands with newlines or ;. Use && to continue on success or || on failure.
       Use $name for variables, $(...) for command substitution and * or ? for path globs. Quote paths containing spaces. Use find or rg for recursive searches.
@@ -85,8 +85,8 @@ jobs:
       用 wc 统计，sort 和 uniq 排序去重，cut、paste、comm、tr、sed、awk 处理文本，jq 处理 JSON，jq -s 将多个 JSON 值汇成数组，."key" 读取引号内的字段名。
       用 echo、printf 输出，seq 生成序列，xargs 分批传参。用 date +%FT%T%z 查看应用时间和时区偏移，date -u +%FT%TZ 查看 UTC，sleep 等待。
       用 base64 编解码，xxd 查看十六进制，od -c 查看字节和换行，md5sum、sha256sum 校验文件。
-      用 mkdir、rmdir、touch、cp、mv、rm 管理文件和目录。cp、mv 覆盖已有文件需加 --overwrite。
-      用 > 覆盖，>> 追加，tee --create-only 仅新建，sed -i 原地替换。失败后先核对 [Modified] 列出的文件再重试。
+      用 mkdir、rmdir、touch、cp、mv、rm 管理文件和目录。cp 和 mv 默认覆盖普通文件。路径末尾的 / 表示目录。
+      用 > 覆盖，>> 追加。写在 done 或 fi 后可保存整个循环或条件块的输出。用 tee --create-only 仅新建，sed -i 原地替换。失败后先核对 [Modified] 列出的文件再重试。
 
       用 | 串联管道，< 从文件读入，<<EOF 传入多行文本，结束标记 EOF 单独占一行。用换行或 ; 顺序执行，&& 在成功后继续，|| 在失败后继续。
       支持变量 $name、命令替换 $(...)、路径通配符 * 和 ?。路径含空格时加引号，递归查找用 find 或 rg。
@@ -139,7 +139,7 @@ jobs:
         read_paths: &public [session_dir, project_dir, global_dir, plugin_dir, resource_dir]
         write_paths: *public
         skill_roots: [remefs://skills/builtin, remefs://skills/custom]
-        session_sources: [codex, claude_code]
+        session_sources: [codex, claude_code, openclaw, hermes]
 
   apply_patch:
     description: |-

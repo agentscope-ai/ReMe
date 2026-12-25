@@ -4,7 +4,7 @@ import json
 import os
 import re
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from hashlib import sha256
 
 import httpx
@@ -19,7 +19,10 @@ from ...constants import (
 from ...core.registry import R
 from ...enumeration import ChunkEnum
 from ...schema import StreamChunk
-from .base import BaseClient, api_token_headers, display_chunks
+from ...utils.concurrency import finish_cleanup
+from ...utils.execution import decode_job_response
+from .base import BaseClient, display_chunks
+from .connection import api_token_headers, resolve_service_address, service_url
 
 
 def event_chunk(line: str) -> StreamChunk | None:
@@ -29,7 +32,10 @@ def event_chunk(line: str) -> StreamChunk | None:
     data = line[len("data:") :]
     if data.strip() == REME_SSE_DONE_MARKER:
         return StreamChunk(chunk_type=ChunkEnum.DONE)
-    return StreamChunk(**json.loads(data))
+    chunk = StreamChunk.model_validate_json(data)
+    if chunk.chunk_type == ChunkEnum.DONE:
+        raise RuntimeError(f"Expected the SSE marker {REME_SSE_DONE_MARKER}")
+    return chunk
 
 
 async def event_chunks(lines):
@@ -65,8 +71,8 @@ class HttpClient(BaseClient):
 
         self.headers = api_token_headers() if base_url is None and send_api_token and not api_token_env else {}
         if base_url is None:
-            host, port = self._resolve_service_address(host, port)
-            base_url = self._build_service_url(host, port)
+            host, port = resolve_service_address(host, port)
+            base_url = service_url(host, port)
         url = httpx.URL(base_url)
         if url.scheme not in {"http", "https"} or not url.host or url.userinfo or url.query or url.fragment:
             raise ValueError("Expected an HTTP service URL without credentials, query or fragment")
@@ -113,35 +119,29 @@ class HttpClient(BaseClient):
         )
 
     @asynccontextmanager
-    async def job_response(self, action: str, payload: dict):
+    async def job_response(
+        self, action: str, payload: dict
+    ) -> AsyncGenerator[dict | AsyncGenerator[StreamChunk, None], None]:
         """Open one Job response, preserving the distinction between JSON and SSE."""
         if self.client is None:
             raise RuntimeError("Client not initialized. Call _start() first.")
 
         async with self.client.stream("POST", f"/{action}", json=payload) as resp:
             resp.raise_for_status()
-            yield resp
+            media_type = resp.headers.get("content-type", "").partition(";")[0].strip().lower()
+            if media_type == SSE_MEDIA_TYPE:
+                async with aclosing(event_chunks(resp.aiter_lines())) as chunks:
+                    yield chunks
+            else:
+                yield decode_job_response(await resp.aread())
 
-    async def _iter_stream_chunks(self, action: str, payload: dict) -> AsyncGenerator[StreamChunk, None]:
-        """Send request and yield raw StreamChunks; auto-detects JSON vs SSE via Content-Type.
-
-        For JSON responses: yields a single CONTENT chunk with the raw response body.
-        For SSE responses: yields each streaming chunk as it arrives.
-        """
-        async with self.job_response(action, payload) as resp:
-            ctype = resp.headers.get("content-type", "")
-
-            if ctype.startswith(SSE_MEDIA_TYPE):
-                async for chunk in event_chunks(resp.aiter_lines()):
-                    yield chunk
-                return
-            body = await resp.aread()
-            yield StreamChunk(chunk_type=ChunkEnum.CONTENT, chunk=body.decode())
-
-    async def stream_chunks(self, action: str, **kwargs) -> AsyncGenerator[StreamChunk, None]:
-        """Yield the complete event stream, including errors and DONE, without display formatting."""
-        async for chunk in self._iter_stream_chunks(action, kwargs):
-            yield chunk
+    async def stream_chunks(self, action: str, /, **kwargs) -> AsyncGenerator[StreamChunk, None]:
+        """Yield a streaming Job's events, including errors and DONE."""
+        async with self.job_response(action, kwargs) as response:
+            if isinstance(response, dict):
+                raise ValueError(f"Job {action!r} did not return an event stream")
+            async for chunk in response:
+                yield chunk
 
     async def list_actions(self) -> list[dict]:
         """Return raw OpenAPI operations; each dict gets an `action` key (path without leading '/')."""
@@ -156,38 +156,23 @@ class HttpClient(BaseClient):
                 actions.append({"action": path.lstrip("/"), "method": method.upper(), **op})
         return actions
 
-    def _format_for_display(self, text: str) -> str:
-        """Render a JSON response as human-friendly CLI text; pass through unrecognized payloads."""
-        try:
-            data = json.loads(text)
-        except ValueError:
-            return text
-        if not (isinstance(data, dict) and isinstance(data.get("answer"), str)):
-            return json.dumps(data, indent=2, ensure_ascii=False) if isinstance(data, (dict, list)) else text
-        d = dict(data)
-        answer = d.pop("answer")
-        success = d.pop("success", None)
-        metadata = d.pop("metadata", None)
-        parts = [answer]
-        status_pieces = []
-        if success is not None:
-            status_pieces.append("✅" if success else "❌")
-        if self.show_metadata and metadata:
-            status_pieces.append(json.dumps(metadata, ensure_ascii=False))
-        if status_pieces:
-            parts.append(" ".join(status_pieces))
-        if d:
-            parts.append(json.dumps(d, indent=2, ensure_ascii=False))
-        return "\n".join(parts)
-
-    # pylint: disable=invalid-overridden-method
     async def _execute(self, action: str, payload: dict) -> AsyncGenerator[str, None]:
-        """Yield text chunks for CLI display; JSON responses are pretty-formatted."""
-        async for text in display_chunks(self._iter_stream_chunks(action, payload)):
-            yield self._format_for_display(text)
+        """Render a Job answer or pass through streamed text without reinterpreting it."""
+        async with self.job_response(action, payload) as response:
+            if isinstance(response, dict):
+                answer = response["answer"]
+                text = answer if isinstance(answer, str) else json.dumps(answer, indent=2, ensure_ascii=False)
+                if not response["success"]:
+                    raise RuntimeError(text)
+                if self.show_metadata and response["metadata"]:
+                    text += "\n" + json.dumps(response["metadata"], ensure_ascii=False)
+                yield text
+            else:
+                async for text in display_chunks(response):
+                    yield text
 
     async def _close(self) -> None:
         """Close the HTTP client."""
-        if self.client is not None:
-            await self.client.aclose()
-            self.client = None
+        client, self.client = self.client, None
+        if client is not None:
+            await finish_cleanup(client.aclose())

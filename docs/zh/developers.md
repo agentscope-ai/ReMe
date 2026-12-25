@@ -18,7 +18,7 @@
 | 让 Codex 或 Claude Code 自己查笔记、改文件 | [接入你的 Agent](./quick_start_agent.md)，给它装 `reme-cli` Skill |
 | 在已有应用里查一份项目摘要 | 从程序发 [HTTP 请求](./http_api.md)，或让支持 [MCP](./mcp.md) 的客户端调用工具 |
 | 让助手以后整理故障时记下负责人 | 只改一个项目就[改整理任务](./manage_agent.md#task)，多处共用的步骤写成 [Skill](./skill_config.md) |
-| 从已有的 Codex 或 Claude Code 日志自动整理记忆 | 先[选择允许采集的目录](./connector.md#start)，再用真实对话验证 |
+| 从 Codex、Claude Code、OpenClaw 或 Hermes 会话自动整理记忆 | [选择允许采集的目录](./connector.md#start)。OpenClaw 和 Hermes 默认关闭，需[按来源开启](./connector.md#sqlite) |
 
 ## 什么时候值得写插件？ {#extensions}
 

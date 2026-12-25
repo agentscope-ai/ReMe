@@ -27,7 +27,7 @@ class ScopedStep(BaseStep):
         if run := ContextRun.current(self):
             if run.agent.file_system is not file_system:
                 raise PermissionError("Wrong file system for this run")
-            scope = scope.intersect(run.scope(self))
+            scope = scope.intersect(run.scope(self, scope))
         return scope.with_stop_event(self.context.stop_event)
 
 
@@ -75,6 +75,8 @@ class FileSystemStep(ScopedStep):
         assert self.context is not None
         scope = await self.request_scope()
         try:
+            if scope.write_paths and (run := ContextRun.current(self)):
+                scope = await run.prepare_write(scope)
             return await self.execute_scoped(scope)
         except FileSystemError as exc:
             response = self.context.response

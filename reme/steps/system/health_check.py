@@ -3,6 +3,7 @@
 from ..base_step import BaseStep
 from ..._version import __version__
 from ...core.registry import R
+from ...jobs import CronJob
 
 
 @R.register("health_check_step")
@@ -20,6 +21,9 @@ class HealthCheckStep(BaseStep):
                     state["index_ready"] = instance.source_snapshot_valid
                 healthy &= state["is_started"]
                 bucket[name] = state
+        healthy = healthy and not any(
+            isinstance(job, CronJob) and job.enabled and job.loop_stopped for job in self.app_context.jobs.values()
+        )
         health = {"version": __version__, "healthy": healthy, "components": components}
         if run_id := self.app_context.metadata.get("launch.run_id"):
             health["run_id"] = run_id

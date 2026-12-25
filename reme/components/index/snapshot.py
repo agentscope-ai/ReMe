@@ -7,7 +7,7 @@ import logging
 import re
 from itertools import chain
 
-from ..file_system import CallScope
+from ..file_system.records import writable
 from ...schema.file_path import validate_portable_filename
 from ...schema.file_system import FileSystemError, WriteCondition
 
@@ -41,7 +41,7 @@ class SnapshotStore:
         self.head = root.child("head.bin")
         self.parts = root.child("parts")
         self.writer = fs.storage.update_locks.setdefault(("snapshot", self.head), asyncio.Lock())
-        self.scope = CallScope(read_paths=[fs.index_dir], write_paths=[fs.index_dir])
+        self.scope = writable(root)
         self.fingerprint = digest(encode(settings))
         self.version = None
         self.buckets = {}

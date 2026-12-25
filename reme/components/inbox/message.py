@@ -37,6 +37,7 @@ class MessageInbox(BatchInbox):
             cursors[source] = page.next_cursor
             for message in messages:
                 self.enqueue(state, message)
+            self.check_capacity(state)
             return True
 
         async with self.control.lock:
@@ -53,7 +54,6 @@ class MessageInbox(BatchInbox):
     async def read(self, refs):
         if not refs:
             return []
-        ready = {r["id"]: r for r in (await self.state())["ready"]}
-        if any(ready.get(r["id"]) != r for r in refs):
+        if not self.matches_selection(await self.state(), refs):
             raise ValueError("Message has changed or already been released")
         return [ref["item"] for ref in refs]

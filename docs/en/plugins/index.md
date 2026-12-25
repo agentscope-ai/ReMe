@@ -74,6 +74,8 @@ reme manage_agent action=list agent_name=auto-finance
 reme manage_agent action=get_task agent_name=auto-finance
 ```
 
+Once the CLI finds the local service, its built-in HTTP and MCP clients can call the service without installing the agent plugin locally. This also applies to `reme list`, `reme upload` and `reme download`. A custom client backend still needs its own plugin in the CLI environment. Run `reme plugins list` to see plugins installed in that environment.
+
 Expect `healthy` and the following agent state in a new workspace.
 
 ```json
@@ -99,7 +101,7 @@ For this exercise, press Ctrl+C in terminal one and wait for shutdown. Reuse the
 | Start without the plugin | Remove its name from the plugin selection and startup arguments. Remove its `jobs.run_auto_finance` override too, then restart. |
 | Uninstall locally | Deselect it first, then run `reme plugins uninstall auto-finance`. Review the prompt for the distribution that provides the entry point. |
 
-Uninstalling leaves workspace memory in place. See [Backup and recovery](../backup.md) before moving or cleaning up data.
+Uninstalling leaves workspace memory in place.
 
 ## Troubleshooting {#troubleshooting}
 

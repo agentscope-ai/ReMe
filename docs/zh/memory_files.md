@@ -60,7 +60,7 @@ reme update_frontmatter path=remefs://project/mail-practice/draft.md \
   key=review 'value={"done":true,"attempts":2}'
 ```
 
-[`update_frontmatter`](../../reme/steps/file_system/update_frontmatter.py) 每次只改一个已有文件的一个顶层字段。没有文件头会自动加上，正文还在。返回的 `changed` 表示有没有改动，`version` 是这次操作后的文件版本。
+[`update_frontmatter`](../../reme/steps/file_system/update_frontmatter.py) 每次更新已有文件的一个顶层字段，保留其他字段的名称、值和正文。缺少文件头时会自动添加。再次提交相同的值时，ReMe 返回 `changed=false`，文件版本 `version` 保持不变。
 
 | 想做什么 | 注意什么 |
 | --- | --- |

@@ -33,6 +33,10 @@ def register_launch_routes(service, controller, handoff):
 
         async def __call__(self, scope, receive, send):
             try:
+                # Uvicorn can silently discard sends after a disconnect during preflight.
+                if await Request(scope, receive).is_disconnected():
+                    controller.cancel(self.reservation)
+                    return
                 await super().__call__(scope, receive, send)
                 await controller.acknowledge(self.reservation, handoff)
             except BaseException:

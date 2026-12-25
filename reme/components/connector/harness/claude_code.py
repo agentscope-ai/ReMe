@@ -1,7 +1,9 @@
 """Correlate Claude Code messages with their originating user turns."""
 
 from ....core.registry import R
-from .base import BaseHarnessAgentWatcher, content, message
+from .base import blocks, content, message
+from .base_jsonl import BaseJsonlWatcher
+from .jsonl_replay import defer_parts
 
 
 def related_turn(turns, parent, reply_id):
@@ -19,22 +21,24 @@ def related_turn(turns, parent, reply_id):
     return None
 
 
-def generated_prompt(record, raw):
+def generated_prompt(record):
     """Local commands and task notifications can be logged with the user role."""
     origin = record.get("origin")
-    if isinstance(origin, dict) and origin.get("kind") == "human":
-        return False
-    if record.get("rowSource") == "local" or record.get("turnOrigin") == "task_notification":
-        return True
-    if isinstance(origin, dict) and origin.get("kind") == "task-notification":
-        return True
-    # Older logs omit the origin on the local command envelope.
-    return isinstance(raw, str) and raw.startswith("<command-name>") and "<command-message>" in raw
+    kind = origin.get("kind") if isinstance(origin, dict) else None
+    return kind != "human" and (
+        record.get("rowSource") == "local"
+        or record.get("turnOrigin") == "task_notification"
+        or kind == "task-notification"
+    )
 
 
 @R.register("claude_code")
-class ClaudeCodeWatcher(BaseHarnessAgentWatcher):
+class ClaudeCodeWatcher(BaseJsonlWatcher):
     pattern = "*/*.jsonl"
+
+    @staticmethod
+    def record_content(record, role):
+        return content((record.get("message") or {}).get("content", []))
 
     def parse(self, record, state):
         if record.get("isSidechain"):
@@ -45,26 +49,25 @@ class ClaudeCodeWatcher(BaseHarnessAgentWatcher):
         uuid = record.get("uuid")
         parent = record.get("parentUuid")
         kind = record.get("type")
-        if kind == "user" and generated_prompt(record, raw):
-            # Replies can point to a hidden notification. Never guess its parent.
-            if uuid and parent and (turn := related_turn(turns, parent, None)):
-                turn["links"][uuid] = True
-            return None
-
-        parts = content(raw) if not record.get("isMeta") else []
+        reply_id = data.get("id")
+        hidden = record.get("isMeta") or kind == "user" and generated_prompt(record)
+        parts = defer_parts(record, content(raw)) if not hidden and kind in ("user", "assistant") else []
         when = record.get("timestamp")
-        tool_result = isinstance(raw, list) and any(part.get("type") == "tool_result" for part in raw)
-        if kind == "user" and parts and not tool_result:
+        if kind == "user" and parts:
             if not uuid or uuid in turns:
                 return None
-            # A queued follow-up can share a single end_turn with earlier prompts.
-            if record.get("promptSource") == "queued" and parent:
+            # A parent still being processed may receive several user messages
+            # before a single end_turn, including text alongside a tool result.
+            mixed = any(part.get("type") == "tool_result" for part in blocks(raw))
+            if parent or mixed or record.get("promptSource") == "queued":
                 turn = related_turn(turns, parent, None)
                 if turn is not None:
                     if uuid in turn["links"]:
                         return None
                     turn["links"][uuid] = True
                     return message(turn, "user", parts, when, identity=uuid)
+                if mixed:
+                    return None
             state.update(session_id=record.get("sessionId", state["session_id"]), active=True)
             turn = turns[uuid] = {
                 "session_id": state["session_id"],
@@ -76,7 +79,8 @@ class ClaudeCodeWatcher(BaseHarnessAgentWatcher):
             }
             return message(turn, "user", parts, when, identity=uuid)
 
-        reply_id = data.get("id")
+        if not parent and kind != "assistant":
+            return None
         turn = related_turn(turns, parent, reply_id)
         if turn is None:
             return None
@@ -88,21 +92,26 @@ class ClaudeCodeWatcher(BaseHarnessAgentWatcher):
         key = reply_id or "reply"
         fragments = turn["blocks"].setdefault(key, {})
         if parts:
-            fragments[str(record.get("apiBlockIndex", uuid))] = parts
+            index = record.get("apiBlockIndex")
+            fragments[f"{uuid}:{index}"] = [index, parts]
         reason = data.get("stop_reason")
+        if any(part.get("type") == "tool_use" for part in blocks(raw)):
+            reason = "tool_use"
         if reason not in ("end_turn", "tool_use"):
             return None
         del turn["blocks"][key]
-        indices = sorted(fragments, key=int) if all(i.isdecimal() for i in fragments) else fragments
+        ordered = list(fragments.values())
+        if all(isinstance(i, int) for i, _ in ordered):
+            ordered.sort(key=lambda item: item[0])
         row = message(
             turn,
             "assistant",
-            [part for i in indices for part in fragments[i]],
+            [part for _, group in ordered for part in group],
             when,
             phase="final_answer" if reason == "end_turn" else "commentary",
-            identity=reply_id or uuid,
+            identity=uuid or reply_id,
         )
-        if not turn["active"]:
+        if reason == "end_turn":
             del turns[turn["turn_id"]]
             state["active"] = bool(turns)
         return row

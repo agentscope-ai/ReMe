@@ -1,13 +1,35 @@
 """Authorized file view over one component and its protected storage primitives."""
 
-from contextlib import aclosing, asynccontextmanager
+import asyncio
+from contextlib import aclosing
+from hashlib import sha256
 
-from ....schema.storage import BackendFileInfo, MUTATION_KINDS
+from ....schema.storage import BackendFileInfo, MUTATION_KINDS, UnsupportedEntry, listed_child
 from ....schema.file_path import BackendPath, RemePath
+from ....schema.file_system_error import UnsupportedFileType
 from ....schema.file_system import FileInfo, FileSystemError, MutationReceipt, WriteCondition
 
 SMALL_FILE_COUNT = 32
 SMALL_FILE_BYTES = 65536
+
+
+class _StorageStream:
+    """Close a storage iterator once, even if the file session ends first."""
+
+    def __init__(self, stream, closers=None):
+        self.stream = stream
+        self.closers = closers
+        self.close = getattr(stream, "aclose", None)
+
+    async def __aenter__(self):
+        if self.close is not None and self.closers is not None:
+            self.closers[id(self.stream)] = self.close
+        return self.stream
+
+    async def __aexit__(self, *exc):
+        close = self.close if self.closers is None else self.closers.pop(id(self.stream), None)
+        if close is not None:
+            await close()
 
 
 class ReadOnlyTree:
@@ -40,9 +62,9 @@ class ReadOnlyTree:
 
     async def iterdir(self, path):
         if not self._contains(path):
-            async with aclosing(self.storage.iterdir(path)) as children:
+            async with _StorageStream(self.storage.iterdir(path)) as children:
                 async for child in children:
-                    if child.path != self.root:
+                    if isinstance(child, UnsupportedEntry) or child.path != self.root:
                         yield child
         elif (await self.stat(path)).kind != "directory":
             raise FileSystemError("not_directory", "Expected a directory")
@@ -52,7 +74,7 @@ class ReadOnlyTree:
 
     async def read_bytes(self, path):
         if not self._contains(path):
-            async with aclosing(self.storage.read_bytes(path)) as chunks:
+            async with _StorageStream(self.storage.read_bytes(path)) as chunks:
                 async for chunk in chunks:
                     yield chunk
         elif (await self.stat(path)).kind == "file":
@@ -74,18 +96,6 @@ class ScopedFileOps:
         if self.scope.snapshot and self.scope.snapshot.storage is not self.fs.storage:
             raise FileSystemError("invalid_scope", "snapshot belongs to a different storage")
         self.reader = self.scope.snapshot or self.fs.storage
-
-    @asynccontextmanager
-    async def _stream(self, stream):
-        close = getattr(stream, "aclose", None)
-        if close:
-            self.call.streams.add(stream)
-        try:
-            yield stream
-        finally:
-            if close:
-                self.call.streams.discard(stream)
-                await close()
 
     def resolve(self, raw, *, write=False, navigation=False):
         self.call.check()
@@ -117,7 +127,8 @@ class ScopedFileOps:
         message = {"file_conflict": "file version changed", "already_exists": "file already exists"}.get(
             exc.code, exc.code.replace("_", " ")
         )
-        return FileSystemError(exc.code, f"{message}: {path}", **details)
+        error = UnsupportedFileType if isinstance(exc, UnsupportedFileType) else FileSystemError
+        return error(exc.code, f"{message}: {path}", **details)
 
     def _info(self, info, path=None):
         if path is None:
@@ -146,25 +157,52 @@ class ScopedFileOps:
                 raise
             return None
 
-    async def iterdir(self, raw, *, hidden=True, hidden_files=False, maintenance=False):
+    @staticmethod
+    def _listed_child(parent, info):
+        if isinstance(info, UnsupportedEntry):
+            return info
+        path = info.path
+        if not isinstance(path, BackendPath) or path.is_root or path.parts[:-1] != parent.parts:
+            raise FileSystemError("storage_protocol", "directory returned a non-child path")
+        return listed_child(parent, path.parts[-1])
+
+    async def iterdir(self, raw, *, hidden=True, hidden_files=False, maintenance=False, skip_unsupported=False):
         path, relative = self.resolve(raw, navigation=True)
+        skip = maintenance and skip_unsupported
+        skipped, examples = 0, []
         try:
-            async with self._stream(self.reader.iterdir(relative)) as entries:
+            async with _StorageStream(self.reader.iterdir(relative), self.call.stream_closers) as entries:
+                seen = 0
                 async for info in entries:
                     if maintenance:
+                        seen += 1
+                        if seen % 128 == 0:
+                            await asyncio.sleep(0)
                         self.call.check()
                     else:
                         self.call.consume("max_entries")
-                    child = self._bind(info.path)
-                    if not child.parts or child.parts[:-1] != path.parts:
-                        raise FileSystemError("storage_protocol", "directory returned a non-child path")
+                    child = self._listed_child(path, info)
+                    if isinstance(child, UnsupportedEntry):
+                        if not skip:
+                            raise FileSystemError("invalid_path", child.reason)
+                        # Navigation alone does not grant access to sibling names.
+                        if any(grant.recursive and grant.covers(path) for grant in self.scope.read_paths):
+                            skipped += 1
+                            if len(examples) < 3:
+                                examples.append(f"{child.name!r} ({child.reason!r})")
+                        continue
                     if not hidden and child.name.startswith(".") and not (hidden_files and info.kind == "file"):
                         continue
                     if not self.scope.allows(child, navigation=True):
                         continue
                     if info.kind not in ("file", "directory"):
+                        if skip:
+                            self.fs.logger.warning(f"Skipping unsupported {info.kind} entry: {child}")
+                            continue
                         raise FileSystemError("invalid_path", f"symlinks and special files are not allowed: {child}")
                     yield self._info(info, child)
+                if skipped:
+                    self.fs.logger.warning(f"Skipped {skipped} unsupported names in {path}: {', '.join(examples)}")
         except FileSystemError as exc:
             raise self._error(exc, path) from None
 
@@ -200,12 +238,12 @@ class ScopedFileOps:
         self.call.consume("max_visited_files")
         size = 0
         try:
-            async with self._stream(self.reader.read_bytes(relative)) as source:
+            async with _StorageStream(self.reader.read_bytes(relative), self.call.stream_closers) as source:
                 async for chunk in source:
                     self.call.check()
                     size += len(chunk)
                     if size > self.call.limits.max_file_bytes:
-                        raise FileSystemError("limit_exceeded", "max_file_bytes exceeded")
+                        raise FileSystemError("limit_exceeded", "max_file_bytes exceeded", limit="max_file_bytes")
                     self.call.consume("max_total_read_bytes", len(chunk))
                     yield chunk
         except FileSystemError as exc:
@@ -251,6 +289,12 @@ class ScopedFileOps:
             data.extend(chunk)
         return bytes(data)
 
+    async def read_image(self, path, digest):
+        data = await self.collect(path)
+        if digest is not None and sha256(data).hexdigest() != digest:
+            raise FileSystemError("source_expired", "The referenced image changed or expired")
+        return data
+
     async def read_blob(self, raw, *, if_changed_since=None):
         from ....schema.file_system import FileBlob
 
@@ -263,9 +307,13 @@ class ScopedFileOps:
         return FileBlob(data, before.version, before.mtime)
 
     async def mutate(self, path, method, *args, subtree=False, **kwargs):
-        return await self.call.mutate(
-            self._mutation(path, method, *args, **kwargs), MUTATION_KINDS[method], subtree=subtree
-        )
+        path = RemePath.parse(path)
+        paths = (path, args[0]) if method == "rename" else (path,)
+        async with self.fs.mutation_guard(self.call, *paths):
+            self.call.check()
+            return await self.call.mutate(
+                self._mutation(path, method, *args, **kwargs), MUTATION_KINDS[method], subtree=subtree
+            )
 
     async def _mutation(self, raw, method, *args, **kwargs):
         path, relative = self.resolve(raw, write=True)
@@ -302,7 +350,7 @@ class ScopedFileOps:
 
     async def _bounded_write(self, source):
         size = 0
-        async with self._stream(source):
+        async with _StorageStream(source, self.call.stream_closers):
             async for chunk in source:
                 size += len(chunk)
                 if size > self.call.limits.max_file_bytes:

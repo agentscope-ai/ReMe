@@ -38,13 +38,18 @@ _NATIVE_FEATURES = (
 )
 
 
-def dynamic_tools(jobs, injected):
-    """Render the same ordered declarations for thread creation and resume checks."""
+def bind_dynamic_tools(jobs, injected):
+    """Derive declarations and dispatch targets from the same ordered jobs."""
     tools = []
+    targets = {}
     for job in jobs:
+        name = tool_name(job.name)
+        if name in targets:
+            raise ValueError(f"Duplicate Codex tool: {name}")
         description, parameters = agent_tool_definition(job, injected)
-        tools.append({"name": tool_name(job.name), "description": description, "inputSchema": parameters})
-    return tools
+        tools.append({"name": name, "description": description, "inputSchema": parameters})
+        targets[name] = job
+    return tools, targets
 
 
 def saved_dynamic_tools(path: Path, thread_id: str):

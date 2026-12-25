@@ -36,10 +36,10 @@ reme_auto_mail = ["*.yaml"]
 保存为 `src/reme_auto_mail/connector.py`。通过 `request.cursor` 续读，每页最多 `request.limit` 条。无变化返回 `None`。只推进游标时，返回空 `items` 和新 `next_cursor`。
 
 ```python
-from reme.components.connector import BaseConnector, FetchRequest, Page
+from reme.components.connector import BaseMessageConnector, FetchRequest, Page
 
 
-class MailConnector(BaseConnector):
+class MailConnector(BaseMessageConnector):
     async def fetch(self, request: FetchRequest) -> Page | None:
         if request.cursor:
             return None
@@ -48,6 +48,8 @@ class MailConnector(BaseConnector):
 ```
 
 [收件箱](../../../reme/components/inbox/message.py)一起保存事件和采集位置。助手确认进度独立保存，上一批还没处理完也能继续采集。用事件流水号翻页，保留邮件编号串起故障和恢复，避免漏掉同一封邮件的新状态。
+
+确认时，ReMe 会按队列 ID 核对整批已读消息的正文。如果插件在同一 ID 下更正了正文，这批消息会留到下次重新读取。新到的消息和排队时间的变化不会影响本批确认。
 
 ## 3. 定义 Agent 和默认任务
 
@@ -92,7 +94,7 @@ backends:
 application_defaults:
   components:
     connector:
-      mail_events: {backend: mail_events}
+      mail_events: {backend: mail_events, inbox: auto-mail}
     inbox:
       auto-mail: {backend: message, min_items: 1}
     context_agent:
@@ -106,7 +108,7 @@ application_defaults:
       backend: cron
       cron: "*/5 * * * *"
       steps:
-        - {backend: collect_connector_step, connector: mail_events, inbox: auto-mail}
+        - {backend: collect_connector_step, connector: mail_events}
         - {backend: run_context_agent_step, context_agent: auto-mail}
 ```
 

@@ -6,7 +6,8 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 
 from ..core.component import BaseComponent
-from ..core.context import ApplicationContext, RuntimeContext, _current_job_execution
+from ..core.context import RuntimeContext, _current_job_execution
+from ..core.job_scope import project_arguments
 from ..core.registry import R
 from ..config.loader import deep_merge_config
 from ..config.prepare import copy_options, prepare_step
@@ -15,6 +16,7 @@ from ..schema import ComponentConfig, JobExecutionStatus, Response
 from ..schema.file_path import PathRestrictions
 from ..schema.response import JOB_ERROR_METADATA_KEY
 from ..utils.prompt import localized_schema, pop_description_translation, primary_language
+from .validation import validate_arguments
 
 
 def _public_parameters(schema, defaults, validator):
@@ -27,25 +29,8 @@ def _public_parameters(schema, defaults, validator):
             if key not in properties or not validator.evolve(schema=properties[key]).is_valid(value):
                 raise ValueError(f"Invalid Job default for {key!r}")
 
-    def project(branch):
-        # Conditional clauses also see the merged object, including omitted fields.
-        if not isinstance(branch, dict):
-            return
-        required = [key for key in branch.get("required", ()) if key not in defaults]
-        if validator:
-            for key, rule in branch.get("properties", {}).items():
-                if key in defaults and not validator.evolve(schema=rule).is_valid(defaults[key]):
-                    required.append(key)
-        if required or "required" in branch:
-            branch["required"] = required
-        for keyword in ("allOf", "anyOf", "oneOf"):
-            for child in branch.get(keyword, ()):
-                project(child)
-        for keyword in ("if", "then", "else", "not"):
-            project(branch.get(keyword))
-
     public = copy_options(schema)
-    project(public)
+    project_arguments(public, defaults, validator)
     for key in properties.keys() & defaults.keys():
         field = public["properties"][key]
         if isinstance(field, dict):
@@ -162,7 +147,7 @@ class BaseJob(BaseComponent):
 
     @asynccontextmanager
     async def _execution(self, **kwargs) -> AsyncIterator[RuntimeContext]:
-        """Count one call and optionally track it, preserving the caller's error handling."""
+        """Run one invocation under its configured lock and history policy."""
         self.check_enabled()
         guard = self.app_context.job_guard(self.lock_group) if self.lock_group else nullcontext()
         async with guard:
@@ -177,11 +162,7 @@ class BaseJob(BaseComponent):
         defaults.update(kwargs)
         context = RuntimeContext(**defaults)
         owner = self.app_context
-        execution = (
-            owner.history.start_job_execution(self.name, track_execution=self.track_execution)
-            if isinstance(owner, ApplicationContext)
-            else None
-        )
+        execution = owner.history.start_job_execution(self.name) if self.track_execution and owner is not None else None
         context.job_execution = execution
         token = _current_job_execution.set(execution)
         try:
@@ -211,9 +192,7 @@ class BaseJob(BaseComponent):
     async def _run_steps(self, context: RuntimeContext, selection=None) -> Response:
         """Execute fresh steps against a single invocation context."""
         if self._validator is not None:
-            if error := next(self._validator.iter_errors(context.arguments), None):
-                # Report the field, without echoing the caller's script or input data.
-                raise ValueError(f"Invalid {self.name} arguments at {error.json_path} ({error.validator})")
+            validate_arguments(self.name, self._validator, context.arguments, self.defaults)
         for spec in self.steps if selection is None else selection:
             if context.stop_event is not None and context.stop_event.is_set():
                 break

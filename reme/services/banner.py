@@ -5,29 +5,16 @@ import importlib.metadata
 import random
 from typing import TYPE_CHECKING
 
-import httpx
 from rich.console import Console, Group
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
 from .._version import __version__
-from ..constants import (
-    DEFAULT_MCP_PATH,
-    MCP_HTTP,
-    REME_DEFAULT_HOST,
-    REME_DEFAULT_PORT,
-    normalize_connect_host,
-)
+from ..components.client.connection import service_url
 
 if TYPE_CHECKING:
     from .base import BaseService
-    from ..schema import ApplicationConfig
-
-
-def _service_url(host: str, port: int, path: str = "") -> str:
-    """Build the advertised service URL, bracketing IPv6 literals such as ``::1``."""
-    return str(httpx.URL(scheme="http", host=normalize_connect_host(host), port=port, path=path))
 
 
 def get_version(package_name: str) -> str:
@@ -44,7 +31,7 @@ def _hsv_rgb(h: float, s: float = 0.85, v: float = 0.98) -> tuple[int, int, int]
     return int(r * 255), int(g * 255), int(b * 255)
 
 
-def print_logo(app_config: "ApplicationConfig", runtime_service: "BaseService | None" = None):
+def print_logo(app_name: str, service: "BaseService") -> None:
     """Print rainbow ASCII logo and runtime config (backend, URL, versions).
 
     Color: each startup picks a random hue rotation; both horizontal
@@ -80,38 +67,24 @@ def print_logo(app_config: "ApplicationConfig", runtime_service: "BaseService | 
     info_table.add_column(style="bold cyan", justify="left")
     info_table.add_column(style="white", justify="left")
 
-    service = app_config.service
-    backend = service.backend
-    extra = service.model_extra or {}
-    mcp_path = getattr(runtime_service, "mcp_path", extra.get("mcp_path", DEFAULT_MCP_PATH))
-
-    info_table.add_row("📦", "Backend:", backend)
-
-    match backend:
-        case "http":
-            host = getattr(runtime_service, "host", extra.get("host", REME_DEFAULT_HOST))
-            port = getattr(runtime_service, "port", extra.get("port", REME_DEFAULT_PORT))
-            info_table.add_row("🔗", "URL:", Text(_service_url(host, port)))
-            mcp_enabled = getattr(runtime_service, "mcp_enabled", extra.get("mcp_enabled", True))
-            if mcp_enabled:
-                info_table.add_row("🚌", "MCP:", Text(_service_url(host, port, mcp_path)))
-            info_table.add_row("📚", "FastAPI:", Text(get_version("fastapi"), style="dim"))
-            if mcp_enabled:
-                info_table.add_row("📚", "FastMCP:", Text(get_version("fastmcp"), style="dim"))
-        case "mcp":
-            transport = getattr(runtime_service, "transport", extra.get("transport", MCP_HTTP))
-            info_table.add_row("🚌", "Transport:", transport)
-            if transport != "stdio":
-                host = getattr(runtime_service, "host", extra.get("host", REME_DEFAULT_HOST))
-                port = getattr(runtime_service, "port", extra.get("port", REME_DEFAULT_PORT))
-                info_table.add_row("🔗", "URL:", Text(_service_url(host, port, mcp_path)))
+    info_table.add_row("📦", "Backend:", service.backend)
+    if service.backend == "http":
+        info_table.add_row("🔗", "URL:", Text(service_url(service.host, service.port)))
+        if service.mcp_enabled:
+            info_table.add_row("🚌", "MCP:", Text(service_url(service.host, service.port, service.mcp_path)))
+        info_table.add_row("📚", "FastAPI:", Text(get_version("fastapi"), style="dim"))
+        if service.mcp_enabled:
             info_table.add_row("📚", "FastMCP:", Text(get_version("fastmcp"), style="dim"))
+    elif service.backend == "mcp":
+        info_table.add_row("🚌", "Transport:", service.transport)
+        info_table.add_row("🔗", "URL:", Text(service_url(service.host, service.port, service.mcp_path)))
+        info_table.add_row("📚", "FastMCP:", Text(get_version("fastmcp"), style="dim"))
 
     info_table.add_row("🚀", "ReMe:", Text(__version__, style="dim"))
 
     panel = Panel(
         Group(logo_text, info_table),
-        title=app_config.app_name,
+        title=app_name,
         title_align="left",
         border_style="dim",
         padding=(1, 4),

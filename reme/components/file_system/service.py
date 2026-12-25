@@ -1,12 +1,12 @@
 """Storage-backed file system and execution resources."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 from ...core.component import BaseComponent
 from ...core.registry import R
 from ...enumeration import ComponentEnum
-from ...schema.file_path import PathRestrictions, RemePath
+from ...schema.file_path import PathRestrictions, RemePath, portable_filename_key
 from ...schema.file_system_config import FileSystemConfig
 from ...schema.file_system_error import FileSystemError
 from ...schema.python_execution import PythonRequest
@@ -51,27 +51,52 @@ class FileSystem(BaseComponent):
         self.limits = config.limits
         self.read_only = config.read_only
         self.default_root = RemePath()
-        app_config = app_context.app_config if app_context else None
-        self.index_dir = RemePath.from_relative(app_config.index_dir if app_config else "indexes")
-        storage_dir = RemePath.from_relative(app_config.storage_dir if app_config else "storage")
-        self.derived_dirs = (self.index_dir, storage_dir)
+        dirs = self.workspace_dirs
+        self.index_dir = RemePath.from_relative(dirs.index_dir)
+        self.derived_dirs = (self.index_dir, RemePath.from_relative(dirs.storage_dir))
+        resource = dirs.workspace_path("resource_dir")
+        self._resource_parts = tuple(map(portable_filename_key, resource.parts))
+        self._resource_owner = None
 
         self.registry = CommandRegistry(config.commands)
         self.engine = RustEngine(config.engine, config.limits.max_pipe_bytes)
         self.operations = Operations(self)
         self.executor = Executor(self, Parser(), self.registry)
         self.search = SearchOperation(self)
-        self._active = set()
+        self._active = {}
         self._closing = True
         self._python_runner = None
         self.source_reader = None
+
+    def _overlaps_resources(self, path):
+        depth = min(len(path.parts), len(self._resource_parts))
+        return tuple(map(portable_filename_key, path.parts[:depth])) == self._resource_parts[:depth]
+
+    def mutation_guard(self, call, *paths):
+        """Protect ordinary resource writes, moves in either direction and derived writes."""
+        if not self.app_context or self._resource_owner is asyncio.current_task():
+            return nullcontext()
+        if call.scope.write_guard:
+            return call.scope.write_guard(call)
+        if any(map(self._overlaps_resources, paths)):
+            return self.guard_resources()
+        return nullcontext()
+
+    @asynccontextmanager
+    async def guard_resources(self):
+        """Allow only the owning task to reuse protection for its file mutations."""
+        async with self.app_context.job_guard("context.resources"):
+            self._resource_owner = asyncio.current_task()
+            try:
+                yield
+            finally:
+                self._resource_owner = None
 
     async def prepare_workspace(self, config) -> None:
         """Initialize the application's writable directories using the configured backend."""
         if self.read_only:
             return
-        roots = [config.project_dir, config.resource_dir, config.session_dir, config.global_dir, config.plugin_dir]
-        paths = tuple(map(RemePath.from_relative, roots))
+        paths = config.file_roots
         async with self.files(scope=writable(*paths)) as files:
             for path in paths:
                 await files.mkdir(path, parents=True)
@@ -112,17 +137,29 @@ class FileSystem(BaseComponent):
 
     async def _close(self):
         self._closing = True
-        calls = tuple(self._active)
-        current = asyncio.current_task()
-        for call in calls:
-            if call.task is current:
-                await call.close()
-            else:
+        owned = self._active.get(asyncio.current_task())
+        others = [call for call in self._active.values() if call is not owned]
+        for call in others:
+            if not call.closed:
                 call.stop()
-        await asyncio.gather(*(call.finished.wait() for call in calls if call.task is not current))
-        if self._python_runner is not None:
-            await self._python_runner.close()
-        await self.engine.close()
+        try:
+            if owned is not None:
+                await self._close_call(owned)
+        finally:
+            await finish_cleanup(self._shutdown(others))
+
+    async def _shutdown(self, others):
+        try:
+            await asyncio.gather(*(call.finished.wait() for call in others))
+            if self._python_runner is not None:
+                await self._python_runner.close()
+                self._python_runner = None
+        finally:
+            try:
+                await self.engine.close()
+            except Exception:
+                self.logger.exception("Failed to close file engine")
+                raise
 
     def subscribe(self, *, kinds, source_dirs, enqueue):
         """Observe committed changes under directory roots on this storage."""
@@ -153,19 +190,22 @@ class FileSystem(BaseComponent):
             raise FileSystemError("closed", "file-system component is not started")
         if len(self._active) >= self.limits.max_concurrent_calls:
             raise FileSystemError("busy", "too many active file-system calls")
-        if any(call.task is asyncio.current_task() for call in self._active):
+        if asyncio.current_task() in self._active:
             raise FileSystemError("invalid_state", "nested operations must share their parent call")
         if timeout > self.limits.max_timeout:
             raise FileSystemError("invalid_request", "execution_timeout exceeds max_timeout")
         call = ExecutionContext(self, scope, timeout)
-        self._active.add(call)
+        self._active[call.task] = call
         return call
 
     async def _close_call(self, call):
+        # A component shutdown inside files() may have already ended this session.
+        if call.closed:
+            return
         try:
-            await finish_cleanup(call.close())
+            await call.close()
         finally:
-            self._active.discard(call)
+            del self._active[call.task]
             call.finished.set()
 
     async def _run_call(self, kind, request, scope):
@@ -214,8 +254,15 @@ class FileSystem(BaseComponent):
         return call.invocation.failure(error) if error is not None else result
 
     @asynccontextmanager
-    async def files(self, *, scope: CallScope):
-        """Open a bounded binary session sharing this call's grants and deadline."""
+    async def files(self, *, scope: CallScope, parent=None):
+        """Open a bounded binary session, sharing a parent call's budget for internal checks."""
+        if parent is not None:
+            if parent.fs is not self or scope.write_paths:
+                raise FileSystemError("invalid_scope", "nested checks require a read-only view on this file system")
+            with parent.invocation_scope(scope):
+                parent.check()
+                yield ScopedFileOps(parent)
+            return
         timeout = self.limits.default_timeout
         call = self._open_call(scope, timeout)
         try:

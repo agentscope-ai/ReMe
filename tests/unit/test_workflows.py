@@ -105,6 +105,18 @@ def test_agent_context_budgets():
     assert claude["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "633000"
 
 
+@pytest.mark.parametrize(
+    "options",
+    [{"host": ""}, {"host": "a b"}, {"port": True}, {"port": 0}, {"port": 65536}, {"port": 2333.0}],
+)
+@pytest.mark.parametrize("backend", ["http", "mcp"])
+def test_invalid_listener_rejected_before_launch(backend, options):
+    from reme.schema import ServiceConfig
+
+    with pytest.raises(ValueError):
+        ServiceConfig(backend=backend, **options)
+
+
 def test_worker_preparation_does_not_start_resources(tmp_path, make_app):
     from reme.config.loader import _MANAGED_CONFIG
 
@@ -133,6 +145,22 @@ def test_job_visibility_and_nested_scopes(make_app):
         assert list(visible_jobs(app.context)) == ["list_tags"]
 
 
+@pytest.mark.asyncio
+async def test_only_tracked_jobs_start_history_records(make_app):
+    from unittest.mock import patch
+
+    app = make_app(jobs={"version": {"track_execution": True}})
+    history = app.context.history
+    async with app:
+        with patch.object(history, "start_job_execution", wraps=history.start_job_execution) as start:
+            await app.run_job("health_check")
+            start.assert_not_called()
+            await app.run_job("version")
+            start.assert_called_once_with("version")
+    assert history.get_job_status("health_check")["health_check"] == []
+    assert history.get_job_status("version")["version"][0]["status"] == "succeeded"
+
+
 def test_out_of_order_history(make_app):
     history = make_app(job_history_limit=1).context.history
     old, new = (history.start_job_execution("version") for _ in range(2))
@@ -142,9 +170,47 @@ def test_out_of_order_history(make_app):
     assert [row["id"] for row in history.get_job_status("version")["version"]] == [new.id]
 
 
-@pytest.mark.asyncio
-async def test_job_owns_input_and_each_step_is_fresh(make_app):
+def test_plugin_import_cannot_modify_builtins(tmp_path):
     from reme.core.registry import R
+    from reme.plugin.validation import validate_local
+
+    (tmp_path / "pyproject.toml").write_text('[project.entry-points."reme.plugins"]\ndemo = "global_plugin"\n')
+    package = tmp_path / "global_plugin"
+    package.mkdir()
+    (package / "plugin.yaml").write_text("backends:\n  demo: global_plugin:Demo\n")
+    (package / "__init__.py").write_text(
+        "from reme.core.registry import R\n"
+        "from reme.steps import BaseStep\n"
+        "@R.register('undeclared')\n"
+        "class Demo(BaseStep): pass\n"
+    )
+    with pytest.raises(RuntimeError, match="frozen"):
+        validate_local(tmp_path)
+    assert R.get("step", "undeclared") is None
+
+
+def test_registry_requires_named_backends_and_isolates_applications():
+    from reme.core.registry import R, create_application_registry
+    from reme.steps import BaseStep
+
+    registry = create_application_registry()
+    with pytest.raises(TypeError, match="name"):
+        registry.register(BaseStep)
+    assert registry.register("test_step")(BaseStep) is BaseStep
+    assert registry.get("step", "test_step") is BaseStep
+    assert create_application_registry().get("step", "test_step") is None
+    copied = registry.copy()
+    with pytest.raises(ValueError, match="test_step.*another_plugin"):
+        copied.add("test_step", BaseStep, owner="another_plugin")
+    copied.add("private_step", BaseStep, owner="another_plugin")
+    assert registry.get("step", "private_step") is None
+    with pytest.raises(RuntimeError, match="frozen"):
+        R.register("test_step")(BaseStep)
+
+
+@pytest.mark.asyncio
+async def test_job_owns_input_and_each_step_is_fresh(make_app, monkeypatch):
+    from reme.plugin import Backend, Plugin, PluginManager
     from reme.steps import BaseStep
 
     instances = []
@@ -156,11 +222,11 @@ async def test_job_owns_input_and_each_step_is_fresh(make_app):
             self.kwargs["options"]["labels"].append(self.kwargs["label"])
             self.context.response.answer = (self.kwargs["label"], self.context["text"])
 
-    with R.preserve(allow_mutation=True):
-        R.register("echo_test")(Echo)
-        step = {"backend": "echo_test", "label": "custom", "options": {"labels": []}}
-        job = {"steps": [step], "defaults": {"text": "default", "history": []}}
-        app = make_app(jobs={"echo": job})
+    plugin = Plugin("workflow", backends=(Backend("echo_test", Echo),))
+    monkeypatch.setattr(PluginManager, "discover", lambda names: PluginManager([plugin]))
+    step = {"backend": "echo_test", "label": "custom", "options": {"labels": []}}
+    job = {"steps": [step], "defaults": {"text": "default", "history": []}}
+    app = make_app(plugins=["workflow"], jobs={"echo": job})
     async with app:
         first = await app.run_job("echo")
         second = await app.run_job("echo", text="hello", extra=True)

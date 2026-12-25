@@ -138,8 +138,7 @@
     "project_memory": "Bind project directories",
     "manage_agent": "Manage background agents",
     "model_config": "Model configuration",
-    "skill_config": "Skill configuration",
-    "backup": "Backup and recovery"
+    "skill_config": "Skill configuration"
   },
   "common": {
     "copy": "Copy text",

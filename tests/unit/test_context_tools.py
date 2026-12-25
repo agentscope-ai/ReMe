@@ -59,7 +59,7 @@ async def batch(app, review, *, cursor=1):
     wrapper = agent.agent_wrapper
 
     async def reply(query, **kwargs):
-        options = await wrapper._session_options(kwargs)
+        options = wrapper._session_options(kwargs)
 
         async def call(name, *, ok=True, **args):
             assert name in options["job_tools"]
@@ -187,7 +187,7 @@ async def test_batch_file_writes_and_managed_summary(make_app, storage):
             for cmd in [
                 f"echo bad > {SUMMARY}",
                 f"sed -i 's/review/bad/' {SUMMARY}",
-                f"mv --overwrite {note} {SUMMARY}",
+                f"mv {note} {SUMMARY}",
                 f"rm -r {ROOT}",
                 "echo bad > remefs://global/other.md",
             ]:
@@ -371,9 +371,9 @@ async def test_agent_prompt_override_replaces_the_localized_default(make_app, mo
         wrapper = app.context.components["agent_wrapper"]["default"]
         wrapper.as_llm.model = AsyncMock(model="test", context_size=200000)
         monkeypatch.setattr(wrapper, "_create_agent", lambda **kwargs: kwargs)
-        options = await wrapper._session_options({})
+        options = wrapper._session_options({})
         agent, _ = await wrapper._build_agent("hello", **options)
-        claude = CcAgentWrapper(app_context=app.context, **config)._build_options("hello", **options)
+        claude = CcAgentWrapper(app_context=app.context, **config)._build_options(**options)
         codex = CodexAgentWrapper(app_context=app.context, **config)._thread_options(options)
         assert agent["system_prompt"] == claude.system_prompt["prompt"] == "Test prompt"
         assert agent["injection_config"].inject_runtime_state
@@ -404,12 +404,12 @@ async def test_sdk_descriptions_and_sender_schema_are_batch_local(make_app, monk
 
         async def review(call, query, options):
             injected = {"injected_job_kwargs": options["injected_job_kwargs"]}
-            claude_options = await claude._session_options(injected)
-            codex_options = await codex._session_options(injected)
+            claude_options = claude._session_options(injected)
+            codex_options = codex._session_options(injected)
             for config in (options, claude_options, codex_options):
                 assert config["native_tools"] is False and config["job_tools"] == TOOLS
             agent, _ = await wrapper._build_agent(query, **options)
-            sdk = claude._build_options(query, **claude_options)
+            sdk = claude._build_options(**claude_options)
             base = PromptHandler.for_class(ContextAgent, language).get_prompt("system_prompt")
             assert "`read_inbox`" in base and "`read_inbox`" not in query
             assert wrapper.base_system_prompt not in base
@@ -424,7 +424,9 @@ async def test_sdk_descriptions_and_sender_schema_are_batch_local(make_app, monk
             )
             assert agent["system_prompt"] == sdk.system_prompt["prompt"] == expected
             assert codex._thread_options(codex_options)["base_instructions"] == expected
-            assert sdk.tools == sdk.skills == sdk.plugins == [] and not sdk.extra_args
+            assert codex._thread_options(codex_options)["ephemeral"] is True
+            assert sdk.tools == sdk.skills == sdk.plugins == []
+            assert sdk.extra_args == {"no-session-persistence": None} and sdk.session_store is None
             assert sdk.strict_mcp_config and set(sdk.mcp_servers) == {"reme"}
             assert not agent["injection_config"].inject_runtime_state
             assert sdk.env["CLAUDE_CODE_SIMPLE"] == "1"
@@ -502,7 +504,7 @@ async def test_sdk_descriptions_and_sender_schema_are_batch_local(make_app, monk
 
         await batch(app, review)
         for backend in (wrapper, claude, codex):
-            assert (await backend._session_options({}))["native_tools"] is True
+            assert backend._session_options({})["native_tools"] is True
         assert wrapper.system_prompt == wrapper.prompt.get_prompt("base_system_prompt")
         assert "mark_read" in app.context.jobs["manage_reminder"].parameters["properties"]["action"]["enum"]
         assert "expected_generation" in app.context.jobs["shell"].parameters["properties"]

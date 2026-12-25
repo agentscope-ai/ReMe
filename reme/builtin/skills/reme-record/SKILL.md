@@ -73,8 +73,8 @@ In one process, reusing the ID delivered once. A new ID caused a second delivery
 
 ## Evidence
 
-- Delivery rule `resource_path=remefs://resource/claude_code/c19.jsonl generation=g2 turn_id=t3 ranges=[[1,2]]`
-- Single-process test `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
+- Delivery rule `resource_path=remefs://resource/claude_code/c19/messages.jsonl generation=g2 turn_id=t3 ranges=[[1,2]]`
+- Single-process test `resource_path=remefs://resource/codex/s42/messages.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
 ```
 
 If a later test confirms deduplication across restarts, replace the untested status wherever it appears and cite the result. Increasing the retry limit still needs a separate decision.

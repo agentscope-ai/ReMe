@@ -67,12 +67,7 @@ def _installed_manifest(plugin: InstalledPlugin) -> PluginManifest:
         if path.is_file():
             return parse_plugin_manifest(path.read_text(encoding="utf-8"), plugin_name=plugin.name)
     # Editable installs may not expose package data through ``locate_file``.
-    # Importlib resources then has to import the package, whose ``__init__``
-    # may contain registration side effects.
-    from ..core.registry import R
-
-    with R.preserve(allow_mutation=True):
-        return load_package_manifest(plugin.target, plugin_name=plugin.name)
+    return load_package_manifest(plugin.target, plugin_name=plugin.name)
 
 
 def plugin_details(plugin: InstalledPlugin) -> dict:

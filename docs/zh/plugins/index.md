@@ -74,6 +74,8 @@ reme manage_agent action=list agent_name=auto-finance
 reme manage_agent action=get_task agent_name=auto-finance
 ```
 
+CLI 找到本机服务后，使用内置 HTTP 或 MCP 客户端只需在服务端安装助手插件。`reme list`、`reme upload` 和 `reme download` 也一样。自定义客户端需要在 CLI 环境安装相应的客户端插件。`reme plugins list` 列出的始终是当前环境安装的插件。
+
 健康检查应返回 `healthy`。新工作区的助手状态如下。
 
 ```json
@@ -99,7 +101,7 @@ reme manage_agent action=get_task agent_name=auto-finance
 | 下次启动不再加载 | 从配置和启动参数里移除插件名，也删掉只属于它的 `jobs.run_auto_finance` 配置，再重启服务。 |
 | 从本机卸载 | 先取消加载，再运行 `reme plugins uninstall auto-finance`。它会卸载提供入口的 Python 包，先看清确认提示。 |
 
-卸载不会帮你清理工作区里的记忆。要换机器或整理数据，先看[备份与恢复](../backup.md)。
+卸载不会帮你清理工作区里的记忆。
 
 <a id="常见问题"></a>
 

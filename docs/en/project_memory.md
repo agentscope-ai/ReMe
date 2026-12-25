@@ -14,7 +14,9 @@ These locations can be on different machines. Use the full path in the second ro
 
 ## Bind one directory first {#bind}
 
-[Start the context service](./quick_start_context.md#start) and run these commands in another terminal. Replace `/work/mailer` with **the working directory of your Codex or Claude Code conversation**. For remote sessions, use the remote path recorded in the session log. Keep the JSONL log directory separate.
+[Start the context service](./quick_start_context.md#start) and run these commands in another terminal. Replace `/work/mailer` with **the working directory recorded in the session**. For remote sessions, use the absolute path recorded on the remote machine.
+
+Codex, Claude Code and the [opt-in OpenClaw and Hermes watchers](./connector.md#sqlite) all use the working directory to match a project. OpenClaw reads `cwd` from the session header. Hermes reads `sessions.cwd`. The log or database directory is only used for capture. If the session lacks a valid absolute working directory, `auto-project` skips that turn.
 
 ```bash
 reme manage_agent action=bind project_name=mailer paths='["/work/mailer"]'
@@ -88,6 +90,6 @@ reme manage_agent action=replace project_name=mailer paths='["/new/mailer","/wor
 reme manage_agent action=unbind project_name=mailer paths='["/work/mailer-ui"]'
 ```
 
-New bindings apply from the next batch. Removing the last directory keeps project notes and [custom task instructions](./manage_agent.md#task). After detaching a child, check whether a parent binding now picks up its conversations.
+A batch in progress keeps its original project. ReMe checks bindings before starting each subsequent batch. Moved or detached inputs wait for the next selection without being written to or acknowledged by the old project. Removing the last directory keeps project notes and [custom task instructions](./manage_agent.md#task). After detaching a child, check whether a parent binding now picks up its conversations.
 
 With restricted access, use `list_projects` to see visible bindings. Changes require full workspace access. See the [command schema](../../reme/steps/context_agent/manage.yaml) and [project agent](../../reme/components/context_agent/project.py).

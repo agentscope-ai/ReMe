@@ -46,6 +46,13 @@ components:
       model: *model_name
       effort: *effort
 
+  resource_store:
+    harness:
+      backend: harness
+      sources: [codex, claude_code, openclaw, hermes]
+      image_ttl_days: 7
+      session_ttl_days: 90
+
   connector:
     local_codex:
       backend: codex
@@ -55,6 +62,16 @@ components:
     local_claude:
       backend: claude_code
       root: ${REME_CLAUDE_PROJECTS:-~/.claude/projects}
+      agent_names: *harness_recipients
+
+    local_openclaw:
+      backend: openclaw
+      root: ${REME_OPENCLAW_AGENTS:-~/.openclaw/agents}
+      agent_names: *harness_recipients
+
+    local_hermes:
+      backend: hermes
+      root: ${REME_HERMES_HOME:-~/.hermes}
       agent_names: *harness_recipients
 
   inbox:
@@ -148,7 +165,7 @@ jobs:
     description: Collect Codex session messages.
     cron: "* * * * *"
     init_steps: &watch_codex
-      - {backend: harness_watch_step, connector: local_codex}
+      - {backend: collect_connector_step, connector: local_codex}
     steps: *watch_codex
 
   watch_claude:
@@ -156,8 +173,26 @@ jobs:
     description: Collect Claude Code session messages.
     cron: "* * * * *"
     init_steps: &watch_claude
-      - {backend: harness_watch_step, connector: local_claude}
+      - {backend: collect_connector_step, connector: local_claude}
     steps: *watch_claude
+
+  watch_openclaw:
+    backend: cron
+    description: Collect OpenClaw session messages from SQLite.
+    enabled: false
+    cron: "* * * * *"
+    init_steps: &watch_openclaw
+      - {backend: collect_connector_step, connector: local_openclaw}
+    steps: *watch_openclaw
+
+  watch_hermes:
+    backend: cron
+    description: Collect Hermes session messages from SQLite.
+    enabled: false
+    cron: "* * * * *"
+    init_steps: &watch_hermes
+      - {backend: collect_connector_step, connector: local_hermes}
+    steps: *watch_hermes
 
   manage_agent:
     defaults: {action: list}
@@ -252,7 +287,4 @@ jobs:
     close_timeout: 0.1
     parameters: {type: object, additionalProperties: false}
     steps:
-      - backend: cleanup_resource_step
-        sources: [codex, claude_code]
-        image_ttl_days: 7
-        session_ttl_days: 90
+      - {backend: cleanup_resource_step, store: harness}

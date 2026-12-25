@@ -33,9 +33,7 @@ Suppose you add the timeout retry test from the daily summary to your task list.
 
 ## Deployment and maintenance
 
-We plan to provide deployment tools for Hugging Face Spaces and ModelScope Studio. We also plan to improve workspace backup and recovery, client packaging, automated testing, and the release process.
-
-Workspace backups should be easy to verify, including the notes and task history they contain.
+We plan to provide deployment tools for Hugging Face Spaces and ModelScope Studio. We also plan to improve client packaging, automated testing, and the release process.
 
 ## Research and evaluation
 

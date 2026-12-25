@@ -4,9 +4,11 @@ import asyncio
 import json
 from abc import abstractmethod
 from dataclasses import dataclass
+from hashlib import blake2s
 from time import time
 from uuid import uuid4
 
+from ...schema.file_system import FileSystemError
 from ..file_system.records import existing, update_json, writable
 from .base import BaseInbox
 
@@ -20,6 +22,7 @@ class _BatchControl:
         self.scope = writable(self.path)
         self.lock = asyncio.Lock()
         self.running = None
+        self.stopping = None
         self.settings_model = inbox.settings_model
         self.settings = self.settings_model()
 
@@ -55,8 +58,11 @@ class _BatchControl:
             if enabled or self.running is None:
                 return
             task = self.running
+            cancel = self.stopping is not task
+            self.stopping = task
+        # A subsequent enable must not change why this particular task stopped.
+        if cancel:
             task.cancel()
-        # Let the cancelled task finish outside the lock used for acknowledgement.
         await asyncio.gather(task, return_exceptions=True)
 
 
@@ -66,11 +72,18 @@ class Delivery:
 
     ref: dict | None
     items: list[dict]
+    end_batch: bool = False
+    long_lines: dict[str, bytes] | None = None
 
 
 def encoded_items(items):
     # Match Response.tool_content, including the envelope, escaping and separators.
     return json.dumps({"items": items}, ensure_ascii=False, allow_nan=False).encode()
+
+
+def _payload(item):
+    # Preserve JSON types (true and 1 compare equal in Python) and ignore key order.
+    return json.dumps(item, sort_keys=True, ensure_ascii=False, allow_nan=False)
 
 
 class BatchInbox(BaseInbox):
@@ -109,6 +122,15 @@ class BatchInbox(BaseInbox):
     def enqueue(state, item):
         state.setdefault("ready", []).append({"id": uuid4().hex, "queued_at": time(), "item": item})
 
+    def check_capacity(self, state):
+        # The versioned write already enforces both write limits. Only check
+        # readability separately when it can be more restrictive.
+        limits = self.file_system.limits
+        if limits.max_total_read_bytes < min(limits.max_file_bytes, limits.max_total_write_bytes):
+            size = len(json.dumps(state, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode())
+            if size > limits.max_total_read_bytes:
+                raise FileSystemError("limit_exceeded", "max_total_read_bytes exceeded")
+
     async def snapshot(self, destination):
         """Freeze eligible groups by their actual memory directory, in arrival order."""
 
@@ -128,13 +150,21 @@ class BatchInbox(BaseInbox):
             selected = {}
             cutoff = time() - self.max_wait_seconds
             for path, refs in groups.items():
-                if len(refs) < self.min_items and not any(r.get("admitted") or r["queued_at"] <= cutoff for r in refs):
+                if self.min_items == 1:
+                    selected[path] = refs
                     continue
-                if self.min_items > 1:
-                    # A failed tail must remain runnable after earlier batches were acknowledged.
-                    for ref in refs:
-                        ref["admitted"] = True
-                selected[path] = refs
+                # A group may span many model calls. A prior partial acknowledgement
+                # pins its tail, so arrivals cannot inherit the old admission.
+                group = blake2s(str(path).encode(), digest_size=16).hexdigest()
+                end = next((i for i, r in enumerate(refs, 1) if r.get("admitted") == group), None)
+                if end is not None:
+                    refs = refs[:end]
+                elif len(refs) < self.min_items and all(r["queued_at"] > cutoff for r in refs):
+                    continue
+                # Share the frozen IDs in memory. A deferred input can precede
+                # the last delivery, so the original tail may be consumed first.
+                boundary = (group, tuple(ref["id"] for ref in refs))
+                selected[path] = [dict(ref, boundary=boundary) for ref in refs]
             return selected
 
         async with self.control.lock:
@@ -155,28 +185,69 @@ class BatchInbox(BaseInbox):
         batch, items = [], []
         async for delivery in deliveries:
             candidate = [*items, *delivery.items]
-            if batch and (len(candidate) > self.batch_size or len(encoded_items(candidate)) > self.batch_max_bytes):
+            if batch and (
+                delivery.long_lines
+                or len(candidate) > self.batch_size
+                or len(encoded_items(candidate)) > self.batch_max_bytes
+            ):
                 yield batch
                 batch, items = [], []
             batch.append(delivery)
             items.extend(delivery.items)
-            if len(items) >= self.batch_size:
+            if delivery.long_lines or delivery.end_batch or len(items) >= self.batch_size:
                 yield batch
                 batch, items = [], []
         if batch:
             yield batch
 
-    async def ack(self, refs):
+    def already_acked(self, state, item):
+        """Only a durable source receipt can explain a missing queue entry."""
+        return False
+
+    def matches_selection(self, state, refs):
+        """Compare payloads by queue ID, ignoring admission flags and queue timestamps."""
+        selected = {ref["id"]: ref["item"] for ref in refs}
+        if len(selected) != len(refs):
+            return False
+        missing = set(selected)
+        for current in state.get("ready", []):
+            key = current["id"]
+            if key not in selected:
+                continue
+            if key not in missing or _payload(current["item"]) != _payload(selected[key]):
+                return False
+            missing.remove(key)
+        return all(self.already_acked(state, selected[key]) for key in missing)
+
+    def remove(self, state, refs, *, acknowledge):
+        """Persist one cutoff per partially consumed group in the same update as removal."""
         ids = {ref["id"] for ref in refs}
+        boundaries = dict(ref["boundary"] for ref in refs if "boundary" in ref)
+        ready = []
+        for ref in state.get("ready", []):
+            if ref["id"] in ids:
+                if acknowledge:
+                    self.record_ack(state, ref["item"])
+                continue
+            ready.append(ref)
+        if boundaries:
+            remaining = {ref["id"]: ref for ref in ready}
+            for group, members in boundaries.items():
+                for key in reversed(members):
+                    if key in remaining:
+                        remaining[key]["admitted"] = group
+                        break
+        state["ready"] = ready
+
+    async def ack(self, refs):
+        refs = tuple(refs)
 
         def commit(state):
-            ready = []
-            for ref in state["ready"]:
-                if ref["id"] in ids:
-                    self.record_ack(state, ref["item"])
-                else:
-                    ready.append(ref)
-            state["ready"] = ready
+            # update_json can replay this callback after a version conflict. Validate
+            # the entire selection on each attempt before recording even one receipt.
+            if not self.matches_selection(state, refs):
+                raise PermissionError("Batch input changed or already released")
+            self.remove(state, refs, acknowledge=True)
 
         async with self.control.lock:
             if not self.control.enabled:

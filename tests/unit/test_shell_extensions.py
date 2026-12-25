@@ -67,10 +67,8 @@ async def test_rg_output_modes_follow_linux_order(make_app, storage):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
-async def test_python_pipeline_streams_output_and_closes_early(make_app, storage):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
-    async with make_app(components=components) as app:
+async def test_python_pipeline_streams_output_and_closes_early(make_app):
+    async with make_app() as app:
         cases = [
             ("python -c 'for i in range(22000): print(i)' | wc -l", "22000\n"),
             ("python -c 'for i in range(1000000): print(i)' | head -n 3", "0\n1\n2\n"),
@@ -81,11 +79,6 @@ async def test_python_pipeline_streams_output_and_closes_early(make_app, storage
             result = await app.run_job("shell", cmd=cmd, execution_timeout=10)
             assert result.success, result.answer
             assert result.metadata["reme_shell"]["stdout"] == expected
-        assert (
-            await app.run_job("shell", cmd="python -c 'for i in range(22000): print(i)' > remefs://project/numbers.txt")
-        ).success
-        result = await app.run_job("shell", cmd="cat remefs://project/numbers.txt | wc -l")
-        assert result.success and result.answer == "22000\n"
         result = await app.run_job("python", code='print("x" * 80000)')
         assert result.success and result.metadata["reme_python"]["truncated"]
         assert len(result.metadata["reme_python"]["stdout"].encode()) <= 65536
@@ -122,3 +115,25 @@ async def test_help_details_respect_visible_jobs(make_app):
             assert not restricted.success
             allowed = await app.run_job("help", job="version")
             assert allowed.success
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_streamed_redirect_and_tee_after_downstream_closes(make_app, storage):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(components=components) as app:
+        target = "remefs://project/result.txt"
+        cmd = f"python -c 'for i in range(22000): print(i)' > {target}"
+        assert (await app.run_job("shell", cmd=cmd)).success
+        result = await app.run_job("shell", cmd=f"cat {target} | wc -l")
+        assert result.success and result.answer == "22000\n"
+
+        result = await app.run_job("shell", cmd=f"seq 1 3 | tee {target} | head -n 1")
+        data = result.metadata["reme_shell"]
+        assert result.success and data["stdout"] == "1\n"
+        assert data["changed_paths"] == [target]
+        failed = await app.run_job(
+            "shell", cmd=f"""python -c 'print("partial"); raise SystemExit(7)' | tee {target} | head -n 1"""
+        )
+        assert not failed.success and not failed.metadata["reme_shell"]["changed_paths"]
+        assert (await app.run_job("shell", cmd=f"cat {target}")).metadata["reme_shell"]["stdout"] == "1\n2\n3\n"

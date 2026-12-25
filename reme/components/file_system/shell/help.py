@@ -52,9 +52,12 @@ USAGE = {
 }
 
 _TEST = "Use -e, -f, -d, -s for files, -n or -z for strings, = or != for text, -eq/-ne/-lt/-le/-gt/-ge for integers."
-_DEST = "Existing files require --overwrite. Multiple sources require an existing destination directory."
+_DEST = (
+    "Regular files are overwritten by default. A trailing slash requires a directory. "
+    "Multiple sources require a destination directory."
+)
 _NOTES = {
-    "cp": "-r copies directories. " + _DEST,
+    "cp": "-r copies directories. Existing files must be writable. " + _DEST,
     "mv": _DEST,
     "find": "Use -type f or -type d. Predicates are combined with AND. Use ! to negate and -o for OR.",
     "cat": "Use -A to show tabs, line endings and nonprinting bytes.",

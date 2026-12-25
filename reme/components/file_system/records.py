@@ -23,10 +23,14 @@ async def existing(files, path):
     return None
 
 
+def encode_record(data):
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+
+
 async def save(files, path, data, previous):
     condition = WriteCondition("version", previous.version) if previous else WriteCondition("missing")
     if not isinstance(data, bytes):
-        data = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+        data = encode_record(data)
     if previous and previous.data == data:
         return previous.version
     return (await files.write_bytes(path, data, condition=condition)).version

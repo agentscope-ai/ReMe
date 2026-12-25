@@ -4,7 +4,7 @@ import asyncio
 import importlib
 import json
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import aclosing
+from contextlib import AsyncExitStack, aclosing
 from dataclasses import dataclass
 
 from ....schema.file_system import FileSystemError
@@ -253,18 +253,15 @@ class EngineRun:
                 break
 
     async def _feed(self, source):
-        try:
-            async for chunk in source:
-                if not isinstance(chunk, bytes):
-                    raise FileSystemError("invalid_input", "engine input must be bytes")
-                if not chunk:
-                    continue
-                async for batch in self._drive(self._push(chunk), size=len(chunk)):
-                    yield batch
-                if batch.done:
-                    return
-        finally:
-            await close_source(source)
+        async for chunk in source:
+            if not isinstance(chunk, bytes):
+                raise FileSystemError("invalid_input", "engine input must be bytes")
+            if not chunk:
+                continue
+            async for batch in self._drive(self._push(chunk), size=len(chunk)):
+                yield batch
+            if batch.done:
+                return
 
     async def batches(self):
         engine = self.engine
@@ -274,7 +271,12 @@ class EngineRun:
             engine.streams.add(self.stream)
 
         opening = asyncio.create_task(open_stream())
-        try:
+        async with AsyncExitStack() as cleanup:
+            cleanup.push_async_callback(lambda: finish_cleanup(self._close_native(opening)))
+            # Input iterators may own context variables that must be reset in this task.
+            for source in (self.source, self.files, *(self.sources or ())):
+                if source is not None:
+                    cleanup.push_async_callback(close_source, source)
             await asyncio.shield(opening)
             async for batch in self._batches(await self._step("drain")):
                 yield batch
@@ -292,16 +294,15 @@ class EngineRun:
                         continue
                     label, source = item
                     self.input_path = label if label != "-" else None
-                    await self._step("begin_file", label)
-                    async for batch in self._batches(await self._step("drain")):
-                        yield batch
-                    stop = batch.stop_scope == "operation"
-                    if not batch.done:
-                        async with aclosing(self._feed(source)) as batches:
-                            async for batch in batches:
+                    try:
+                        await self._step("begin_file", label)
+                        async for batch in self._batches(await self._step("drain")):
+                            yield batch
+                        if not batch.done:
+                            async for batch in self._feed(source):
                                 yield batch
                         stop = batch.stop_scope == "operation"
-                    else:
+                    finally:
                         await close_source(source)
                     async for batch in self._batches(await self._step("end_file")):
                         yield batch
@@ -309,34 +310,19 @@ class EngineRun:
                     if stop or batch.stop_scope == "operation":
                         break
             elif self.source is not None and not stop:
-                async with aclosing(self._feed(self.source)) as batches:
-                    async for batch in batches:
-                        yield batch
+                async for batch in self._feed(self.source):
+                    yield batch
             async for batch in self._batches(await self._step("finish")):
                 yield batch
             if self.status is None:
                 raise FileSystemError("engine_protocol", "native engine omitted its final status")
+
+    async def _close_native(self, opening):
+        await opening
+        try:
+            await self.engine.step(self.stream.close)
         finally:
-
-            async def cleanup():
-                try:
-                    await opening
-                finally:
-                    await self._close()
-
-            await finish_cleanup(cleanup())
-
-    async def _close(self):
-        sources = [source for source in (self.source, self.files, *(self.sources or [])) if source is not None]
-        failures = await asyncio.gather(*(close_source(source) for source in sources), return_exceptions=True)
-        if self.stream is not None:
-            try:
-                await self.engine.step(self.stream.close)
-            finally:
-                self.engine.streams.discard(self.stream)
-        for failure in failures:
-            if isinstance(failure, BaseException):
-                raise failure
+            self.engine.streams.discard(self.stream)
 
     async def _multi(self):
         iterators = [source.__aiter__() for source in self.sources]
@@ -420,14 +406,20 @@ class RustEngine:
         return EngineRun(self, kind, config, call, **inputs)
 
     async def close(self):
-        if self.pending:
-            await asyncio.gather(*self.pending, return_exceptions=True)
-        for stream in tuple(self.streams):
-            await self.step(stream.close)
-        self.streams.clear()
-        if self.native is not None:
-            await self.step(self.native.close)
-            self.native = None
         if self.pool is not None:
-            await asyncio.to_thread(self.pool.shutdown, wait=True)
+            await finish_cleanup(self._shutdown())
+
+    async def _shutdown(self):
+        try:
+            async with AsyncExitStack() as cleanup:
+                cleanup.push_async_callback(asyncio.to_thread, self.pool.shutdown, wait=True)
+                if self.native is not None:
+                    cleanup.push_async_callback(self.step, self.native.close)
+                if self.pending:
+                    await asyncio.gather(*self.pending, return_exceptions=True)
+                for stream in tuple(self.streams):
+                    cleanup.push_async_callback(self.step, stream.close)
+        finally:
+            self.streams.clear()
+            self.native = None
             self.pool = None

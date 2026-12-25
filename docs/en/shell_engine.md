@@ -1,6 +1,8 @@
 # Shell execution
 
 <a id="linux-style-shell"></a>
+To check [Linux compatibility](./shell.md#linux), run a command with the same inputs and arguments on Linux and on each ReMe storage backend. Compare standard output, exit status and changes to files. ReMe always enforces workspace permissions and resource limits.
+
 To find a single task in the [demo notes](./quick_start.md#notes), `head` can stop the upstream search as soon as it has a line.
 
 ```bash
@@ -34,6 +36,8 @@ reme shell cmd="echo draft" > check.txt
 
 - **Inside the quotes**, the service [resolves the redirection](../../reme/components/file_system/shell/executor.py) to one writable path. After pipeline checks pass, the [file layer](../../reme/components/file_system/runtime/files.py) commits buffered output to the workspace. `>` replaces and `>>` appends.
 - **Outside the quotes**, the local terminal writes `check.txt`. The service receives only `echo draft`.
+
+A `>` or `>>` after `done` or `fi` stages the full block’s output under one `max_redirect_bytes` limit. If a file read fails without a `||` fallback, ReMe discards the staged output and preserves the destination. Other writes already completed inside the block still stand. A `grep -c` with no matches still writes its complete count of `0`.
 
 ## How a pipeline stops early
 

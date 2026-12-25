@@ -77,6 +77,8 @@ class CatalogStorage(BaseStorage):
 
 Use a constant `v1` only for immutable data. Change the version whenever content changes. A `BackendPath` is relative to the storage root. Keep symlinks and object key mappings within that root, and release connections and cursors on cancellation.
 
+For names from external storage, use `listed_child(parent, name)` from `reme.schema.storage` in `iterdir`. If it returns an `UnsupportedEntry`, yield that item and continue. This lets index scans skip a single name while ordinary listings report a path error. Let directory read errors propagate.
+
 ## Register and verify {#verify}
 
 Create `catalog_demo/plugin.yaml`. Registration is local to applications that enable the plugin.
@@ -165,7 +167,7 @@ An index snapshot speeds up startup. Treat `head.bin` as the table of contents. 
 | Goal | Contract | Verify |
 | --- | --- | --- |
 | Writable workspace | Startup needs `mkdir`. Implement `write_bytes`, `rename`, `unlink`, `rmdir`, `append_bytes` and `set_times` as needed. | Start with an empty directory. Check create conflicts, concurrent edits and reads after cancellation. |
-| Conditional writes | Handle `WriteCondition` with `any`, `missing` or `version`. Return changed paths, version and atomicity in a `BackendMutationReceipt`. | A stale version leaves the original intact. Refresh both paths after a move. |
+| Conditional writes | Handle `WriteCondition` modes `any`, `missing` and `version`. With `require_writable=True`, also check write access before replacing an existing file. For example, `WriteCondition("version", token, require_writable=True)` requires both checks. Return changed paths, version and atomicity in a `BackendMutationReceipt`. | A stale version leaves the original intact. Refresh both paths after a move. |
 | Snapshots | Write the data pages, then create `head.bin` exclusively the first time. Later publications replace it atomically with a version condition. Cleanup deletes old pages by version. | Test consecutive publications, competing writers, restart recovery and rebuilds after a missing page. |
 
 [BaseStorage](../../../reme/components/storage/base.py) infers supported operations from the methods you override. Declare actual guarantees in [StorageOperations](../../../reme/schema/storage.py). Local checks versions optimistically. SQLite can check them atomically in a transaction. Atomic replacement alone does not make the version check and write a single transaction.

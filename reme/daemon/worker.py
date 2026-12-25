@@ -8,6 +8,7 @@ import sys
 
 from ..services import HttpService, create_service
 from ..services.http.launch import register_launch_routes
+from . import WORKER_READY
 from .discovery import worker_record
 from .launch_management import LaunchManagement
 
@@ -48,20 +49,29 @@ async def serve(channel: socket.socket, inputs: dict, server_factory=local_serve
     loop = asyncio.get_running_loop()
     channel.setblocking(False)
 
-    async def stop_with_parent():
-        try:
-            await loop.sock_recv(channel, 1)
-        except OSError:
-            pass
-        server.should_exit = True
+    ready = asyncio.Event()
+
+    async def supervise():
+        # Uvicorn sets started only after application startup and listener binding.
+        while not server.started:
+            await asyncio.sleep(0.05)
+        with worker_record(server.config.port):
+            try:
+                await loop.sock_sendall(channel, WORKER_READY)
+                ready.set()
+                await loop.sock_recv(channel, 1)
+            except OSError:
+                pass
+            server.should_exit = True
 
     async def restart(candidate, connection, run_id):
+        await ready.wait()
         await loop.sock_sendall(channel, json.dumps([candidate, connection, run_id]).encode())
         channel.shutdown(socket.SHUT_WR)
 
     server = server_factory(inputs, baseline, restart)
     async with asyncio.TaskGroup() as tasks:
-        watcher = tasks.create_task(stop_with_parent())
+        watcher = tasks.create_task(supervise())
         try:
             await server.serve()
         finally:
@@ -76,7 +86,7 @@ def main(server_factory=local_server):
     descriptor = inputs.pop("socket")
     channel = socket.fromshare(bytes.fromhex(descriptor)) if os.name == "nt" else socket.socket(fileno=descriptor)
     channel.set_inheritable(False)
-    with channel, worker_record(sys.argv[2] if len(sys.argv) > 2 else None):
+    with channel:
         asyncio.run(serve(channel, inputs, server_factory))
 
 

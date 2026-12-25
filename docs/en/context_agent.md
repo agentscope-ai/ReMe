@@ -24,6 +24,10 @@ The runtime checks that inputs are current when the agent calls [`read_inbox`](.
 2. Run each [source command](#inbox). It must succeed with nonempty, untruncated output. Self-contained event messages require no transcript read.
 3. Only after all required text has been read can the agent write to the target directory. Sources and skills remain read-only.
 
+A citation gives Shell a read-only copy of the exact bytes that passed verification. ReMe checks the selected turns separately when saving a note, changing a reminder and acknowledging the batch. If the source changes after a note is saved, the note stays in place and this run stops without acknowledging the batch or repeating the write. Appended turns wait for the next run.
+
+The inbox reads each session once per batch and splits sessions across batches to stay within the read budget. The first partial acknowledgement marks the last eligible item in each group. After a restart, the group can finish below the usual count threshold. New arrivals qualify separately. When a single session exceeds the read limit or its list of parts is too large, its turns stay queued while other sessions proceed.
+
 <a id="retry"></a>
 
 ## Where does a retry resume?
@@ -31,6 +35,8 @@ The runtime checks that inputs are current when the agent calls [`read_inbox`](.
 [Model execution and acknowledgement](../../reme/components/context_agent/base.py) share **three attempts** including the first call.
 
 - Missing reads, a `failed` reply or a retryable exception require fresh reads of the same batch. Check existing writes before appending.
+- If the last attempt ends in a failed reply, a model error or an incomplete read, this directory keeps the batch and all later turns. Other directories in the snapshot can finish. The run still reports the failure. Cancellation, deactivation and permission errors stop the run.
+- If the last AgentScope model call ends with `content_filter`, the batch stays pending even if the model returned partial text. A normal completion can acknowledge the batch without writing a note.
 - If only acknowledgement fails after a successful run, remaining attempts retry acknowledgement alone.
 - Permission errors, deactivation or interruption stop the run. Committed writes may remain.
 
@@ -63,7 +69,7 @@ When the last directory is unbound, `projects` keeps the original name with an e
 
 ## Background task input
 
-Each batch starts a fresh session with the system prompt, current task and allowed tools. Selected [skills](https://reme.agentscope.io/en/prompts/skills) expose their names, descriptions and paths. The agent reads full instructions through Shell on demand.
+Each background batch starts a one-time session with the system prompt, current task and allowed tools. Codex, AgentScope and Claude Code skip session persistence for this call. Explicit user sessions remain resumable. Selected [skills](https://reme.agentscope.io/en/prompts/skills) expose their names, descriptions and paths. The agent reads full instructions through Shell on demand.
 
 Codex omits project instructions, host skills, native memories and environment descriptions. If the configured `CODEX_HOME` contains `AGENTS.md` or `AGENTS.override.md`, the background process uses a separate `reme-context/` directory inside it. OAuth requires a separate login in that directory. Claude Code runs in bare mode, skipping `CLAUDE.md` and auto memory. Its SDK retains identity and billing markers. AgentScope omits runtime state reminders. Ordinary sessions keep their own settings.
 
@@ -106,18 +112,20 @@ The Context Agent calls `read_inbox` with `{}` and processes the returned `items
 {
   "items": [
     {
-      "reme_shell": {"cmd": "sed -n '1,2p' remefs://resource/codex/abc.jsonl"},
+      "reme_shell": {"cmd": "sed -n '1,2p' remefs://resource/codex/abc/messages.jsonl"},
       "reme_view_image": [
-        {"path": "remefs://resource/images/before.png"},
-        {"path": "remefs://resource/images/after.png"}
+        {"path": "remefs://resource/codex/abc/images/before.png"},
+        {"path": "remefs://resource/codex/abc/images/after.png"}
       ]
     }
   ]
 }
 ```
 
-- **Read the transcript.** Call `shell` for every item, passing `item["reme_shell"]["cmd"]` as the `cmd` argument. Use the exact command returned for that item. Keep its line ranges and skip any additional pipes.
+- **Read the transcript.** Call `shell` for every item, passing `item["reme_shell"]["cmd"]` as the `cmd` argument. Use the exact command returned for that item. Keep its line ranges and skip any additional pipes. If a single line is too long, several items cite that same line. Join their outputs in the order returned. The chunk commands expire at the end of the attempt.
 - **Inspect images.** Get the list with `images = item.get("reme_view_image", [])`. To compare the two screenshots, call `view_image` twice with `images[0]["path"]` and `images[1]["path"]` as the `path` argument. A single image still uses an array. Skip this step if the field is absent.
+
+Images are optional. For each requested attachment, `view_image` checks the bytes against the SHA-256 recorded at capture before decoding them. A missing, changed or unreadable image blocks the batch from writing notes or acknowledging its inputs. ReMe rechecks viewed images before each write and again before acknowledgement. Replacing a file with identical bytes is safe.
 
 **Event messages (`message`).** Each item contains the data directly. Fields depend on the source. For example, `auto-finance` reads a news headline and its publication time from `item["title"]` and `item["published_at"]`.
 

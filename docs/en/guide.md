@@ -13,7 +13,7 @@ To have ReMe organize notes after a conversation turn, [configure a model](./mod
 | Combine tasks from several notes | Find matching lines with [Shell](./shell.md). Use [Python](./python.md) to group duplicates and keep their sources. |
 | Pick up yesterday’s work | [Read recent session summaries](./context.md#recent). To share decisions across repositories, [bind project directories](./project_memory.md#bind). |
 | Check background work | [Check capture](./connector.md#check), then [check agent status](./manage_agent.md#status). Review decisions that need your attention in the [reminder inbox](./reminder.md#review). |
-| Move to a new machine | [Back up and test a restore](./backup.md) before [deploying the service](./deployment.md). Read a known note at its original path. |
+| Keep the service running | [Deploy the service](./deployment.md) with Docker Compose. After a restart, read a note at its original path. |
 
 ## Choose a connection {#choose}
 

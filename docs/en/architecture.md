@@ -80,6 +80,6 @@ reme list_context type=project project_name=mailer
 | Search finds notes but the project summary is empty | Read `remefs://project/mailer/SUMMARY.md`. For automatic updates, [check the working directory and processing status](./project_memory.md#verify) |
 | A summary survives but a citation fails | [Check the citation](./context.md#evidence) for the version, line range and read permissions |
 
-## What needs to survive
+## What can be rebuilt
 
-[Back up](./backup.md#scope) the workspace and any separate storage backend, including notes, captured records, task overrides and inbox state. Indexes and [snapshots](../../reme/components/index/snapshot.py) can be rebuilt from source files. Rebuilding cannot recover deleted evidence or repeat an agent’s judgment.
+Indexes and [snapshots](../../reme/components/index/snapshot.py) can be rebuilt from source files. Rebuilding cannot recover deleted evidence or repeat an agent’s judgment.

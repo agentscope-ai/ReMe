@@ -30,13 +30,13 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
         }
         for i in range(8)
     ]
-    shell_args = {"cmd": f"sed -n '1,{len(progress) + 2}p' remefs://resource/codex/abc.jsonl"}
+    shell_args = {"cmd": f"sed -n '1,{len(progress) + 2}p' remefs://resource/codex/abc/messages.jsonl"}
     app = make_app(
         "default",
         ("reme_read_inbox", {}),
         ("reme_shell", shell_args),
         ("reme_shell", {"cmd": "date +%FT%T%z"}),
-        ("reme_shell", {"cmd": "cat remefs://resource/codex/abc.jsonl"}),
+        ("reme_shell", {"cmd": "cat remefs://resource/codex/abc/messages.jsonl"}),
         ("reme_shell", {"cmd": "echo bad > remefs://resource/other.md"}),
         language=language,
         wrappers={"default": {"native_tools": True}},
@@ -82,7 +82,7 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
     (item,) = json.loads(outputs[0])["items"]
     assert item["reme_shell"] == shell_args
     assert "reme_view_image" not in item
-    transcript = (tmp_path / "workspace/resource/codex/abc.jsonl").read_text(encoding="utf-8")
+    transcript = (tmp_path / "workspace/resource/codex/abc/messages.jsonl").read_text(encoding="utf-8")
     assert 10000 < len(transcript.encode()) <= 32 * 1024
     assert outputs[1] == transcript
     # The native SDK represents the configured system prompt as a developer message.

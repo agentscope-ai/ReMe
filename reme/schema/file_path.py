@@ -3,12 +3,13 @@
 import re
 import unicodedata
 from dataclasses import dataclass
-from pathlib import PurePosixPath, PureWindowsPath
+from pathlib import PureWindowsPath
 from typing import Annotated
 from urllib.parse import quote, unquote
 
 from pydantic import BeforeValidator, PlainSerializer, WithJsonSchema
 
+from reme.constants import WORKSPACE_LOCK_FILE
 from reme.schema.file_system_error import FileSystemError
 
 BAD_ESCAPE = re.compile(r"%(?![0-9a-fA-F]{2})")
@@ -218,19 +219,23 @@ class PathGrant:
         return None
 
 
-def workspace_relative(value, *, allow_root=False):
-    if value == "." and allow_root:
-        return value
-    path = PurePosixPath(value)
-    if (
-        not value
-        or value.startswith("~")
-        or "\\" in value
-        or PureWindowsPath(value).anchor
-        or path.is_absolute()
-        or ".." in path.parts
-        or path.as_posix() != value
-        or value == "."
-    ):
+def directory_parts(value: str) -> tuple[str, ...]:
+    """Validate configured path components and let Pydantic identify the invalid field."""
+    parts = tuple(value.split("/"))
+    try:
+        validate_parts(parts)
+    except FileSystemError as exc:
+        raise ValueError("Expected a normalized directory path") from exc
+    return parts
+
+
+def workspace_relative(value: str, *, allow_root: bool = False) -> str:
+    if value == ".":
+        if allow_root:
+            return value
+        raise ValueError("a workspace subdirectory must be below the workspace root")
+    if value.startswith("~") or PureWindowsPath(value).anchor:
         raise ValueError("Expected a normalized workspace-relative path")
+    if portable_filename_key(directory_parts(value)[0]) == WORKSPACE_LOCK_FILE:
+        raise ValueError(f"{WORKSPACE_LOCK_FILE} is the workspace lock file")
     return value

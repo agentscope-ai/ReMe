@@ -16,10 +16,10 @@ from weakref import WeakValueDictionary
 
 from ...core.registry import R
 from ...schema.file_path import BackendPath, PathGrant, RemePath, validate_portable_filename
-from ...schema.storage import BackendFileInfo, BackendMutationReceipt, StorageOperations
-from ...schema.file_system_error import FileSystemError
+from ...schema.storage import BackendMutationReceipt, StorageOperations, UnsupportedEntry, listed_child
+from ...schema.file_system_error import FileSystemError, UnsupportedFileType
 from ...schema.storage_config import LocalStorageConfig
-from .base import BaseStorage
+from .base import BaseStorage, PosixFileInfo
 
 
 def _version(info):
@@ -27,13 +27,16 @@ def _version(info):
 
 
 def _error(exc, path):
+    # Each component is opened separately with O_NOFOLLOW. The final
+    # open can still encounter a link after a successful stat.
+    if exc.errno == errno.ELOOP:
+        return UnsupportedFileType("invalid_path", f"invalid_path: {path}")
     code = {
         errno.ENOENT: "not_found",
         errno.EEXIST: "already_exists",
         errno.ENOTDIR: "not_directory",
         errno.EISDIR: "is_directory",
         errno.ENOTEMPTY: "not_empty",
-        errno.ELOOP: "invalid_path",
         errno.EACCES: "permission_denied",
         errno.EPERM: "permission_denied",
         errno.EXDEV: "unsupported_operation",
@@ -41,24 +44,34 @@ def _error(exc, path):
     return FileSystemError(code, f"{code}: {path}")
 
 
+@contextmanager
+def _committed(*paths):
+    """After the filesystem change, even a failed metadata read must report it."""
+    try:
+        yield
+    except FileSystemError as exc:
+        exc.details["changed_paths"] = list(paths)
+        raise
+    except OSError as exc:
+        error = _error(exc, paths[-1])
+        error.details["changed_paths"] = list(paths)
+        raise error from exc
+
+
 @R.register("local")
 class LocalStorage(BaseStorage):
     config_model = LocalStorageConfig
 
-    def __init__(self, *, backend="local", _client_disk=False, **kwargs):
+    def __init__(self, *, backend="local", **kwargs):
         super().__init__(backend=backend, **kwargs)
         self.root = BackendPath(() if self.config.path == "." else tuple(self.config.path.split("/")))
         self._root_fd = None
         self._locks = WeakValueDictionary()
-        config = self.app_context.app_config if self.app_context else None
-        private = (".reme.lock", getattr(config, "agent_dir", "reme_agents"), getattr(config, "storage_dir", "storage"))
-        self._reserved = () if _client_disk else tuple(tuple(name.casefold().split("/")) for name in private)
 
     def _private(self, parts, *, ancestors=False):
         if parts and parts[-1].casefold() in self._staging:
             return True
-        path = tuple(name.casefold() for name in self.root.parts + parts)
-        return any(path[: len(root)] == root or (ancestors and root[: len(path)] == path) for root in self._reserved)
+        return self._reserved_path(self.root.parts + parts, ancestors=ancestors)
 
     def _check_name(self, parent, name):
         if os.name == "nt":
@@ -90,6 +103,7 @@ class LocalStorage(BaseStorage):
     async def _start(self):
         self._root_fd = None
         self._locks = WeakValueDictionary()
+        self._publish_lock = asyncio.Lock()
         self._os = os
         if os.name == "nt":
             self._os = WindowsIO()
@@ -159,8 +173,8 @@ class LocalStorage(BaseStorage):
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
             kind = "symlink"
         if kind not in ("file", "directory") and not listing:
-            raise FileSystemError("invalid_path", f"symlinks and special files are not allowed: {path}")
-        return BackendFileInfo(
+            raise UnsupportedFileType("invalid_path", f"symlinks and special files are not allowed: {path}")
+        return PosixFileInfo(
             path,
             kind,
             info.st_size,
@@ -169,6 +183,9 @@ class LocalStorage(BaseStorage):
             datetime.fromtimestamp(info.st_atime, timezone.utc),
             (info.st_blocks * 512 if hasattr(info, "st_blocks") else getattr(info, "allocated_bytes", None)),
             f"{info.st_dev:x}:{info.st_ino:x}",
+            mode=info.st_mode if os.name != "nt" else None,
+            uid=info.st_uid,
+            gid=info.st_gid,
         )
 
     def _stat_sync(self, path):
@@ -191,11 +208,15 @@ class LocalStorage(BaseStorage):
         def page(entries):
             batch = []
             for entry in itertools.islice(entries, 128):
+                child = listed_child(path, entry.name)
+                if isinstance(child, UnsupportedEntry):
+                    batch.append(child)
+                    continue
                 info = entry.stat(follow_symlinks=False)
                 if os.name == "nt" and not info.st_file_attributes & 0x400:
                     # Windows directory entries omit the device and file ID used in versions.
                     info = self._os.stat(entry.path, follow_symlinks=False)
-                batch.append(self._info(path.child(entry.name), info, listing=True))
+                batch.append(self._info(child, info, listing=True))
             return batch
 
         try:
@@ -209,9 +230,9 @@ class LocalStorage(BaseStorage):
             await self._io(stack.close)
 
     @contextmanager
-    def _open_file(self, path):
+    def _open_file(self, path, *, access=os.O_RDONLY):
         with self._parent(path) as (parent, name):
-            descriptor = self._os.open(name, os.O_RDONLY | self._os.O_NOFOLLOW | self._os.O_NONBLOCK, dir_fd=parent)
+            descriptor = self._os.open(name, access | self._os.O_NOFOLLOW | self._os.O_NONBLOCK, dir_fd=parent)
             try:
                 before = self._os.fstat(descriptor)
                 if not stat.S_ISREG(before.st_mode) or getattr(before, "st_file_attributes", 0) & 0x400:
@@ -259,37 +280,69 @@ class LocalStorage(BaseStorage):
             raise FileSystemError("already_exists", f"file already exists: {path}")
         if condition.kind == "version" and (info is None or info.version != condition.version):
             raise FileSystemError("file_conflict", f"file version changed: {path}")
+        if condition.require_writable and info is not None:
+            self._check_distinct_files(condition.source_file_id, info.file_id)
+            # A directory may permit replacement even when the file cannot be opened for writing.
+            with self._open_file(path, access=os.O_WRONLY):
+                pass
+        return info
+
+    def _check_parent(self, path, original):
+        """The staged file travels with a renamed directory, even if its old name is reused."""
+        try:
+            with self._parent(path) as (current, _):
+                if os.path.samestat(original, self._os.stat(".", dir_fd=current, follow_symlinks=False)):
+                    return
+        except FileSystemError as exc:
+            if exc.code not in {"not_found", "not_directory"}:
+                raise
+        raise FileSystemError("file_conflict", f"parent directory changed while writing: {path}")
 
     async def write_bytes(self, path, data, *, condition):
         async with self._locked(path):
             with self._parent(path) as (parent, name), self._staging_name() as temporary:
+                original = self._os.stat(".", dir_fd=parent, follow_symlinks=False)
                 descriptor = self._os.open(
                     temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | self._os.O_NOFOLLOW, 0o600, dir_fd=parent
                 )
                 try:
-                    try:
-                        self._condition(path, condition)
-                        if isinstance(data, bytes):
-                            await self._io(self._write_all, descriptor, data)
-                        else:
-                            async for chunk in data:
-                                await self._io(self._write_all, descriptor, chunk)
-                        await self._io(os.fsync, descriptor)
-                    finally:
+                    self._condition(path, condition)
+                    if isinstance(data, bytes):
+                        await self._io(self._write_all, descriptor, data)
+                    else:
+                        async for chunk in data:
+                            await self._io(self._write_all, descriptor, chunk)
+                    await self._io(os.fsync, descriptor)
+                    if os.name == "nt":
                         # Windows finalizes the last-write timestamp when the writer closes.
                         self._os.close(descriptor)
+                        descriptor = None
 
                     def publish():
-                        self._condition(path, condition)
+                        self._check_parent(path, original)
+                        previous = self._condition(path, condition)
+                        mode = None
+                        if previous is not None and previous.needs_mode_restore:
+                            staged = os.fstat(descriptor)
+                            mode = previous.replacement_mode(staged.st_uid, staged.st_gid)
                         if condition.kind == "missing":
                             self._os.link(temporary, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
-                            self._os.unlink(temporary, dir_fd=parent)
                         else:
                             self._os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
-                        return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
+                        with _committed(path):
+                            if condition.kind == "missing":
+                                self._os.unlink(temporary, dir_fd=parent)
+                            # Keep the temporary name private. Change the pinned file after publication.
+                            if mode is not None:
+                                os.fchmod(descriptor, mode)
+                            return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
 
-                    return await self._io(publish)
+                    # Only the final checks, replacement and receipt need to exclude renames.
+                    async with self._publish_lock:
+                        return await self._io(publish)
                 finally:
+                    if descriptor is not None:
+                        self._os.close(descriptor)
                     try:
                         self._os.unlink(temporary, dir_fd=parent)
                     except FileNotFoundError:
@@ -318,15 +371,15 @@ class LocalStorage(BaseStorage):
             raise FileSystemError("permission_denied", "reserved workspace path")
 
         def rename():
-            self._stat_sync(src)
+            source = self._stat_sync(src)
             try:
                 target = self._stat_sync(dst)
             except FileSystemError as exc:
                 if exc.code != "not_found":
                     raise
                 target = None
-            if target is not None and (not overwrite or target.kind == "directory"):
-                raise FileSystemError("already_exists", f"target already exists: {dst}")
+            if target is not None:
+                self._check_rename_target(source, target, overwrite=overwrite)
             with self._parent(src) as (left, name), self._parent(dst) as (right, target_name):
                 if overwrite:
                     self._os.replace(name, target_name, src_dir_fd=left, dst_dir_fd=right)
@@ -342,9 +395,10 @@ class LocalStorage(BaseStorage):
                         raise FileSystemError("unsupported_operation", "atomic no-replace rename is unavailable")
                     if function(left, os.fsencode(name), right, os.fsencode(target_name), flags) != 0:
                         raise _error(OSError(ctypes.get_errno(), "rename failed"), src)
-                return BackendMutationReceipt((src, dst), self._stat_sync(dst).version, True)
+                with _committed(src, dst):
+                    return BackendMutationReceipt((src, dst), self._stat_sync(dst).version, True)
 
-        async with self._locked(src, dst):
+        async with self._locked(src, dst), self._publish_lock:
             return await self._io(rename)
 
     async def unlink(self, path, *, expected_version=None):
@@ -387,7 +441,8 @@ class LocalStorage(BaseStorage):
                     dir_fd=parent,
                     follow_symlinks=False,
                 )
-                return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
+                with _committed(path):
+                    return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
 
         async with self._locked(path):
             return await self._io(update)
@@ -483,7 +538,7 @@ class WindowsIO:
             if not self.kernel.GetFileInformationByHandleEx(handle, 9, ctypes.byref(tag), ctypes.sizeof(tag)):
                 raise ctypes.WinError(ctypes.get_last_error())
             if tag[0] & 0x400:
-                raise FileSystemError("invalid_path", "reparse points are not allowed")
+                raise UnsupportedFileType("invalid_path", "reparse points are not allowed")
             return handle
         except BaseException:
             self.kernel.CloseHandle(handle)

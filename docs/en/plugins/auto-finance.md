@@ -85,6 +85,8 @@ Collection normally queues up to 20 changes at a time. If providers return 23, t
 
 The initial rolling feed window covers the last hour or today for date-only notices. CLS starts five minutes back and resumes from its own cursor. Other rolling feeds cannot recover articles that have left the upstream list. `remefs://agents/plugin/auto-finance/inbox.json` holds cursors, pending messages, the minute window, daily summaries and quota counters. Each scheduled run samples market data once. Up to three attempts share that snapshot. If only acknowledgement fails, the remaining attempts retry that operation alone.
 
+For rolling feeds other than CLS, a partial list keeps missing IDs and content digests for an hour after their last observation, or through that Beijing day for date-only sources. This includes headlines skipped on the first poll. A revision to the same ID is delivered again. Calendar entries stay through their scheduled day. If the inbox exceeds the workspace file budget, the page and its cursor remain uncommitted for retry.
+
 ### Use SQLite
 
 To use SQLite for the entire service, create `finance.yaml` beside `finance-live.yaml` and extend that file.

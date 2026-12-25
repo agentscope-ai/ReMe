@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, computed_field
 
 
 class TokenUsage(BaseModel):
@@ -16,31 +16,16 @@ class TokenUsage(BaseModel):
 
     input_tokens: int = Field(default=0, ge=0)
     output_tokens: int = Field(default=0, ge=0)
-    total_tokens: int = Field(default=0, ge=0)
 
-    @model_validator(mode="after")
-    def _set_total(self) -> "TokenUsage":
-        self.total_tokens = self.input_tokens + self.output_tokens
-        return self
+    @computed_field
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
 
     @classmethod
-    def from_provider(
-        cls,
-        usage: Any,
-    ) -> "TokenUsage":
-        """Keep only a provider's portable top-level input/output counters."""
-
-        def get(*names: str) -> int | None:
-            for name in names:
-                value = usage.get(name) if isinstance(usage, dict) else getattr(usage, name, None)
-                if value is not None:
-                    return int(value)
-            return None
-
-        return cls(
-            input_tokens=get("input_tokens", "prompt_tokens") or 0,
-            output_tokens=get("output_tokens", "completion_tokens") or 0,
-        )
+    def from_provider(cls, usage: Any) -> "TokenUsage":
+        """Read the same counters from native SDK objects and JSON records."""
+        return cls.model_validate(usage, from_attributes=True)
 
     @classmethod
     def combine(cls, usages: list["TokenUsage"]) -> "TokenUsage":

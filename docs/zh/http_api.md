@@ -35,6 +35,12 @@ curl -sS "$base/health_check" \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
+## 重启托管服务 {#restart}
+
+调用 `POST /restart_service` 时，提交完整的 `cli_args` 和 `env`，并把 `POST /health_check` 返回的 `metadata.health.run_id` 放进 `If-Match` 请求头。实例标识过期、已有重启请求或目标工作区被其他实例占用时，服务返回 409。缺少必需组件时返回 400。主机名为空或端口号超出 1 到 65535 的范围时返回 422。这些情况下原实例都会继续提供服务。
+
+HTTP 202 表示请求已受理。要确认新实例已启动，请在返回的地址和端口上调用 `GET /health_check`，并把新的 `answer.run_id` 放进 `If-Match`。实例匹配时返回 200。如果启动失败，监督进程会用上一次成功的启动参数在原地址恢复一次。恢复后可在原地址查到新的实例标识。如果恢复也失败，监督进程会报告两次错误并退出。
+
 ## 返回 200，为什么没读到文件？ {#response}
 
 试着读取一个不存在的文件。`-i` 会把 HTTP 状态码也打出来。
@@ -63,6 +69,12 @@ curl -i -sS "$base/shell" -H 'Content-Type: application/json' \
 | 404 或 405 | 查接口是否开放、路径是否正确、是否使用 POST |
 | 422 | 请求体是否为 JSON 对象，无参数时是否传了 `{}` |
 | 200 但 `success=false` | 看 `answer`，再查工具错误或 `metadata["reme.job_error"]` |
+
+## 读取流式响应 {#stream}
+
+流式 Job 通过 SSE（`text/event-stream`）返回事件。客户端可以忽略 `: keep-alive` 心跳。完整的流以一条 `data:[DONE]` 结束。判断任务是否成功，还要检查前面的事件有没有报错。
+
+客户端断开或请求被取消时，服务会关闭流，等待后台任务退出后再结束请求，不会补发结束标记。清理期间再次取消请求，服务仍会保留最初的错误或取消原因。此前已经写入工作区的内容会保留。
 
 ## 上传一份笔记，再下载核对 {#transfer}
 

@@ -3,14 +3,19 @@
 import asyncio
 import os
 import threading
+from collections.abc import AsyncIterator
 from contextlib import aclosing
+from contextvars import ContextVar
+from dataclasses import dataclass
 from unittest.mock import patch
 
 import pytest
 
 from benchmark.performance.fixtures import BACKENDS, ROOT, project
-from reme.components.file_system import CallScope
+from reme.components.file_system import CallScope, ReadOnlyTree
 from reme.components.storage import LocalStorage, SQLiteStorage
+from reme.schema.file_path import RemePath
+from reme.schema.file_system import FileBlob
 from reme.schema.file_system_error import FileSystemError
 from reme.schema.shell import ShellRequest
 from reme.schema.storage import WriteCondition
@@ -18,6 +23,137 @@ from reme.schema.storage import WriteCondition
 
 async def put(storage, name, data):
     await storage.write_bytes(ROOT.child(name), data, condition=WriteCondition())
+
+
+@dataclass
+class PlainIterator(AsyncIterator):
+    stream: AsyncIterator
+
+    async def __anext__(self):
+        return await anext(self.stream)
+
+
+@pytest.mark.asyncio
+async def test_snapshot_accepts_plain_storage_iterators(tmp_path, monkeypatch):
+    async with project(LocalStorage, tmp_path) as (fs, scope):
+        await put(fs.storage, "note", b"live")
+        for method in ("iterdir", "read_bytes"):
+            read = getattr(fs.storage, method)
+            monkeypatch.setattr(fs.storage, method, lambda path, read=read: PlainIterator(read(path)))
+        root = RemePath.parse("remefs://project/pinned")
+        note = root.child("note")
+        snapshot = ReadOnlyTree(fs.storage, root, {note: FileBlob(b"pinned", "v1", None)})
+        async with fs.files(scope=CallScope(read_paths=scope.read_paths, snapshot=snapshot)) as files:
+            assert [item.path.name async for item in files.iterdir(root.parent)] == ["note", "pinned"]
+            assert await files.collect(root.parent.child("note")) == b"live"
+            assert await files.collect(note) == b"pinned"
+
+
+@pytest.mark.asyncio
+async def test_file_session_closes_each_paused_reader_once_even_on_failure(tmp_path, monkeypatch):
+    closed = []
+
+    class Reader(PlainIterator):
+        async def aclose(self):
+            await self.stream.aclose()
+            closed.append(self)
+            if len(closed) == 1:
+                raise RuntimeError("close failed")
+
+    async with project(LocalStorage, tmp_path) as (fs, scope):
+        await put(fs.storage, "note", b"live")
+        read = fs.storage.read_bytes
+        monkeypatch.setattr(fs.storage, "read_bytes", lambda path: Reader(read(path)))
+        with pytest.raises(RuntimeError, match="close failed"):
+            async with fs.files(scope=scope) as files:
+                streams = [files.read_bytes("remefs://project/note") for _ in range(2)]
+                for stream in streams:
+                    assert await anext(stream) == b"live"
+        assert len(closed) == 2 and closed[0] is not closed[1]
+        for stream in streams:
+            await stream.aclose()
+        assert len(closed) == 2
+        with pytest.raises(FileSystemError, match="file session has ended"):
+            await files.collect("remefs://project/note")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shutdown", ["session", "component", "external", "finalizer"])
+async def test_session_releases_paused_streams_in_their_own_context(tmp_path, monkeypatch, shutdown):
+    current = ContextVar("current", default=None)
+
+    async def read(path):
+        token = current.set(path)
+        try:
+            yield b"note"
+        finally:
+            if shutdown == "finalizer":
+                await fs.close()
+            current.reset(token)
+
+    async with project(LocalStorage, tmp_path) as (fs, scope), asyncio.timeout(5):
+        monkeypatch.setattr(fs.storage, "read_bytes", read)
+        opened = asyncio.Event()
+
+        async def consume():
+            try:
+                async with fs.files(scope=scope) as files:
+                    stream = files.read_bytes("remefs://project/note")
+                    assert await anext(stream) == b"note"
+                    opened.set()
+                    if shutdown == "component":
+                        await fs.close()
+                    if shutdown == "external":
+                        await asyncio.Future()
+            finally:
+                assert current.get() is None
+
+        if shutdown == "external":
+            consumer = asyncio.create_task(consume())
+            await opened.wait()
+            await fs.close()
+            with pytest.raises(asyncio.CancelledError):
+                await consumer
+        else:
+            await consume()
+        assert not fs._active
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["wc", "jq"])
+async def test_engine_closes_input_once_on_early_exit(tmp_path, kind):
+    current = ContextVar("current", default=None)
+
+    async def data():
+        token = current.set("note")
+        try:
+            yield b"123\n"
+        finally:
+            current.reset(token)
+
+    class Reader(PlainIterator):
+        closes = 0
+
+        async def aclose(self):
+            self.closes += 1
+            await self.stream.aclose()
+
+    source = Reader(data())
+
+    async def named():
+        yield "remefs://project/note", source
+
+    async with project(LocalStorage, tmp_path) as (fs, scope), fs.files(scope=scope) as files:
+        if kind == "wc":
+            run = fs.engine.run(kind, {}, files.call, source=source)
+        else:
+            run = fs.engine.run(kind, {"program": "."}, files.call, files=named())
+        async with aclosing(run.batches()) as batches:
+            await anext(batches)  # Open the operation.
+            await anext(batches)  # First input batch for wc, file header for jq.
+        assert source.closes == 1
+        assert current.get() is None
+        assert not fs.engine.streams and not fs.engine.pending
 
 
 @pytest.mark.asyncio

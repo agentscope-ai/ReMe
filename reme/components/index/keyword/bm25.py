@@ -10,7 +10,7 @@ from ....schema.file_system import FileSystemError
 from ....utils.concurrency import complete_in_thread, finish_cleanup
 from ..markdown import FRONTMATTER_PARSER
 from ..snapshot import InvalidSnapshot, bucket_for
-from ..source import STALE_SOURCE_ERRORS, UNCHANGED, matches_source
+from ..source import UNCHANGED, is_stale_source, matches_source, read_candidate
 from .base import BaseKeywordIndex
 from .lines import RankedFile, Source, index_source, source_passages
 from .snapshot import KeywordSnapshot, SourceTable
@@ -265,12 +265,12 @@ class BM25Index(BaseKeywordIndex):
     async def _read_hit(self, row, scope, context_lines, remaining):
         try:
             async with self.file_system.files(scope=scope) as files:
-                blob = await files.read_blob(row.path)
+                blob = await read_candidate(files, row.path, row.source)
         except FileSystemError as exc:
-            if exc.code not in STALE_SOURCE_ERRORS:
+            if not is_stale_source(exc):
                 raise
         else:
-            if matches_source(row.source, blob):
+            if blob is not None and matches_source(row.source, blob):
                 return await asyncio.to_thread(source_passages, row, blob, context_lines, remaining)
         self.enqueue_path(RemePath.parse(row.path))
         return None

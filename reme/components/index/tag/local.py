@@ -1,13 +1,14 @@
-"""In-memory tag index derived from ``FileNode.front_matter``."""
+"""In-memory tag index derived from workspace frontmatter."""
 
 from .base import BaseTagIndex, TagListItem, TagListResult, TagOrder, TagOrderBy
+from ...file_system import CallScope
 from ....core.registry import R
 from ....schema import FileFrontMatter
 
 
 @R.register("local")
 class LocalTagIndex(BaseTagIndex):
-    """Maintain bidirectional path/tag relationships without separate source I/O."""
+    """Maintain bidirectional path/tag relationships."""
 
     reserved_tag_keys = frozenset(FileFrontMatter.model_fields)
 
@@ -35,7 +36,7 @@ class LocalTagIndex(BaseTagIndex):
             if not any(char.isalnum() for char in raw):
                 continue
             canonical = raw.casefold()
-            if canonical in seen:
+            if len(canonical) > self.max_tag_length or canonical in seen:
                 continue
             seen.add(canonical)
             result.append(canonical)
@@ -56,6 +57,7 @@ class LocalTagIndex(BaseTagIndex):
         return {
             **super().header,
             "tag_key": self.tag_key,
+            "tag_normalization": "bounded-casefold",
             "max_tags_per_file": self.max_tags_per_file,
             "max_tag_length": self.max_tag_length,
         }
@@ -95,10 +97,17 @@ class LocalTagIndex(BaseTagIndex):
                 self.tag_to_paths.setdefault(tag, set()).add(path)
 
     async def paths_for_tags(self, tags: object, *, match_all: bool = True) -> list[str]:
-        # ``max_tags_per_file`` constrains indexed documents, not lookup
-        # expressions. Truncating here would silently weaken AND queries and
-        # omit valid matches from OR queries.
-        normalized = self.normalize_query_tags(tags)
+        if match_all and isinstance(tags, list):
+            # Check each required term through the overridable normalizer. A batch
+            # result cannot distinguish a dropped term from a duplicate alias.
+            normalized = set()
+            for tag in tags:
+                terms = self.normalize_query_tags([tag])
+                if not terms:
+                    return []
+                normalized.update(terms)
+        else:
+            normalized = self.normalize_query_tags(tags)
         if not normalized:
             return []
         postings = [self.tag_to_paths.get(tag, set()) for tag in normalized]
@@ -111,11 +120,11 @@ class LocalTagIndex(BaseTagIndex):
     async def list_tags(
         self,
         *,
+        scope: CallScope,
         page: int = 1,
         order_by: TagOrderBy = "tag",
         order: TagOrder | None = None,
         page_size: int = 100,
-        visible=None,
     ) -> TagListResult:
         """Return a deterministic page of active tags, counts, and its 1-based range."""
         page = self._positive_int("page", page)
@@ -123,23 +132,16 @@ class LocalTagIndex(BaseTagIndex):
         if page_size > 1000:
             raise ValueError("page_size must be less than or equal to 1000")
 
-        if not isinstance(order_by, str):
-            raise ValueError("order_by must be one of ['file_count', 'tag']")
-        order_by = order_by.lower()
-        if order_by not in {"tag", "file_count"}:
+        if order_by not in ("tag", "file_count"):
             raise ValueError("order_by must be one of ['file_count', 'tag']")
         if order is None:
             order = "asc" if order_by == "tag" else "desc"
-        if not isinstance(order, str):
-            raise ValueError("order must be one of ['asc', 'desc']")
-        order = order.lower()
-        if order not in {"asc", "desc"}:
+        elif order not in ("asc", "desc"):
             raise ValueError("order must be one of ['asc', 'desc']")
 
+        visible = {p.relative for p in await self.live_paths(self.path_to_tags, scope=scope)}
         items: list[TagListItem] = [
-            (tag, count)
-            for tag, paths in self.tag_to_paths.items()
-            if (count := len(paths if visible is None else paths & visible))
+            (tag, count) for tag, paths in self.tag_to_paths.items() if (count := len(paths & visible))
         ]
 
         if order_by == "tag":

@@ -1,6 +1,6 @@
 # Deploy the service
 
-Use a terminal for a local session or Docker Compose to keep the service running. Both examples use `file_system` without a model. **Run one service per workspace.** [Locate existing data](./file_system.md) and [back it up](./backup.md) first.
+Use a terminal for a local session or Docker Compose to keep the service running. Both examples use `file_system` without a model. **Run one service per workspace.** [Locate existing data](./file_system.md) first.
 
 <a id="local-service"></a>
 
@@ -100,10 +100,8 @@ On the host, [configure a model and log roots](./quick_start_context.md). Compos
 
 In the environment file, set `REME_CODEX_SESSIONS=/logs/codex`, `REME_CONFIG` and the model credentials. [Disable unused sources](./connector.md#start), restart and [check a new session](./connector.md#check). The [container entrypoint](../../scripts/reme_container.py) passes the settings to the service.
 
-## What to keep
+## Check the workspace after a restart
 
-Include the image name, configuration and workspace path in your backup notes. With remote storage, `/data` holds only part of your data. Follow the [backup checklist](./backup.md#scope).
+With SSH or SFTP storage, check the [configured remote directory](./file_system.md) as well as the local `/data` mount.
 
-## Diagnose and restore
-
-[Write test notes](./quick_start.md#notes) and read them from the same path after a restart. For missing files, [check the mount](./troubleshooting.md#workspace) first. If recovery is necessary, [verify a copy in a new directory](./backup.md#restore) and keep the original.
+[Write test notes](./quick_start.md#notes) and read them from the same path after a restart. For missing files, [check the mount](./troubleshooting.md#workspace) first.

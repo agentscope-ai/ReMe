@@ -35,6 +35,12 @@ curl -sS "$base/health_check" \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
+## Restart a supervised service {#restart}
+
+Send the complete `cli_args` and `env` objects to `POST /restart_service`. Use `metadata.health.run_id` from `POST /health_check` as the `If-Match` header. A stale ID, a pending restart or a workspace in use returns 409. A missing required component returns 400. An empty host or a port outside 1–65535 returns 422. The current worker keeps serving in each case.
+
+HTTP 202 acknowledges the request. To confirm startup, send `GET /health_check` to the returned host and port with the new `answer.run_id` in `If-Match`. A matching worker returns 200. If startup fails, the supervisor tries the last working launch once at its previous address. Check that address for a fresh run ID. If recovery also fails, the supervisor reports both failures and exits.
+
 ## Why can a read fail with HTTP 200? {#response}
 
 Try reading a missing file. The `-i` option includes the HTTP status.
@@ -63,6 +69,12 @@ For a regular [JSON response](../../reme/schema/response.py), check the HTTP sta
 | 404 or 405 | Check route visibility, spelling and method |
 | 422 | Send a JSON object, including `{}` for a job with no arguments |
 | 200 with `success=false` | Check `answer`, tool diagnostics or `metadata["reme.job_error"]` |
+
+## Read a streaming response {#stream}
+
+Streaming jobs use server-sent events (`text/event-stream`). Ignore `: keep-alive` comments. A complete stream ends with one `data:[DONE]` marker. Check earlier events for errors before treating the job as successful.
+
+If the client disconnects or the request is cancelled, the server closes the stream and waits for its producer to stop before returning. A second cancellation during cleanup preserves the original error or cancellation reason. The server sends no extra completion marker. Writes that already finished remain in the workspace.
 
 ## Upload and verify a note {#transfer}
 
