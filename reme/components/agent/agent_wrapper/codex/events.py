@@ -9,7 +9,7 @@ from .....schema import StreamChunk, TokenUsage
 from .....schema.stream_chunk import stream_status
 
 
-def item_chunks(item: dict, *, event="end", session_id=None, turn_id=None) -> list[StreamChunk]:
+def _item_chunks(item: dict, session_id: str, turn_id: str, *, event: str = "end") -> list[StreamChunk]:
     """Map one serialized thread item to its stream blocks."""
     item_type, item_id = item["type"], item["id"]
     if item_type == "userMessage":
@@ -76,22 +76,16 @@ def item_chunks(item: dict, *, event="end", session_id=None, turn_id=None) -> li
 def event_to_chunks(
     event: dict,
     session_id: str,
+    turn_id: str,
     *,
     usage: TokenUsage | None = None,
 ) -> list[StreamChunk]:
     """Build display blocks from the same JSON notification retained by the wrapper."""
     method, payload = event["method"], event["payload"]
-    turn_id, item_id = payload.get("turnId"), payload.get("itemId")
+    item_id = payload.get("itemId")
     make_chunk = partial(StreamChunk, session_id=session_id, turn_id=turn_id)
     if method == "turn/started":
-        return [
-            make_chunk(
-                chunk_type=ChunkEnum.REPLY_START,
-                event="start",
-                turn_id=payload["turn"]["id"],
-                status="running",
-            ),
-        ]
+        return [make_chunk(chunk_type=ChunkEnum.REPLY_START, event="start", status="running")]
     if method == "item/agentMessage/delta":
         return [
             make_chunk(chunk_type=ChunkEnum.CONTENT, block_id=item_id, message_id=item_id, chunk=payload["delta"]),
@@ -139,12 +133,8 @@ def event_to_chunks(
             ),
         ]
     if method in {"item/started", "item/completed"}:
-        return item_chunks(
-            payload["item"],
-            event="start" if method == "item/started" else "end",
-            session_id=session_id,
-            turn_id=turn_id,
-        )
+        operation = "start" if method == "item/started" else "end"
+        return _item_chunks(payload["item"], session_id, turn_id, event=operation)
     if method == "thread/tokenUsage/updated":
         if usage is None:
             return []
@@ -159,13 +149,11 @@ def event_to_chunks(
         ]
     if method == "turn/completed":
         turn = payload["turn"]
-        chunks = [
-            chunk for item in turn["items"] for chunk in item_chunks(item, session_id=session_id, turn_id=turn["id"])
-        ]
+        chunks = [chunk for item in turn["items"] for chunk in _item_chunks(item, session_id, turn_id)]
         if turn["error"]:
             chunks.append(make_chunk(chunk_type=ChunkEnum.ERROR, chunk=turn["error"]["message"]))
         return chunks
-    diagnostic = method.startswith("hook/") or not turn_id
+    diagnostic = method.startswith("hook/") or not payload.get("turnId")
     return [
         make_chunk(
             chunk_type=ChunkEnum.DATA,

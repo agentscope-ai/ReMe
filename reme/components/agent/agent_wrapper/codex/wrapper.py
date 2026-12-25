@@ -300,7 +300,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
                         native_usage = payload.token_usage
                     update = usage.usage if usage.usage != emitted_usage else None
                     native = self._serialize(event)
-                    chunks = event_to_chunks(native, thread.id, usage=update)
+                    chunks = event_to_chunks(native, thread.id, turn.id, usage=update)
                     if event.method == "thread/tokenUsage/updated":
                         emitted_usage = usage.usage
                     if event.method == "turn/completed":
@@ -310,11 +310,17 @@ class CodexAgentWrapper(BaseAgentWrapper):
                         native_completion = native
                     else:
                         if not chunks:
-                            chunks = [self._chunk(ChunkEnum.DATA, chunk=None, metadata={"visibility": "diagnostic"})]
+                            chunks = [
+                                self._chunk(
+                                    ChunkEnum.DATA,
+                                    chunk=None,
+                                    session_id=thread.id,
+                                    turn_id=turn.id,
+                                    metadata={"visibility": "diagnostic"},
+                                ),
+                            ]
                         chunks[0].metadata["native"] = native
                     for chunk in chunks:
-                        chunk.session_id = thread.id
-                        chunk.turn_id = chunk.turn_id or turn.id
                         yield chunk
                 if completed is None:
                     raise RuntimeError("Codex turn completed event not received")

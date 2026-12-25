@@ -21,7 +21,9 @@ async def test_codex_reply_end_uses_final_status(codex, schema, status):
     assert start["turn_id"] == end["turn_id"] == start["metadata"]["native"]["payload"]["turn"]["id"]
     assert "turn_id" not in start["metadata"] and "turn_id" not in end["metadata"]
     assert end is reply["events"][-1]
-    assert end["session_id"] == reply["session_id"]
+    assert all(
+        (event["session_id"], event["turn_id"]) == (reply["session_id"], end["turn_id"]) for event in reply["events"]
+    )
     assert end["status"] == end["chunk"]["status"] == reply["status"] == status
     assert "status" not in end["metadata"] and "error" not in end["metadata"]
     native = end["metadata"]["native"]

@@ -90,7 +90,7 @@ def test_codex_turn_projects_serialized_items_without_copying_native_metadata():
     ]
     turn = {"id": "t", "items": items, "status": "completed", "error": None, "durationMs": 5}
     event = {"method": "turn/completed", "payload": {"threadId": "s", "turn": turn}}
-    chunks = event_to_chunks(event, "s")
+    chunks = event_to_chunks(event, "s", "t")
     assert [chunk.block_id for chunk in chunks] == ["r:summary:0", "r:content:0", "a", "cmd"]
     assert [chunk.chunk for chunk in chunks[:3]] == ["summary", "thought", "ok"]
     assert chunks[2].metadata["phase"] == "final_answer"
@@ -117,11 +117,25 @@ def test_codex_display_changes_leave_the_native_review_intact(phase, decision, s
         "review": {"status": decision},
         "decisionSource": "agent",
     }
-    (chunk,) = event_to_chunks({"method": f"item/autoApprovalReview/{phase}", "payload": payload}, "session")
+    event = {"method": f"item/autoApprovalReview/{phase}", "payload": payload}
+    (chunk,) = event_to_chunks(event, "session", "turn")
     assert chunk.status == status and chunk.turn_id == payload["turnId"]
     assert "turn_id" not in chunk.metadata
     chunk.metadata["review"]["status"] = "hidden"
     assert payload["review"]["status"] == decision
+
+
+def test_codex_failure_belongs_to_the_same_turn_as_its_items():
+    turn = {
+        "id": "turn",
+        "status": "failed",
+        "items": [{"type": "agentMessage", "id": "answer", "text": "partial"}],
+        "error": {"message": "stopped"},
+    }
+    event = {"method": "turn/completed", "payload": {"threadId": "session", "turn": turn}}
+    answer, error = event_to_chunks(event, "session", "turn")
+    assert (answer.chunk, error.chunk) == ("partial", "stopped")
+    assert (answer.session_id, answer.turn_id) == (error.session_id, error.turn_id) == ("session", "turn")
 
 
 def test_codex_usage_snapshot_is_scoped_to_the_turn():
@@ -133,10 +147,10 @@ def test_codex_usage_snapshot_is_scoped_to_the_turn():
         {"thread_id": "session", "turn_id": "turn", "token_usage": {"last": last, "total": total}},
     )
     event = {"method": "thread/tokenUsage/updated", "payload": payload.model_dump(mode="json", by_alias=True)}
-    assert event_to_chunks(event, "session") == []
+    assert event_to_chunks(event, "session", "turn") == []
 
     usage = TokenUsage(input_tokens=7, output_tokens=3)
-    (snapshot,) = event_to_chunks(event, "session", usage=usage)
+    (snapshot,) = event_to_chunks(event, "session", "turn", usage=usage)
     assert (snapshot.session_id, snapshot.turn_id, snapshot.block_id) == ("session", "turn", "usage:turn")
     assert (snapshot.chunk_type, snapshot.event) == ("usage", "end")
     assert (snapshot.input_tokens, snapshot.output_tokens) == (7, 3)
