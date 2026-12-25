@@ -29,7 +29,10 @@ def event_chunk(line: str) -> StreamChunk | None:
     data = line[len("data:") :]
     if data.strip() == REME_SSE_DONE_MARKER:
         return StreamChunk(chunk_type=ChunkEnum.DONE)
-    return StreamChunk(**json.loads(data))
+    chunk = StreamChunk.model_validate_json(data)
+    if chunk.chunk_type == ChunkEnum.DONE:
+        raise RuntimeError(f"Expected the SSE marker {REME_SSE_DONE_MARKER}")
+    return chunk
 
 
 async def event_chunks(lines):

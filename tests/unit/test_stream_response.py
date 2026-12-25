@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from reme.components.agent.agent_wrapper.claude_code.events import message_content_to_chunks, raw_event_to_chunk
 from reme.components.agent.agent_wrapper.codex.events import event_to_chunks
 from reme.components.client.base import display_chunk
-from reme.components.client.http import HttpClient
+from reme.components.client.http import HttpClient, event_chunks
 from reme.jobs import StreamJob
 from reme.schema import StreamChunk, TokenUsage, collect_reply, replay_reply
 from reme.services.http.routes import register_stream
@@ -210,6 +210,18 @@ async def test_closing_a_bounded_stream_joins_its_producer():
         async with Producer(stream_queue_size=1).stream() as chunks:
             assert (await anext(chunks)).chunk == "progress"
         assert closed.is_set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tail", ["", 'data:{"chunk_type":"done"}'])
+async def test_http_stream_requires_the_wire_sentinel(tail):
+    async def lines():
+        yield 'data:{"chunk":"progress"}'
+        yield tail
+
+    with pytest.raises(RuntimeError, match="DONE"):
+        async for _ in event_chunks(lines()):
+            pass
 
 
 @pytest.mark.asyncio
