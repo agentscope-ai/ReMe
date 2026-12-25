@@ -457,3 +457,26 @@ async def test_keyword_hit_rechecks_same_version_content_on_sftp(storage_workspa
         assert not await run(app, "search", query="blueberry")
         await run(app, "refresh_indexes")
         assert await run(app, "search", query="cranberry") == f"{B}\n[1-1] cranberry"
+
+
+async def test_pending_checksums_skip_oversized_replacements(storage_workspace):
+    start, project = storage_workspace
+    a, b = prepare_notes(project)
+    note = project / "a.md"
+    for path in (note, project / "b.md"):
+        path.write_text("---\nmemory_tags: [shared]\n---\nblueberry", encoding="utf-8")
+    stamp = int(time.time()) + 20
+    for path in (a, b, note, project / "b.md"):
+        os.utime(path, (stamp, stamp))
+    async with start() as app:
+        app.context.schedule_cron = True
+        await run(app, "reconcile_indexes")
+        _, tags, _, context = indexes(app)
+        assert tags.sources["remefs://project/a.md"].pending_checksum and context.sources[A].pending_checksum
+        assert (await run(app, "list_context", type="project"))["project"]["total"] == 2
+        for path in (note, a):
+            path.write_bytes(b"x" * (tags.file_system.limits.max_file_bytes + 1))
+        assert (await run(app, "search", tags=["shared"]))["total_files"] == 1
+        assert (await run(app, "list_tags"))["items"] == [("shared", 1)]
+        (summary,) = (await run(app, "list_context", type="project"))["project"]["items"]
+        assert summary["project_name"] == "B"

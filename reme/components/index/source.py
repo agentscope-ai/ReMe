@@ -10,7 +10,7 @@ from time import time
 from weakref import WeakValueDictionary
 
 from ...schema.file_front_matter import FileFrontMatter
-from ...schema.file_system_error import UnsupportedFileType
+from ...schema.file_system_error import FileSystemError, UnsupportedFileType
 from ...utils.encoding import detect
 from .markdown import frontmatter, split_frontmatter
 
@@ -73,6 +73,22 @@ def matches_source(source, blob):
     return source.version == blob.version and (
         source.pending_checksum is None or hashlib.sha256(blob.data).hexdigest() == source.pending_checksum
     )
+
+
+async def read_candidate(files, path, source):
+    async def replaced():
+        info = await files.stat(path)
+        return info.kind != "file" or (info.version is not None and info.version != source.version)
+
+    if await replaced():
+        return None
+    try:
+        return await files.read_blob(path)
+    except FileSystemError as exc:
+        # A replacement can explain a per-file overflow, never a shared budget failure.
+        if exc.code == "limit_exceeded" and exc.details.get("limit") == "max_file_bytes" and await replaced():
+            return None
+        raise
 
 
 class SourceBatch:

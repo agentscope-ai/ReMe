@@ -10,7 +10,7 @@ from ....schema.file_system import FileSystemError
 from ....utils.concurrency import complete_in_thread, finish_cleanup
 from ..markdown import FRONTMATTER_PARSER
 from ..snapshot import InvalidSnapshot, bucket_for
-from ..source import UNCHANGED, is_stale_source, matches_source
+from ..source import UNCHANGED, is_stale_source, matches_source, read_candidate
 from .base import BaseKeywordIndex
 from .lines import RankedFile, Source, index_source, source_passages
 from .snapshot import KeywordSnapshot, SourceTable
@@ -27,22 +27,6 @@ _DOCUMENT_LIMITS = frozenset(
         "normalized token bytes",
     }
 )
-
-
-async def _read_candidate(files, row):
-    async def replaced():
-        info = await files.stat(row.path)
-        return info.kind != "file" or (info.version is not None and info.version != row.source.version)
-
-    if await replaced():
-        return None
-    try:
-        return await files.read_blob(row.path)
-    except FileSystemError as exc:
-        # A replacement can explain a per-file overflow, never a shared budget failure.
-        if exc.code == "limit_exceeded" and exc.details.get("limit") == "max_file_bytes" and await replaced():
-            return None
-        raise
 
 
 @R.register("bm25")
@@ -281,7 +265,7 @@ class BM25Index(BaseKeywordIndex):
     async def _read_hit(self, row, scope, context_lines, remaining):
         try:
             async with self.file_system.files(scope=scope) as files:
-                blob = await _read_candidate(files, row)
+                blob = await read_candidate(files, row.path, row.source)
         except FileSystemError as exc:
             if not is_stale_source(exc):
                 raise

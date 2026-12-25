@@ -11,7 +11,7 @@ from ...utils.concurrency import finish_cleanup
 from ..file_system import CallScope, FileSystem
 from .markdown import FRONTMATTER_PARSER
 from .snapshot import InvalidSnapshot, SnapshotStore, bucket_for, encode
-from .source import UNCHANGED, DocumentError, SourceBatch, SourceReader, is_stale_source, matches_source
+from .source import UNCHANGED, DocumentError, SourceBatch, SourceReader, is_stale_source, matches_source, read_candidate
 
 
 class BaseIndex(BaseComponent):
@@ -286,7 +286,8 @@ class RecordIndex(BaseIndex):
         """Verify a query result and queue stale sources for the next refresh."""
         try:
             if source.pending_checksum is not None:
-                if matches_source(source, await files.read_blob(path)):
+                blob = await read_candidate(files, path, source)
+                if blob is not None and matches_source(source, blob):
                     return True
             elif source.version is not None:
                 info = await files.stat(path)
