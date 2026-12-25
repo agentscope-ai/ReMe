@@ -41,7 +41,7 @@ def test_codex_turn_projects_serialized_items_without_copying_native_metadata():
     turn = {"id": "t", "items": items, "status": "completed", "error": None, "durationMs": 5}
     event = {"method": "turn/completed", "payload": {"threadId": "s", "turn": turn}}
     chunks = event_to_chunks(event, "s")
-    assert [chunk.block_id for chunk in chunks[:4]] == ["r:summary:0", "r:content:0", "a", "cmd"]
+    assert [chunk.block_id for chunk in chunks] == ["r:summary:0", "r:content:0", "a", "cmd"]
     assert [chunk.chunk for chunk in chunks[:3]] == ["summary", "thought", "ok"]
     assert chunks[2].metadata["phase"] == "final_answer"
     assert chunks[3].status == "failed" and chunks[3].chunk == items[3]
