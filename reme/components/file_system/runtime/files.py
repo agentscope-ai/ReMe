@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import aclosing, asynccontextmanager
+from hashlib import sha256
 
 from ....schema.storage import BackendFileInfo, MUTATION_KINDS, UnsupportedEntry, listed_child
 from ....schema.file_path import BackendPath, RemePath
@@ -280,6 +281,12 @@ class ScopedFileOps:
         async for chunk in self.read_bytes(path):
             data.extend(chunk)
         return bytes(data)
+
+    async def read_image(self, path, digest):
+        data = await self.collect(path)
+        if digest is not None and sha256(data).hexdigest() != digest:
+            raise FileSystemError("source_expired", "The referenced image changed or expired")
+        return data
 
     async def read_blob(self, raw, *, if_changed_since=None):
         from ....schema.file_system import FileBlob

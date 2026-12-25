@@ -89,7 +89,7 @@ class Transcript:
         if lines:
             yield intervals(lines)
 
-    async def hint(self, files, turn, ranges):
+    async def hint(self, files, turn, ranges, image_digests=None):
         expression = ";".join(f"{a},{b}p" for a, b in ranges)
         result = {
             "harness": self.session.harness,
@@ -106,10 +106,20 @@ class Transcript:
         for a, b in ranges:
             for row in self.rows[a - 1 : b]:
                 for part in row["content"]:
-                    if part["type"] == "data" and part.get("path"):
-                        path = RemePath.parse(part["path"])
-                        if path.parent == root and path not in images and await files.exists(path):
-                            images[path] = {"path": str(path)}
+                    if part["type"] != "data" or not part.get("path") or not part.get("sha256"):
+                        continue
+                    path = RemePath.parse(part["path"])
+                    if path.parent != root or path in images:
+                        continue
+                    if image_digests is None:
+                        if not await files.exists(path):
+                            continue
+                    else:
+                        # Reopen only the original selection. Availability is checked when viewed.
+                        if path not in image_digests:
+                            continue
+                        image_digests[path] = part["sha256"]
+                    images[path] = {"path": str(path)}
         if images:
             result["reme_view_image"] = list(images.values())
         return result

@@ -37,6 +37,7 @@ class CallScope:
     python_enabled: bool = True
     summary: RemePath | None = None
     snapshot: ReadOnlyTree | None = None
+    image_digest: str | None = None
     write_guard: Callable[["ExecutionContext"], AbstractAsyncContextManager] | None = None
 
     def __post_init__(self):
@@ -96,6 +97,7 @@ class CallScope:
             python_enabled=self.python_enabled and other.python_enabled,
             summary=self.summary or other.summary,
             snapshot=self.snapshot or other.snapshot,
+            image_digest=self.image_digest or other.image_digest,
             write_guard=self.write_guard or other.write_guard,
             nested_python=(
                 self.nested_python.intersect(other.nested_python)

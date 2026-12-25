@@ -77,8 +77,8 @@ class HarnessInbox(BatchInbox):
             for delivery in rows:
                 yield delivery
 
-    async def read(self, refs, *, versions=None, call=None):
-        rows = await self._expand(refs, versions=versions, call=call)
+    async def read(self, refs, *, versions=None, image_digests=None, call=None):
+        rows = await self._expand(refs, versions=versions, image_digests=image_digests, call=call)
         return [item for row in rows for item in row.items]
 
     async def unchanged(self, versions, call):
@@ -92,7 +92,7 @@ class HarnessInbox(BatchInbox):
                     return False
         return True
 
-    async def _expand(self, refs, *, versions=None, expired=None, call=None):
+    async def _expand(self, refs, *, versions=None, image_digests=None, expired=None, call=None):
         # Leave headroom for the agent's tool result limit even with a larger Shell budget.
         max_bytes = min(self.file_system.limits.display_bytes, 32 * 1024)
         sources = {}
@@ -127,7 +127,10 @@ class HarnessInbox(BatchInbox):
                         raise PermissionError("Source turn changed")
                     expired[ref["id"]] = "Source turn changed"
                     continue
-                items = [await source.hint(files, turn, ranges) for ranges in source.read_ranges(turn, max_bytes)]
+                items = [
+                    await source.hint(files, turn, ranges, image_digests)
+                    for ranges in source.read_ranges(turn, max_bytes)
+                ]
                 result.append(Delivery(ref, items))
             return result
 

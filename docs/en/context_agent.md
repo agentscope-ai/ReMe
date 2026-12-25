@@ -121,6 +121,8 @@ The Context Agent calls `read_inbox` with `{}` and processes the returned `items
 - **Read the transcript.** Call `shell` for every item, passing `item["reme_shell"]["cmd"]` as the `cmd` argument. Use the exact command returned for that item. Keep its line ranges and skip any additional pipes.
 - **Inspect images.** Get the list with `images = item.get("reme_view_image", [])`. To compare the two screenshots, call `view_image` twice with `images[0]["path"]` and `images[1]["path"]` as the `path` argument. A single image still uses an array. Skip this step if the field is absent.
 
+Images are optional. For each requested attachment, `view_image` checks the bytes against the SHA-256 recorded at capture before decoding them. A missing, changed or unreadable image blocks the batch from writing notes or acknowledging its inputs. ReMe rechecks viewed images before each write and again before acknowledgement. Replacing a file with identical bytes is safe.
+
 **Event messages (`message`).** Each item contains the data directly. Fields depend on the source. For example, `auto-finance` reads a news headline and its publication time from `item["title"]` and `item["published_at"]`.
 
 When evidence calls for user action, see [Proactive monitoring and reminders](./proactive.md).

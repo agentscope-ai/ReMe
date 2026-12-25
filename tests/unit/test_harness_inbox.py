@@ -746,21 +746,97 @@ async def test_citation_uses_the_checked_bytes(evidence_app, monkeypatch, intern
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("phase", ["publish", "ack", "metadata", "disable", "append"])
+@pytest.mark.parametrize("phase", ["before", "between", "identical", "missing", "invalid", "unused"])
+async def test_attachment_preview_checks_the_bytes(evidence_app, tmp_path, monkeypatch, phase):
+    import reme_engine
+
+    for i, image in enumerate(IMAGES):
+        write_session(tmp_path, "first", turn=f"picture-{i}", images=[image])
+    async with evidence_app as app:
+        assert (await app.run_job("watch_codex")).success
+        agent = app.context.components["context_agent"]["auto_memory"]
+        before = await agent.inbox.state()
+        _, first, second = await agent.inbox.read(before["ready"])
+        (hint,) = first["reme_view_image"]
+        path = hint["path"]
+        other = second["reme_view_image"][0]["path"]
+        original = base64.b64decode(IMAGES[0])
+        decoded, previews, writes = [], [], []
+        decode = reme_engine.view_image_bytes
+
+        def preview(data, **kwargs):
+            decoded.append(data)
+            if phase == "invalid":
+                raise OSError("Cannot decode image")
+            return decode(data, **kwargs)
+
+        monkeypatch.setattr(reme_engine, "view_image_bytes", preview)
+
+        async def shell(cmd):
+            result = await app.run_job("shell", cmd=cmd)
+            if not result.success:
+                pytest.fail(result.answer)
+
+        if phase == "before":
+            await shell(f"cp {other} {path}")
+
+        async def reply(query, *, injected_job_kwargs):
+            rows = (await app.run_job("read_inbox", **injected_job_kwargs)).answer["items"]
+            await read_sources(app, injected_job_kwargs, rows)
+            if phase in ("between", "identical"):
+                previews.append(await app.run_job("view_image", **hint, **injected_job_kwargs))
+                source = other
+                if phase == "identical":
+                    source = path + ".copy"
+                    await shell(f"cp {path} {source}")
+                await shell(f"cp {source} {path}")
+            if phase in ("missing", "unused"):
+                await shell(f"rm {path}")
+            if phase != "unused":
+                previews.append(await app.run_job("view_image", **hint, **injected_job_kwargs))
+            # Even a model that ignores a failed preview must not publish or acknowledge it.
+            patch = f"*** Begin Patch\n*** Update File: {agent.active.path}\n@@\n+approved\n*** End Patch"
+            writes.append((await app.run_job("apply_patch", patch=patch, **injected_job_kwargs)).success)
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+        allowed = phase in ("identical", "unused")
+        if allowed:
+            assert await agent.run() == "completed"
+            assert list((await agent.inbox.state())["acked"].values()) == [[[1, 6]]]
+        else:
+            with pytest.raises(PermissionError):
+                await agent.run()
+            assert await agent.inbox.state() == before
+            error = {"missing": "not_found", "invalid": "invalid_image"}.get(phase, "source_expired")
+            assert not previews[-1].success and previews[-1].metadata["file_system"]["error"]["code"] == error
+        agent.agent_wrapper.reply.assert_awaited_once()
+        shown = {"between": 1, "identical": 2}.get(phase, 0)
+        assert decoded == [original] * (shown + int(phase == "invalid"))
+        assert [p.answer["width"] for p in previews if p.success] == [1] * shown
+        assert writes == [allowed]
+        note = await app.run_job("shell", cmd="cat remefs://session/codex/first/SUMMARY.md")
+        assert note.success and note.answer.count("approved") == int(allowed)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["publish", "ack", "metadata", "disable", "append", "image_publish", "image_ack"])
 async def test_recheck_at_publication_and_ack(evidence_app, tmp_path, monkeypatch, phase):
     from reme.components.context_agent import ContextRun
 
+    if phase.startswith("image_"):
+        write_session(tmp_path, "first", turn="pictures", images=IMAGES)
     async with evidence_app as app, asyncio.timeout(10):
         assert (await app.run_job("watch_codex")).success
         agent = app.context.components["context_agent"]["auto_memory"]
         before = await agent.inbox.state()
         refreshed, resume = asyncio.Event(), asyncio.Event()
         refresh = ContextRun._refresh
-        writes = []
+        writes, previews = [], []
 
         async def pause(run):
             await refresh(run)
-            if run.read_complete and bool(writes) == (phase == "ack"):
+            if run.read_complete and bool(writes) == phase.endswith("ack"):
                 refreshed.set()
                 await resume.wait()
 
@@ -769,6 +845,9 @@ async def test_recheck_at_publication_and_ack(evidence_app, tmp_path, monkeypatc
         async def reply(query, *, injected_job_kwargs):
             batch = await app.run_job("read_inbox", **injected_job_kwargs)
             await read_sources(app, injected_job_kwargs, batch.answer["items"])
+            if phase.startswith("image_"):
+                first = batch.answer["items"][-1]["reme_view_image"][0]
+                previews.append(await app.run_job("view_image", **first, **injected_job_kwargs))
             patch = f"*** Begin Patch\n*** Update File: {agent.active.path}\n@@\n+approved\n*** End Patch"
             writes.append((await app.run_job("apply_patch", patch=patch, **injected_job_kwargs)).success)
             return {"status": "completed"}
@@ -777,7 +856,11 @@ async def test_recheck_at_publication_and_ack(evidence_app, tmp_path, monkeypatc
         task = asyncio.create_task(agent.run())
         await refreshed.wait()
         try:
-            if phase == "disable":
+            if phase.startswith("image_"):
+                first, second = agent.active.items[-1]["reme_view_image"]
+                assert (await app.run_job("shell", cmd=f"cp {second['path']} {first['path']}")).success
+                assert len(previews) == 1 and previews[0].success
+            elif phase == "disable":
                 await agent.inbox.control.switch(False)
             elif phase == "metadata":
                 cmd = "echo '{}' > remefs://resource/codex/first/meta.json"
@@ -803,7 +886,7 @@ async def test_recheck_at_publication_and_ack(evidence_app, tmp_path, monkeypatc
                     await task
             assert await agent.inbox.state() == before
         agent.agent_wrapper.reply.assert_awaited_once()
-        saved = phase in ("ack", "append")
+        saved = phase in ("ack", "append", "image_ack")
         assert writes == ([] if phase == "disable" else [saved])
         note = await app.run_job("shell", cmd="cat remefs://session/codex/first/SUMMARY.md")
         assert note.success and note.answer.count("approved") == int(saved)

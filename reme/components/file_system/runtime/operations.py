@@ -144,10 +144,10 @@ class Operations:
     async def view_image(self, request, call):
         from reme_engine import view_image_bytes
 
-        data = await ScopedFileOps(call).collect(request.path)
+        data = await ScopedFileOps(call).read_image(request.path, call.scope.image_digest)
         try:
             preview = await self.fs.engine.step(partial(view_image_bytes, detail=request.detail), data)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             raise FileSystemError("invalid_image", str(exc)) from exc
         call.check()
         return ViewImageResult(image_url=preview.image_url, width=preview.width, height=preview.height)

@@ -63,13 +63,11 @@ class ContextRun:
         evidence = self.items if self.agent.uses_harness else ()
         self.commands = {item["reme_shell"]["cmd"]: item for item in evidence}
         self._pending_reads = self.parts.paths.keys() | self.commands.keys()
-        self.image_scope = CallScope(
-            [
-                PathGrant(image["path"], recursive=False)
-                for item in evidence
-                for image in item.get("reme_view_image", [])
-            ]
-        )
+        self.image_digests = {
+            RemePath.parse(image["path"]): None for item in evidence for image in item.get("reme_view_image", [])
+        }
+        self.viewed_images = {}
+        self.image_failed = False
 
     @property
     def opened(self):
@@ -104,16 +102,35 @@ class ContextRun:
         agent = self.agent
         if not agent.inbox.control.enabled or agent.active is not self or not agent.is_current():
             raise PermissionError("Inactive context task")
+        if self.image_failed:
+            raise PermissionError("Input image unavailable")
 
     async def _check_inputs(self, **options):
         self.validate()
         try:
+            if self.agent.uses_harness:
+                options["image_digests"] = self.image_digests
             items = await self.agent.inbox.read(self.refs, **options)
         except ExpiredSession as exc:
             raise PermissionError("Input evidence expired") from exc
         if items != self.items:
             raise PermissionError("Input evidence changed")
         self.validate()
+
+    async def _check_images(self, call):
+        # Replacing an attachment changes neither the transcript nor its metadata.
+        if not self.viewed_images:
+            return
+        scope = CallScope([PathGrant(path, recursive=False) for path in self.viewed_images])
+        async with self.agent.file_system.files(scope=scope, parent=call) as files:
+            for path, digest in self.viewed_images.items():
+                try:
+                    await files.read_image(path, digest)
+                except FileSystemError as exc:
+                    if exc.code in ("source_expired", "not_found", "is_directory", "invalid_path"):
+                        self.image_failed = True
+                        raise PermissionError("Input image changed or expired") from exc
+                    raise
 
     async def _refresh(self):
         # Do not read between a watcher's transcript and metadata commits.
@@ -142,6 +159,7 @@ class ContextRun:
             # A new version may be a harmless append. Coarse versions always need a reread.
             if not await self.agent.inbox.unchanged(self.versions, call):
                 await self._check_inputs(call=call)
+            await self._check_images(call)
             self.validate()
             yield
 
@@ -154,7 +172,11 @@ class ContextRun:
 
     def scope(self, step):
         if step.operation == "view_image":
-            return self.image_scope if self.opened else CallScope()
+            if self.opened:
+                path = RemePath.parse(step.context["path"])
+                if digest := self.image_digests.get(path):
+                    return CallScope([PathGrant(path, recursive=False)], image_digest=digest)
+            return CallScope()
         target = self.path.parent
         writes = [target] if self.read_complete else []
         if step.operation == "shell":

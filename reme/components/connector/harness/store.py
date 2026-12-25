@@ -68,8 +68,9 @@ async def prepare_image(files, folder, part):
     except (AttributeError, TypeError, ValueError, OSError):
         part.update(missing=True)
         return
-    path = folder.child(sha256(raw).hexdigest() + "." + ext)
-    part.update(media_type=media, path=str(path))
+    digest = sha256(raw).hexdigest()
+    path = folder.child(digest + "." + ext)
+    part.update(media_type=media, path=str(path), sha256=digest)
     return path, raw
 
 
