@@ -13,7 +13,7 @@ from .....constants import REME_IPV4_LOOPBACK_HOST
 from .....core.job_scope import agent_tool_definition, agent_tools, invoke_tool
 from .....core.registry import R
 from .....enumeration import ChunkEnum
-from .....schema import AgentReply, StreamChunk
+from .....schema import AgentOutcome, StreamChunk
 from .....utils.concurrency import finish_cleanup
 from ...anthropic_relay import BaseAnthropicRelay
 from ..base import BaseAgentWrapper
@@ -344,7 +344,7 @@ class CcAgentWrapper(BaseAgentWrapper):
         partial_message_ids: dict[str | None, str] = {}
         emitted_content = False
         started = False
-        result: AgentReply | None = None
+        result: AgentOutcome | None = None
         usage = None
         expected_trailing_error = None
 
@@ -484,6 +484,6 @@ class CcAgentWrapper(BaseAgentWrapper):
             session_id=session_id,
             turn_id=turn_id,
             status=result["status"],
-            chunk={key: value for key, value in result.items() if key != "events"},
+            chunk=result,
             metadata={"error": result["error"]},
         )

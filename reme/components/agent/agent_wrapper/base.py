@@ -13,7 +13,7 @@ from ....constants import FILE_TRANSFER_JOBS
 from ....core.component import BaseComponent
 from ....core.job_scope import agent_tools, configured_job_arguments, private_job, visible_jobs
 from ....enumeration import ChunkEnum, ComponentEnum
-from ....schema import AgentReply, StreamChunk, TokenUsage
+from ....schema import AgentOutcome, AgentReply, StreamChunk, TokenUsage
 from ....schema.agent_reply import AgentReplyStatus, collect_reply
 from ....schema.file_path import PathRestrictions
 from ....utils.prompt import PromptHandler
@@ -183,9 +183,9 @@ class BaseAgentWrapper(BaseComponent):
         error: str | None = None,
         structured_output: Any = None,
         usage: TokenUsage | None = None,
-    ) -> AgentReply:
+    ) -> AgentOutcome:
         """Build the same portable fields for every backend."""
-        return AgentReply(
+        return AgentOutcome(
             session_id=session_id,
             result=result or "",
             structured_output=structured_output,
@@ -193,7 +193,6 @@ class BaseAgentWrapper(BaseComponent):
             status=status,
             error=error,
             raw=raw,
-            events=[],
         )
 
     async def reply(self, inputs: Any, **kwargs) -> AgentReply:

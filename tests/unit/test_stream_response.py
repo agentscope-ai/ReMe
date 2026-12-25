@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from reme.components.agent.agent_wrapper.claude_code.events import raw_event_to_chunk
 from reme.components.agent.agent_wrapper.codex.events import event_to_chunks
 from reme.jobs import StreamJob
-from reme.schema import StreamChunk, TokenUsage
+from reme.schema import StreamChunk, TokenUsage, collect_reply, replay_reply
 from reme.services.http.routes import register_stream
 
 
@@ -118,6 +118,40 @@ async def test_stream_reports_failed_response_once(partial):
     assert [chunk.chunk_type for chunk in events[-2:]] == ["error", "done"]
     assert len(events) == (3 if partial == "progress" else 2)
     assert events[-2].chunk
+
+
+@pytest.mark.asyncio
+async def test_reply_end_requires_one_matching_outcome():
+    from reme.components.agent.agent_wrapper import BaseAgentWrapper
+
+    outcome = BaseAgentWrapper._reply_result(session_id="s", result="ok", raw={"native": 1})
+    assert "events" not in outcome
+    terminal = StreamChunk(chunk_type="reply_end", event="end", session_id="s", status="completed", chunk=outcome)
+
+    async def stream(*chunks):
+        for chunk in chunks:
+            yield chunk
+
+    content = StreamChunk(chunk="ok")
+    reply = await collect_reply(stream(content, terminal))
+    events = [content.model_dump(mode="json"), terminal.model_dump(mode="json")]
+    assert reply == {**outcome, "events": events}
+    assert events[-1]["chunk"] == outcome
+    assert await collect_reply(replay_reply(reply)) == reply
+    with pytest.raises(ValueError, match="without a reply_end"):
+        await collect_reply(stream(content))
+    with pytest.raises(ValueError, match="exactly one"):
+        await collect_reply(stream(terminal, terminal))
+    for invalid in (
+        None,
+        {"status": "completed"},
+        {**outcome, "events": []},
+        {**outcome, "session_id": "other"},
+        {**outcome, "status": "failed"},
+    ):
+        chunk = terminal.model_copy(update={"chunk": invalid})
+        with pytest.raises(ValueError, match="reply_end"):
+            await collect_reply(stream(chunk))
 
 
 def test_done_is_a_marker_without_content():

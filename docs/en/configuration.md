@@ -170,6 +170,8 @@ Set `cwd` to choose the working directory for native tools. It defaults to the w
 
 `reply`, `reply_stream` and `create_session` reject per-call prompt and tool overrides. Codex keeps the original system prompt when resuming or forking a session. Start a fresh session to verify changes.
 
+`reply_end.chunk` carries the final [`AgentOutcome`](../../reme/schema/agent_reply.py). `reply()` uses `collect_reply()` to add the ordered `events` list and return an `AgentReply`.
+
 When the provider reports token usage, `total_tokens` is the sum of `input_tokens` and `output_tokens`.
 
 For Codex, `reply_end.status` is the final ReMe status. If the model returns invalid JSON for `output_schema`, it is `failed` even when `reply_end.metadata.native.payload.turn.status` is `completed`.

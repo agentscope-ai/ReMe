@@ -60,7 +60,7 @@ from agentscope.tool import (
 from .....core.job_scope import agent_tool_definition, agent_tools, invoke_tool, tool_name
 from .....core.registry import R
 from .....enumeration import ChunkEnum
-from .....schema import AgentReply, StreamChunk, TokenUsage
+from .....schema import AgentOutcome, StreamChunk, TokenUsage
 from .....schema.stream_chunk import stream_status
 from .....utils.concurrency import finish_cleanup
 from .....utils.mcp import image_content
@@ -366,7 +366,7 @@ class AsAgentWrapper(BaseAgentWrapper):
 
         return agent, inputs
 
-    async def _finish_reply(self, agent: Agent, last_msg: Msg, kwargs: dict) -> AgentReply:
+    async def _finish_reply(self, agent: Agent, last_msg: Msg, kwargs: dict) -> AgentOutcome:
         """Preserve the native message and optional structured-model response."""
         usage = TokenUsage.from_provider(last_msg.usage) if last_msg.usage is not None else None
 
@@ -580,7 +580,7 @@ class AsAgentWrapper(BaseAgentWrapper):
                     )
                 finishing = True
                 result = await self._finish_reply(agent, last_msg, kwargs)
-                terminal.chunk = {key: value for key, value in result.items() if key != "events"}
+                terminal.chunk = result
                 terminal.status = result["status"]
                 terminal.metadata["error"] = result["error"]
             finally:

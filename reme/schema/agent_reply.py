@@ -11,8 +11,8 @@ from ..enumeration import ChunkEnum
 AgentReplyStatus = Literal["completed", "failed", "interrupted", "waiting"]
 
 
-class AgentReply(TypedDict):
-    """One invocation's outcome and complete, ordered JSON event trace.
+class AgentOutcome(TypedDict):
+    """The terminal result of one invocation.
 
     ``result`` is final reply text; ``usage`` covers this invocation only.
     ``raw`` contains JSON-serializable native results, including provider
@@ -26,18 +26,32 @@ class AgentReply(TypedDict):
     status: AgentReplyStatus
     error: str | None
     raw: dict[str, Any]
+
+
+class AgentReply(AgentOutcome):
+    """An outcome plus the complete, ordered JSON event trace."""
+
     events: list[dict[str, Any]]
+
+
+def reply_outcome(chunk: StreamChunk) -> AgentOutcome:
+    """Read the terminal payload shared by streaming clients and reply collection."""
+    outcome = chunk.chunk
+    if (
+        not isinstance(outcome, dict)
+        or outcome.keys() != AgentOutcome.__required_keys__
+        or outcome["status"] != chunk.status
+        or outcome["session_id"] != chunk.session_id
+    ):
+        raise ValueError("Expected a complete reply_end outcome matching the event")
+    return outcome
 
 
 async def collect_reply(
     stream: AsyncGenerator[StreamChunk, None],
     on_chunk: Callable[[StreamChunk], Awaitable[Any]] | None = None,
 ) -> AgentReply:
-    """Collect an invocation without deriving its outcome from display text.
-
-    The terminal reply_end carries the same outcome fields as AgentReply.
-    Missing/duplicate outcomes fail explicitly; DONE is only a transport marker.
-    """
+    """Attach the ordered event trace to the single reply_end outcome."""
     events = []
     outcome = None
     async with aclosing(stream):
@@ -46,13 +60,12 @@ async def collect_reply(
             if on_chunk is not None:
                 await on_chunk(chunk)
             if chunk.chunk_type == ChunkEnum.REPLY_END:
-                required = AgentReply.__required_keys__ - {"events"}
-                if outcome is not None or not isinstance(chunk.chunk, dict) or not required <= chunk.chunk.keys():
-                    raise ValueError("Expected exactly one complete reply_end outcome")
-                outcome = chunk.chunk
+                if outcome is not None:
+                    raise ValueError("Expected exactly one reply_end outcome")
+                outcome = reply_outcome(chunk)
     if outcome is None:
         raise ValueError("Agent stream ended without a reply_end outcome")
-    return AgentReply(**{**outcome, "events": events})
+    return AgentReply(**outcome, events=events)
 
 
 async def replay_reply(reply: AgentReply) -> AsyncGenerator[StreamChunk, None]:
