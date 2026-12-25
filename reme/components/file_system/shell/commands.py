@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError, WriteCondition
 from ....utils.timezone import resolve_timezone
+from ..runtime.engine import EarlyClose
 from ..runtime.files import ScopedFileOps
 from ..runtime.operations import copy, remove
 from .listing import human_size
@@ -230,7 +231,14 @@ async def execute(command, call, stdin, emit, plan):
             if len(data) + len(chunk) > call.limits.max_redirect_bytes:
                 raise FileSystemError("limit_exceeded", "max_redirect_bytes exceeded")
             data.extend(chunk)
-            await emit(chunk)
+            if emit is not None:
+                try:
+                    await emit(chunk)
+                except EarlyClose:
+                    if not args:
+                        raise
+                    # The file targets still need complete input, even after head exits.
+                    emit = None
         mode = "append" if "a" in opts else "create" if "create-only" in opts else "replace"
         content = bytes(data)
         for path in args:

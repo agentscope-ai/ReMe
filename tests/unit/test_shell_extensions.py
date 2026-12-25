@@ -122,3 +122,21 @@ async def test_help_details_respect_visible_jobs(make_app):
             assert not restricted.success
             allowed = await app.run_job("help", job="version")
             assert allowed.success
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_tee_finishes_file_after_downstream_closes(make_app, storage):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(components=components) as app:
+        target = "remefs://project/result.txt"
+        assert (await app.run_job("shell", cmd=f"echo original > {target}")).success
+        result = await app.run_job("shell", cmd=f"seq 1 3 | tee {target} | head -n 1")
+        data = result.metadata["reme_shell"]
+        assert result.success and data["stdout"] == "1\n"
+        assert data["changed_paths"] == [target]
+        failed = await app.run_job(
+            "shell", cmd=f"""python -c 'print("partial"); raise SystemExit(7)' | tee {target} | head -n 1"""
+        )
+        assert not failed.success and not failed.metadata["reme_shell"]["changed_paths"]
+        assert (await app.run_job("shell", cmd=f"cat {target}")).metadata["reme_shell"]["stdout"] == "1\n2\n3\n"
