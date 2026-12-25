@@ -161,7 +161,9 @@ class BatchInbox(BaseInbox):
                     refs = refs[:end]
                 elif len(refs) < self.min_items and all(r["queued_at"] > cutoff for r in refs):
                     continue
-                boundary = (refs[-1]["id"], group)
+                # Share the frozen IDs in memory. A deferred input can precede
+                # the last delivery, so the original tail may be consumed first.
+                boundary = (group, tuple(ref["id"] for ref in refs))
                 selected[path] = [dict(ref, boundary=boundary) for ref in refs]
             return selected
 
@@ -227,9 +229,14 @@ class BatchInbox(BaseInbox):
                 if acknowledge:
                     self.record_ack(state, ref["item"])
                 continue
-            if ref["id"] in boundaries:
-                ref["admitted"] = boundaries[ref["id"]]
             ready.append(ref)
+        if boundaries:
+            remaining = {ref["id"]: ref for ref in ready}
+            for group, members in boundaries.items():
+                for key in reversed(members):
+                    if key in remaining:
+                        remaining[key]["admitted"] = group
+                        break
         state["ready"] = ready
 
     async def ack(self, refs):

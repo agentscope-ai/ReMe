@@ -454,3 +454,21 @@ async def test_health_detects_a_dead_inbox_loop(make_app):
         result = await app.run_job("health_check")
         assert result.answer == "unhealthy"
         assert not result.metadata["health"]["healthy"]
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_deferred_entries_keep_admission_when_the_tail_finishes_first(make_app, storage):
+    async with application(make_app, storage) as app:
+        agent = app.context.components["context_agent"]["review"]
+        await deliver(agent, [{"n": n} for n in range(5)])
+        selected = (await agent.inbox.snapshot(lambda _: "one"))["one"]
+        await deliver(agent, [{"n": 5}], 2)
+        await agent.inbox.ack(selected[1:])
+
+    async with application(make_app, storage) as app:
+        box = app.context.components["inbox"]["review"]
+        (pending,) = (await box.snapshot(lambda _: "one"))["one"]
+        assert pending["item"] == {"n": 0}
+        await box.ack([pending])
+        assert not await box.snapshot(lambda _: "one")
+        assert [r["item"] for r in (await box.state())["ready"]] == [{"n": 5}]

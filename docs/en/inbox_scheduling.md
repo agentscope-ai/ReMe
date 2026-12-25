@@ -32,7 +32,7 @@ The [inbox](../../reme/components/inbox/batch.py) fixes the input list at the st
 - `min_items` counts references to determine eligibility.
 - `batch_size` and `batch_max_bytes` bound each model batch. Defaults are five items or 32 KiB encoded, whichever comes first.
 
-A long turn can produce several items. An oversized item runs alone, with [InboxParts](../../reme/components/context_agent/parts.py) supplying read commands for chunks when needed. If a later batch fails, the remaining inputs stay eligible without waiting for five more references.
+A long turn can produce several items. An oversized item runs alone, with [InboxParts](../../reme/components/context_agent/parts.py) supplying read commands for chunks when needed. If a batch fails or an earlier input is temporarily unavailable, the remaining inputs stay eligible without waiting for five more references. New arrivals wait for their own batch.
 
 ## Which progress survives independently?
 
