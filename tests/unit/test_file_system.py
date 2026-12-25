@@ -19,6 +19,7 @@ from fastmcp import Client
 from reme.components.file_system import CallScope
 from reme.components.file_system.runtime.files import ScopedFileOps
 from reme.components.file_system.transfer import DIRECTORY, FILE, run_transfer
+from reme.schema.file_path import BackendPath
 from reme.schema.file_system_error import FileSystemError
 from reme.services import create_service
 
@@ -555,6 +556,27 @@ async def test_local_write_rejects_moved_parent(make_app, tmp_path, monkeypatch,
         assert (project / f"published{child}/note.md").read_bytes() == b"final\n"
         assert not (project / f"drafts{child}/note.md").exists()
         assert not list(project.rglob(".reme-*"))
+
+
+def test_workspace_scopes_reject_equivalent_directory_spellings(make_app):
+    with pytest.raises(ValueError, match="project_dir overlaps"):
+        make_app(agent_dir="Privé/sessions", project_dir="PRIVE\u0301")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage_workspace", ["local", "sftp"], indirect=True)
+async def test_storage_protects_private_paths_and_their_ancestors(storage_workspace):
+    start, _ = storage_workspace
+    async with start(agent_dir="Privé/sessions", storage_dir="Privé/data") as app:
+        storage = app.context.components["file_system"]["default"].storage
+        parent = BackendPath(("PRIVE\u0301",))
+        for path in (parent.child("sessions"), parent.child("data").child("db"), BackendPath((".REME.LOCK",))):
+            with pytest.raises(FileSystemError) as denied:
+                await storage.stat(path)
+            assert denied.value.code == "permission_denied"
+        with pytest.raises(FileSystemError) as denied:
+            await storage.rename(parent, BackendPath(("moved",)))
+        assert denied.value.code == "permission_denied"
 
 
 @pytest.mark.asyncio

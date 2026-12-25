@@ -67,15 +67,13 @@ class LocalStorage(BaseStorage):
         self.root = BackendPath(() if self.config.path == "." else tuple(self.config.path.split("/")))
         self._root_fd = None
         self._locks = WeakValueDictionary()
-        config = self.app_context.app_config if self.app_context else None
-        private = (".reme.lock", getattr(config, "agent_dir", "reme_agents"), getattr(config, "storage_dir", "storage"))
-        self._reserved = () if _client_disk else tuple(tuple(name.casefold().split("/")) for name in private)
+        if _client_disk:
+            self._reserved = ()
 
     def _private(self, parts, *, ancestors=False):
         if parts and parts[-1].casefold() in self._staging:
             return True
-        path = tuple(name.casefold() for name in self.root.parts + parts)
-        return any(path[: len(root)] == root or (ancestors and root[: len(path)] == path) for root in self._reserved)
+        return self._reserved_path(self.root.parts + parts, ancestors=ancestors)
 
     def _check_name(self, parent, name):
         if os.name == "nt":

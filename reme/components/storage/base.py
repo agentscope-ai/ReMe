@@ -11,7 +11,7 @@ from weakref import WeakValueDictionary
 
 from ...core.component import BaseComponent
 from ...enumeration import ComponentEnum
-from ...schema.file_path import BackendPath
+from ...schema.file_path import BackendPath, portable_filename_key
 from ...schema.file_system_error import FileSystemError
 from ...schema.storage import (
     MUTATION_KINDS,
@@ -63,6 +63,14 @@ class BaseStorage(BaseComponent):
         self.update_locks = WeakValueDictionary()
         self.subscriptions = set()
         self._staging: set[str] = set()
+        app = app_context.app_config if app_context is not None else None
+        private = (".reme.lock", app.agent_dir if app else "reme_agents", app.storage_dir if app else "storage")
+        self._reserved = tuple(tuple(portable_filename_key(name).split("/")) for name in private)
+
+    def _reserved_path(self, parts, *, ancestors: bool) -> bool:
+        """Hide private workspace trees and prevent moving or removing their parents."""
+        path = tuple(map(portable_filename_key, parts))
+        return any(path[: len(root)] == root or (ancestors and root[: len(path)] == path) for root in self._reserved)
 
     @contextmanager
     def _staging_name(self):

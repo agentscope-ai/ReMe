@@ -17,7 +17,7 @@ from ..constants import (
     SKILLS_DIR,
 )
 from ..enumeration import component_type_name
-from .file_path import RemePath, workspace_relative
+from .file_path import RemePath, portable_filename_key, workspace_relative
 from .request import private_argument
 
 _FILE_DIRS = ("project_dir", "resource_dir", "session_dir", "global_dir", "plugin_dir")
@@ -207,14 +207,14 @@ class ApplicationConfig(BaseModel):
         if not self.components.get("file_system"):
             return self
         reserved = (self.agent_dir, self.storage_dir, self.index_dir, INBOX_DIR, LOCATION_DIR)
-        private = [RemePath.from_relative(path.casefold()) for path in reserved]
+        private = [RemePath.from_relative(portable_filename_key(path)) for path in reserved]
         if self.components.get("skill_catalog"):
             skills = RemePath((SKILLS_DIR,))
             if any(skills.is_within(p) or p.is_within(skills) for p in private):
                 raise ValueError("Skill directory overlaps a private workspace directory")
             private.append(skills)
         for key in _FILE_DIRS:
-            root = RemePath.from_relative(getattr(self, key).casefold())
+            root = RemePath.from_relative(portable_filename_key(getattr(self, key)))
             for other in private:
                 if root.is_within(other) or other.is_within(root):
                     raise ValueError(f"{key} overlaps a directory with different permissions: {other}")

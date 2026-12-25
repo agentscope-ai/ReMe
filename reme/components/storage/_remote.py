@@ -39,15 +39,13 @@ class RemoteStorage(BaseStorage):
         self._mutation_lock = asyncio.Lock()
         self._uploads: dict[str, BackendPath] = {}
         self._unremoved_uploads: set[str] = set()
-        app = self.app_context.app_config if self.app_context else None
-        private = (".reme.lock", getattr(app, "agent_dir", "reme_agents"), getattr(app, "storage_dir", "storage"))
-        self._reserved = [tuple(name.casefold().split("/")) for name in private]
 
     def _private(self, path, *, ancestors=False):
-        parts = tuple(part.casefold() for part in path.parts)
-        if parts and (parts[-1] in self._staging or parts[-1] in self._unremoved_uploads):
-            return True
-        return any(parts[: len(root)] == root or (ancestors and root[: len(parts)] == parts) for root in self._reserved)
+        if path.parts:
+            name = path.parts[-1].casefold()
+            if name in self._staging or name in self._unremoved_uploads:
+                return True
+        return self._reserved_path(path.parts, ancestors=ancestors)
 
     def _check_path(self, path, *, mutate=False):
         if not isinstance(path, BackendPath):
