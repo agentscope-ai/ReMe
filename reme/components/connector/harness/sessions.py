@@ -141,11 +141,11 @@ def matches_content(meta, data):
 
 
 async def matches_copy(files, info, meta):
-    """A restore or SFTP restart can change the storage version without changing the transcript."""
+    """Verify active files by version and check the bytes for coarse versions and pending cleanup."""
     if not info or not info.version or info.kind != "file" or info.size != meta.get("size"):
         return False
-    if info.version == meta.get("version") and not files.capabilities(info.path).coarse_file_versions:
-        return True
+    if meta.get("version") and not files.capabilities(info.path).coarse_file_versions:
+        return info.version == meta["version"]
     blob = await files.read_blob(info.path)
     return blob.version == info.version and matches_content(meta, blob.data)
 
@@ -174,8 +174,9 @@ async def transcript(files, root, session: Session):
     size = meta.get("size")
     if isinstance(size, int) and 0 < size < len(raw.data) and matches_content(meta, memoryview(raw.data)[:size]):
         raise PendingAppend("Session append awaiting verification")
-    if not matches_content(meta, raw.data):
+    if files.capabilities(path).coarse_file_versions:
+        # SFTP revisions are instance-local. Always verify the bytes after a restart.
+        meta["version"] = raw.version
+    if raw.version != meta["version"] or not matches_content(meta, raw.data):
         raise ExpiredSession("Session changed or expired")
-    # Track the version actually read by this batch without rewriting workspace metadata.
-    meta["version"] = raw.version
     return Transcript(session, path, meta, [json.loads(line) for line in raw.data.splitlines()])

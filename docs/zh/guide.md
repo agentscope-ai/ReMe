@@ -13,7 +13,7 @@
 | 合并多篇笔记的待办 | 用 [Shell](./shell.md) 找出带行号的原文，再用 [Python](./python.md) 合并重复项，保留出处。 |
 | 接着昨天的工作 | 有现成摘要时，直接[查看最近的会话](./context.md#recent)。要把多个仓库的决定汇总起来，先[绑定项目目录](./project_memory.md#bind)。 |
 | 检查后台整理进度 | 先看[有没有读到新对话](./connector.md#check)，再看[后台助手是否在处理](./manage_agent.md#status)。需要你决定的事项可以在[提醒收件箱](./reminder.md#review)里查看。 |
-| 换台机器继续用 | [备份并验证副本](./backup.md)，再[部署服务](./deployment.md)，用原来的路径读回一份笔记。 |
+| 长期运行服务 | 用 Docker Compose [部署服务](./deployment.md)，重启后从原路径读回一份笔记。 |
 
 ## 选一种接入方式 {#choose}
 

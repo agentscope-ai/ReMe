@@ -91,4 +91,4 @@ reme shell port=2444 cmd="python -c 'print(42)'"
 
 如果只用命令行，启动和关闭应用都由服务负责。自己写 Python 程序嵌入 ReMe 时，用 `async with Application(**config)` 管理启动和关闭。要在程序里提供服务，用 `create_service(app)` 选择服务。组件用 `bind()` 声明自己需要什么，步骤用 `Ref` 找到组件。比如先打开存储，再启动文件系统，关闭时顺序相反。
 
-只有受监督的 worker 加载私有管理 Job。重启时先保留重启请求，等 HTTP 确认后再交接。要长期运行服务，见[部署服务](./deployment.md)。换机器前，先按[备份与恢复](./backup.md#scope)核对数据。命令参数见 [Job API](./reference/jobs.md)。
+只有受监督的 worker 加载私有管理 Job。重启时先保留重启请求，等 HTTP 确认后再交接。要长期运行服务，见[部署服务](./deployment.md)。命令参数见 [Job API](./reference/jobs.md)。

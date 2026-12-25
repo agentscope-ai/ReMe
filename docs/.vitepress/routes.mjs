@@ -9,7 +9,7 @@ export const sections = {
     files: ["file_system", "memory_files", "memory_search", "shell", "python"],
     context: ["context", "connector", "project_memory", "manage_agent", "reminder"],
     api: ["configuration", "model_config", "skill_config", "runtime", "reference/jobs"],
-    operations: ["deployment", "backup", "troubleshooting"],
+    operations: ["deployment", "troubleshooting"],
   },
   principles: {
     foundations: ["architecture"],

@@ -62,7 +62,7 @@ python -c "import reme_engine as e; print(e.__file__, e.__version__, e.engine_in
 
 1. 查服务端的启动目录。昨天从仓库里启动，今天从主目录启动，默认的 `.reme` 就是两个地方。客户端执行 `pwd` 看不到服务端的启动目录。
 2. 对照[原来的存储设置](./file_system.md)。SQLite 要用原来的实例名。Docker 看实际映射到 `/data` 的目录。SSH 和 SFTP 要同时对上主机、账号和远端目录。
-3. 找到原来的位置后，先停掉连错工作区的服务，再用正确配置启动。如果两个目录都写入过数据，[先把两份都备份](./backup.md#archive)，再逐份合并。
+3. 找到原来的位置后，先停掉连错工作区的服务，再用正确配置启动。如果两个目录都写入过数据，先对比改动，再逐份合并。
 
 <a id="search-check"></a>
 

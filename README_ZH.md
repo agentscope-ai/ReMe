@@ -44,7 +44,7 @@
 | **记忆更新** | 查询时才检索记忆 | **主动整理记忆**，注明来源并按需提醒 |
 | **存储方式** | 绑定单一后端 | **本地优先**（文件、SQLite、SSH/SFTP、自定义后端） |
 
-- **记忆即文件，文件即记忆。** 你可以直接编辑、备份或迁移 Agent 写的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把自己的笔记放进工作区，Agent 就能按[正文、标签或链接](https://reme.agentscope.io/zh/guide/memory_search)查找。所有索引都可以从文件重建。
+- **记忆即文件，文件即记忆。** 你可以直接编辑或移动 Agent 写的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把自己的笔记放进工作区，Agent 就能按[正文、标签或链接](https://reme.agentscope.io/zh/guide/memory_search)查找。所有索引都可以从文件重建。
 - **像管理代码库一样管理上下文。** 用 [Shell](https://reme.agentscope.io/zh/guide/shell) 精确定位到原文的某一行，用 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 对多份笔记的内容去重或汇总。切换[存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)时，仍可使用相同的 `remefs://` 路径。
 - **跨应用、跨会话共享上下文。** 切换工具或开启新会话时，Agent 可以[查看你的偏好和项目进展](https://reme.agentscope.io/zh/guide/context)，继续上次的工作。
 - **面向特定领域的 Context Agent。** 通过[插件接入你关心的事件](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent)，例如日程安排、新闻和 GitHub 动态。以金融领域的 [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) 为例，它会跟踪市场行情、更新笔记，并[及时发送提醒](https://reme.agentscope.io/zh/guide/reminder)。
@@ -215,7 +215,7 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 | 接入与 API | [CLI](https://reme.agentscope.io/zh/guide/integration) · [MCP](https://reme.agentscope.io/zh/guide/mcp) · [HTTP API](https://reme.agentscope.io/zh/guide/http_api) · [Job API](https://reme.agentscope.io/zh/guide/reference/jobs) |
 | 文件与记忆 | [工作区与存储](https://reme.agentscope.io/zh/guide/file_system) · [读写笔记](https://reme.agentscope.io/zh/guide/memory_files) · [搜索笔记](https://reme.agentscope.io/zh/guide/memory_search) · [Shell](https://reme.agentscope.io/zh/guide/shell) · [Python CodeAct](https://reme.agentscope.io/zh/guide/python) |
 | 上下文管理 | [查询摘要](https://reme.agentscope.io/zh/guide/context) · [采集会话](https://reme.agentscope.io/zh/guide/connector) · [绑定项目目录](https://reme.agentscope.io/zh/guide/project_memory) · [管理后台助手](https://reme.agentscope.io/zh/guide/manage_agent) · [主动提醒](https://reme.agentscope.io/zh/guide/reminder) |
-| 配置与部署 | [配置文件](https://reme.agentscope.io/zh/guide/configuration) · [模型配置](https://reme.agentscope.io/zh/guide/model_config) · [部署服务](https://reme.agentscope.io/zh/guide/deployment) · [备份与恢复](https://reme.agentscope.io/zh/guide/backup) · [常见问题](https://reme.agentscope.io/zh/guide/troubleshooting) |
+| 配置与部署 | [配置文件](https://reme.agentscope.io/zh/guide/configuration) · [模型配置](https://reme.agentscope.io/zh/guide/model_config) · [部署服务](https://reme.agentscope.io/zh/guide/deployment) · [常见问题](https://reme.agentscope.io/zh/guide/troubleshooting) |
 | 开发者 | [跑通第一个插件](https://reme.agentscope.io/zh/developers/plugins/) · [自定义 Job 与 Step](https://reme.agentscope.io/zh/developers/plugins/job_step) · [插件测试与打包](https://reme.agentscope.io/zh/developers/plugins/testing) |
 | 提示词 | [Agent 模板](https://reme.agentscope.io/zh/prompts) · [内置 Skills](https://reme.agentscope.io/zh/prompts/skills) · [工具说明](https://reme.agentscope.io/zh/prompts#tool/shell) |
 

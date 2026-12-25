@@ -3,7 +3,6 @@
 import asyncio
 import base64
 import json
-import shutil
 from dataclasses import replace
 from hashlib import sha256
 from unittest.mock import AsyncMock
@@ -125,7 +124,7 @@ async def read_sources(app, injected, items):
 
 
 @pytest.mark.asyncio
-async def test_restored_workspace_keeps_citations_and_pending_turns(make_app, tmp_path, monkeypatch):
+async def test_restart_keeps_citations_and_pending_turns(make_app, tmp_path, monkeypatch):
     from reme.components.connector.harness import cleanup
 
     write_session(tmp_path, "first")
@@ -141,12 +140,11 @@ async def test_restored_workspace_keeps_citations_and_pending_turns(make_app, tm
         original = await app.run_job("shell", **citation)
         assert original.success
         metadata = meta.read_bytes()
+        messages = path.read_bytes()
 
-    backup = workspace.rename(tmp_path / "backup")
-    shutil.copytree(backup, workspace)
     async with make_app("default", components=immediate_inboxes()) as app:
-        restored = await app.run_job("shell", **citation)
-        assert restored.success and restored.answer == original.answer
+        current = await app.run_job("shell", **citation)
+        assert current.success and current.answer == original.answer
         wrong = await app.run_job("shell", **item["reme_shell"], expected_generation="other")
         assert wrong.metadata["file_system"]["error"]["code"] == "source_expired"
         assert (await app.run_job("watch_codex")).success
@@ -163,7 +161,7 @@ async def test_restored_workspace_keeps_citations_and_pending_turns(make_app, tm
         assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
         await acknowledge_turn(app, "first")
         assert (await app.run_job("cleanup_resources")).answer == {"deleted": [item["resource_path"]]}
-        shutil.copyfile(backup / path.relative_to(workspace), path)
+        path.write_bytes(messages)
         expired = await app.run_job("shell", **citation)
         assert expired.metadata["file_system"]["error"]["code"] == "source_expired"
         assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
@@ -171,7 +169,7 @@ async def test_restored_workspace_keeps_citations_and_pending_turns(make_app, tm
 
 
 @pytest.mark.asyncio
-async def test_coarse_version_never_authorizes_changed_bytes(make_app, tmp_path, monkeypatch):
+async def test_session_version_checks_for_precise_and_coarse_storage(make_app, tmp_path, monkeypatch):
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
         assert (await app.run_job("watch_codex")).success
@@ -180,12 +178,17 @@ async def test_coarse_version_never_authorizes_changed_bytes(make_app, tmp_path,
         (item,) = await inbox.read(refs)
         citation = dict(**item["reme_shell"], expected_generation=item["generation"])
         storage = inbox.file_system.storage
-        monkeypatch.setattr(storage, "_capabilities", replace(storage.capabilities, coarse_file_versions=True))
         path = tmp_path / "workspace/resource/codex/first/messages.jsonl"
         meta = path.with_name("meta.json")
         record = json.loads(meta.read_bytes())
         record["version"] = "previous-instance"
         meta.write_text(json.dumps(record), encoding="utf-8")
+        expired = await app.run_job("shell", **citation)
+        assert not expired.success and expired.metadata["file_system"]["error"]["code"] == "source_expired"
+        with pytest.raises(ValueError, match="Session changed or expired"):
+            await inbox.read(refs)
+
+        monkeypatch.setattr(storage, "_capabilities", replace(storage.capabilities, coarse_file_versions=True))
         assert (await app.run_job("shell", **citation)).success
         assert await inbox.read(refs) == [item]
 

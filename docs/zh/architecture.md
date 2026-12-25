@@ -80,8 +80,6 @@ reme list_context type=project project_name=mailer
 | 能搜到笔记，项目摘要却为空 | 读 `remefs://project/mailer/SUMMARY.md`。若期待自动更新，按[项目检查步骤](./project_memory.md#verify)核对工作目录和整理进度 |
 | 摘要还在，引用却无法打开 | 按[原文引用](./context.md#evidence)核对文件版本、行号和读取权限 |
 
-## 哪些内容要保留
-
-[备份](./backup.md#scope)时，除了笔记，还要保存采集到的对话、自定义任务和收件箱里的处理进度。用独立数据库或远程存储时，记得把那里的数据也备份好。
+## 哪些内容可以重建
 
 只要原文还在，就能重建索引和[快照](../../reme/components/index/snapshot.py)。反过来，只有索引，找不回删掉的原文。

@@ -101,7 +101,7 @@ For this exercise, press Ctrl+C in terminal one and wait for shutdown. Reuse the
 | Start without the plugin | Remove its name from the plugin selection and startup arguments. Remove its `jobs.run_auto_finance` override too, then restart. |
 | Uninstall locally | Deselect it first, then run `reme plugins uninstall auto-finance`. Review the prompt for the distribution that provides the entry point. |
 
-Uninstalling leaves workspace memory in place. See [Backup and recovery](../backup.md) before moving or cleaning up data.
+Uninstalling leaves workspace memory in place.
 
 ## Troubleshooting {#troubleshooting}
 

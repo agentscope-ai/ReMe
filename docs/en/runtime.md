@@ -91,4 +91,4 @@ Check [job scope](../../reme/core/job_scope.py) in this order. Mentioning a comm
 
 The service owns the application lifecycle. Embedded callers use `async with Application(**config)`. To host a service, select it with `create_service(app)`. Components declare dependencies with `bind()`, and steps resolve components with `Ref`. Dependencies start first and close in reverse order.
 
-Only supervised workers load private management jobs. A restart reserves the request and waits for HTTP acknowledgement before handing off. See [deployment](./deployment.md) for running the service, the [backup checklist](./backup.md#scope) before moving hosts and the [Job API](./reference/jobs.md) for parameters.
+Only supervised workers load private management jobs. A restart reserves the request and waits for HTTP acknowledgement before handing off. See [deployment](./deployment.md) for running the service and the [Job API](./reference/jobs.md) for parameters.
