@@ -438,8 +438,8 @@ class AsAgentWrapper(BaseAgentWrapper):
 
     # ----- StreamChunk conversion -------------------------------------------
 
-    @classmethod
-    def _event_to_chunk(cls, event: EventBase) -> StreamChunk:
+    @staticmethod
+    def _event_to_chunk(event: EventBase) -> StreamChunk:
         """Project the native event once, keeping its complete payload for replay."""
         native = event.model_dump(mode="json")
         kind = native["type"]
@@ -450,8 +450,8 @@ class AsAgentWrapper(BaseAgentWrapper):
             value = native.get(field) if field else None
             if url := native.get("url"):
                 value = {"url": url}
-            return cls._chunk(
-                chunk_type,
+            return StreamChunk(
+                chunk_type=chunk_type,
                 **common,
                 event=operation,
                 chunk=value,
@@ -462,8 +462,8 @@ class AsAgentWrapper(BaseAgentWrapper):
                 status=stream_status(native.get("state")),
             )
         if kind == EventType.REPLY_START:
-            return cls._chunk(
-                ChunkEnum.REPLY_START,
+            return StreamChunk(
+                chunk_type=ChunkEnum.REPLY_START,
                 **common,
                 event="start",
                 chunk=None,
@@ -471,20 +471,20 @@ class AsAgentWrapper(BaseAgentWrapper):
                 status="running",
             )
         if kind == EventType.MODEL_CALL_START:
-            return cls._chunk(ChunkEnum.USAGE, **common, event="start", chunk=None)
+            return StreamChunk(chunk_type=ChunkEnum.USAGE, **common, event="start", chunk=None)
         if kind == EventType.EXCEED_MAX_ITERS:
-            return cls._chunk(ChunkEnum.ERROR, **common, chunk="Exceeded max iterations")
+            return StreamChunk(chunk_type=ChunkEnum.ERROR, **common, chunk="Exceeded max iterations")
         approval = kind in (EventType.REQUIRE_USER_CONFIRM, EventType.REQUIRE_EXTERNAL_EXECUTION)
-        return cls._chunk(
-            ChunkEnum.APPROVAL if approval else ChunkEnum.DATA,
+        return StreamChunk(
+            chunk_type=ChunkEnum.APPROVAL if approval else ChunkEnum.DATA,
             **common,
             event="end",
             chunk=native,
             status="waiting" if approval else None,
         )
 
-    @classmethod
-    def _search_chunks(cls, events, session_id, turn_id):
+    @staticmethod
+    def _search_chunks(events, session_id, turn_id):
         while events:
             kind, identifier, native = events.popleft()
             action = native.get("action") or {"type": "search", **native.get("input", {})}
@@ -499,8 +499,8 @@ class AsAgentWrapper(BaseAgentWrapper):
                 payload["action"] = action
             if kind == "result":
                 payload["result"] = content
-            yield cls._chunk(
-                ChunkEnum.TOOL_CALL if kind == "call" else ChunkEnum.TOOL_RESULT,
+            yield StreamChunk(
+                chunk_type=ChunkEnum.TOOL_CALL if kind == "call" else ChunkEnum.TOOL_RESULT,
                 event="start" if kind == "call" else "end",
                 session_id=session_id,
                 turn_id=turn_id,

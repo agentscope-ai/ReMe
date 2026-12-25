@@ -367,8 +367,8 @@ class CcAgentWrapper(BaseAgentWrapper):
                 async for msg in stream:
                     if not started:
                         started = True
-                        yield self._chunk(
-                            ChunkEnum.REPLY_START,
+                        yield StreamChunk(
+                            chunk_type=ChunkEnum.REPLY_START,
                             event="start",
                             turn_id=turn_id,
                             session_id=session_id,
@@ -413,8 +413,8 @@ class CcAgentWrapper(BaseAgentWrapper):
                             )
                         if not emitted_content and msg.result:
                             chunks.append(
-                                self._chunk(
-                                    ChunkEnum.CONTENT,
+                                StreamChunk(
+                                    chunk_type=ChunkEnum.CONTENT,
                                     event="end",
                                     block_id=f"{turn_id}:result",
                                     chunk=msg.result,
@@ -441,8 +441,8 @@ class CcAgentWrapper(BaseAgentWrapper):
                         )
                     elif isinstance(msg, MirrorErrorMessage):
                         chunks.append(
-                            self._chunk(
-                                ChunkEnum.DATA,
+                            StreamChunk(
+                                chunk_type=ChunkEnum.DATA,
                                 event="end",
                                 chunk=f"Session mirror failed: {msg.error}",
                                 metadata={"event": "session_mirror_error", "session_key": msg.key},
@@ -450,11 +450,11 @@ class CcAgentWrapper(BaseAgentWrapper):
                         )
                     elif isinstance(msg, RateLimitEvent):
                         if msg.rate_limit_info.status == "rejected":
-                            chunks.append(self._chunk(ChunkEnum.ERROR, chunk="Rate limit exceeded"))
+                            chunks.append(StreamChunk(chunk_type=ChunkEnum.ERROR, chunk="Rate limit exceeded"))
                     else:
                         chunks.append(
-                            self._chunk(
-                                ChunkEnum.DATA,
+                            StreamChunk(
+                                chunk_type=ChunkEnum.DATA,
                                 event="end",
                                 chunk=native,
                                 metadata={"visibility": "diagnostic"},

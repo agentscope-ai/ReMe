@@ -145,11 +145,6 @@ class BaseAgentWrapper(BaseComponent):
         ]
 
     @staticmethod
-    def _chunk(chunk_type: ChunkEnum = ChunkEnum.CONTENT, **kwargs: Any) -> StreamChunk:
-        """Create a StreamChunk with a short backend-friendly call site."""
-        return StreamChunk(chunk_type=chunk_type, **kwargs)
-
-    @staticmethod
     def _attach_native(chunks: list[StreamChunk], native: dict, *, session_id: str, turn_id: str) -> None:
         """Keep one copy of a provider event even when it has no display blocks."""
         if not chunks:

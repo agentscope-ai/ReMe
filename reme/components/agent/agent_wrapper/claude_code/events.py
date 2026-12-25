@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING, Any
 
 from .....enumeration import ChunkEnum
 from .....schema import StreamChunk, TokenUsage
-from ..base import BaseAgentWrapper
 
 if TYPE_CHECKING:
     from claude_agent_sdk import AssistantMessage, ResultMessage, UserMessage
@@ -41,8 +40,8 @@ def raw_event_to_chunk(
     if event_type in {"message_start", "message_stop"}:
         if event_type == "message_start":
             block_states.clear()
-        return BaseAgentWrapper._chunk(
-            ChunkEnum.DATA,
+        return StreamChunk(
+            chunk_type=ChunkEnum.DATA,
             **common,
             event="start" if event_type == "message_start" else "end",
             block_id=f"message:{message_id}",
@@ -52,8 +51,8 @@ def raw_event_to_chunk(
         usage = usage_from_message(raw.get("usage"))
         metadata = {"stop_reason": raw.get("delta", {}).get("stop_reason")}
         if usage is None:
-            return BaseAgentWrapper._chunk(
-                ChunkEnum.DATA, **common, event="end", metadata={**metadata, "visibility": "diagnostic"}
+            return StreamChunk(
+                chunk_type=ChunkEnum.DATA, **common, event="end", metadata={**metadata, "visibility": "diagnostic"}
             )
         return StreamChunk.from_usage(usage, message_id=message_id, metadata=metadata)
 
@@ -84,25 +83,25 @@ def raw_event_to_chunk(
             "thinking_delta",
             "input_json_delta",
         }:
-            return BaseAgentWrapper._chunk(
-                ChunkEnum.DATA, **{**common, "chunk": raw}, metadata={"visibility": "diagnostic"}
+            return StreamChunk(
+                chunk_type=ChunkEnum.DATA, **{**common, "chunk": raw}, metadata={"visibility": "diagnostic"}
             )
         if state.block_type == "text":
             common["chunk"] = delta.get("text") if operation == "delta" else block.get("text")
-            return BaseAgentWrapper._chunk(ChunkEnum.CONTENT, **common)
+            return StreamChunk(chunk_type=ChunkEnum.CONTENT, **common)
         if state.block_type == "thinking":
             common["chunk"] = delta.get("thinking") if operation == "delta" else block.get("thinking")
-            return BaseAgentWrapper._chunk(ChunkEnum.THINK, **common)
+            return StreamChunk(chunk_type=ChunkEnum.THINK, **common)
         if state.block_type in {"tool_use", "server_tool_use"}:
             common["chunk"] = delta.get("partial_json") if operation == "delta" else block.get("input") or None
-            return BaseAgentWrapper._chunk(
-                ChunkEnum.TOOL_CALL,
+            return StreamChunk(
+                chunk_type=ChunkEnum.TOOL_CALL,
                 **common,
                 tool_call_id=state.block_id,
                 tool_call_name=state.tool_name,
             )
     common.update(chunk=raw, event="end")
-    return BaseAgentWrapper._chunk(ChunkEnum.DATA, **common, metadata={"visibility": "diagnostic"})
+    return StreamChunk(chunk_type=ChunkEnum.DATA, **common, metadata={"visibility": "diagnostic"})
 
 
 def message_content_to_chunks(
@@ -135,8 +134,8 @@ def message_content_to_chunks(
         if assistant and isinstance(block, (TextBlock, ThinkingBlock)):
             thinking = isinstance(block, ThinkingBlock)
             chunks.append(
-                BaseAgentWrapper._chunk(
-                    ChunkEnum.THINK if thinking else ChunkEnum.CONTENT,
+                StreamChunk(
+                    chunk_type=ChunkEnum.THINK if thinking else ChunkEnum.CONTENT,
                     **common,
                     chunk=block.thinking if thinking else block.text,
                 ),
@@ -144,8 +143,8 @@ def message_content_to_chunks(
         elif assistant and isinstance(block, (ToolUseBlock, ServerToolUseBlock)):
             common["block_id"] = block.id
             chunks.append(
-                BaseAgentWrapper._chunk(
-                    ChunkEnum.TOOL_CALL,
+                StreamChunk(
+                    chunk_type=ChunkEnum.TOOL_CALL,
                     **common,
                     tool_call_id=block.id,
                     tool_call_name=block.name,
@@ -161,8 +160,8 @@ def message_content_to_chunks(
             if isinstance(block, ToolResultBlock):
                 payload["is_error"] = block.is_error
             chunks.append(
-                BaseAgentWrapper._chunk(
-                    ChunkEnum.TOOL_RESULT,
+                StreamChunk(
+                    chunk_type=ChunkEnum.TOOL_RESULT,
                     **common,
                     tool_call_id=block.tool_use_id,
                     chunk=payload,
@@ -195,8 +194,8 @@ def result_message_to_chunks(msg: "ResultMessage", usage: TokenUsage | None) -> 
         )
     if msg.is_error:
         chunks.append(
-            BaseAgentWrapper._chunk(
-                ChunkEnum.ERROR,
+            StreamChunk(
+                chunk_type=ChunkEnum.ERROR,
                 chunk=result_error_text(msg),
                 metadata={"api_error_status": msg.api_error_status},
             ),
