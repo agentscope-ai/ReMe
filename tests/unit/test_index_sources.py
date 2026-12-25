@@ -69,6 +69,20 @@ async def check_rebuild(app):
 
 
 @workspaces
+async def test_nested_snapshot_directories_are_isolated(storage_workspace):
+    start, project = storage_workspace
+    prepare_notes(project)
+    async with start(index_dir="state/search/indexes") as app:
+        await run(app, "reconcile_indexes")
+        keyword, tag, *_ = indexes(app)
+        assert not keyword.snapshot.scope.allows("remefs://state/other", write=True)
+        assert not keyword.snapshot.scope.allows(tag.snapshot.head, write=True)
+
+    async with start(index_dir="state/search/indexes") as app:
+        assert all(index.source_snapshot_valid and set(index.sources) == {A, B} for index in indexes(app))
+
+
+@workspaces
 async def test_link_never_becomes_a_source(storage_workspace, monkeypatch):
     start, project = storage_workspace
     a, b = prepare_notes(project)
