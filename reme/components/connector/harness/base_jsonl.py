@@ -9,7 +9,7 @@ from pathlib import Path
 from time import time_ns
 
 from .base import BaseHarnessWatcher
-from .jsonl_replay import JsonlBatch, records
+from .jsonl_replay import HistoryCache, JsonlBatch, records
 from .sessions import encode
 
 
@@ -72,13 +72,13 @@ class _RootChanged(Exception):
 class BaseJsonlWatcher(BaseHarnessWatcher):
     pattern: str
     _reader = None
-    _history_cache = None
 
     def __init__(self, *, max_record_bytes=20 << 20, **kwargs):
         super().__init__(**kwargs)
         if type(max_record_bytes) is not int or max_record_bytes < 1:
             raise ValueError("max_record_bytes must be a positive integer including the newline")
         self.max_record_bytes = max_record_bytes
+        self._history_cache = HistoryCache()
 
     @property
     def journal_root(self):
@@ -116,7 +116,7 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
             raise _RootChanged
 
     def _close_reader(self):
-        self._history_cache = None
+        self._history_cache = HistoryCache()
         if self._reader is not None:
             self._reader.close()
             self._reader = None

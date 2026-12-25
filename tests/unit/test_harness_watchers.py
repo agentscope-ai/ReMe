@@ -1015,3 +1015,58 @@ async def test_codex_repeated_closed_turn_keeps_its_generated_message_ids(make_a
         codex_turn(root, "abc", "past")
         codex_turn(root, "abc", "live")
         assert await watch(app, "watch_codex") == [("live", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+async def test_jsonl_alternating_files_reuse_verified_history(make_app, tmp_path, monkeypatch):
+    root = tmp_path / "codex"
+    for key in ("one", "two"):
+        for n in range(40):
+            codex_turn(root, key, f"{key}-{n}")
+    async with make_app("default") as app:
+        assert not await watch(app, "watch_codex")
+        watcher = app.context.components["connector"]["local_codex"]
+        for key in ("one", "two"):
+            codex_turn(root, key, f"{key}-live")
+        assert len(await watch(app, "watch_codex")) == 2
+
+        # Appends must still check IDs from the oldest part of each file.
+        def no_replay(*args):
+            pytest.fail("replayed an already verified history")
+
+        monkeypatch.setattr(watcher, "_reader_for", no_replay)
+        for key in ("one", "two"):
+            codex_turn(root, key, f"{key}-0")
+            codex_turn(root, key, f"{key}-next")
+        assert sorted(turn for turn, _ in await watch(app, "watch_codex")) == [
+            "one-live",
+            "one-next",
+            "two-live",
+            "two-next",
+        ]
+
+
+@pytest.mark.asyncio
+async def test_large_history_cache_checks_possible_matches_against_the_log(make_app, tmp_path, monkeypatch):
+    from reme.components.connector.harness import jsonl_replay
+
+    monkeypatch.setattr(jsonl_replay, "_MAX_CACHED_MESSAGES", 4096)
+    root = tmp_path / "codex"
+    path = root / "2026/01/02/rollout-long.jsonl"
+    events = [{"type": "session_meta", "payload": {"id": "long"}}]
+    for i in range(2100):
+        for event in (codex_event("user_message", message="go"), codex_event("task_complete", last_agent_message="ok")):
+            event["payload"]["turn_id"] = f"old-{i}"
+            events.append(event)
+    append(path, *events)
+    async with make_app("default") as app:
+        assert not await watch(app, "watch_codex")
+        codex_turn(root, "long", "live")
+        expected = [("live", [[1, 2]])]
+        assert await watch(app, "watch_codex") == expected
+        codex_turn(root, "long", "old-0")
+        assert await watch(app, "watch_codex") == expected
+        changed = codex_event("user_message", message="edited")
+        changed["payload"]["turn_id"] = "old-1"
+        append(path, changed)
+        assert (await app.run_job("watch_codex")).answer["failed_files"] == 1

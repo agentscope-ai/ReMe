@@ -1,6 +1,7 @@
 """Reconcile visible events across native JSONL resets without storing skipped text."""
 
 import json
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from hashlib import sha256
 from io import BytesIO
@@ -65,6 +66,47 @@ _RECENT_MESSAGES = 64
 _MAX_CACHED_MESSAGES = 65536
 
 
+def _slot(key):
+    # Use 23 bits of the ID digest to select one bit in the 1 MiB presence table.
+    return divmod(int(key[:6], 16) >> 1, 8)
+
+
+class HistoryCache:
+    """Share one bounded LRU across verified file prefixes, without retaining log text."""
+
+    def __init__(self):
+        self.entries = OrderedDict()
+        self.size = 0
+
+    def get(self, token, candidates):
+        if token not in self.entries:
+            return None
+        self.entries.move_to_end(token)
+        lookup, _ = self.entries[token]
+        if isinstance(lookup, bytearray):
+            # This table only proves absence. A possible match always replays
+            # the source and compares the complete ID and content fingerprint.
+            for key in candidates:
+                index, bit = _slot(key)
+                if lookup[index] & (1 << bit):
+                    return None
+            return {}
+        return lookup
+
+    def put(self, token, lookup):
+        if token in self.entries:
+            return
+        # A pair of hex digests plus its dict entry costs about 256 bytes.
+        weight = len(lookup) // 256 if isinstance(lookup, bytearray) else len(lookup)
+        if weight > _MAX_CACHED_MESSAGES:
+            return
+        while self.size + weight > _MAX_CACHED_MESSAGES:
+            _, (_, removed) = self.entries.popitem(last=False)
+            self.size -= removed
+        self.entries[token] = lookup, weight
+        self.size += weight
+
+
 def _extend(prefix, key, fingerprint):
     prefix["digest"] = sha256(encode([prefix.get("digest"), key, fingerprint])).hexdigest()
     prefix["count"] = prefix.get("count", 0) + 1
@@ -123,12 +165,13 @@ class JsonlBatch(SessionBatch):
     async def _earlier(self, watcher, prefix):
         # A later append can repeat even the first skipped ID. Rebuild the
         # lookup from the approved log, never from a second copy of its text.
-        cached = watcher._history_cache
-        if cached and cached[0] == prefix:
-            return cached[1]
-        # Cache at most one bounded lookup per watcher. For larger histories
-        # only keep matches for this batch.
-        cacheable = prefix["count"] <= _MAX_CACHED_MESSAGES
+        cache = watcher._history_cache
+        token = self.path, prefix["digest"], prefix["count"]
+        cached = cache.get(token, self.live)
+        if cached is not None:
+            return cached
+        # For large histories save full fingerprints only for this batch's candidates.
+        presence = bytearray(1 << 20) if prefix["count"] > _MAX_CACHED_MESSAGES else None
         state = {"session_id": self.session_id}
         found, verified = {}, {}
         with watcher._reader_for(self.path) as reader:
@@ -144,12 +187,14 @@ class JsonlBatch(SessionBatch):
                     if not row:
                         continue
                     key, digest = _identity(row), _fingerprint(row)
-                    if cacheable or key in self.live:
+                    if presence is not None:
+                        index, bit = _slot(key)
+                        presence[index] |= 1 << bit
+                    if presence is None or key in self.live:
                         if found.setdefault(key, digest) != digest:
                             raise ValueError("Conflicting JSONL message identity")
                     if _matches_prefix(verified, prefix, key, digest):
-                        if cacheable:
-                            watcher._history_cache = prefix, found
+                        cache.put(token, found if presence is None else presence)
                         return found
                 if not chunk.data or not batch.has_more:
                     raise ValueError("Incomplete JSONL history replay")
