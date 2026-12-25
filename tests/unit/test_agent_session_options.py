@@ -123,6 +123,24 @@ async def test_agentscope_native_fork_is_independent(make_app):
 
 
 @pytest.mark.asyncio
+async def test_claude_rejects_non_text_before_creating_a_session(make_app):
+    wrapper = CcAgentWrapper(app_context=make_app().context, job_tools=[])
+    with pytest.raises(NotImplementedError, match="Only string input"):
+        await wrapper.reply(["hello"])
+    assert not wrapper.session_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_claude_continue_without_a_message(make_app):
+    wrapper = CcAgentWrapper(app_context=make_app().context, job_tools=[])
+    session_id = str(uuid4())
+    path = await wrapper.get_session_path(session_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"type":"user"}\n')
+    assert await wrapper.create_session(continue_conversation=True) == session_id
+
+
+@pytest.mark.asyncio
 async def test_claude_native_turn_and_resume(make_app, monkeypatch):
     from claude_agent_sdk import ResultMessage
 

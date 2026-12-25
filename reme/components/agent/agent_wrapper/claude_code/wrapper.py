@@ -21,6 +21,8 @@ from . import events
 from .sessions import CcSessions, SessionData
 
 if TYPE_CHECKING:
+    from claude_agent_sdk import ClaudeAgentOptions
+
     from .....jobs import BaseJob
 
 
@@ -111,7 +113,8 @@ class CcAgentWrapper(BaseAgentWrapper):
         CLI --resume --fork-session also restores the running source's input queue.
         Neither path clones a tool process or interrupts the source execution.
         """
-        options = self._build_options("", **{**kwargs, "job_tools": [], "native_tools": False, "output_schema": None})
+        kwargs.update(job_tools=[], native_tools=False, output_schema=None)
+        options = self._build_options(**kwargs)
         session_id = self._target(options)
         if session_id == options.resume:
             if not await self._session_exists(session_id):
@@ -198,17 +201,9 @@ class CcAgentWrapper(BaseAgentWrapper):
             return "direct"
         return "relay" if self.anthropic_relay.endpoint else "unavailable"
 
-    def _build_options(self, inputs: Any, stream: bool = False, **kwargs) -> Any:
-        """Build ClaudeAgentOptions from kwargs.
-
-        ``stream=True`` enables ``include_partial_messages`` so that
-        ``StreamEvent`` messages are emitted alongside the final
-        ``ResultMessage``.
-        """
+    def _build_options(self, *, stream: bool = False, **kwargs) -> "ClaudeAgentOptions":
+        """Build SDK options for session management or a streaming reply."""
         from claude_agent_sdk import ClaudeAgentOptions, create_sdk_mcp_server
-
-        if not isinstance(inputs, str):
-            raise NotImplementedError("Only string input is supported for Claude Code.")
 
         option_kwargs = {key: kwargs[key] for key in self._sdk_options() if key in kwargs}
         option_kwargs["system_prompt"] = {"type": "custom", "prompt": self.system_prompt, "snapshot": False}
@@ -319,7 +314,7 @@ class CcAgentWrapper(BaseAgentWrapper):
     async def _session_options(self, kwargs):
         options = await super()._session_options(kwargs)
         if options.get("continue_conversation"):
-            sdk = self._build_options("", **options)
+            sdk = self._build_options(**options)
             if sdk.session_id and not sdk.fork_session:
                 raise ValueError("session_id cannot be used with continue_conversation unless fork_session=True")
             async with asyncio.timeout(sdk.load_timeout_ms / 1000):
@@ -331,7 +326,10 @@ class CcAgentWrapper(BaseAgentWrapper):
 
     async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Keep one session lease through SDK shutdown and metadata publication."""
-        options = self._build_options(inputs, stream=True, **kwargs)
+        if not isinstance(inputs, str):
+            raise NotImplementedError("Only string input is supported for Claude Code.")
+
+        options = self._build_options(stream=True, **kwargs)
         session_id = self._target(options)
         options.env["CLAUDE_CODE_BG_TASKS_REPORT_RUNNING"] = "1"
         turn_id = str(uuid4())

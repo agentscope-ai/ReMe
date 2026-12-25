@@ -373,7 +373,7 @@ async def test_agent_prompt_override_replaces_the_localized_default(make_app, mo
         monkeypatch.setattr(wrapper, "_create_agent", lambda **kwargs: kwargs)
         options = await wrapper._session_options({})
         agent, _ = await wrapper._build_agent("hello", **options)
-        claude = CcAgentWrapper(app_context=app.context, **config)._build_options("hello", **options)
+        claude = CcAgentWrapper(app_context=app.context, **config)._build_options(**options)
         codex = CodexAgentWrapper(app_context=app.context, **config)._thread_options(options)
         assert agent["system_prompt"] == claude.system_prompt["prompt"] == "Test prompt"
         assert agent["injection_config"].inject_runtime_state
@@ -409,7 +409,7 @@ async def test_sdk_descriptions_and_sender_schema_are_batch_local(make_app, monk
             for config in (options, claude_options, codex_options):
                 assert config["native_tools"] is False and config["job_tools"] == TOOLS
             agent, _ = await wrapper._build_agent(query, **options)
-            sdk = claude._build_options(query, **claude_options)
+            sdk = claude._build_options(**claude_options)
             base = PromptHandler.for_class(ContextAgent, language).get_prompt("system_prompt")
             assert "`read_inbox`" in base and "`read_inbox`" not in query
             assert wrapper.base_system_prompt not in base
