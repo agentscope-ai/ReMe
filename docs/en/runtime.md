@@ -33,6 +33,10 @@ components:
     default:
       read_only: true
 jobs:
+  refresh_indexes:
+    enabled: false
+  reconcile_indexes:
+    enabled: false
   python:
     enabled: false
   shell:
@@ -43,6 +47,8 @@ jobs:
 ```
 
 The two job settings have different effects. `service.jobs` limits direct client calls. **Hiding the Python job alone still allows Python in Shell.** In this preset, `jobs.python.enabled: false` disables the standalone job and both [`python` and `python3` inside Shell](../../reme/steps/file_system/execution.py).
+
+The Shell commands in this example read files directly. The two index jobs inherited from `file_system` run in the background even when omitted from `service.jobs`. Disable both to prevent them from trying to save snapshots in the read-only workspace.
 
 The [file step](../../reme/steps/file_system/_base.py) resolves `project_dir` to the entire project root, including **every project** in it. To share a single project, use an isolated workspace containing only the approved files. If you later expose other jobs such as `search`, review their read permissions separately.
 

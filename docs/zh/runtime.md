@@ -33,6 +33,10 @@ components:
     default:
       read_only: true
 jobs:
+  refresh_indexes:
+    enabled: false
+  reconcile_indexes:
+    enabled: false
   python:
     enabled: false
   shell:
@@ -43,6 +47,8 @@ jobs:
 ```
 
 这里有两个容易混淆的设置。`service.jobs` 决定客户端能直接调用哪些 Job。**只隐藏 `python` 仍然能在 Shell 里运行 Python。** 在这个预设里，`jobs.python.enabled: false` 会同时关闭独立的 Python Job 和 [Shell 里的 `python`、`python3`](../../reme/steps/file_system/execution.py)。
+
+这里的 Shell 命令直接读取文件。从 `file_system` 继承的两个索引任务即使没有列在 `service.jobs` 中，也会在后台运行。示例关闭了这两个任务，避免它们反复尝试把索引快照写入只读工作区。
 
 [文件步骤](../../reme/steps/file_system/_base.py)把 `project_dir` 解析为整个项目根目录，包括里面的**所有项目**。如果只想共享一个项目，请用只包含获准资料的独立工作区。以后开放 `search` 等其他 Job 时，也要分别检查它们能读哪些路径。
 
