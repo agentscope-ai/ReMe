@@ -19,6 +19,7 @@ from ...constants import (
 from ...core.registry import R
 from ...enumeration import ChunkEnum
 from ...schema import StreamChunk
+from ...utils.concurrency import finish_cleanup
 from ...utils.execution import decode_job_response
 from .base import BaseClient, api_token_headers, display_chunks
 
@@ -171,6 +172,6 @@ class HttpClient(BaseClient):
 
     async def _close(self) -> None:
         """Close the HTTP client."""
-        if self.client is not None:
-            await self.client.aclose()
-            self.client = None
+        client, self.client = self.client, None
+        if client is not None:
+            await finish_cleanup(client.aclose())

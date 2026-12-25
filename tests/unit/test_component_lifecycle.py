@@ -8,6 +8,42 @@ import pytest
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.mark.parametrize("backend", ["http", "mcp"])
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_client_restart_after_transport_close_fails(monkeypatch, backend, cancel):
+    from fastmcp import FastMCP
+
+    from reme.components.client import HttpClient, MCPClient
+
+    client = HttpClient(base_url="http://test") if backend == "http" else MCPClient(transport=FastMCP("test"))
+    await client.start()
+    previous = client.client
+    method = "aclose" if backend == "http" else "__aexit__"
+    close = getattr(previous, method)
+
+    entered, release, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def fail_after_close(*args):
+        entered.set()
+        await release.wait()
+        await close(*args)
+        closed.set()
+        raise RuntimeError("close failed")
+
+    monkeypatch.setattr(previous, method, fail_after_close)
+    task = asyncio.create_task(client.close())
+    await asyncio.wait_for(entered.wait(), 5)
+    if cancel:
+        task.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError if cancel else RuntimeError):
+        await task
+    assert closed.is_set()
+    assert not client.is_started and client.client is None
+    async with client:
+        assert client.client is not None and client.client is not previous
+
+
 @pytest.mark.parametrize("running", [False, True])
 async def test_storage_replacement_rebinds_consumers_and_steps(make_app, running, monkeypatch):
     app = make_app()
