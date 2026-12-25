@@ -172,6 +172,25 @@ def test_codex_rollout_only_defers_an_unfinished_tail(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "options,count,error",
+    [({"enabled": False}, 1, ValueError), ({"exposure": "http"}, 1, TypeError), ({}, 2, ValueError)],
+)
+async def test_codex_rejects_invalid_tools_before_connecting(make_app, monkeypatch, options, count, error):
+    from reme.components.agent.codex_app_server.sdk import SdkCodexAppServer
+
+    job = make_app(jobs={"version": options}).context.jobs["version"]
+    server = SdkCodexAppServer()
+    client = AsyncMock(side_effect=AssertionError("unexpected Codex connection"))
+    monkeypatch.setattr(server, "_get_client", client)
+    with pytest.raises(error, match="job_tools|Duplicate Codex tool"):
+        async with server.thread(jobs=[job] * count):
+            pytest.fail("invalid tool reached a thread")
+    client.assert_not_awaited()
+    assert not server.is_started
+
+
+@pytest.mark.asyncio
 async def test_codex_usage_uses_the_verified_session_path(tmp_path, monkeypatch):
     from reme.components.agent.codex_app_server.sdk import SdkCodexAppServer, _ThreadState
 

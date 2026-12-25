@@ -14,13 +14,13 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
-from ....core.job_scope import invoke_tool, tool_name
+from ....core.job_scope import invoke_tool
 from ....core.registry import R
 from ....schema import TokenUsage
 from ....utils.concurrency import finish_cleanup
 from ..environment import agent_environment
 from .base import BaseCodexAppServer
-from .tool_config import dynamic_tools, reme_only_config, saved_dynamic_tools
+from .tool_config import bind_dynamic_tools, reme_only_config, saved_dynamic_tools
 
 if TYPE_CHECKING:
     from openai_codex import AsyncCodex, AsyncThread, CodexConfig
@@ -474,6 +474,12 @@ class SdkCodexAppServer(BaseCodexAppServer):
         """Serialize one conversation while allowing independent conversations to run concurrently."""
         from openai_codex import TransportClosedError
 
+        declarations = None
+        if jobs is not None:
+            self.validate_job_tools(jobs)
+            bound_args = deepcopy(injected or {})
+            declarations, bound_jobs = bind_dynamic_tools(jobs, bound_args)
+
         await self.start()
         self._active += 1
         self._idle.clear()
@@ -497,12 +503,8 @@ class SdkCodexAppServer(BaseCodexAppServer):
                     prepared_turn_options = dict(state.turn_options)
                     prepared_turn_options.update(turn_options or {})
                     acquired = monotonic()
-                    self.validate_job_tools(jobs)
-                    declarations = None
-                    if jobs is not None:
-                        declarations = dynamic_tools(jobs, injected or {})
-                        if thread_id:
-                            await self._check_tools(thread_id, source or state, declarations)
+                    if thread_id and declarations is not None:
+                        await self._check_tools(thread_id, source or state, declarations)
                     bound = monotonic()
                     if fork:
                         # An empty live thread can be ephemeral and have no rollout to fork.
@@ -535,8 +537,8 @@ class SdkCodexAppServer(BaseCodexAppServer):
                         state.pending_instructions = options.get("base_instructions")
                     if jobs is not None:
                         state.declarations = declarations
-                        state.jobs = {tool_name(job.name): job for job in jobs}
-                        state.injected = deepcopy(injected or {})
+                        state.jobs = bound_jobs
+                        state.injected = bound_args
                     state.turn_options = prepared_turn_options
                 self._threads[thread.id] = state
                 if thread_id and not fork:

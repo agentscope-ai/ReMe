@@ -138,7 +138,6 @@ class CodexAgentWrapper(BaseAgentWrapper):
         if fork and not thread_id:
             raise ValueError("fork_session=True requires resume")
         jobs = self._bound_tools(kwargs)
-        BaseCodexAppServer.validate_job_tools(jobs)
         server = await self._session_server()
         thread = None
         self._active += 1
