@@ -206,6 +206,8 @@ async def execute(command, call, stdin, emit, plan):
                 result = bool(value) if op == "-n" else not value
             else:
                 info = await files.exists(value)
+                if value.endswith("/") and info is not None and info.kind != "directory":
+                    info = None
                 result = info is not None and (
                     op == "-e"
                     or op == "-s"

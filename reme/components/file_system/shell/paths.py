@@ -1,4 +1,4 @@
-"""URI glob matching over the authorized file view."""
+"""Shell path operands and glob matching over the authorized file view."""
 
 import fnmatch
 import re
@@ -9,6 +9,27 @@ from urllib.parse import unquote
 from ....schema.file_path import RemePath, decode_part
 from ....schema.file_system import FileSystemError
 from .words import literal_glob
+
+
+async def check_trailing_slash(files, path, command=None, index=None):
+    """Check the directory requirement lost when RemePath normalizes an operand."""
+    name = command.name if command is not None else None
+    # Lexical operations, predicates and directory creation handle their own paths.
+    if name in ("basename", "dirname", "test", "[", "mkdir"):
+        return
+    info = await files.exists(path, navigation=True)
+    if info is None:
+        if name in ("cp", "mv") and len(command.operands) == 2 and index == command.operand_positions[-1]:
+            # Only a directory source can create a missing DEST/.
+            info = await files.stat(command.operands[0])
+        elif (name == "rm" and "f" in command.options) or (name == "touch" and "c" in command.options):
+            return
+        else:
+            raise FileSystemError("not_found", f"directory does not exist: {path}")
+    if info.kind != "directory":
+        raise FileSystemError("not_directory", f"not a directory: {path}")
+    if command is None or name == "tee":
+        raise FileSystemError("is_directory", f"expected a file: {path}")
 
 
 @dataclass(frozen=True)

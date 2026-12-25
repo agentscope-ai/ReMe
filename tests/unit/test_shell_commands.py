@@ -381,6 +381,67 @@ async def test_replace_regular_files_by_default(make_app, storage, command):
 
 
 @pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("command", ["cp", "mv"])
+async def test_trailing_slash_requires_directory(make_app, storage, command):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(components=components) as app:
+        saved, missing, folder = f"{ROOT}/saved", f"{ROOT}/missing", f"{ROOT}/folder"
+        await shell(app, f"echo draft > {NOTE}; echo approved > {saved}; mkdir {folder}")
+        for args in (f"{NOTE} {saved}/", f"{NOTE}/ {saved}", f"{NOTE} {missing}/", f"{NOTE}/ {folder}/"):
+            result = await app.run_job("shell", cmd=f"{command} {args}")
+            data = result.metadata["reme_shell"]
+            assert data["exit_code"] != 0 and data["error"]["code"] == "not_directory", data
+            assert not data["changed_paths"]
+            assert await shell(app, f"cat {NOTE} {saved}") == "draft\napproved\n"
+            await shell(app, f"test -e {missing}", 1)
+            await shell(app, f"test -e {folder}/note.txt", 1)
+
+        await shell(app, f"{command} {NOTE} {folder}/")
+        assert await shell(app, f"cat {folder}/note.txt") == "draft\n"
+        directory_command = "cp -r" if command == "cp" else "mv"
+        await shell(app, f"{directory_command} {folder}/ {missing}/")
+        assert await shell(app, f"cat {missing}/note.txt") == "draft\n"
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_trailing_slash_protects_file_operands_and_redirects(make_app, storage):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(components=components) as app:
+        missing, folder = f"{ROOT}/missing", f"{ROOT}/folder"
+        await shell(app, f"echo original > {NOTE}")
+        for command in (
+            "rm",
+            "rm -rf",
+            "touch",
+            "cat",
+            "cat <",
+            "sed -i s/original/new/",
+            "echo new >",
+            "echo new >>",
+            "echo new | tee",
+            "echo new | tee -a",
+        ):
+            result = await app.run_job("shell", cmd=f"{command} {NOTE}/")
+            data = result.metadata["reme_shell"]
+            assert data["exit_code"] != 0 and not data["changed_paths"], (command, data)
+            assert await shell(app, f"cat {NOTE}") == "original\n"
+        for command in ("touch", "echo new >", "echo new >>", "echo new | tee", "echo new | tee -a"):
+            result = await app.run_job("shell", cmd=f"{command} {missing}/")
+            data = result.metadata["reme_shell"]
+            assert data["exit_code"] != 0 and not data["changed_paths"], (command, data)
+            await shell(app, f"test -e {missing}", 1)
+
+        await shell(app, f"rm -f {missing}/")
+        await shell(app, f"touch -c {missing}/")
+        await shell(app, f"test -e {missing}", 1)
+        await shell(app, f"mkdir {folder}/; test -d {folder}/")
+        await shell(app, f"test -e {NOTE}/", 1)
+        await shell(app, f"[ ! -f {NOTE}/ ]")
+        assert await shell(app, f"basename {NOTE}/") == "note.txt\n"
+        await shell(app, f"rmdir {folder}/")
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
 @pytest.mark.parametrize("command", ["cp -r", "mv"])
 async def test_preserve_both_paths_on_type_conflict(make_app, storage, command):
     components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}

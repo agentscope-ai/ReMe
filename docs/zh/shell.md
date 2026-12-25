@@ -20,6 +20,10 @@ remefs://project/mailer/tue.md:1:The server accepted mail 42 before the client t
 
 例如，`cp` 和 `mv` 默认覆盖已有的可写普通文件。`cp` 保留源文件，`mv` 移走源文件。目标是目录时，命令会把源文件放进该目录，覆盖其中的同名普通文件。目录和普通文件不能互相替换。
 
+路径末尾的 `/` 表示该路径必须是目录。例如，若 `approved.md` 是普通文件，`mv remefs://project/draft.md remefs://project/approved.md/` 会报错，两个文件都保持原样。若目标 `folder/` 不存在，只有源是目录时，`cp -r` 或 `mv` 才能创建它。
+
+这条规则也适用于读取、删除和写入。`rm note.md/` 不会删除普通文件，`touch`、`tee`、`>` 和 `>>` 也不会把带有末尾 `/` 的路径当作普通文件来创建或修改。
+
 `cp -r` 复制目录时保留目标中独有的文件。同一条 `cp` 或 `mv` 命令中，如果两个源文件要写到同一路径，第二次写入会报错，第一次写入仍然有效。用 `reme shell cmd="mv --help"` 查看支持的选项。
 
 ## 查看和定位

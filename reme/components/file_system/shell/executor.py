@@ -16,7 +16,7 @@ from ..runtime.engine import (
 from ..runtime.files import ScopedFileOps
 from . import xargs
 from .parser import Assignment, Command, Control, For, If, Parser, Pipeline, Stderr
-from .paths import expand_pattern
+from .paths import check_trailing_slash, expand_pattern
 from .preflight import Preflight
 from .registry import CommandRegistry, help_text
 from .words import DYNAMIC, HereDocument, Part, Word, assign, syntax
@@ -266,17 +266,22 @@ class Executor:
             return 0
         for index in command.path_positions(plan):
             if argv[index] != "-" or not self.allows_stdin(command, plan):
-                RemePath.parse(argv[index])
+                path = RemePath.parse(argv[index])
+                if argv[index].endswith("/"):
+                    await check_trailing_slash(ScopedFileOps(call), path, command, index)
         if has_input and command.name == "rg" and not plan.paths and "files" not in command.options:
             # A cached plan is shared across invocations with different input sources.
             plan = replace(plan, paths=("-",))
         return await command.spec.execute(command, call, stdin, emit, plan)
 
-    async def redirection(self, word, call, variables):
+    async def redirection(self, word, call, variables, *, write=False):
         resolved, _ = await self.resolve(word, call, variables)
         paths = await self.expand((resolved,), call, variables, (0,))
         if len(paths) != 1:
             raise syntax("ambiguous redirection")
+        path = call.scope.require(paths[0], write=write)
+        if paths[0].endswith("/"):
+            await check_trailing_slash(ScopedFileOps(call), path)
         return paths[0]
 
     async def stage(self, command, call, variables):
@@ -301,7 +306,6 @@ class Executor:
             source = body.expand(variables, call.limits.max_cmd_bytes)[0].encode()
         elif command.input is not None:
             source = await self.redirection(command.input, call, variables)
-            call.scope.require(source)
         # Only propagate full consumption through filters known to drain stdin.
         drains = (
             plan is not None
@@ -334,8 +338,7 @@ class Executor:
         output = node.commands[-1].output
         if output is not None:
             operator, word = output
-            target = await self.redirection(word, call, variables)
-            call.scope.require(target, write=True)
+            target = await self.redirection(word, call, variables, write=True)
         pipes = []
         consume_all = consumes_all(emit)
         for stage in reversed(commands[1:]):

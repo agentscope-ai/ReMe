@@ -151,7 +151,7 @@ reme shell cmd="sed -n '1,5p' < remefs://project/mailer/tue.md"
 | 提取和统计 | `awk`、`cut`、`jq`、`wc`、`sort`、`uniq`，`jq -s` 汇总多个 JSON 值 |
 | 管理可写文件 | `mkdir`、`cp`、`mv`、`rm` |
 
-`&&` 成功后继续，`||` 失败后继续。在管道末尾或 `done`、`fi` 后用 `>` 覆盖、`>>` 追加。新建且避免覆盖时用 `tee --create-only`。`cp` 和 `mv` 默认覆盖已有的普通文件。`<<'SH'` 的引号让 ReMe 展开变量。
+`&&` 成功后继续，`||` 失败后继续。在管道末尾或 `done`、`fi` 后用 `>` 覆盖、`>>` 追加。新建且避免覆盖时用 `tee --create-only`。`cp` 和 `mv` 默认覆盖普通文件。路径末尾的 `/` 表示目录。`<<'SH'` 的引号让 ReMe 展开变量。
 
 ```bash
 reme shell <<'SH'
