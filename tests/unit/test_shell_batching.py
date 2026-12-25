@@ -3,14 +3,17 @@
 import asyncio
 import os
 import threading
+from collections.abc import AsyncIterator
 from contextlib import aclosing
 from unittest.mock import patch
 
 import pytest
 
 from benchmark.performance.fixtures import BACKENDS, ROOT, project
-from reme.components.file_system import CallScope
+from reme.components.file_system import CallScope, ReadOnlyTree
 from reme.components.storage import LocalStorage, SQLiteStorage
+from reme.schema.file_path import RemePath
+from reme.schema.file_system import FileBlob
 from reme.schema.file_system_error import FileSystemError
 from reme.schema.shell import ShellRequest
 from reme.schema.storage import WriteCondition
@@ -18,6 +21,29 @@ from reme.schema.storage import WriteCondition
 
 async def put(storage, name, data):
     await storage.write_bytes(ROOT.child(name), data, condition=WriteCondition())
+
+
+@pytest.mark.asyncio
+async def test_snapshot_accepts_plain_storage_iterators(tmp_path, monkeypatch):
+    class PlainIterator(AsyncIterator):
+        def __init__(self, stream):
+            self.stream = stream
+
+        async def __anext__(self):
+            return await anext(self.stream)
+
+    async with project(LocalStorage, tmp_path) as (fs, scope):
+        await put(fs.storage, "note", b"live")
+        for method in ("iterdir", "read_bytes"):
+            read = getattr(fs.storage, method)
+            monkeypatch.setattr(fs.storage, method, lambda path, read=read: PlainIterator(read(path)))
+        root = RemePath.parse("remefs://project/pinned")
+        note = root.child("note")
+        snapshot = ReadOnlyTree(fs.storage, root, {note: FileBlob(b"pinned", "v1", None)})
+        async with fs.files(scope=CallScope(read_paths=scope.read_paths, snapshot=snapshot)) as files:
+            assert [item.path.name async for item in files.iterdir(root.parent)] == ["note", "pinned"]
+            assert await files.collect(root.parent.child("note")) == b"live"
+            assert await files.collect(note) == b"pinned"
 
 
 @pytest.mark.asyncio

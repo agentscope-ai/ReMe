@@ -13,6 +13,22 @@ SMALL_FILE_COUNT = 32
 SMALL_FILE_BYTES = 65536
 
 
+@asynccontextmanager
+async def _storage_stream(stream, active=None):
+    """Storage returns async iterators. Only closeable ones need lifetime tracking."""
+    if (close := getattr(stream, "aclose", None)) is None:
+        yield stream
+        return
+    if active is not None:
+        active.add(stream)
+    try:
+        yield stream
+    finally:
+        if active is not None:
+            active.discard(stream)
+        await close()
+
+
 class ReadOnlyTree:
     """Serve a pinned subtree alongside ordinary storage, behind the same scope and limits."""
 
@@ -43,7 +59,7 @@ class ReadOnlyTree:
 
     async def iterdir(self, path):
         if not self._contains(path):
-            async with aclosing(self.storage.iterdir(path)) as children:
+            async with _storage_stream(self.storage.iterdir(path)) as children:
                 async for child in children:
                     if isinstance(child, UnsupportedEntry) or child.path != self.root:
                         yield child
@@ -55,7 +71,7 @@ class ReadOnlyTree:
 
     async def read_bytes(self, path):
         if not self._contains(path):
-            async with aclosing(self.storage.read_bytes(path)) as chunks:
+            async with _storage_stream(self.storage.read_bytes(path)) as chunks:
                 async for chunk in chunks:
                     yield chunk
         elif (await self.stat(path)).kind == "file":
@@ -77,18 +93,6 @@ class ScopedFileOps:
         if self.scope.snapshot and self.scope.snapshot.storage is not self.fs.storage:
             raise FileSystemError("invalid_scope", "snapshot belongs to a different storage")
         self.reader = self.scope.snapshot or self.fs.storage
-
-    @asynccontextmanager
-    async def _stream(self, stream):
-        close = getattr(stream, "aclose", None)
-        if close:
-            self.call.streams.add(stream)
-        try:
-            yield stream
-        finally:
-            if close:
-                self.call.streams.discard(stream)
-                await close()
 
     def resolve(self, raw, *, write=False, navigation=False):
         self.call.check()
@@ -164,7 +168,7 @@ class ScopedFileOps:
         skip = maintenance and skip_unsupported
         skipped, examples = 0, []
         try:
-            async with self._stream(self.reader.iterdir(relative)) as entries:
+            async with _storage_stream(self.reader.iterdir(relative), self.call.streams) as entries:
                 seen = 0
                 async for info in entries:
                     if maintenance:
@@ -231,7 +235,7 @@ class ScopedFileOps:
         self.call.consume("max_visited_files")
         size = 0
         try:
-            async with self._stream(self.reader.read_bytes(relative)) as source:
+            async with _storage_stream(self.reader.read_bytes(relative), self.call.streams) as source:
                 async for chunk in source:
                     self.call.check()
                     size += len(chunk)
