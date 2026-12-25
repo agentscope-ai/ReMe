@@ -223,6 +223,24 @@ async def test_a_producer_that_stops_without_done_fails():
 
 
 @pytest.mark.asyncio
+async def test_stream_joins_a_failed_producer_before_the_first_read():
+    class Producer(StreamJob):
+        async def __call__(self, **kwargs):
+            raise ValueError("startup failed")
+
+    loop = asyncio.get_running_loop()
+    errors = []
+    previous = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _, context: errors.append(context["message"]))
+    try:
+        async with Producer().stream():
+            await asyncio.sleep(0)
+    finally:
+        loop.set_exception_handler(previous)
+    assert not errors
+
+
+@pytest.mark.asyncio
 async def test_closing_a_bounded_stream_joins_its_producer():
     closed = asyncio.Event()
 

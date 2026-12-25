@@ -3,14 +3,12 @@
 import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import aclosing, asynccontextmanager
-from typing import Any
 
 from ..core.job_scope import service_tool_scope
 from ..core.registry import R
 from ..enumeration import ChunkEnum
 from ..schema.stream_chunk import StreamChunk
 from ..utils.concurrency import finish_cleanup
-from ..utils.logging import get_logger
 from .base import BaseJob, _describe_exception
 
 
@@ -33,12 +31,11 @@ class StreamJob(BaseJob):
         with service_tool_scope(_visible_jobs):
             task = asyncio.create_task(self(stream_queue=queue, **kwargs), name=f"stream-{self.name}")
         try:
-            async with aclosing(execute_stream_task(queue, task, self.name)) as chunks:
+            async with aclosing(self._stream_chunks(queue, task)) as chunks:
                 yield chunks
         finally:
-            if not task.done():
-                task.cancel()
-                await finish_cleanup(asyncio.gather(task, return_exceptions=True))
+            task.cancel()
+            await finish_cleanup(asyncio.gather(task, return_exceptions=True))
 
     async def __call__(self, **kwargs) -> None:
         """Run steps; emit failures as ERROR chunks, then a terminal DONE marker."""
@@ -64,48 +61,36 @@ class StreamJob(BaseJob):
             # Always emit DONE so consumers can detach even after an error.
             await context.add_stream_done()
 
-
-async def execute_stream_task(
-    stream_queue: asyncio.Queue[StreamChunk],
-    task: asyncio.Task[Any],
-    task_name: str,
-) -> AsyncGenerator[StreamChunk, None]:
-    """Yield queued chunks while monitoring the producer and cancel it on exit."""
-    logger = get_logger()
-    consumer = None
-    finished = False
-    try:
+    async def _stream_chunks(
+        self, queue: asyncio.Queue[StreamChunk], producer: asyncio.Task[None]
+    ) -> AsyncGenerator[StreamChunk, None]:
+        """Drain queued output, waiting for either more data or a producer failure."""
         while True:
-            if not finished:
-                consumer = asyncio.create_task(stream_queue.get())
-                await asyncio.wait({consumer, task}, return_when=asyncio.FIRST_COMPLETED)
-                finished = task.done()
-                if not consumer.done():
-                    # Join the empty-queue waiter before reporting completion.
-                    consumer.cancel()
-                    await finish_cleanup(asyncio.gather(consumer, return_exceptions=True))
-                    consumer = None
-            if finished:
-                if task.cancelled():
-                    raise asyncio.CancelledError(f"Task cancelled: {task_name}")
-                if (exc := task.exception()) is not None:
-                    logger.error(f"Task error in {task_name}: {exc}", exc_info=exc)
+            waiter = None
+            if queue.empty() and not producer.done():
+                waiter = asyncio.create_task(queue.get())
+                try:
+                    await asyncio.wait({waiter, producer}, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    if not waiter.done():
+                        waiter.cancel()
+                        await finish_cleanup(asyncio.gather(waiter, return_exceptions=True))
+                        waiter = None
+
+            if producer.done():
+                if producer.cancelled():
+                    raise asyncio.CancelledError(f"Task cancelled: {self.name}")
+                if (exc := producer.exception()) is not None:
+                    self.logger.error(f"Task error in {self.name}: {exc}", exc_info=exc)
                     raise exc
 
-            if consumer is not None:
-                chunk = consumer.result()
-                consumer = None
-            elif not stream_queue.empty():
-                chunk = stream_queue.get_nowait()
+            if waiter is not None:
+                chunk = waiter.result()
+            elif not queue.empty():
+                chunk = queue.get_nowait()
             else:
-                raise RuntimeError(f"Stream {task_name} ended without DONE")
+                raise RuntimeError(f"Stream {self.name} ended without DONE")
 
             yield chunk
             if chunk.chunk_type == ChunkEnum.DONE:
                 return
-    finally:
-        owned = [task, *([consumer] if consumer is not None else [])]
-        for pending in owned:
-            if not pending.done():
-                pending.cancel()
-        await finish_cleanup(asyncio.gather(*owned, return_exceptions=True))
