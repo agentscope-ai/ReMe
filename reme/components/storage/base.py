@@ -64,8 +64,8 @@ class BaseStorage(BaseComponent):
         self.update_locks = WeakValueDictionary()
         self.subscriptions = set()
         self._staging: set[str] = set()
-        app = app_context.app_config if app_context is not None else None
-        private = (WORKSPACE_LOCK_FILE, app.agent_dir if app else "reme_agents", app.storage_dir if app else "storage")
+        dirs = self.workspace_dirs
+        private = (WORKSPACE_LOCK_FILE, dirs.agent_dir, dirs.storage_dir)
         self._reserved = tuple(tuple(portable_filename_key(name).split("/")) for name in private)
 
     def _reserved_path(self, parts, *, ancestors: bool) -> bool:

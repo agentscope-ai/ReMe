@@ -4,7 +4,6 @@ from dataclasses import replace
 
 from ...core.registry import R
 from ...schema.context import Reference, Session
-from ...schema.file_path import RemePath
 from ...schema.file_system import FileSystemError
 from ..connector.harness.sessions import ExpiredSession, PendingAppend, intervals, transcript
 from ..file_system import CallScope
@@ -15,9 +14,7 @@ from .batch import BatchInbox, Delivery
 class HarnessInbox(BatchInbox):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.resource = RemePath.from_relative(
-            self.app_context.app_config.resource_dir if self.app_context else "resource"
-        )
+        self.resource = self.workspace_dirs.workspace_path("resource_dir")
 
     def sources(self, sessions, *, call=None):
         paths = [s.path(self.resource, name) for s in sessions for name in ("messages.jsonl", "meta.json", "images")]

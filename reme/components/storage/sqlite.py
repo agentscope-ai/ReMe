@@ -32,7 +32,7 @@ class SQLiteStorage(BaseStorage):
 
     def __init__(self, *, name="sqlite_default", backend="sqlite", **kwargs):
         super().__init__(name=name, backend=backend, **kwargs)
-        directory = self.app_context.app_config.storage_dir if self.app_context else "storage"
+        directory = self.workspace_dirs.storage_dir
         validate_portable_filename(self.name, suffix=".db-journal")
         self.database = BackendPath((*directory.split("/"), "sqlite", f"{self.name}.db"))
         self._connection = None

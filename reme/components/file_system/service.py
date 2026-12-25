@@ -51,11 +51,10 @@ class FileSystem(BaseComponent):
         self.limits = config.limits
         self.read_only = config.read_only
         self.default_root = RemePath()
-        app_config = app_context.app_config if app_context else None
-        self.index_dir = RemePath.from_relative(app_config.index_dir if app_config else "indexes")
-        storage_dir = RemePath.from_relative(app_config.storage_dir if app_config else "storage")
-        self.derived_dirs = (self.index_dir, storage_dir)
-        resource = app_config.workspace_path("resource_dir") if app_config else self.default_root
+        dirs = self.workspace_dirs
+        self.index_dir = RemePath.from_relative(dirs.index_dir)
+        self.derived_dirs = (self.index_dir, RemePath.from_relative(dirs.storage_dir))
+        resource = dirs.workspace_path("resource_dir")
         self._resource_parts = tuple(map(portable_filename_key, resource.parts))
         self._resource_owner = None
 
