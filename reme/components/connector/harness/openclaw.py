@@ -46,7 +46,7 @@ class OpenClawWatcher(BaseSQLiteWatcher):
             data = row["event_zstd"]
             if data is None:
                 # The archive owns this payload. Never pair across a missing event.
-                return {"type": "reset"}, 0
+                return None, 0
             import zstandard
 
             size = row["event_utf8_bytes"]
@@ -61,6 +61,9 @@ class OpenClawWatcher(BaseSQLiteWatcher):
         return json.loads(raw), size
 
     def parse(self, record, state):
+        if record is None:
+            state["active"] = False
+            return None
         kind = record.get("type")
         if record.get("appendMode") == "side":
             return None

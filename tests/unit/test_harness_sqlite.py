@@ -811,3 +811,138 @@ async def test_openclaw_multi_turn_rewrite_cannot_import_an_excluded_prefix(make
         async with application(make_app, "openclaw", start="end") as app:
             await poll(app, "openclaw")
             assert [t["turn_id"] for t in await ready(app)] == ["new19", "new21", "new23"]
+
+
+@pytest.mark.parametrize("name", ["hermes", "openclaw"])
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_sqlite_temporary_rollback_preserves_initial_cutoff(make_app, tmp_path, name, storage):
+    is_hermes = name == "hermes"
+    path = tmp_path / ("hermes/state.db" if is_hermes else "openclaw/main/agent/openclaw-agent.sqlite")
+    with (hermes if is_hermes else openclaw)(tmp_path) as db:
+        for n in (1, 3, 5):
+            if is_hermes:
+                write(db, "user", "q", message_uid=f"e{n}")
+                write(db, "assistant", "a", message_uid=f"e{n+1}")
+            else:
+                event(db, n, "user", "q")
+                event(db, n + 1, "assistant", "a", stopReason="stop")
+            db.commit()
+            with closing(sqlite3.connect(tmp_path / f"{n}.db")) as copy:
+                db.backup(copy)
+                copy.execute("PRAGMA journal_mode=DELETE")
+
+    (tmp_path / "3.db").replace(path)
+    async with application(make_app, name, start="end", storage=storage) as app:
+        await poll(app, name)
+        (tmp_path / "1.db").replace(path)
+        assert not (await poll(app, name))["has_more"]
+        assert not await ready(app)
+    (tmp_path / "5.db").replace(path)
+    async with application(make_app, name, start="end", storage=storage) as app:
+        await poll(app, name)
+        assert [turn["turn_id"] for turn in await ready(app)] == ["e5"]
+
+
+async def test_openclaw_archiving_an_earlier_turn_preserves_the_cutoff(make_app, tmp_path):
+    with openclaw(tmp_path) as db:
+        for n in (1, 3):
+            event(db, n, "user", "old")
+            event(db, n + 1, "assistant", "past", stopReason="stop")
+        db.commit()
+        async with application(make_app, "openclaw", start="end") as app:
+            await poll(app, "openclaw")
+            db.execute("UPDATE transcript_events SET event_json=NULL WHERE seq <= 2")
+            event(db, 5, "user", "new")
+            event(db, 6, "assistant", "answer", stopReason="stop")
+            db.commit()
+            await poll(app, "openclaw")
+            assert [turn["turn_id"] for turn in await ready(app)] == ["e5"]
+
+
+@pytest.mark.parametrize("field", ["position", "marks", "file", "stamp"])
+async def test_damaged_sqlite_cursor_only_pauses_its_session(make_app, tmp_path, field):
+    with hermes(tmp_path) as db:
+        write(db, "user", "q", message_uid="first")
+        write(db, "assistant", "a")
+        db.commit()
+        async with application(make_app, "hermes") as app:
+            await poll(app)
+        path = tmp_path / "workspace/resource/hermes/mail/cursor.json"
+        saved = json.loads(path.read_bytes())
+        del saved["cursor"][field]
+        damaged = json.dumps(saved).encode()
+        path.write_bytes(damaged)
+        for session in ("mail", "other"):
+            write(db, "user", "next", session=session, message_uid=session)
+            write(db, "assistant", "done", session=session)
+        db.commit()
+        async with application(make_app, "hermes") as app:
+            for _ in range(2):
+                assert (await app.run_job("watch_hermes")).answer["failed_files"] == 1
+            assert [turn["turn_id"] for turn in await ready(app)] == ["first", "other"]
+            assert path.read_bytes() == damaged
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_large_sqlite_baseline_survives_restart_with_a_small_file_limit(make_app, tmp_path, storage):
+    def start():
+        return make_app(
+            "default",
+            jobs={"watch_hermes": {"enabled": True}},
+            components={
+                "storage": {storage: {"backend": storage}},
+                "file_system": {"default": {"storage": storage, "limits": {"max_file_bytes": 4096}}},
+            },
+        )
+
+    with hermes(tmp_path) as db:
+        for i in range(30):
+            session = f"session-{i}"
+            db.execute("INSERT INTO sessions(id,source) VALUES(?, 'cli')", (session,))
+            write(db, "user", "old", session=session, message_uid=f"user-{i}")
+            write(db, "assistant", "answer", session=session, message_uid=f"answer-{i}")
+        db.commit()
+        async with start() as app:
+            await poll(app)
+            assert not await ready(app)
+        for i in (0, 29):
+            write(db, "user", "new", session=f"session-{i}", message_uid=f"new-{i}")
+            write(db, "assistant", "done", session=f"session-{i}")
+        db.commit()
+    async with start() as app:
+        await poll(app)
+        assert sorted(turn["turn_id"] for turn in await ready(app)) == ["new-0", "new-29"]
+
+
+async def test_interrupted_baseline_publication_leaves_the_prior_cutoff(make_app, tmp_path, monkeypatch):
+    from reme.components.file_system.runtime.files import ScopedFileOps
+
+    with hermes(tmp_path) as db:
+        write(db, "user", "past", message_uid="old")
+        write(db, "assistant", "answer")
+        db.commit()
+        async with application(make_app, "hermes", start="end") as app:
+            await poll(app)
+            watcher = app.context.components["connector"]["local_hermes"]
+            journal = watcher.journal
+            journal.fs.limits = journal.fs.limits.model_copy(update={"max_file_bytes": 4096})
+            original = ScopedFileOps.write_bytes
+            written = []
+
+            async def interrupt(files, path, data, **kwargs):
+                if path == journal.baseline_path:
+                    raise OSError("interrupted publication")
+                written.append(path)
+                return await original(files, path, data, **kwargs)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(ScopedFileOps, "write_bytes", interrupt)
+                with pytest.raises(OSError, match="interrupted publication"):
+                    await journal.save_baseline(watcher.scope, {"state.db": {"test": "x" * 5000}})
+            assert len(written) == 2
+        write(db, "user", "new", message_uid="new")
+        write(db, "assistant", "ok")
+        db.commit()
+    async with application(make_app, "hermes", start="end") as app:
+        await poll(app)
+        assert [turn["turn_id"] for turn in await ready(app)] == ["new"]

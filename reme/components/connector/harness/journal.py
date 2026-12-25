@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
+from hashlib import sha256
 
 from ....schema.context import Session
 from ....schema.file_system import FileSystemError, WriteCondition
@@ -48,6 +49,7 @@ class Journal:
         self.waiting_since_ns = None
         self.baseline_version = None
         self._saved_sources = 0
+        self._pages = {}
 
     @property
     def needs_baseline(self):
@@ -64,6 +66,17 @@ class Journal:
             self.cursors[session.session_id] = record["cursor"]
         if baseline:
             checkpoint = json.loads(baseline.data)
+            if "pages" in checkpoint:
+                data = bytearray()
+                for digest in checkpoint["pages"]:
+                    path = self.folder.child(f"baseline-{digest}.bin")
+                    async with self.fs.files(scope=scope) as files:
+                        page = await files.read_blob(path)
+                    if sha256(page.data).hexdigest() != digest:
+                        raise ValueError("Invalid baseline page")
+                    self._pages[path] = page.version
+                    data.extend(page.data)
+                checkpoint = json.loads(data)
             if checkpoint["root"] != self.root:
                 raise ValueError("Session baseline belongs to another root")
             self.baseline_version = baseline.version
@@ -73,14 +86,35 @@ class Journal:
 
     async def save_baseline(self, scope, sources, *, waiting_since_ns=None):
         # Even an empty first scan has a boundary. Save it before any delivery.
+        data = encode({"root": self.root, "sources": sources, "waiting_since_ns": waiting_since_ns})
+        limits = self.fs.limits
+        size = min(limits.max_file_bytes, limits.max_total_read_bytes, limits.max_total_write_bytes)
+        pages = {}
+        if len(data) > size:
+            # Publish one consistent cutoff. A partial set of pages cannot replace it.
+            digests = []
+            for offset in range(0, len(data), size):
+                chunk = data[offset : offset + size]
+                digest = sha256(chunk).hexdigest()
+                digests.append(digest)
+                path = self.folder.child(f"baseline-{digest}.bin")
+                async with self.fs.files(scope=scope) as files:
+                    previous = await existing(files, path)
+                    if previous and previous.data != chunk:
+                        raise ValueError("Conflicting baseline page")
+                    pages[path] = await save(files, path, chunk, previous)
+            data = encode({"pages": digests})
         async with self.fs.files(scope=scope) as files:
-            data = encode({"root": self.root, "sources": sources, "waiting_since_ns": waiting_since_ns})
             version = self.baseline_version
             condition = WriteCondition("version", version) if version else WriteCondition("missing")
             self.baseline_version = (await files.write_bytes(self.baseline_path, data, condition=condition)).version
         self.baseline = sources
         self._saved_sources = len(sources)
         self.waiting_since_ns = waiting_since_ns
+        retired, self._pages = self._pages, pages
+        for path in retired.keys() - pages.keys():
+            async with self.fs.files(scope=scope) as files:
+                await files.unlink(path, version=retired[path])
 
     async def finish_baseline(self, scope):
         # Even when the final session has finished, the source remains initialized.
