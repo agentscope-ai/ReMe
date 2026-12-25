@@ -70,6 +70,12 @@ curl -i -sS "$base/shell" -H 'Content-Type: application/json' \
 | 422 | 请求体是否为 JSON 对象，无参数时是否传了 `{}` |
 | 200 但 `success=false` | 看 `answer`，再查工具错误或 `metadata["reme.job_error"]` |
 
+## 读取流式响应 {#stream}
+
+流式 Job 通过 SSE（`text/event-stream`）返回事件。客户端可以忽略 `: keep-alive` 心跳。完整的流以一条 `data:[DONE]` 结束。判断任务是否成功，还要检查前面的事件有没有报错。
+
+客户端断开或请求被取消时，服务会关闭流，等待后台任务退出后再结束请求，不会补发结束标记。此前已经写入工作区的内容会保留。
+
 ## 上传一份笔记，再下载核对 {#transfer}
 
 [文件传输](../../reme/services/http/transfer.py)有自己的格式。上传单个文件时，目标路径放在 URL 的 `remefs_path` 参数里，请求体直接放文件内容。下面的目标是 `remefs://project/http-demo.md`，在演示工作区里选一个没用过的名字。
