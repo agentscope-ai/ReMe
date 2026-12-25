@@ -26,10 +26,16 @@ async def codex(tmp_path):
                 type="message", id=f"msg-{index}", role="assistant", content=[{"type": "output_text", "text": "Done"}]
             )
         response_id = f"resp-{index}"
+        response = {
+            "id": response_id,
+            "status": "completed",
+            "output": [item],
+            "usage": {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10},
+        }
         events = [
             ("response.created", {"response": {"id": response_id}}),
             ("response.output_item.done", {"output_index": 0, "item": item}),
-            ("response.completed", {"response": {"id": response_id, "status": "completed", "output": [item]}}),
+            ("response.completed", {"response": response}),
         ]
         data = "".join(f"event: {kind}\ndata: {json.dumps({'type': kind, **body})}\n\n" for kind, body in events)
         return web.Response(text=data, content_type="text/event-stream")
