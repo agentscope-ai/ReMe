@@ -220,6 +220,8 @@ remote._local_http.assert_called_once_with(
     "127.0.0.1", {"host": "127.0.0.1", "port": 2333}, "list_context", {"type": "plugin"}, True
 )
 assert "reme.plugin" not in sys.modules
+assert "httpx" not in sys.modules
+assert "pydantic" not in sys.modules
 assert "reme.core.builtins" not in sys.modules
 assert "reme.components.client.mcp" not in sys.modules
 assert "reme.components.client.http" not in sys.modules

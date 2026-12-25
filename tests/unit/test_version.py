@@ -11,12 +11,19 @@ from scripts.bump_version import bump_version, check_version
 
 
 @pytest.mark.parametrize("backend", ["http", "mcp"])
-def test_banner_reports_running_service(make_app, monkeypatch, capsys, backend):
+@pytest.mark.parametrize(("host", "target"), [("::", "[::1]"), ("::1", "[::1]"), ("0.0.0.0", "127.0.0.1")])
+def test_banner_reports_running_service(make_app, monkeypatch, capsys, backend, host, target):
+    from reme.components.client import HttpClient, MCPClient
+
     monkeypatch.setattr(banner, "get_version", lambda name: "stale")
     monkeypatch.setenv("COLUMNS", "120")
-    create_service(make_app(service={"backend": backend, "host": "::1", "port": 3456, "mcp_path": "/tools"}))
+    listener = {"host": host, "port": 3456}
+    create_service(make_app(service={"backend": backend, **listener, "mcp_path": "/tools"}))
     output = capsys.readouterr().out
-    assert __version__ in output and "http://[::1]:3456/tools" in output
+    url = f"http://{target}:3456"
+    assert HttpClient(**listener).base_url == url
+    assert str(MCPClient(**listener, mcp_path="/tools").build_transport().url) == f"{url}/tools"
+    assert __version__ in output and f"{url}/tools" in output
 
 
 def test_banner_omits_disabled_mcp(make_app, capsys):

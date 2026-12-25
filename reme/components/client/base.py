@@ -1,20 +1,9 @@
 """Base client abstraction."""
 
 import json
-import os
 from abc import abstractmethod
 from collections.abc import AsyncGenerator
 
-import httpx
-
-from ...constants import (
-    REME_API_TOKEN,
-    REME_API_TOKEN_HEADER,
-    REME_DEFAULT_HOST,
-    REME_DEFAULT_PORT,
-    REME_SERVICE_INFO,
-    connect_address,
-)
 from ...core.component import BaseComponent
 from ...enumeration import ChunkEnum, ComponentEnum
 from ...schema.agent_reply import reply_outcome
@@ -28,25 +17,6 @@ class BaseClient(BaseComponent):
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self.client = None
-
-    @staticmethod
-    def _resolve_service_address(host: str | None, port: int | None) -> tuple[str, int]:
-        """Use the published address for missing fields and defaults only when unpublished."""
-        default_host, default_port = REME_DEFAULT_HOST, REME_DEFAULT_PORT
-        if (host is None or port is None) and (raw := os.getenv(REME_SERVICE_INFO)):
-            try:
-                default_host, default_port = connect_address(**json.loads(raw))
-            except (TypeError, ValueError):
-                raise ValueError(f"Invalid {REME_SERVICE_INFO}") from None
-        return connect_address(
-            default_host if host is None else host,
-            default_port if port is None else port,
-        )
-
-    @staticmethod
-    def _build_service_url(host: str, port: int, path: str = "") -> str:
-        """Build a valid HTTP URL for the resolved service address, including IPv6 literals."""
-        return str(httpx.URL(scheme="http", host=host, port=port, path=path))
 
     @abstractmethod
     def _execute(self, action: str, payload: dict) -> AsyncGenerator[str, None]:
@@ -66,12 +36,6 @@ class BaseClient(BaseComponent):
 
     async def _list_json(self) -> AsyncGenerator[str, None]:
         yield json.dumps(await self.list_actions(), indent=2, ensure_ascii=False)
-
-
-def api_token_headers() -> dict[str, str]:
-    """Request headers for a client of the configured ReMe instance."""
-    token = os.getenv(REME_API_TOKEN, "").strip()
-    return {REME_API_TOKEN_HEADER: token} if token else {}
 
 
 def display_chunk(chunk, text_blocks: dict[str, str]) -> str | None:

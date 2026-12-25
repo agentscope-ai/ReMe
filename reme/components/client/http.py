@@ -21,7 +21,8 @@ from ...enumeration import ChunkEnum
 from ...schema import StreamChunk
 from ...utils.concurrency import finish_cleanup
 from ...utils.execution import decode_job_response
-from .base import BaseClient, api_token_headers, display_chunks
+from .base import BaseClient, display_chunks
+from .connection import api_token_headers, resolve_service_address, service_url
 
 
 def event_chunk(line: str) -> StreamChunk | None:
@@ -70,8 +71,8 @@ class HttpClient(BaseClient):
 
         self.headers = api_token_headers() if base_url is None and send_api_token and not api_token_env else {}
         if base_url is None:
-            host, port = self._resolve_service_address(host, port)
-            base_url = self._build_service_url(host, port)
+            host, port = resolve_service_address(host, port)
+            base_url = service_url(host, port)
         url = httpx.URL(base_url)
         if url.scheme not in {"http", "https"} or not url.host or url.userinfo or url.query or url.fragment:
             raise ValueError("Expected an HTTP service URL without credentials, query or fragment")

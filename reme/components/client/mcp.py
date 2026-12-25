@@ -7,7 +7,8 @@ from ...constants import DEFAULT_MCP_PATH, MCP_HTTP
 from ...core.job_scope import tool_name
 from ...core.registry import R
 from ...utils.concurrency import finish_cleanup
-from .base import BaseClient, api_token_headers
+from .base import BaseClient
+from .connection import api_token_headers, resolve_service_address, service_url
 
 if TYPE_CHECKING:
     from mcp.types import CallToolResult
@@ -32,7 +33,7 @@ class MCPClient(BaseClient):
 
         if isinstance(transport, str):
             if transport == MCP_HTTP:
-                self.host, self.port = self._resolve_service_address(host, port)
+                self.host, self.port = resolve_service_address(host, port)
             elif transport != "stdio":
                 raise ValueError(f"Unknown MCP transport: {transport!r}")
 
@@ -55,7 +56,7 @@ class MCPClient(BaseClient):
                 raise ValueError("stdio requires a command")
             return StdioTransport(command=self.command, args=self.args)
 
-        url = self._build_service_url(self.host, self.port, self.mcp_path)
+        url = service_url(self.host, self.port, self.mcp_path)
         headers = api_token_headers()
         if not headers:
             return StreamableHttpTransport(url=url)

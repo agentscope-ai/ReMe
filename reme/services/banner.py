@@ -5,22 +5,16 @@ import importlib.metadata
 import random
 from typing import TYPE_CHECKING
 
-import httpx
 from rich.console import Console, Group
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
 from .._version import __version__
-from ..constants import normalize_connect_host
+from ..components.client.connection import service_url
 
 if TYPE_CHECKING:
     from .base import BaseService
-
-
-def _service_url(host: str, port: int, path: str = "") -> str:
-    """Build the advertised service URL, bracketing IPv6 literals such as ``::1``."""
-    return str(httpx.URL(scheme="http", host=normalize_connect_host(host), port=port, path=path))
 
 
 def get_version(package_name: str) -> str:
@@ -75,15 +69,15 @@ def print_logo(app_name: str, service: "BaseService") -> None:
 
     info_table.add_row("📦", "Backend:", service.backend)
     if service.backend == "http":
-        info_table.add_row("🔗", "URL:", Text(_service_url(service.host, service.port)))
+        info_table.add_row("🔗", "URL:", Text(service_url(service.host, service.port)))
         if service.mcp_enabled:
-            info_table.add_row("🚌", "MCP:", Text(_service_url(service.host, service.port, service.mcp_path)))
+            info_table.add_row("🚌", "MCP:", Text(service_url(service.host, service.port, service.mcp_path)))
         info_table.add_row("📚", "FastAPI:", Text(get_version("fastapi"), style="dim"))
         if service.mcp_enabled:
             info_table.add_row("📚", "FastMCP:", Text(get_version("fastmcp"), style="dim"))
     elif service.backend == "mcp":
         info_table.add_row("🚌", "Transport:", service.transport)
-        info_table.add_row("🔗", "URL:", Text(_service_url(service.host, service.port, service.mcp_path)))
+        info_table.add_row("🔗", "URL:", Text(service_url(service.host, service.port, service.mcp_path)))
         info_table.add_row("📚", "FastMCP:", Text(get_version("fastmcp"), style="dim"))
 
     info_table.add_row("🚀", "ReMe:", Text(__version__, style="dim"))
