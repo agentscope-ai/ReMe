@@ -1,7 +1,7 @@
 """Authorized file view over one component and its protected storage primitives."""
 
 import asyncio
-from contextlib import aclosing, asynccontextmanager
+from contextlib import aclosing
 from hashlib import sha256
 
 from ....schema.storage import BackendFileInfo, MUTATION_KINDS, UnsupportedEntry, listed_child
@@ -13,17 +13,21 @@ SMALL_FILE_COUNT = 32
 SMALL_FILE_BYTES = 65536
 
 
-@asynccontextmanager
-async def _storage_stream(stream, closers=None):
-    """The iterator or its file session takes the close callback, whichever ends first."""
-    close = getattr(stream, "aclose", None)
-    if close is not None and closers is not None:
-        closers[id(stream)] = close
-    try:
-        yield stream
-    finally:
-        if closers is not None:
-            close = closers.pop(id(stream), None)
+class _StorageStream:
+    """Close a storage iterator once, even if the file session ends first."""
+
+    def __init__(self, stream, closers=None):
+        self.stream = stream
+        self.closers = closers
+        self.close = getattr(stream, "aclose", None)
+
+    async def __aenter__(self):
+        if self.close is not None and self.closers is not None:
+            self.closers[id(self.stream)] = self.close
+        return self.stream
+
+    async def __aexit__(self, *exc):
+        close = self.close if self.closers is None else self.closers.pop(id(self.stream), None)
         if close is not None:
             await close()
 
@@ -58,7 +62,7 @@ class ReadOnlyTree:
 
     async def iterdir(self, path):
         if not self._contains(path):
-            async with _storage_stream(self.storage.iterdir(path)) as children:
+            async with _StorageStream(self.storage.iterdir(path)) as children:
                 async for child in children:
                     if isinstance(child, UnsupportedEntry) or child.path != self.root:
                         yield child
@@ -70,7 +74,7 @@ class ReadOnlyTree:
 
     async def read_bytes(self, path):
         if not self._contains(path):
-            async with _storage_stream(self.storage.read_bytes(path)) as chunks:
+            async with _StorageStream(self.storage.read_bytes(path)) as chunks:
                 async for chunk in chunks:
                     yield chunk
         elif (await self.stat(path)).kind == "file":
@@ -167,7 +171,7 @@ class ScopedFileOps:
         skip = maintenance and skip_unsupported
         skipped, examples = 0, []
         try:
-            async with _storage_stream(self.reader.iterdir(relative), self.call.stream_closers) as entries:
+            async with _StorageStream(self.reader.iterdir(relative), self.call.stream_closers) as entries:
                 seen = 0
                 async for info in entries:
                     if maintenance:
@@ -234,7 +238,7 @@ class ScopedFileOps:
         self.call.consume("max_visited_files")
         size = 0
         try:
-            async with _storage_stream(self.reader.read_bytes(relative), self.call.stream_closers) as source:
+            async with _StorageStream(self.reader.read_bytes(relative), self.call.stream_closers) as source:
                 async for chunk in source:
                     self.call.check()
                     size += len(chunk)
@@ -346,7 +350,7 @@ class ScopedFileOps:
 
     async def _bounded_write(self, source):
         size = 0
-        async with _storage_stream(source, self.call.stream_closers):
+        async with _StorageStream(source, self.call.stream_closers):
             async for chunk in source:
                 size += len(chunk)
                 if size > self.call.limits.max_file_bytes:

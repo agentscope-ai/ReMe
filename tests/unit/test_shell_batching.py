@@ -78,6 +78,48 @@ async def test_file_session_closes_each_paused_reader_once_even_on_failure(tmp_p
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("shutdown", ["session", "component", "external", "finalizer"])
+async def test_session_releases_paused_streams_in_their_own_context(tmp_path, monkeypatch, shutdown):
+    current = ContextVar("current", default=None)
+
+    async def read(path):
+        token = current.set(path)
+        try:
+            yield b"note"
+        finally:
+            if shutdown == "finalizer":
+                await fs.close()
+            current.reset(token)
+
+    async with project(LocalStorage, tmp_path) as (fs, scope), asyncio.timeout(5):
+        monkeypatch.setattr(fs.storage, "read_bytes", read)
+        opened = asyncio.Event()
+
+        async def consume():
+            try:
+                async with fs.files(scope=scope) as files:
+                    stream = files.read_bytes("remefs://project/note")
+                    assert await anext(stream) == b"note"
+                    opened.set()
+                    if shutdown == "component":
+                        await fs.close()
+                    if shutdown == "external":
+                        await asyncio.Future()
+            finally:
+                assert current.get() is None
+
+        if shutdown == "external":
+            consumer = asyncio.create_task(consume())
+            await opened.wait()
+            await fs.close()
+            with pytest.raises(asyncio.CancelledError):
+                await consumer
+        else:
+            await consume()
+        assert not fs._active
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["wc", "jq"])
 async def test_engine_closes_input_once_on_early_exit(tmp_path, kind):
     current = ContextVar("current", default=None)

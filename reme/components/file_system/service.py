@@ -63,7 +63,7 @@ class FileSystem(BaseComponent):
         self.operations = Operations(self)
         self.executor = Executor(self, Parser(), self.registry)
         self.search = SearchOperation(self)
-        self._active = set()
+        self._active = {}
         self._closing = True
         self._python_runner = None
         self.source_reader = None
@@ -137,29 +137,29 @@ class FileSystem(BaseComponent):
 
     async def _close(self):
         self._closing = True
-        await finish_cleanup(self._shutdown(asyncio.current_task()))
-
-    async def _shutdown(self, current):
+        owned = self._active.get(asyncio.current_task())
+        others = [call for call in self._active.values() if call is not owned]
+        for call in others:
+            if not call.closed:
+                call.stop()
         try:
-            await self._drain(current)
+            if owned is not None:
+                await self._close_call(owned)
+        finally:
+            await finish_cleanup(self._shutdown(others))
+
+    async def _shutdown(self, others):
+        try:
+            await asyncio.gather(*(call.finished.wait() for call in others))
+            if self._python_runner is not None:
+                await self._python_runner.close()
+                self._python_runner = None
         finally:
             try:
                 await self.engine.close()
             except Exception:
                 self.logger.exception("Failed to close file engine")
                 raise
-
-    async def _drain(self, current):
-        calls = tuple(self._active)
-        for call in calls:
-            if call.task is current:
-                await call.close()
-            else:
-                call.stop()
-        await asyncio.gather(*(call.finished.wait() for call in calls if call.task is not current))
-        if self._python_runner is not None:
-            await self._python_runner.close()
-            self._python_runner = None
 
     def subscribe(self, *, kinds, source_dirs, enqueue):
         """Observe committed changes under directory roots on this storage."""
@@ -190,19 +190,22 @@ class FileSystem(BaseComponent):
             raise FileSystemError("closed", "file-system component is not started")
         if len(self._active) >= self.limits.max_concurrent_calls:
             raise FileSystemError("busy", "too many active file-system calls")
-        if any(call.task is asyncio.current_task() for call in self._active):
+        if asyncio.current_task() in self._active:
             raise FileSystemError("invalid_state", "nested operations must share their parent call")
         if timeout > self.limits.max_timeout:
             raise FileSystemError("invalid_request", "execution_timeout exceeds max_timeout")
         call = ExecutionContext(self, scope, timeout)
-        self._active.add(call)
+        self._active[call.task] = call
         return call
 
     async def _close_call(self, call):
+        # A component shutdown inside files() may have already ended this session.
+        if call.closed:
+            return
         try:
-            await finish_cleanup(call.close())
+            await call.close()
         finally:
-            self._active.discard(call)
+            del self._active[call.task]
             call.finished.set()
 
     async def _run_call(self, kind, request, scope):

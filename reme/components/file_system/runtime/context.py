@@ -179,16 +179,17 @@ class ExecutionContext:
         self.stop()
 
     async def close(self):
-        if self._watcher is not None:
-            self._watcher.cancel()
-            with suppress(asyncio.CancelledError):
-                await self._watcher
+        """Release paused iterators in their original task, including on cancellation."""
         self.closed = True
-        if self.stream_closers:
-            async with AsyncExitStack() as cleanup:
-                for close in self.stream_closers.values():
-                    cleanup.push_async_callback(close)
-                self.stream_closers.clear()
+        async with AsyncExitStack() as cleanup:
+            for close in self.stream_closers.values():
+                cleanup.push_async_callback(close)
+            self.stream_closers.clear()
+            if self._watcher is not None:
+                self._watcher.cancel()
+                await asyncio.wait((self._watcher,))
+                if not self._watcher.cancelled():
+                    self._watcher.result()
 
     def check(self):
         if self.closed:
