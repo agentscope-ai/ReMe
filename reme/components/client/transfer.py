@@ -16,6 +16,7 @@ from ...schema.file_transfer import TransferRequest
 from ...schema.response import Response
 from ...utils.prompt import PromptHandler
 from ..file_system import CallScope, FileSystem
+from ..file_system.records import writable
 from ..file_system.transfer import (
     FILE,
     chunks,
@@ -50,19 +51,15 @@ class _ClientDisk(LocalStorage):
 
 
 @asynccontextmanager
-async def local_files(local_path):
+async def local_files(local_path, *, write: bool):
     path = Path(local_path)
     if not path.is_absolute() or not path.name or ".." in path.parts:
         raise ValueError("local_path must name an absolute file or directory")
     # Pinned directory traversal rejects symlinks in every path component.
     root = RemePath(tuple(path.parts[1:]))
-    async with _ClientDisk(path) as storage:
-        async with FileSystem(storage=storage) as fs:
-            # Parent creation may traverse missing ancestors; all targets are
-            # constructed from the client's chosen path and validated members.
-            scope = CallScope(read_paths=[RemePath()], write_paths=[RemePath()])
-            async with fs.files(scope=scope) as files:
-                yield files, root
+    scope = writable(root) if write else CallScope(read_paths=[root])
+    async with _ClientDisk(path) as storage, FileSystem(storage=storage) as fs, fs.files(scope=scope) as files:
+        yield files, root
 
 
 class TransferTool:
@@ -184,7 +181,7 @@ async def transfer(action, *, local_path, remefs_path, overwrite=False, client=N
         raise ValueError("overwrite must be a boolean")
     uri = str(RemePath.parse(remefs_path))
     progress = {"local_path": str(local_path), "remefs_path": uri}
-    async with local_files(local_path) as (files, root):
+    async with local_files(local_path, write=action == "download") as (files, root):
         limits = files.call.limits
         try:
             async with asyncio.timeout(limits.max_timeout):

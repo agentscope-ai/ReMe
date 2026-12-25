@@ -16,7 +16,7 @@ import pytest
 import yaml
 from fastmcp import Client
 
-from reme.components.client.transfer import TransferTool
+from reme.components.client.transfer import TransferTool, local_files
 from reme.components.file_system import CallScope
 from reme.components.file_system.runtime.files import ScopedFileOps
 from reme.components.file_system.transfer import DIRECTORY, FILE, run_transfer
@@ -571,6 +571,18 @@ def test_workspace_lock_cannot_be_a_directory(make_app, key, path):
 def test_local_storage_rejects_client_disk_setting(make_app):
     with pytest.raises(ValueError, match="_client_disk"):
         make_app(components={"storage": {"local": {"backend": "local", "_client_disk": True}}})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("write", [False, True])
+async def test_client_disk_scope_only_covers_selected_tree(tmp_path, write):
+    async with local_files(tmp_path / "disk/selected", write=write) as (files, root):
+        assert files.scope.allows(root.child("note.md"))
+        assert files.scope.allows(root, write=True) is write
+        assert files.scope.allows(root.parent, write=True) is write
+        sibling = root.parent.child("other")
+        assert not files.scope.allows(sibling)
+        assert not files.scope.allows(sibling, write=True)
 
 
 @pytest.mark.asyncio
