@@ -1,7 +1,7 @@
 """Session calls respect the agent wrapper configuration."""
 
 import json
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
@@ -137,7 +137,11 @@ async def test_claude_continue_without_a_message(make_app):
     path = await wrapper.get_session_path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('{"type":"user"}\n')
-    assert await wrapper.create_session(continue_conversation=True) == session_id
+    with patch.object(wrapper, "_build_options", wraps=wrapper._build_options) as build:
+        assert await wrapper.create_session(continue_conversation=True) == session_id
+    build.assert_called_once()
+    with pytest.raises(ValueError, match="unless fork_session=True"):
+        await wrapper.create_session(continue_conversation=True, session_id=str(uuid4()))
 
 
 @pytest.mark.asyncio
@@ -147,6 +151,7 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
     seen = []
 
     async def query(*, prompt, options):
+        assert not options.continue_conversation
         (message,) = [frame async for frame in prompt]
         seen.append((message["message"]["content"], options.session_id, options.resume, str(options.cwd)))
         yield ResultMessage(
@@ -173,6 +178,16 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         assert reply["session_id"] == session
         cwd = str(wrapper.workspace_path / "notes")
         assert seen == [("first", session, None, cwd), ("second", None, session, cwd)]
+
+        path = await wrapper.get_session_path(session)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"type":"user"}\n')
+        child = str(uuid4())
+        with patch.object(wrapper, "_build_options", wraps=wrapper._build_options) as build:
+            reply = await wrapper.reply("fork", continue_conversation=True, fork_session=True, session_id=child)
+        build.assert_called_once()
+        assert reply["session_id"] == child
+        assert seen[-1] == ("fork", child, session, cwd)
 
 
 @pytest.mark.asyncio

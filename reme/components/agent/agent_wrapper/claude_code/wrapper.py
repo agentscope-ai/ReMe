@@ -115,7 +115,7 @@ class CcAgentWrapper(BaseAgentWrapper):
         """
         kwargs.update(job_tools=[], native_tools=False, output_schema=None)
         options = self._build_options(**kwargs)
-        session_id = self._target(options)
+        session_id = await self._target(options)
         if session_id == options.resume:
             if not await self._session_exists(session_id):
                 raise FileNotFoundError(f"Claude session not found: {session_id}")
@@ -130,12 +130,22 @@ class CcAgentWrapper(BaseAgentWrapper):
                 raise RuntimeError("Claude empty session was not persisted")
         return session_id
 
-    def _target(self, options):
-        source, target = self._sessions.resolve(
+    async def _target(self, options: "ClaudeAgentOptions") -> str:
+        """Resolve the session once so the writer lock and the SDK use the same target."""
+        if options.continue_conversation:
+            if options.session_id and not options.fork_session:
+                raise ValueError("session_id cannot be used with continue_conversation unless fork_session=True")
+            if not options.resume:
+                async with asyncio.timeout(options.load_timeout_ms / 1000):
+                    options.resume = await self._sessions.latest(
+                        self._session_defaults(options.env), options.session_store
+                    )
+            options.continue_conversation = False
+
+        options.resume, target = self._sessions.resolve(
             resume=options.resume, session_id=options.session_id, fork_session=options.fork_session
         )
-        options.resume = source
-        options.session_id = None if target == source else target
+        options.session_id = None if target == options.resume else target
         options.env["CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"] = "1"
         return target
 
@@ -311,26 +321,13 @@ class CcAgentWrapper(BaseAgentWrapper):
 
     # ----- reply / reply_stream --------------------------------------------
 
-    async def _session_options(self, kwargs):
-        options = await super()._session_options(kwargs)
-        if options.get("continue_conversation"):
-            sdk = self._build_options(**options)
-            if sdk.session_id and not sdk.fork_session:
-                raise ValueError("session_id cannot be used with continue_conversation unless fork_session=True")
-            async with asyncio.timeout(sdk.load_timeout_ms / 1000):
-                options["resume"] = sdk.resume or await self._sessions.latest(
-                    self._session_defaults(sdk.env), sdk.session_store
-                )
-            options["continue_conversation"] = False
-        return options
-
     async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Keep one session lease through SDK shutdown and metadata publication."""
         if not isinstance(inputs, str):
             raise NotImplementedError("Only string input is supported for Claude Code.")
 
         options = self._build_options(stream=True, **kwargs)
-        session_id = self._target(options)
+        session_id = await self._target(options)
         options.env["CLAUDE_CODE_BG_TASKS_REPORT_RUNNING"] = "1"
         turn_id = str(uuid4())
         async with self._sessions.lease(session_id):
