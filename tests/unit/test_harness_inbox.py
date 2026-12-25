@@ -246,7 +246,8 @@ async def test_long_source_requires_every_utf8_part(make_app, tmp_path, monkeypa
     options["connector"]["local_codex"]["max_message_chars"] = 100000
     write_session(tmp_path, "long")
     log = next((tmp_path / "codex").rglob("*.jsonl"))
-    log.write_text(log.read_text().replace("question", "长🍀" * 11000))
+    text = log.read_text(encoding="utf-8")
+    log.write_text(text.replace("question", "长🍀" * 11000), encoding="utf-8")
     async with make_app("default", components=options) as app:
         assert not (await app.run_job("watch_codex")).answer["failed_files"]
         write_session(tmp_path, "short")
@@ -1010,7 +1011,8 @@ def first_collection(make_app, tmp_path, request):
 async def test_first_collection_checks_limits_before_publication(first_collection, tmp_path, limit):
     start, path, first, second = first_collection
     log = next((tmp_path / "codex").rglob("*.jsonl"))
-    log.write_text(log.read_text().replace('"images":', '"message": "' + "字" * 1000 + '", "images":'))
+    text = log.read_text(encoding="utf-8")
+    log.write_text(text.replace('"images":', '"message": "' + "字" * 1000 + '", "images":'), encoding="utf-8")
     async with start(**{limit: 2048}) as app:
         assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
         store = app.context.components["resource_store"]["harness"]
