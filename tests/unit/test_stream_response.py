@@ -1,5 +1,6 @@
 """Exercise HTTP framing with the client's line decoder."""
 
+import asyncio
 import json
 
 import httpx
@@ -179,6 +180,36 @@ async def test_stream_reports_failed_response_once(partial):
     assert [chunk.chunk_type for chunk in events[-2:]] == ["error", "done"]
     assert len(events) == (3 if partial == "progress" else 2)
     assert events[-2].chunk
+
+
+@pytest.mark.asyncio
+async def test_a_producer_that_stops_without_done_fails():
+    class Producer(StreamJob):
+        async def __call__(self, stream_queue, **kwargs):
+            await stream_queue.put(StreamChunk(chunk="progress"))
+
+    async with Producer().stream() as chunks:
+        assert (await anext(chunks)).chunk == "progress"
+        with pytest.raises(RuntimeError, match="without DONE"):
+            await anext(chunks)
+
+
+@pytest.mark.asyncio
+async def test_closing_a_bounded_stream_joins_its_producer():
+    closed = asyncio.Event()
+
+    class Producer(StreamJob):
+        async def _run_steps(self, context):
+            try:
+                while True:
+                    await context.add_stream_chunk(StreamChunk(chunk="progress"))
+            finally:
+                closed.set()
+
+    async with asyncio.timeout(5):
+        async with Producer(stream_queue_size=1).stream() as chunks:
+            assert (await anext(chunks)).chunk == "progress"
+        assert closed.is_set()
 
 
 @pytest.mark.asyncio

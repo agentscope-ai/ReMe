@@ -68,7 +68,7 @@ class StreamJob(BaseJob):
 async def execute_stream_task(
     stream_queue: asyncio.Queue[StreamChunk],
     task: asyncio.Task[Any],
-    task_name: str | None = None,
+    task_name: str,
 ) -> AsyncGenerator[StreamChunk, None]:
     """Yield queued chunks while monitoring the producer and cancel it on exit."""
     logger = get_logger()
@@ -87,10 +87,9 @@ async def execute_stream_task(
                     consumer = None
             if finished:
                 if task.cancelled():
-                    raise asyncio.CancelledError(f"Task cancelled: {task_name}" if task_name else "Task cancelled")
+                    raise asyncio.CancelledError(f"Task cancelled: {task_name}")
                 if (exc := task.exception()) is not None:
-                    message = f"Task error in {task_name}: {exc}" if task_name else f"Task error: {exc}"
-                    logger.error(message, exc_info=exc)
+                    logger.error(f"Task error in {task_name}: {exc}", exc_info=exc)
                     raise exc
 
             if consumer is not None:
@@ -99,8 +98,7 @@ async def execute_stream_task(
             elif not stream_queue.empty():
                 chunk = stream_queue.get_nowait()
             else:
-                # The producer exited without an explicit sentinel.
-                chunk = StreamChunk(chunk_type=ChunkEnum.DONE)
+                raise RuntimeError(f"Stream {task_name} ended without DONE")
 
             yield chunk
             if chunk.chunk_type == ChunkEnum.DONE:
