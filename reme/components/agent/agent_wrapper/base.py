@@ -153,9 +153,7 @@ class BaseAgentWrapper(BaseComponent):
         """Add one completed invocation to the application token tree."""
         if self.app_context is None:
             return
-        counters = getattr(self.app_context, "metadata", None)
-        if not isinstance(counters, dict):
-            return
+        counters = self.app_context.metadata
         with counters.setdefault("agent.usage.lock", Lock()):
             total = counters.setdefault("agent.usage", {}).setdefault(self.name, {})
             for key in ("input_tokens", "output_tokens", "total_tokens"):
