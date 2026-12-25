@@ -4,6 +4,7 @@ import asyncio
 import os
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, asynccontextmanager
+from copy import deepcopy
 from dataclasses import fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -377,6 +378,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                         isinstance(msg, SystemMessage) and msg.subtype == "session_state_changed"
                     ):
                         expected_trailing_error = None
+                    native = self._serialize(msg)
                     chunks = []
                     parent_id = getattr(msg, "parent_tool_use_id", None)
                     if isinstance(msg, StreamEvent):
@@ -436,7 +438,8 @@ class CcAgentWrapper(BaseAgentWrapper):
                             usage=usage,
                             status=status,
                             error=events.result_error_text(msg) if status == "failed" else None,
-                            raw=self._serialize(msg),
+                            # A stream consumer may edit the event before reply_end is emitted.
+                            raw=deepcopy(native),
                         )
                     elif isinstance(msg, MirrorErrorMessage):
                         chunks.append(
@@ -455,15 +458,13 @@ class CcAgentWrapper(BaseAgentWrapper):
                             self._chunk(
                                 ChunkEnum.DATA,
                                 event="end",
-                                chunk=self._serialize(msg),
+                                chunk=native,
                                 metadata={"visibility": "diagnostic"},
                             ),
                         )
                     if not chunks:
                         chunks = [self._chunk(ChunkEnum.DATA, chunk=None, metadata={"visibility": "diagnostic"})]
-                    for chunk in chunks:
-                        chunk.metadata.pop("native", None)
-                    chunks[0].metadata["native"] = self._serialize(msg)
+                    chunks[0].metadata["native"] = native
                     for chunk in chunks:
                         chunk.metadata["parent_tool_use_id"] = parent_id
                         chunk.turn_id = turn_id

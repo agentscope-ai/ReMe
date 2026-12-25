@@ -100,6 +100,7 @@ def test_claude_block_identity_is_preserved():
     first = raw_event_to_chunk(start, block_states=blocks, message_id="message")
     second = raw_event_to_chunk(delta, block_states=blocks, message_id="message")
     assert first.block_id == second.block_id and second.chunk == "B"
+    assert "native" not in first.metadata and "native" not in second.metadata
 
 
 @pytest.mark.asyncio

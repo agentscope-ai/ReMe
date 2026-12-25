@@ -182,6 +182,8 @@ For Codex, `reply_end.status` is the final ReMe status. If the model returns inv
 
 Codex stores each original notification once in `metadata.native`, even when it produces several stream chunks. Each `usage` event replaces the previous snapshot for that turn. Read the current turn’s counts from `chunk` and the original thread totals from `metadata.native.payload.tokenUsage.total`.
 
+If a Claude Code SDK message produces several chunks, only its first chunk carries the complete message in `metadata.native`.
+
 Claude Code sends token counts as an object in the `chunk` field of each `usage` event. An explicit zero is preserved. If the final result reports neither input nor output tokens, `reply["usage"]` is `None` and there is no final `usage` event.
 
 When an AgentScope model call ends, read its token counts from the `usage` event’s `chunk` and the original event from `metadata.native`. For the whole reply, use `reply["usage"]`.

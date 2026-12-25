@@ -344,7 +344,9 @@ async def test_claude_distinguishes_missing_usage_from_zero(make_app, monkeypatc
 
 @pytest.mark.asyncio
 async def test_claude_native_turn_and_resume(make_app, monkeypatch):
-    from claude_agent_sdk import ResultMessage, StreamEvent, SystemMessage
+    from dataclasses import asdict
+
+    import claude_agent_sdk as sdk
 
     seen = []
     nested_session = str(uuid4())
@@ -354,14 +356,18 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         (message,) = [frame async for frame in prompt]
         seen.append((message["message"]["content"], options.session_id, options.resume, str(options.cwd)))
         target = options.session_id or options.resume
-        yield SystemMessage(subtype="init", data={"session_id": target})
-        yield StreamEvent(
+        yield sdk.SystemMessage(subtype="init", data={"session_id": target})
+        yield sdk.StreamEvent(
             uuid=str(uuid4()),
             session_id=nested_session,
             parent_tool_use_id="tool",
             event={"type": "message_start", "message": {"id": "nested"}},
         )
-        yield ResultMessage(
+        yield sdk.AssistantMessage(
+            model="test",
+            content=[sdk.TextBlock(text="ok"), sdk.ThinkingBlock(thinking="plan", signature="sig")],
+        )
+        yield sdk.ResultMessage(
             subtype="success",
             duration_ms=2,
             duration_api_ms=1,
@@ -376,10 +382,20 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
     async with make_app("default_cc", components={"agent_wrapper": {"default": {"cwd": "notes"}}}) as app:
         wrapper = app.context.components["agent_wrapper"]["default"]
 
-        async def check_lock(chunk):
+        async def check_chunk(chunk):
             assert wrapper._sessions.in_use(chunk.session_id) == (chunk.chunk_type != "reply_end")
+            if chunk.chunk_type == "usage":
+                chunk.metadata["native"]["usage"].clear()
 
-        first = await collect_reply(wrapper.reply_stream("first"), check_lock)
+        with patch.object(wrapper, "_serialize", wraps=wrapper._serialize) as serialize:
+            first = await collect_reply(wrapper.reply_stream("first"), check_chunk)
+        snapshots = [event for event in first["events"] if "native" in event["metadata"]]
+        assert [event["chunk_type"] for event in snapshots] == ["data", "data", "content", "usage"]
+        native = [event["metadata"]["native"] for event in snapshots]
+        assert native == [asdict(call.args[0]) for call in serialize.call_args_list]
+        assert first["raw"] == native[-1]
+        assert await collect_reply(replay_reply(first)) == first
+
         session = first["session_id"]
         assert session and first["result"] == "ok"
         nested = next(e for e in first["events"] if e["metadata"].get("parent_tool_use_id") == "tool")

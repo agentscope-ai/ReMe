@@ -46,7 +46,7 @@ def raw_event_to_chunk(
             **common,
             event="start" if event_type == "message_start" else "end",
             block_id=f"message:{message_id}",
-            metadata={"kind": "message", "visibility": "diagnostic", "native": raw},
+            metadata={"kind": "message", "visibility": "diagnostic"},
         )
     if event_type == "message_delta":
         usage = usage_from_message(raw.get("usage"))
@@ -85,15 +85,12 @@ def raw_event_to_chunk(
             return BaseAgentWrapper._chunk(
                 ChunkEnum.DATA, **{**common, "chunk": raw}, metadata={"visibility": "diagnostic"}
             )
-        metadata = {
-            "native": {key: value for key, value in block.items() if key not in {"text", "thinking", "input"}},
-        }
         if state.block_type == "text":
             common["chunk"] = delta.get("text") if operation == "delta" else block.get("text")
-            return BaseAgentWrapper._chunk(ChunkEnum.CONTENT, **common, metadata=metadata)
+            return BaseAgentWrapper._chunk(ChunkEnum.CONTENT, **common)
         if state.block_type == "thinking":
             common["chunk"] = delta.get("thinking") if operation == "delta" else block.get("thinking")
-            return BaseAgentWrapper._chunk(ChunkEnum.THINK, **common, metadata=metadata)
+            return BaseAgentWrapper._chunk(ChunkEnum.THINK, **common)
         if state.block_type in {"tool_use", "server_tool_use"}:
             common["chunk"] = delta.get("partial_json") if operation == "delta" else block.get("input") or None
             return BaseAgentWrapper._chunk(
@@ -101,7 +98,6 @@ def raw_event_to_chunk(
                 **common,
                 tool_call_id=state.block_id,
                 tool_call_name=state.tool_name,
-                metadata=metadata,
             )
     common.update(chunk=raw, event="end")
     return BaseAgentWrapper._chunk(ChunkEnum.DATA, **common, metadata={"visibility": "diagnostic"})
@@ -152,7 +148,6 @@ def message_content_to_chunks(
                     ChunkEnum.THINK if thinking else ChunkEnum.CONTENT,
                     **common,
                     chunk=block.thinking if thinking else block.text,
-                    metadata={"native": {"signature": block.signature}} if thinking else {},
                 ),
             )
         elif include_text and isinstance(block, (ToolUseBlock, ServerToolUseBlock)):
