@@ -17,6 +17,34 @@ from reme.services.http.routes import register_stream
 
 
 @pytest.mark.asyncio
+async def test_http_client_keeps_json_text_inside_sse_literal():
+    literal = '{"answer":"literal","success":false}'
+    data = f"data:{StreamChunk(chunk=literal).model_dump_json()}\n\ndata:[DONE]\n\n"
+
+    def handle(request):
+        if request.url.path == "/stream":
+            return httpx.Response(200, text=data, headers={"content-type": "text/event-stream"})
+        if request.url.path == "/failed":
+            return httpx.Response(200, json={"answer": "refused", "success": False, "metadata": {}})
+        if request.url.path == "/invalid":
+            return httpx.Response(200, json={"answer": "missing status"})
+        return httpx.Response(200, json={"answer": "ok", "success": True, "metadata": {}})
+
+    client = HttpClient()
+    client.client = httpx.AsyncClient(transport=httpx.MockTransport(handle), base_url="http://test")
+    async with client:
+        assert [text async for text in client("stream")] == [literal]
+        assert [text async for text in client("version")] == ["ok"]
+        with pytest.raises(RuntimeError, match="refused"):
+            await anext(client("failed"))
+        with pytest.raises(ValueError, match="Job response"):
+            async with client.job_response("invalid", {}):
+                pytest.fail("invalid envelope accepted")
+        with pytest.raises(ValueError, match="stream"):
+            await anext(client.stream_chunks("version"))
+
+
+@pytest.mark.asyncio
 async def test_job_arguments_can_be_named_action():
     def handle(request):
         assert request.url.path == "/run"

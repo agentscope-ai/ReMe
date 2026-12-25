@@ -66,6 +66,10 @@ The default output is `hello`. Over the default HTTP connection, `cli_json=true`
 
 The [CLI](../../reme/services/cli/output.py) also sets the process exit status. For example, `grep` returns `1` for no matches and `2` for a missing file. **Both set `success` to `false`.** Keep the JSON on failure and check the [Shell diagnostics](./shell.md#exit) to distinguish these outcomes. A connection failure can produce only standard error.
 
+For a streaming Job, the [HTTP client](../../reme/components/client/http.py) reads server-sent events. Text inside an event stays intact, even when it looks like JSON. A stream that closes before `[DONE]` is incomplete. The marker ends the stream. Check the events for errors.
+
+In Python, `client(name, **arguments)` yields text and raises `RuntimeError` if the Job reports failure. Pass the Job name positionally so arguments such as `action` reach the Job. For the complete JSON response or an event iterator, use `async with client.job_response(name, payload) as response`. Use `client.stream_chunks(name, **arguments)` only for streaming Jobs.
+
 ## Upload and download files {#file-transfers}
 
 In a demo workspace, choose an unused destination. This example creates a local temporary directory, writes a note, uploads it and compares the downloaded copy.

@@ -131,7 +131,7 @@ def _local_http(host, options, job_name, payload, as_json):
 async def _send_request(client_cls, client_kwargs, backend, job_name, payload, as_json):
     import httpx
     from ...components.client.base import display_chunks
-    from ...components.client.http import HttpClient, event_chunks
+    from ...components.client.http import HttpClient
     from ...components.client.mcp import MCPClient
     from ...schema.file_system_error import FileSystemError
 
@@ -143,16 +143,12 @@ async def _send_request(client_cls, client_kwargs, backend, job_name, payload, a
                 return
             if client_cls is HttpClient and job_name != "list":
                 async with client.job_response(job_name, payload) as response:
-                    if response.headers.get("content-type", "").startswith(SSE_MEDIA_TYPE):
-                        async for text in display_chunks(event_chunks(response.aiter_lines())):
+                    if isinstance(response, dict):
+                        write_response(response, show_metadata=client.show_metadata, as_json=as_json)
+                    else:
+                        async for text in display_chunks(response):
                             print(text, end="", flush=True)
                         print()
-                    else:
-                        write_response(
-                            decode_job_response(await response.aread()),
-                            show_metadata=client_kwargs.get("show_metadata", False),
-                            as_json=as_json,
-                        )
                 return
             if client_cls is MCPClient and job_name != "list":
                 from ...core.job_scope import tool_name

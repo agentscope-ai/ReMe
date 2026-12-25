@@ -66,6 +66,10 @@ reme shell cmd="echo hello" cli_json=true
 
 [CLI](../../reme/services/cli/output.py) 会把执行结果反映在进程退出码上。比如 `grep` 没匹配到时返回 `1`，文件不存在时返回 `2`。**两种情况的 `success` 都是 `false`**。脚本要区分这两种结果时，保留失败分支的 JSON，再看 [Shell 的诊断信息](./shell.md#exit)。连接失败时可能只有标准错误。
 
+调用流式 Job 时，[HTTP 客户端](../../reme/components/client/http.py) 按 SSE 逐条读取事件。即使事件里的文本看起来像 JSON，也会原样保留。连接在 `[DONE]` 前断开会报错。收到 `[DONE]` 只表示传输结束，执行是否成功还要看事件里的错误信息。
+
+在 Python 中，`client(name, **arguments)` 逐段返回文本，Job 报告失败时抛出 `RuntimeError`。按位置传入 Job 名，`action` 等关键字参数就能传给 Job。要读取完整的 JSON 字典或事件迭代器，可用 `async with client.job_response(name, payload) as response`。`client.stream_chunks(name, **arguments)` 只用于流式 Job。
+
 ## 上传和下载文件 {#file-transfers}
 
 下面在本机建一个临时目录，写一份笔记，上传到工作区，再下载回来对比。在演示工作区运行，目标文件名要还没用过。

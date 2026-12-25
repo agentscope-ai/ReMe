@@ -1,6 +1,5 @@
 """Discover running services and probe local listeners without sending credentials."""
 
-import json
 import os
 import socket
 import stat
@@ -37,10 +36,10 @@ async def find_reme(host: str, port: int) -> str:
             timeout=2.0,
             send_api_token=False,
         ) as client:
-            async for chunk in client.stream_chunks("health_check"):
-                health = json.loads(chunk.chunk)["metadata"]["health"]
-                if isinstance(health.get("healthy"), bool):
-                    return "reme"
+            async with client.job_response("health_check", {}) as response:
+                match response:
+                    case {"metadata": {"health": {"healthy": bool()}}}:
+                        return "reme"
     except HTTPStatusError as error:
         if error.response.status_code == 401 and error.response.headers.get("www-authenticate") == REME_API_CHALLENGE:
             return "reme"
