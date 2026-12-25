@@ -55,7 +55,7 @@ class CleanupResourceStep(FileSystemStep):
                 self.referenced[image] = max(self.referenced.get(image, 0), added)
             # Keep the exact deletion condition across a crash between invalidation and unlink.
             version = meta.get("version") or meta.get("retired_version")
-            if not cutoff or not version or meta["parser"].get("active") or session.key in protected:
+            if not cutoff or not version or meta["active"] or session.key in protected:
                 return
             path = session.path(self.root)
             raw = await files.exists(path)
@@ -65,7 +65,7 @@ class CleanupResourceStep(FileSystemStep):
                 if sha256(await files.collect(path)).hexdigest() != meta["digest"]:
                     return
             cursor = await existing(files, session.path(self.root, ".cursor.json"))
-            if not cursor or json.loads(cursor.data)["cursor"]["offset"] != meta["offset"]:
+            if not cursor or json.loads(cursor.data)["cursor"] != meta["cursor"]:
                 return
             meta.update(version=None, retired_version=version)
             await save(files, meta_path, meta, blob)

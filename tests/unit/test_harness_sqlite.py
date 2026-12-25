@@ -1,0 +1,453 @@
+"""Read synthetic producer databases through the configured Jobs, never the user's session stores."""
+
+import json
+import sqlite3
+from contextlib import closing
+from unittest.mock import AsyncMock
+
+import pytest
+import zstandard
+
+from reme.components.connector import (
+    BaseHarnessAgentWatcher,
+    BaseJsonlWatcher,
+    BaseSQLiteWatcher,
+    ClaudeCodeWatcher,
+    CodexWatcher,
+    HermesWatcher,
+    OpenClawWatcher,
+)
+
+pytestmark = pytest.mark.asyncio
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
+
+def application(make_app, name, *, start="beginning", storage="local"):
+    return make_app(
+        "default",
+        jobs={f"watch_{name}": {"enabled": True}},
+        components={
+            "connector": {f"local_{name}": {"start_at": start}},
+            "storage": {storage: {"backend": storage}},
+            "file_system": {"default": {"storage": storage}},
+        },
+    )
+
+
+def hermes(tmp_path):
+    path = tmp_path / "hermes/state.db"
+    path.parent.mkdir(exist_ok=True)
+    db = sqlite3.connect(path)
+    db.executescript("""
+        PRAGMA journal_mode = WAL;
+        CREATE TABLE sessions(id TEXT PRIMARY KEY, source TEXT, cwd TEXT, model_config TEXT,
+            hidden INTEGER DEFAULT 0);
+        CREATE TABLE messages(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, timestamp REAL,
+            tool_calls TEXT, finish_reason TEXT, display_kind TEXT, display_metadata TEXT, message_uid TEXT,
+            active INTEGER DEFAULT 1, compacted INTEGER DEFAULT 0, _compressed_summary INTEGER DEFAULT 0
+        );
+        CREATE INDEX idx_messages_session_id ON messages(session_id, id);
+        INSERT INTO sessions(id, source, cwd, model_config) VALUES
+            ('mail', 'cli', '/work/mail', NULL), ('other', 'cli', NULL, NULL),
+            ('bot', 'gateway', NULL, '{"_delegate_from":"mail"}'), ('task', 'cron', NULL, NULL);
+    """)
+    return closing(db)
+
+
+def write(db, role, content, session="mail", **values):
+    row = dict(session_id=session, role=role, content=content, timestamp=1767301200, **values)
+    db.execute(f"INSERT INTO messages({','.join(row)}) VALUES ({','.join('?' * len(row))})", tuple(row.values()))
+
+
+def openclaw(tmp_path, agent="main"):
+    path = tmp_path / "openclaw" / agent / "agent/openclaw-agent.sqlite"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path)
+    db.executescript("""
+        CREATE TABLE session_windows(session_id TEXT PRIMARY KEY, session_key TEXT, spawned_by TEXT);
+        CREATE TABLE transcript_events(
+            session_id TEXT, seq INTEGER, created_at INTEGER, event_json TEXT, event_zstd BLOB,
+            event_utf8_bytes INTEGER, message_role TEXT, PRIMARY KEY(session_id, seq)
+        );
+        INSERT INTO session_windows VALUES ('s1', 'agent:main:main', NULL);
+    """)
+    return closing(db)
+
+
+def event(db, seq, role=None, content=None, *, compressed=False, kind="message", side=False, **attributes):
+    item = dict(type=kind, id=f"e{seq}", timestamp="2026-01-01T00:00:00Z")
+    if side:
+        item["appendMode"] = "side"
+    if role:
+        item["message"] = dict(role=role, content=content, **attributes)
+    else:
+        item.update(attributes)
+    raw = json.dumps(item)
+    blob = zstandard.ZstdCompressor().compress(raw.encode()) if compressed else None
+    db.execute(
+        "INSERT INTO transcript_events VALUES ('s1', ?, ?, ?, ?, ?, ?)",
+        (seq, seq, None if compressed else raw, blob, len(raw.encode()), role),
+    )
+
+
+async def poll(app, name="hermes"):
+    result = await app.run_job("watch_" + name)
+    assert result.success, result.answer
+    return result.answer
+
+
+async def ready(app, agent="auto_memory"):
+    state = await app.context.components["inbox"][agent].state()
+    return [item["item"] for item in state.get("ready", [])]
+
+
+async def test_source_contracts_and_opt_in(make_app, tmp_path):
+    async with make_app("default") as app:
+        sources = app.context.components["connector"]
+        for key, cls, family in [
+            ("codex", CodexWatcher, BaseJsonlWatcher),
+            ("claude", ClaudeCodeWatcher, BaseJsonlWatcher),
+            ("openclaw", OpenClawWatcher, BaseSQLiteWatcher),
+            ("hermes", HermesWatcher, BaseSQLiteWatcher),
+        ]:
+            assert isinstance(sources["local_" + key], cls)
+            assert issubclass(cls, family) and issubclass(family, BaseHarnessAgentWatcher)
+            assert app.context.jobs["watch_" + key].enabled == (family is BaseJsonlWatcher)
+    assert not (tmp_path / "hermes/state.db").exists()
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_wal_visibility_history_boundaries_and_restart(make_app, tmp_path, storage):
+    with hermes(tmp_path) as db:
+        write(db, "user", "old")
+        write(db, "assistant", "old answer")
+        write(db, "user", "in flight", message_uid="u")
+        db.commit()
+        async with application(make_app, "hermes", start="end", storage=storage) as app:
+            assert not (await poll(app))["files"]
+            write(db, "assistant", "uncommitted")
+            assert not (await poll(app))["files"]
+            db.rollback()
+            assert not await ready(app)
+        write(db, "assistant", "done", finish_reason="stop")
+        write(db, "user", "second", "other")
+        write(db, "assistant", "done", "other")
+        db.commit()
+        for _ in range(3):
+            async with application(make_app, "hermes", start="end", storage=storage) as app:
+                app.context.components["connector"]["local_hermes"].max_records = 1
+                assert (await poll(app))["has_more"]
+                assert not await ready(app)
+        async with application(make_app, "hermes", start="end", storage=storage) as app:
+            await poll(app)
+            turns = await ready(app)
+            assert sorted(t["session_key"] for t in turns) == ["hermes/mail", "hermes/other"]
+            assert all(t["ranges"] == [[1, 2]] for t in turns)
+            assert next(t for t in turns if t["turn_id"] == "u")["working_directory"] == "/work/mail"
+            assert not (await poll(app))["files"]
+            assert await ready(app) == turns
+        assert db.execute("SELECT count(*) FROM messages").fetchone() == (6,)
+
+
+async def test_hermes_visible_content_only_and_scoped_citations(make_app, tmp_path):
+    with hermes(tmp_path) as db:
+        db.execute("INSERT INTO sessions(id, source, hidden) VALUES ('hidden', 'cli', 1)")
+        for session in ("bot", "task", "hidden"):
+            write(db, "user", "ignore", session)
+            write(db, "assistant", "ignore", session)
+        write(db, "user", "ignore", active=0)
+        write(db, "user", "ignore", _compressed_summary=1)
+        write(db, "user", "ignore", display_kind="hidden")
+        write(db, "user", "ignore", display_metadata='{"model_only":true}')
+        write(db, "user", "\0json:" + json.dumps([{"type": "text", "text": "token=syntheticsecret"}]), message_uid="u1")
+        write(db, "assistant", "checking", tool_calls='[{"id":"call"}]', finish_reason="stop")
+        write(db, "tool", "ignore")
+        write(db, "user", "also this", display_kind="steer")
+        write(db, "assistant", "done", finish_reason="stop")
+        write(db, "user", "next")
+        write(db, "assistant", "ignore", finish_reason="length")
+        db.commit()
+    async with application(make_app, "hermes") as app:
+        await poll(app)
+        (turn,) = await ready(app)
+        assert turn["turn_id"] == "u1" and turn["ranges"] == [[1, 4]]
+        box = app.context.components["inbox"]["auto_memory"]
+        (hint,) = await box.read((await box.state())["ready"])
+        answer = await app.run_job("shell", **hint["reme_shell"], expected_generation=hint["generation"])
+        assert answer.success
+        assert [json.loads(line)["content"][0]["text"] for line in answer.answer.splitlines()] == [
+            "token=***",
+            "checking",
+            "also this",
+            "done",
+        ]
+        for path in (tmp_path / "workspace/resource/hermes").iterdir():
+            assert b"ignore" not in path.read_bytes() and b"syntheticsecret" not in path.read_bytes()
+
+
+async def test_openclaw_agents_compression_tools_and_images(make_app, tmp_path):
+    for agent in ("main", "work"):
+        with openclaw(tmp_path, agent) as db:
+            event(db, 0, kind="session", cwd="/project")
+            event(db, 1, "user", "ignore", provenance={"kind": "internal_system"})
+            event(db, 2, "assistant", "ignore", stopReason="stop")
+            event(db, 3, "user", [{"type": "text", "text": "look"}, {"type": "image", "data": PNG}])
+            event(
+                db,
+                4,
+                "assistant",
+                [
+                    {"type": "thinking", "thinking": "ignore"},
+                    {"type": "text", "text": "checking"},
+                    {"type": "toolCall"},
+                ],
+                stopReason="toolUse",
+            )
+            event(db, 5, "toolResult", "ignore")
+            event(db, 6, "assistant", "ignore", side=True, stopReason="stop")
+            event(db, 7, "assistant", "done", stopReason="stop", compressed=True)
+            event(db, 8, "user", "cancel")
+            event(db, 9, "assistant", "ignore", stopReason="aborted")
+            event(db, 10, "assistant", "ignore", stopReason="stop")
+            db.commit()
+    async with application(make_app, "openclaw") as app:
+        assert (await poll(app, "openclaw"))["files"] == 2
+        turns = await ready(app)
+        assert {t["session_key"] for t in turns} == {"openclaw/main.s1", "openclaw/work.s1"}
+        for turn in turns:
+            assert turn["ranges"] == [[1, 3]] and turn["working_directory"] == "/project"
+            path = tmp_path / f"workspace/resource/{turn['session_key']}.jsonl"
+            assert "ignore" not in path.read_text()
+            rows = [json.loads(line) for line in path.read_text().splitlines()]
+            assert rows[0]["content"][1]["path"].endswith(".png")
+            assert rows[1]["phase"] == "commentary"
+        assert not (await poll(app, "openclaw"))["files"]
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_failed_second_inbox_replays_from_last_cursor(make_app, tmp_path, storage):
+    with hermes(tmp_path) as db:
+        write(db, "user", "first", message_uid="first")
+        db.commit()
+        async with application(make_app, "hermes", storage=storage) as app:
+            await poll(app)
+            write(db, "assistant", "done")
+            db.commit()
+            app.context.components["inbox"]["auto-dream"].put = AsyncMock(side_effect=RuntimeError("busy"))
+            failed = await app.run_job("watch_hermes")
+            assert not failed.success and failed.answer["failed_files"] == 1
+            assert len(await ready(app)) == 1
+            assert not await ready(app, "auto-project")
+        write(db, "user", "next", message_uid="next")
+        write(db, "assistant", "done")
+        db.commit()
+    async with application(make_app, "hermes", storage=storage) as app:
+        assert (await poll(app))["files"] == 1
+        assert (await poll(app))["files"] == 0
+        for name in ("auto_memory", "auto-dream", "auto-project"):
+            assert [(t["turn_id"], t["ranges"]) for t in await ready(app, name)] == [
+                ("first", [[1, 2]]),
+                ("next", [[3, 4]]),
+            ]
+
+
+async def test_empty_baseline_and_replacement(make_app, tmp_path):
+    async with application(make_app, "hermes", start="end") as app:
+        assert (await poll(app))["files"] == 0
+        assert not (tmp_path / "hermes").exists()
+    with hermes(tmp_path) as db:
+        write(db, "user", "one", message_uid="a")
+        write(db, "assistant", "first")
+        db.commit()
+    async with application(make_app, "hermes", start="end") as app:
+        await poll(app)
+        assert len(await ready(app)) == 1
+        path = tmp_path / "hermes/state.db"
+        path.rename(path.with_suffix(".old"))
+        with hermes(tmp_path) as db:
+            write(db, "user", "two", message_uid="b")
+            write(db, "assistant", "second")
+            db.commit()
+        await poll(app)
+        assert [t["turn_id"] for t in await ready(app)] == ["a", "b"]
+
+
+async def test_bad_source_is_isolated_and_retried(make_app, tmp_path):
+    for name in ("broken", "good"):
+        with openclaw(tmp_path, name) as db:
+            event(db, 1, "user", "go")
+            event(db, 2, "assistant", "ok", stopReason="stop", compressed=True)
+            if name == "broken":
+                db.execute("UPDATE transcript_events SET event_utf8_bytes = 5000000 WHERE seq=2")
+            db.commit()
+    async with application(make_app, "openclaw") as app:
+        failed = await app.run_job("watch_openclaw")
+        assert not failed.success and failed.answer == {"files": 1, "failed_files": 1, "has_more": False}
+        assert [t["session_key"] for t in await ready(app)] == ["openclaw/good.s1"]
+        with closing(sqlite3.connect(tmp_path / "openclaw/broken/agent/openclaw-agent.sqlite")) as db:
+            db.execute("DELETE FROM transcript_events WHERE seq=2")
+            event(db, 2, "assistant", "fixed", stopReason="stop")
+            db.commit()
+        await poll(app, "openclaw")
+        assert [t["session_key"] for t in await ready(app)] == ["openclaw/good.s1", "openclaw/broken.s1"]
+
+
+async def test_sqlite_rejects_link_outside_root(make_app, tmp_path):
+    with hermes(tmp_path) as db:
+        write(db, "user", "unapproved")
+        db.commit()
+    path = tmp_path / "hermes/state.db"
+    target = tmp_path / "outside.db"
+    path.rename(target)
+    path.symlink_to(target)
+    async with application(make_app, "hermes") as app:
+        response = await app.run_job("watch_hermes")
+        assert not response.success and response.answer["failed_files"] == 1
+        assert not list((tmp_path / "workspace/resource/hermes").glob("*.jsonl"))
+
+
+async def test_cleanup_waits_for_ack_and_preserves_sqlite_progress(make_app, tmp_path, monkeypatch):
+    from reme.steps.connector import cleanup_resource
+
+    monkeypatch.setattr(cleanup_resource, "cutoff_time", lambda days: float("inf"))
+    with hermes(tmp_path) as db:
+        write(db, "user", "first", message_uid="a")
+        write(db, "assistant", "done")
+        db.commit()
+        async with application(make_app, "hermes") as app:
+            await poll(app)
+            assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+            for name in ("auto_memory", "auto-dream", "auto-project"):
+                box = app.context.components["inbox"][name]
+                await box.ack((await box.state())["ready"])
+            cleaned = await app.run_job("cleanup_resources")
+            assert cleaned.answer == {"deleted": ["remefs://resource/hermes/mail.jsonl"]}
+        write(db, "user", "second", message_uid="b")
+        db.commit()
+        async with application(make_app, "hermes") as app:
+            await poll(app)
+            assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+            write(db, "assistant", "answer")
+            db.commit()
+            await poll(app)
+            (turn,) = await ready(app)
+            assert turn["turn_id"] == "b" and turn["ranges"] == [[1, 2]]
+
+
+async def test_initial_scan_isolates_unreadable_agents(make_app, tmp_path):
+    bad = tmp_path / "openclaw/broken/agent/openclaw-agent.sqlite"
+    bad.parent.mkdir(parents=True)
+    bad.write_bytes(b"not a database")
+    with openclaw(tmp_path) as db:
+        event(db, 1, "user", "past")
+        event(db, 2, "assistant", "past answer", stopReason="stop")
+        db.commit()
+        async with application(make_app, "openclaw", start="end") as app:
+            assert not (await app.run_job("watch_openclaw")).success
+        event(db, 3, "user", "new")
+        event(db, 4, "assistant", "new answer", stopReason="stop")
+        db.commit()
+    bad.unlink()
+    with openclaw(tmp_path, "broken") as db:
+        event(db, 1, "user", "also past")
+        event(db, 2, "assistant", "also past", stopReason="stop")
+        db.commit()
+    async with application(make_app, "openclaw", start="end") as app:
+        await poll(app, "openclaw")
+        assert [(t["session_key"], t["turn_id"]) for t in await ready(app)] == [("openclaw/main.s1", "e3")]
+
+
+async def test_unavailable_old_event_cannot_block_a_live_turn(make_app, tmp_path):
+    with openclaw(tmp_path) as db:
+        event(db, 0, kind="session", cwd="/work")
+        event(db, 1, "user", "old")
+        event(db, 2, "assistant", "archived", stopReason="stop")
+        db.execute("UPDATE transcript_events SET event_json=NULL WHERE seq=2")
+        event(db, 3, "user", "in flight")
+        db.commit()
+        async with application(make_app, "openclaw", start="end") as app:
+            await poll(app, "openclaw")
+        event(db, 4, "assistant", "new", stopReason="stop")
+        db.commit()
+    async with application(make_app, "openclaw", start="end") as app:
+        await poll(app, "openclaw")
+        (turn,) = await ready(app)
+        assert (turn["turn_id"], turn["working_directory"], turn["ranges"]) == ("e3", "/work", [[1, 2]])
+
+
+async def test_hidden_hermes_payloads_are_never_decoded(make_app, tmp_path):
+    with hermes(tmp_path) as db:
+        write(db, "user", "\0json:bad", display_kind="hidden")
+        write(db, "user", "question", message_uid="visible")
+        write(db, "assistant", "answer")
+        db.commit()
+    async with application(make_app, "hermes") as app:
+        await poll(app)
+        assert [t["turn_id"] for t in await ready(app)] == ["visible"]
+
+
+@pytest.mark.parametrize("name", ["openclaw", "hermes"])
+@pytest.mark.parametrize("start", ["beginning", "end"])
+async def test_interleaved_blocks_and_images_survive_restart(make_app, tmp_path, name, start):
+    def text(value):
+        return {"type": "text", "text": value}
+
+    if name == "hermes":
+        with hermes(tmp_path) as db:
+            image = {"type": "image_url", "image_url": {"url": "data:image/png;base64," + PNG}}
+            write(db, "user", "\0json:" + json.dumps([image]), message_uid="question")
+            write(db, "assistant", "checking", tool_calls='[{"id":"one"}]')
+            write(db, "tool", "private")
+            write(db, "user", "private", display_kind="hidden")
+            write(db, "user", "\0json:" + json.dumps([text("before"), image, text("after")]))
+            db.commit()
+    else:
+        with openclaw(tmp_path) as db:
+            image = {"type": "image", "data": PNG, "mimeType": "image/png"}
+            event(db, 0, kind="session", cwd="/work")
+            event(db, 1, "user", [image])
+            event(db, 2, "assistant", [text("checking"), {"type": "toolCall"}], stopReason="stop")
+            event(db, 3, "toolResult", "private")
+            event(db, 4, "user", "private", provenance={"kind": "internal_system"})
+            event(db, 5, "user", [text("before"), image, text("after")], compressed=True)
+            db.commit()
+    async with application(make_app, name, start=start) as app:
+        await poll(app, name)
+        assert not await ready(app)
+    if name == "hermes":
+        with closing(sqlite3.connect(tmp_path / "hermes/state.db")) as db:
+            write(db, "assistant", "answer [screenshot]")
+            db.commit()
+    else:
+        with closing(sqlite3.connect(tmp_path / "openclaw/main/agent/openclaw-agent.sqlite")) as db:
+            event(db, 6, "assistant", "answer", stopReason="stop")
+            db.commit()
+    async with application(make_app, name, start=start) as app:
+        await poll(app, name)
+        assert not (await poll(app, name))["files"]
+        (turn,) = await ready(app)
+        assert turn["ranges"] == [[1, 4]]
+        box = app.context.components["inbox"]["auto_memory"]
+        (hint,) = await box.read((await box.state())["ready"])
+        answer = await app.run_job("shell", **hint["reme_shell"], expected_generation=hint["generation"])
+        assert answer.success and "private" not in answer.answer
+        rows = [json.loads(line) for line in answer.answer.splitlines()]
+        assert [r.get("phase", r["role"]) for r in rows] == ["user", "commentary", "user", "final_answer"]
+        if name == "hermes":
+            assert rows[-1]["content"][0]["text"] == "answer [screenshot]"
+        (attachment,) = hint["reme_view_image"]
+        assert rows[0]["content"][0]["path"] == rows[2]["content"][1]["path"] == attachment["path"]
+        assert [part.get("text") for part in rows[2]["content"]] == ["before", None, "after"]
+        assert (await app.run_job("view_image", **attachment)).success
+
+
+async def test_empty_hermes_abort_cannot_pair_a_late_answer(make_app, tmp_path):
+    with hermes(tmp_path) as db:
+        write(db, "user", "cancelled")
+        write(db, "assistant", None, finish_reason="aborted")
+        write(db, "assistant", "late answer")
+        db.commit()
+    async with application(make_app, "hermes") as app:
+        await poll(app)
+        assert not await ready(app)

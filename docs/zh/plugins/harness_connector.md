@@ -10,6 +10,8 @@ cd mail-sample
 touch mail_plugin/__init__.py
 ```
 
+按来源选择基类。每个文件一个会话时，继承 [BaseJsonlWatcher](../../../reme/components/connector/harness/base_jsonl.py)，设置 `pattern` 并实现 `parse`。消息存储在 SQLite 时，继承 [BaseSQLiteWatcher](../../../reme/components/connector/harness/base_sqlite.py)，参考 [Hermes](../../../reme/components/connector/harness/hermes.py) 定义会话查询、记录查询、会话编号和解码方法。两者通过 [BaseHarnessAgentWatcher](../../../reme/components/connector/harness/base.py) 绑定文件系统和收件箱，由 [Journal](../../../reme/components/connector/harness/journal.py) 统一保存消息、去重和投递。
+
 ## 先约定一小段输入
 
 本例假设每个文件只含一个会话，每轮各有一条提问和最终回复。保存为 `sessions/mail.jsonl`，保留末尾换行。
@@ -33,10 +35,10 @@ touch mail_plugin/__init__.py
 在 `mail_plugin/watcher.py` 实现 [`parse`](../../../reme/components/connector/harness/base.py)。先保存用户消息的轮次编号，再匹配同一轮的最终回复。
 
 ```python
-from reme.components.connector import BaseHarnessAgentWatcher
+from reme.components.connector import BaseJsonlWatcher
 from reme.components.connector.harness.base import content, message
 
-class MailWatcher(BaseHarnessAgentWatcher):
+class MailWatcher(BaseJsonlWatcher):
     pattern = "sessions/*.jsonl"
 
     def parse(self, record, state):
@@ -144,6 +146,6 @@ PY
 
 1. 首轮检查 `resource/mail_log/` 和 auto_memory 的待处理批次，确认工作目录与消息身份。追加第二轮、重启、再次轮询，旧轮次不能重复。
 2. 模拟写入失败和原日志截断，核对游标恢复、脱敏和长度限制。同一组采集器和收件箱应使用同一个文件系统。
-3. 继续验证 Agent 对新来源的授权读取、上下文查询和清理。目前 [默认配置](../../../reme/builtin/config/default.yaml) 的会话路径与[资源清理代码](../../../reme/steps/connector/cleanup_resource.py) 显式列出了两个内置来源。以上清单只演示采集，新来源上线前需要补齐这些入口及测试。
+3. 继续验证 Agent 对新来源的授权读取、上下文查询和清理。在 [Shell 配置](../../../reme/builtin/config/file_system.yaml) 的 `session_sources` 和[默认配置](../../../reme/builtin/config/default.yaml) 的 `cleanup_resources` 中加入新的后端名称。以上清单只演示采集，新来源上线前需要补齐这些入口及测试。
 
 如果日志里只有投递状态，没有用户和助手的一问一答，直接按[业务事件](./domain_context_agent.md)处理。准备把采集器交给同事时，先[检查安装包](./testing.md#wheel)，再用安装后的版本重跑上面的两轮日志。

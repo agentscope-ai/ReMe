@@ -41,6 +41,8 @@ Leave `/responses`, `/chat/completions` or `/v1/messages` off the base URL. Shel
 
 **Selected conversation content goes to the model you configured.** By default, ReMe reads new conversations in both `~/.codex/sessions` and `~/.claude/projects`. For a first run, consider enabling just the client you plan to use. Each single-source command disables collection from the other client.
 
+**OpenClaw and Hermes are off by default.** Append `jobs.watch_openclaw.enabled=true` for OpenClaw or `jobs.watch_hermes.enabled=true` for Hermes to the startup command you choose below. You can use both flags together. To collect only these two sources, see the [capture examples](./connector.md#sqlite).
+
 Pick one command by log source. These examples use the default model backend. For AgentScope, replace the initial `reme start` with `reme start config=default_as`. For the Claude Code backend, use `reme start config=default_cc`. Keep the remaining options.
 
 ::: code-group

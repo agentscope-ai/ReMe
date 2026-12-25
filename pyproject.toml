@@ -50,6 +50,7 @@ core = [
     "dashscope>=1.26.0",
     "mss>=10.2.0",
     "openai-codex==0.180.0",
+    "zstandard>=0.23,<1",
 ]
 dev = [
     "aiohttp>=3.9,<4",

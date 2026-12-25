@@ -1,19 +1,21 @@
 # 采集会话
 
-Codex 和 Claude Code 会把对话写进本机日志。ReMe 从你选定的目录读取新消息，等一轮对话结束后交给后台助手整理。采集本身无需安装 Skill。要让聊天助手主动查询笔记，再看[接入你的 Agent](./quick_start_agent.md)。
+ReMe 支持 Codex、Claude Code、OpenClaw 和 Hermes。ReMe 从你选定的目录读取新消息，等一轮对话结束后交给后台助手整理。采集本身无需安装 Skill。要让聊天助手主动查询笔记，再看[接入你的 Agent](./quick_start_agent.md)。
 
 ## 选好要读的目录 {#start}
 
 先[配置整理对话的模型](./quick_start_context.md#model)。**所选目录里的会话内容可能发给这个模型。** 如果只想手写和查询笔记，启动 `reme start config=file_system` 就够了。
 
-默认同时看下面两个目录。ReMe 要能从运行服务的机器上读到日志。客户端在远程开发机上运行时，先确认文件究竟写在哪台机器上。
+默认采集 Codex 和 Claude Code。OpenClaw 和 Hermes 需要单独启用。ReMe 要能从运行服务的机器上读到日志。客户端在远程开发机上运行时，先确认文件究竟写在哪台机器上。
 
 | 客户端 | 默认目录 | 从这里往下找哪些文件 | 环境变量 |
 | --- | --- | --- | --- |
 | Codex | `~/.codex/sessions` | `*/*/*/rollout-*.jsonl` | `REME_CODEX_SESSIONS` |
 | Claude Code | `~/.claude/projects` | `*/*.jsonl` | `REME_CLAUDE_PROJECTS` |
+| OpenClaw | `~/.openclaw/agents` | `*/agent/openclaw-agent.sqlite` | `REME_OPENCLAW_AGENTS` |
+| Hermes | `~/.hermes` | `state.db` | `REME_HERMES_HOME` |
 
-在[启动命令](./quick_start_context.md#start)里选一个或两个来源。**只改一个 `root`，另一个来源仍然启用。** 只采集 Codex 时加 `jobs.watch_claude.enabled=false`，只采集 Claude Code 时加 `jobs.watch_codex.enabled=false`。
+[启动](./quick_start_context.md#start)时，**只修改 Codex 或 Claude Code 的 `root`，另一个来源仍然启用。** 只采集 Codex 时加 `jobs.watch_claude.enabled=false`，只采集 Claude Code 时加 `jobs.watch_codex.enabled=false`。
 
 例如，用 AgentScope 整理指定目录里的 Codex 对话。
 
@@ -24,11 +26,42 @@ reme start config=default_as jobs.watch_claude.enabled=false \
 
 如果日志在 `/data/codex/sessions/2026/06/01/rollout-demo.jsonl`，根目录填到 `sessions` 这一层。命令行参数优先于环境变量。更换来源时请使用新工作区，避免沿用旧目录的读取进度。
 
+## 启用 OpenClaw 和 Hermes {#sqlite}
+
+**OpenClaw 和 Hermes 默认关闭。** 设置目录只决定从哪里读取。要开始采集，请选一条命令启动服务。如果服务已经在运行，请先停止原服务。
+
+::: code-group
+
+```bash [加上 OpenClaw]
+reme start jobs.watch_openclaw.enabled=true
+```
+
+```bash [加上 Hermes]
+reme start jobs.watch_hermes.enabled=true
+```
+
+```bash [四个来源都开启]
+reme start jobs.watch_openclaw.enabled=true jobs.watch_hermes.enabled=true
+```
+
+```bash [只采集 OpenClaw 和 Hermes]
+reme start jobs.watch_codex.enabled=false jobs.watch_claude.enabled=false \
+  jobs.watch_openclaw.enabled=true jobs.watch_hermes.enabled=true
+```
+
+:::
+
+前三条命令保留默认的 Codex 和 Claude Code 采集。只采集 OpenClaw 或 Hermes 时，选最后一条，删掉不需要的那个 `enabled=true` 参数。也可以[把开关写进 YAML](./configuration.md#roots)。
+
+`components.connector.local_openclaw.root` 指向包含各个 Agent 的 `agents` 目录。ReMe 读取每个 Agent 的常规 SQLite 库，给会话编号加上 Agent 名。例如 `main.s42` 和 `work.s42` 会分别保存。归档 JSONL、隐身库和 PostgreSQL 不在采集范围内。
+
+`components.connector.local_hermes.root` 指向一个包含 `state.db` 的 Hermes 配置目录。使用其他配置时，启动前设置 `REME_HERMES_HOME`。例如 `REME_HERMES_HOME=/data/hermes/profiles/work`。两个来源都只读已提交的记录，首次运行默认跳过已结束的历史轮次。需要历史时，把对应组件的 `start_at` 设为 `beginning`，参见[导入历史](#history)。
+
 ## 完成一轮对话，分三步检查 {#check}
 
 等服务启动完成，再打开客户端聊一轮。例如，“42 号邮件已经送达，但客户端报了超时。帮我列出重试前需要核对的两件事。”等助手给出最终答复。默认每分钟检查一次新日志，整理和索引还需要时间。
 
-在终端二依次执行。用 Claude Code 时，把第一条里的 `codex` 换成 `claude_code`。
+在终端二依次执行。根据来源，把第一条里的 `codex` 换成 `claude_code`、`openclaw` 或 `hermes`。
 
 ```bash
 reme shell cmd="ls remefs://resource/codex | head -n 5"
@@ -74,7 +107,7 @@ reme start config=history.yaml workspace_dir=./history-workspace
 
 ## 会话副本保留多久？
 
-客户端的日志仍留在原处。ReMe 在 `remefs://resource/codex/` 或 `remefs://resource/claude_code/` 下保存处理过的 `<session_id>.jsonl`。旁边的 `.session.json` 用来核对引用版本，`.cursor.json` 记下读到了哪里。默认每条消息最多保留 1,000 个文本字符，过长时留首尾。脱敏可能漏掉敏感信息，启动前仍要确认目录范围。
+客户端的日志仍留在原处。ReMe 在 `remefs://resource/<harness>/` 下保存处理过的 `<session_id>.jsonl`。旁边的 `.session.json` 用来核对引用版本，`.cursor.json` 记下读到了哪里。默认每条消息最多保留 1,000 个文本字符，过长时留首尾。脱敏可能漏掉敏感信息，启动前仍要确认目录范围。
 
 [默认配置](../../reme/builtin/config/default.yaml)每天凌晨 3 点运行[清理任务](../../reme/steps/connector/cleanup_resource.py)。`resource/images/` 中的图片默认保留 7 天，会话副本默认保留 90 天。仍有待处理输入等情况时会暂缓清理。笔记单独保存，所以能查到摘要时，引用的原文也可能已经过期。
 

@@ -139,7 +139,7 @@ jobs:
         read_paths: &public [session_dir, project_dir, global_dir, plugin_dir, resource_dir]
         write_paths: *public
         skill_roots: [remefs://skills/builtin, remefs://skills/custom]
-        session_sources: [codex, claude_code]
+        session_sources: [codex, claude_code, openclaw, hermes]
 
   apply_patch:
     description: |-

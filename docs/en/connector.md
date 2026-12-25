@@ -1,19 +1,21 @@
 # Capture sessions
 
-Codex and Claude Code write local conversation logs. ReMe reads new messages in the directories you select and passes completed turns to background agents. Capture works without a skill. To let your chat client look up notes too, [connect your agent](./quick_start_agent.md).
+ReMe supports Codex, Claude Code, OpenClaw and Hermes. ReMe reads new messages in the directories you select and passes completed turns to background agents. Capture works without a skill. To let your chat client look up notes too, [connect your agent](./quick_start_agent.md).
 
 ## Choose the log directories {#start}
 
 [Configure the model](./quick_start_context.md#model) that will organize conversations. **Conversations in the selected directories may be sent to that model.** For manual notes and queries alone, use `reme start config=file_system`.
 
-By default ReMe watches both locations below. Logs must be readable on the service host. For remote development, check which machine actually stores them.
+Codex and Claude Code are enabled by default. OpenClaw and Hermes are opt-in. Logs must be readable on the service host. For remote development, check which machine actually stores them.
 
 | Client | Default root | Files relative to root | Environment variable |
 | --- | --- | --- | --- |
 | Codex | `~/.codex/sessions` | `*/*/*/rollout-*.jsonl` | `REME_CODEX_SESSIONS` |
 | Claude Code | `~/.claude/projects` | `*/*.jsonl` | `REME_CLAUDE_PROJECTS` |
+| OpenClaw | `~/.openclaw/agents` | `*/agent/openclaw-agent.sqlite` | `REME_OPENCLAW_AGENTS` |
+| Hermes | `~/.hermes` | `state.db` | `REME_HERMES_HOME` |
 
-[Choose one or both sources at startup](./quick_start_context.md#start). **Changing one `root` leaves the other source enabled.** For Codex only, add `jobs.watch_claude.enabled=false`. For Claude Code only, add `jobs.watch_codex.enabled=false`.
+[Choose which default sources to keep at startup](./quick_start_context.md#start). **Changing one `root` leaves the other source enabled.** For Codex only, add `jobs.watch_claude.enabled=false`. For Claude Code only, add `jobs.watch_codex.enabled=false`.
 
 For example, use AgentScope to process Codex conversations in a specific directory.
 
@@ -24,11 +26,42 @@ reme start config=default_as jobs.watch_claude.enabled=false \
 
 For `/data/codex/sessions/2026/06/01/rollout-demo.jsonl`, stop at `sessions`. CLI options override environment variables. Use a new workspace when switching sources to avoid reusing the previous reading position.
 
+## Enable OpenClaw and Hermes {#sqlite}
+
+**OpenClaw and Hermes are off by default.** Setting a directory only tells ReMe where to look. Choose one command to start capture. If ReMe is already running, stop the existing service first.
+
+::: code-group
+
+```bash [Add OpenClaw]
+reme start jobs.watch_openclaw.enabled=true
+```
+
+```bash [Add Hermes]
+reme start jobs.watch_hermes.enabled=true
+```
+
+```bash [All four sources]
+reme start jobs.watch_openclaw.enabled=true jobs.watch_hermes.enabled=true
+```
+
+```bash [OpenClaw and Hermes only]
+reme start jobs.watch_codex.enabled=false jobs.watch_claude.enabled=false \
+  jobs.watch_openclaw.enabled=true jobs.watch_hermes.enabled=true
+```
+
+:::
+
+The first three commands keep Codex and Claude Code enabled. For OpenClaw alone or Hermes alone, use the last command and omit the other source’s `enabled=true` argument. You can also [save these settings in YAML](./configuration.md#roots).
+
+Set `components.connector.local_openclaw.root` to the `agents` directory. ReMe reads the regular SQLite database for each agent. The agent name prefixes the session ID so `main.s42` and `work.s42` stay separate. Archived JSONL, incognito databases and PostgreSQL are outside this watcher’s scope.
+
+Set `components.connector.local_hermes.root` to one Hermes profile directory containing `state.db`. To select a different profile, set `REME_HERMES_HOME` before starting ReMe, for example `REME_HERMES_HOME=/data/hermes/profiles/work`. Both watchers read only committed rows. By default the first poll skips completed historical turns. To [import history](#history), set the corresponding component’s `start_at` to `beginning`.
+
 ## Finish a turn and check three stages {#check}
 
 Wait for startup, then chat in your client. For example, “Email 42 arrived, but the client timed out. What two things should we verify before retrying?” Wait for the final reply. The default service checks logs every minute. Processing and indexing take additional time.
 
-Run these in terminal two. For Claude Code, replace `codex` in the first command with `claude_code`.
+Run these in terminal two. Replace `codex` in the first command with `claude_code`, `openclaw` or `hermes` for the other sources.
 
 ```bash
 reme shell cmd="ls remefs://resource/codex | head -n 5"
@@ -74,7 +107,7 @@ reme start config=history.yaml workspace_dir=./history-workspace
 
 ## How long are copies kept?
 
-Client logs stay in place. ReMe saves processed `<session_id>.jsonl` files under `remefs://resource/codex/` or `remefs://resource/claude_code/`. The adjacent `.session.json` tracks the source version and `.cursor.json` records read progress. By default, messages keep up to 1,000 text characters, preserving both ends of long messages. Redaction can miss sensitive details. Review the selected directories first.
+Client logs stay in place. ReMe saves processed `<session_id>.jsonl` files under `remefs://resource/<harness>/`. The adjacent `.session.json` tracks the source version and `.cursor.json` records read progress. By default, messages keep up to 1,000 text characters, preserving both ends of long messages. Redaction can miss sensitive details. Review the selected directories first.
 
 The [default configuration](../../reme/builtin/config/default.yaml) runs [cleanup](../../reme/steps/connector/cleanup_resource.py) daily at 03:00. Images under `resource/images/` default to seven days and session copies to 90 days. Pending work can defer cleanup. Notes live separately, so cited sources can expire while summaries remain.
 

@@ -1,4 +1,4 @@
-"""One Rust JSONL reader per configured Harness root."""
+"""Lifecycle, dependencies and visible messages shared by all Harness sources."""
 
 import asyncio
 from abc import ABC, abstractmethod
@@ -12,6 +12,7 @@ from .redaction import redact_text
 
 class BaseHarnessAgentWatcher(BaseComponent, ABC):
     component_type = ComponentEnum.CONNECTOR
+    rebuild_on_dependency_change = True
 
     def __init__(
         self,
@@ -41,74 +42,82 @@ class BaseHarnessAgentWatcher(BaseComponent, ABC):
             key = f"_recipient_{len(self._recipients)}"
             setattr(self, key, self.bind(name, HarnessInbox, optional=False))
             self._recipients.append(key)
-        self._reader = None
         self._poll_lock = asyncio.Lock()
-
-    async def _start(self):
-        import reme_engine
-
-        if "file_watching" not in reme_engine.engine_info().supported_features or not hasattr(
-            reme_engine.RemeJsonlWatcher, "restore_files"
-        ):
-            raise RuntimeError("Install the matching reme-engine with file watching support")
-
-    async def _close(self):
-        if self._reader is not None:
-            self._reader.close()
-            self._reader = None
-
-    async def _read_native(self, operation):
-        task = asyncio.create_task(asyncio.to_thread(operation))
-        try:
-            return await asyncio.shield(task)
-        except asyncio.CancelledError:
-            self._reader.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-            raise
+        self.journal = None
 
     @property
     def recipients(self):
         return [getattr(self, key) for key in self._recipients]
 
+    async def _close(self):
+        self.journal = None
+
     async def watch(self, scope):
         from .journal import Journal
 
         async with self._poll_lock:
-            if not self.root.exists():
-                return {"files": 0, "failed_files": 0}
             try:
-                if self._reader is None:
-                    self._reader = self.open_reader()
-                    self._journal = Journal(self)
-                    await self._journal.restore(scope)
-                return await self._journal.poll(scope)
+                if self.journal is None:
+                    self.journal = Journal(self)
+                    await self.journal.restore(scope)
+                    await self._restore(scope)
+                result = await self._poll(scope)
+                await self.journal.finish_baseline(scope)
+                return result
             except BaseException:
-                # An interrupted batch must restart from the durable per-file cursors.
+                # Restore only durable progress after an interrupted poll.
                 await self._close()
                 raise
 
-    def open_reader(self):
-        from reme_engine import RemeJsonlWatcher
+    @abstractmethod
+    async def _restore(self, scope):
+        """Resume committed sessions or capture the initial end of each source."""
 
-        return RemeJsonlWatcher(self.root, pattern=self.pattern)
+    @abstractmethod
+    async def _poll(self, scope):
+        """Read one bounded batch and acknowledge only committed sessions."""
 
     @abstractmethod
     def parse(self, record, state):
         """Normalize a native event into one visible message or None."""
 
 
+def blocks(raw):
+    """Only inspect top-level blocks. Nested tool results are not user input."""
+    if isinstance(raw, str):
+        return [{"type": "text", "text": raw}]
+    if isinstance(raw, dict):
+        return [raw]
+    return [part for part in raw if isinstance(part, dict)] if isinstance(raw, list) else []
+
+
+def image_data(part):
+    source = part.get("source")
+    if isinstance(source, dict) and source.get("type") == "base64":
+        data = source.get("data")
+    else:
+        data = part.get("data") or part.get("image_url") or part.get("url")
+        if isinstance(data, dict):
+            data = data.get("url")
+    if not isinstance(data, str):
+        return ""
+    if data.startswith("data:image/"):
+        return data.partition(";base64,")[2]
+    # Never resolve external URLs or read local files.
+    return "" if ":" in data else data
+
+
 def content(parts):
-    if isinstance(parts, str):
-        parts = [{"type": "text", "text": parts}]
     result = []
-    for part in parts:
-        kind = part.get("type", "").lower()
-        if kind in {"text", "input_text", "output_text"} and part.get("text"):
-            result.append({"type": "text", "text": redact_text(part["text"])})
-        elif kind in {"image", "input_image", "local_image"}:
-            source = part.get("source") or {}
-            data = source.get("data") if source.get("type") == "base64" else part.get("image_url", "")
-            result.append({"type": "data", "media_type": source.get("media_type"), "data": data})
+    for part in blocks(parts):
+        kind = str(part.get("type")).lower()
+        text = part.get("text")
+        if kind in {"text", "input_text", "output_text"} and isinstance(text, str) and text:
+            result.append({"type": "text", "text": redact_text(text)})
+        elif kind in {"image", "input_image", "local_image", "localimage", "image_url"}:
+            result.append({"type": "data", "data": image_data(part)})
+        elif kind in {"audio", "input_audio", "local_audio", "localaudio", "video", "document", "input_file"}:
+            result.append({"type": "data", "kind": kind, "missing": True})
     return result
 
 

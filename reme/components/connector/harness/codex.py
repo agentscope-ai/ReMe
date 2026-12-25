@@ -3,7 +3,8 @@
 from hashlib import sha256
 
 from ....core.registry import R
-from .base import BaseHarnessAgentWatcher, content, message
+from .base import content, message
+from .base_jsonl import BaseJsonlWatcher
 from .sessions import encode
 
 _AUTOMATIC_CONTEXT = ("agents_md.instructions", "environments.environment_context")
@@ -37,8 +38,13 @@ def duplicate(state, channel, identity, role, phase, parts):
 
 
 @R.register("codex")
-class CodexWatcher(BaseHarnessAgentWatcher):
+class CodexWatcher(BaseJsonlWatcher):
     pattern = "*/*/*/rollout-*.jsonl"
+
+    def session_id(self, first, fallback):
+        if first.get("type") == "session_meta":
+            return first["payload"]["id"]
+        return fallback
 
     def parse(self, record, state):
         kind = record.get("type")
@@ -50,17 +56,19 @@ class CodexWatcher(BaseHarnessAgentWatcher):
             )
         if state.get("ignore"):
             return None
-        if kind == "turn_context":
-            state["cwd"] = data.get("cwd", state.get("cwd"))
+        event = data.get("type")
         turn = data.get("turn_id")
         if turn and state.get("turn_id") != turn:
+            # Delayed events (including aborts) belong to their own task.
+            user_item = event == "item_completed" and data["item"].get("type") == "UserMessage"
+            if kind != "turn_context" and event not in ("task_started", "user_message") and not user_item:
+                return None
             state.update(turn_id=turn, sequence=0, active=False, projections={}, message_ids={})
-            state.pop("prompt", None)
+        if kind == "turn_context":
+            state["cwd"] = data.get("cwd", state.get("cwd"))
         when = record.get("timestamp")
-        event = data.get("type")
         if kind == "event_msg" and event == "turn_aborted":
             state["active"] = False
-            state.pop("prompt", None)
         if kind == "response_item" and event == "message":
             item = data
             role = item.get("role")
@@ -74,6 +82,7 @@ class CodexWatcher(BaseHarnessAgentWatcher):
                 "content": [
                     {"type": "text", "text": data.get("message")},
                     *({"type": "image", "image_url": url} for url in data.get("images") or []),
+                    *({"type": "local_image"} for _ in data.get("local_images") or []),
                 ],
             }
         elif kind == "event_msg" and event == "task_complete":

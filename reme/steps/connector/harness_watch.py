@@ -1,4 +1,4 @@
-"""Poll one configured, trusted native log root."""
+"""Poll one configured, trusted session source."""
 
 from ...components.connector import BaseHarnessAgentWatcher
 from ...components.file_system import CallScope

@@ -57,6 +57,16 @@ components:
       root: ${REME_CLAUDE_PROJECTS:-~/.claude/projects}
       agent_names: *harness_recipients
 
+    local_openclaw:
+      backend: openclaw
+      root: ${REME_OPENCLAW_AGENTS:-~/.openclaw/agents}
+      agent_names: *harness_recipients
+
+    local_hermes:
+      backend: hermes
+      root: ${REME_HERMES_HOME:-~/.hermes}
+      agent_names: *harness_recipients
+
   inbox:
     auto_memory: {backend: harness, min_items: 1}
     auto-dream: {backend: harness}
@@ -159,6 +169,24 @@ jobs:
       - {backend: harness_watch_step, connector: local_claude}
     steps: *watch_claude
 
+  watch_openclaw:
+    backend: cron
+    description: Collect OpenClaw session messages from SQLite.
+    enabled: false
+    cron: "* * * * *"
+    init_steps: &watch_openclaw
+      - {backend: harness_watch_step, connector: local_openclaw}
+    steps: *watch_openclaw
+
+  watch_hermes:
+    backend: cron
+    description: Collect Hermes session messages from SQLite.
+    enabled: false
+    cron: "* * * * *"
+    init_steps: &watch_hermes
+      - {backend: harness_watch_step, connector: local_hermes}
+    steps: *watch_hermes
+
   manage_agent:
     defaults: {action: list}
     description: |-
@@ -253,6 +281,6 @@ jobs:
     parameters: {type: object, additionalProperties: false}
     steps:
       - backend: cleanup_resource_step
-        sources: [codex, claude_code]
+        sources: [codex, claude_code, openclaw, hermes]
         image_ttl_days: 7
         session_ttl_days: 90

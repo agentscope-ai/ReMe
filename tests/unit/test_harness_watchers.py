@@ -143,7 +143,7 @@ async def test_claude_notifications_preserve_only_explicit_links_across_restart(
         rows = [json.loads(line) for line in (root / "abc.jsonl").read_text().splitlines()]
         assert [row["content"][0]["text"] for row in rows] == ["run tests", "all passed"]
         assert all(row["working_directory"] == "/work/project" for row in rows)
-        assert not json.loads((root / "abc.session.json").read_text())["parser"]["open_turns"]
+        assert not json.loads((root / "abc.cursor.json").read_text())["parser"]["open_turns"]
 
 
 @pytest.mark.asyncio
@@ -188,4 +188,147 @@ async def test_claude_queued_followup_stays_with_its_parent_across_restart(make_
             "done",
         ]
         assert rows[1]["phase"] == "commentary"
-        assert not json.loads((root / "abc.session.json").read_text())["parser"]["open_turns"]
+        assert not json.loads((root / "abc.cursor.json").read_text())["parser"]["open_turns"]
+
+
+@pytest.mark.asyncio
+async def test_jsonl_history_boundary_survives_small_batches_and_restart(make_app, tmp_path, monkeypatch):
+    from reme_engine import RemeJsonlWatcher
+
+    from reme.components.connector import BaseJsonlWatcher
+
+    def small_reader(self):
+        return RemeJsonlWatcher(
+            self.root,
+            pattern=self.pattern,
+            limits={
+                "max_scan_bytes": 176,
+                "max_record_bytes": 176,
+                "max_files": 1,
+            },
+        )
+
+    monkeypatch.setattr(BaseJsonlWatcher, "open_reader", small_reader)
+    path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+    append(
+        path,
+        {"type": "session_meta", "payload": {"id": "abc"}},
+        codex_event("user_message", message="old"),
+        codex_event("task_complete", last_agent_message="old answer"),
+        {"type": "event_msg", "payload": {"type": "user_message", "turn_id": "open", "message": "in flight"}},
+    )
+    async with make_app("default") as app:
+        result = await app.run_job("watch_codex")
+        assert result.success and result.answer["has_more"]
+    append(
+        path,
+        {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "open", "last_agent_message": "new"}},
+    )
+    for _ in range(5):
+        async with make_app("default") as app:
+            turns = await watch(app, "watch_codex")
+        if turns:
+            break
+    assert turns == [("open", [[1, 2]])]
+    path = tmp_path / "workspace/resource/codex/abc.jsonl"
+    assert [json.loads(row)["content"][0]["text"] for row in path.read_text().splitlines()] == ["in flight", "new"]
+
+
+@pytest.mark.asyncio
+async def test_codex_unrelated_events_do_not_steal_the_answer(make_app, tmp_path):
+    path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+    options = {"connector": {"local_codex": {"start_at": "beginning"}}}
+    prompt = codex_user("prompt")
+    prompt["payload"]["content"].extend(
+        [
+            {"type": "input_image", "image_url": "https://invalid.example/image?token=private"},
+            {"type": "input_text", "text": "second block"},
+        ]
+    )
+    append(
+        path,
+        {"type": "session_meta", "payload": {"id": "abc"}},
+        codex_event("task_started"),
+        prompt,
+        codex_item("AgentMessage", "step", "checking", phase="commentary"),
+        {"type": "event_msg", "payload": {"type": "turn_aborted", "turn_id": "other"}},
+        {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "other", "last_agent_message": "wrong"}},
+    )
+    async with make_app("default", components=options) as app:
+        assert not await watch(app, "watch_codex")
+    append(path, codex_event("task_complete", last_agent_message="done"))
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == [("turn", [[1, 3]])]
+        root = tmp_path / "workspace/resource/codex"
+        raw = (root / "abc.jsonl").read_text()
+        assert "private" not in raw and "wrong" not in raw
+        prompt, step, final = (json.loads(line) for line in raw.splitlines())
+        assert [part.get("text", part.get("missing")) for part in prompt["content"]] == ["go", True, "second block"]
+        assert step["phase"] == "commentary" and final["content"][0]["text"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_claude_mixed_tool_result_and_fragmented_answer(make_app, tmp_path):
+    path = tmp_path / "claude/project/abc.jsonl"
+    options = {"connector": {"local_claude": {"start_at": "beginning"}}}
+    mixed = [
+        {"type": "tool_result", "content": [{"type": "text", "text": "private result"}]},
+        {"type": "text", "text": "also"},
+        {"type": "image", "source": {"type": "url", "url": "https://invalid.example/private"}},
+        {"type": "text", "text": "this"},
+    ]
+    append(
+        path,
+        claude("user", "u", None, "look"),
+        claude("assistant", "call", "u", [{"type": "text", "text": "checking"}, {"type": "tool_use"}]),
+        claude("user", "result", "call", mixed),
+        claude("user", "extra", "result", "another detail"),
+        claude("assistant", "first", "extra", "one", reply="answer", apiBlockIndex=0),
+        claude("assistant", "first", "first", "two", reply="answer", apiBlockIndex=1),
+    )
+    async with make_app("default", components=options) as app:
+        assert not await watch(app, "watch_claude")
+    append(
+        path,
+        claude("system", "notice", "first", "private progress"),
+        claude("assistant", "last", "notice", "three", reply="answer", apiBlockIndex=2, reason="end_turn"),
+    )
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_claude") == [("u", [[1, 5]])]
+        raw = (tmp_path / "workspace/resource/claude_code/abc.jsonl").read_text()
+        assert "private" not in raw
+        rows = [json.loads(line) for line in raw.splitlines()]
+        assert [r.get("phase", r["role"]) for r in rows] == ["user", "commentary", "user", "user", "final_answer"]
+        assert [p.get("text", p.get("missing")) for p in rows[2]["content"]] == ["also", True, "this"]
+        assert [p["text"] for p in rows[4]["content"]] == ["one", "two", "three"]
+
+
+@pytest.mark.asyncio
+async def test_codex_block_order_excerpt_and_image_projection(make_app, tmp_path):
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+    options = {"connector": {"local_codex": {"start_at": "beginning", "max_message_chars": 4}}}
+    parts = [
+        {"type": "text", "text": "ab"},
+        {"type": "image", "url": "data:image/png;base64," + png},
+        {"type": "text", "text": "middle"},
+        {"type": "localImage", "path": "/private/image.png"},
+        {"type": "audio", "url": "https://invalid.example/private"},
+        {"type": "text", "text": "yz"},
+    ]
+    append(
+        path,
+        {"type": "session_meta", "payload": {"id": "abc"}},
+        codex_event("task_started"),
+        codex_event("item_completed", item={"id": "a", "type": "UserMessage", "content": parts}),
+        codex_event("task_complete", last_agent_message="done"),
+    )
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
+        raw = (tmp_path / "workspace/resource/codex/abc.jsonl").read_text()
+        assert "private" not in raw and "middle" not in raw
+        row = json.loads(raw.splitlines()[0])
+        first, image, omitted, local, audio, last = row["content"]
+        assert row["omitted_chars"] == 6 and "6" in omitted["text"]
+        assert first["text"] == "ab" and last["text"] == "yz"
+        assert image["path"].endswith(".png") and local["missing"] and audio["missing"]

@@ -58,7 +58,20 @@ reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
 
 ## 选择会话目录 {#roots}
 
-完整服务默认采集 Codex 和 Claude Code 的新对话。**只改一项路径，另一项仍然启用。** 按[采集会话](./connector.md#start)指定目录或禁用不需要的来源。启动参数优先于环境变量，已有读取进度保存在工作区。
+完整服务默认采集 Codex 和 Claude Code 的新对话，**OpenClaw 和 Hermes 默认关闭**。要保留默认来源并开启这两项，把下面的配置保存为 `watchers.yaml`。只想增加一个来源时，删掉另一个来源所在的行。
+
+```yaml
+extends: default
+jobs:
+  watch_openclaw: {enabled: true}
+  watch_hermes: {enabled: true}
+```
+
+```bash
+reme start config=watchers.yaml
+```
+
+修改目录不会改变采集开关。见[采集会话](./connector.md#sqlite)了解如何指定目录、用启动参数临时开启采集或关闭默认来源。启动参数优先于环境变量，已有读取进度保存在工作区。
 
 ## 配置 Skill {#skills}
 

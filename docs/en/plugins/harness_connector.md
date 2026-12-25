@@ -10,6 +10,8 @@ cd mail-sample
 touch mail_plugin/__init__.py
 ```
 
+For one JSONL file per session, extend [BaseJsonlWatcher](../../../reme/components/connector/harness/base_jsonl.py), set `pattern` and implement `parse`. For SQLite, extend [BaseSQLiteWatcher](../../../reme/components/connector/harness/base_sqlite.py). See [Hermes](../../../reme/components/connector/harness/hermes.py) for session and record queries, session identity and decoding. Both inherit file system and inbox bindings from [BaseHarnessAgentWatcher](../../../reme/components/connector/harness/base.py). Their shared [Journal](../../../reme/components/connector/harness/journal.py) stores messages, deduplicates them and delivers references.
+
 ## Define a small input
 
 Assume one session per file with one question and one final answer per turn. Save this as `sessions/mail.jsonl` with a trailing newline.
@@ -33,10 +35,10 @@ The first `sessionId` gives session `s1`. The [collector](../../../reme/componen
 Implement [`parse`](../../../reme/components/connector/harness/base.py) in `mail_plugin/watcher.py`. Remember the user’s turn ID and match the final reply to it.
 
 ```python
-from reme.components.connector import BaseHarnessAgentWatcher
+from reme.components.connector import BaseJsonlWatcher
 from reme.components.connector.harness.base import content, message
 
-class MailWatcher(BaseHarnessAgentWatcher):
+class MailWatcher(BaseJsonlWatcher):
     pattern = "sessions/*.jsonl"
 
     def parse(self, record, state):
@@ -144,6 +146,6 @@ Expect `files=1` again, with each of the four IDs appearing once. `s1.cursor.jso
 
 1. Inspect `resource/mail_log/` and the pending auto_memory batch. Check message identity and working directory. Append another turn, restart and poll again. Earlier turns should appear only once.
 2. Simulate write failures and log truncation. Verify cursor recovery, redaction and length limits. The watcher and its inboxes must share a file system.
-3. Test authorized source reads, context queries and cleanup. The [default preset](../../../reme/builtin/config/default.yaml) and [cleanup code](../../../reme/steps/connector/cleanup_resource.py) explicitly name two built-in sources. This manifest demonstrates collection only. Complete those integrations and tests before shipping a new source.
+3. Test authorized source reads, context queries and cleanup. Add the new backend to `session_sources` in the [Shell configuration](../../../reme/builtin/config/file_system.yaml) and `cleanup_resources` in the [default preset](../../../reme/builtin/config/default.yaml). This manifest demonstrates collection only. Complete those integrations and tests before shipping a new source.
 
 For delivery events without a user and assistant conversation, use a [domain agent](./domain_context_agent.md). Before sharing this watcher, [inspect the wheel](./testing.md#wheel) and replay both turns with the installed copy.

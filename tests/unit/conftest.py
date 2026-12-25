@@ -10,6 +10,8 @@ from reme.config import resolve_app_config
 def make_app(tmp_path, monkeypatch):
     monkeypatch.setenv("REME_CODEX_SESSIONS", str(tmp_path / "codex"))
     monkeypatch.setenv("REME_CLAUDE_PROJECTS", str(tmp_path / "claude"))
+    monkeypatch.setenv("REME_OPENCLAW_AGENTS", str(tmp_path / "openclaw"))
+    monkeypatch.setenv("REME_HERMES_HOME", str(tmp_path / "hermes"))
     monkeypatch.setenv("REME_SERVICE_INFO", "")
 
     def start(preset="file_system", **options):

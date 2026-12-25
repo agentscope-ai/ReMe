@@ -58,7 +58,20 @@ Put one setting per line in `.env`, such as `LLM_MODEL_NAME=your-model-name`. Us
 
 ## Choose session directories {#roots}
 
-The full service captures new Codex and Claude Code conversations by default. **Changing one path leaves the other source enabled.** See [Capture sessions](./connector.md#start) to set roots or disable a source. Startup flags override environment variables. The workspace stores reading progress.
+The full service captures new Codex and Claude Code conversations by default. **OpenClaw and Hermes are off by default.** To enable both alongside the default sources, save this configuration as `watchers.yaml`. To add just one, remove the other source’s line.
+
+```yaml
+extends: default
+jobs:
+  watch_openclaw: {enabled: true}
+  watch_hermes: {enabled: true}
+```
+
+```bash
+reme start config=watchers.yaml
+```
+
+Changing a directory leaves the capture settings unchanged. See [Capture sessions](./connector.md#sqlite) to choose directories, enable capture with startup flags or disable the default sources. Startup flags override environment variables. The workspace stores reading progress.
 
 ## Configure skills {#skills}
 

@@ -583,7 +583,13 @@ async def test_index_reconciliation_and_resource_cleanup_are_independent(make_ap
         result = await app.run_job("cleanup_resources")
         assert result.success, result.answer
         assert result.answer == {"deleted": []}
-        assert cleanup.await_count == 3
+        assert {call.args[0] for call in cleanup.await_args_list} == {
+            "codex",
+            "claude_code",
+            "openclaw",
+            "hermes",
+            "images",
+        }
 
 
 @pytest.mark.asyncio
