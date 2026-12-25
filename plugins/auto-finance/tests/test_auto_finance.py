@@ -89,7 +89,7 @@ def reviewer(app, *, review=None, status="completed"):
     batches = []
 
     async def reply(query, **kwargs):
-        opts = await wrapper._session_options(kwargs)
+        opts = wrapper._session_options(kwargs)
         args = opts["injected_job_kwargs"]
         items = (await call(app, "read_inbox", **args))["items"]
         batches.append(items)

@@ -62,7 +62,7 @@ async def test_agentscope_resume_uses_current_wrapper_settings(make_app):
 async def test_codex_resume_keeps_native_instructions_and_rechecks_access(make_app):
     async with make_app("default") as app:
         agent = CodexAgentWrapper(app_context=app.context, base_system_prompt="Reader", job_tools=["shell"])
-        options = await agent._session_options({"resume": "existing"})
+        options = agent._session_options({"resume": "existing"})
         thread = agent._thread_options(options)
         assert "base_instructions" not in thread and "developer_instructions" not in thread
         assert [job.name for job in agent._bound_tools(options)] == ["shell"]

@@ -202,7 +202,7 @@ class BaseAgentWrapper(BaseComponent):
 
     async def create_session(self, **kwargs) -> str:
         """Create an empty native session using the current wrapper and call options."""
-        options = await self._session_options(kwargs)
+        options = self._session_options(kwargs)
         return await self._create_session(**options)
 
     async def _create_session(self, **kwargs) -> str:
@@ -215,7 +215,7 @@ class BaseAgentWrapper(BaseComponent):
         """
         raise NotImplementedError(f"{type(self).__name__} does not support session path lookup")
 
-    async def _session_options(self, kwargs):
+    def _session_options(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Keep prompt and tool configuration out of per-turn overrides."""
         if invalid := kwargs.keys() - self._CALL_OPTIONS:
             raise TypeError(f"Configure on agent_wrapper, not per call: {', '.join(sorted(invalid))}")
@@ -239,7 +239,7 @@ class BaseAgentWrapper(BaseComponent):
 
     async def reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Stream one invocation with its current tools."""
-        options = await self._session_options(kwargs)
+        options = self._session_options(kwargs)
         async with aclosing(self._reply_stream(inputs, **options)) as stream:
             async for chunk in stream:
                 yield chunk
