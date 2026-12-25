@@ -5,6 +5,7 @@ import os
 import threading
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from contextvars import ContextVar
 from dataclasses import dataclass
 from unittest.mock import patch
 
@@ -74,6 +75,43 @@ async def test_file_session_closes_each_paused_reader_once_even_on_failure(tmp_p
         assert len(closed) == 2
         with pytest.raises(FileSystemError, match="file session has ended"):
             await files.collect("remefs://project/note")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["wc", "jq"])
+async def test_engine_closes_input_once_on_early_exit(tmp_path, kind):
+    current = ContextVar("current", default=None)
+
+    async def data():
+        token = current.set("note")
+        try:
+            yield b"123\n"
+        finally:
+            current.reset(token)
+
+    class Reader(PlainIterator):
+        closes = 0
+
+        async def aclose(self):
+            self.closes += 1
+            await self.stream.aclose()
+
+    source = Reader(data())
+
+    async def named():
+        yield "remefs://project/note", source
+
+    async with project(LocalStorage, tmp_path) as (fs, scope), fs.files(scope=scope) as files:
+        if kind == "wc":
+            run = fs.engine.run(kind, {}, files.call, source=source)
+        else:
+            run = fs.engine.run(kind, {"program": "."}, files.call, files=named())
+        async with aclosing(run.batches()) as batches:
+            await anext(batches)  # Open the operation.
+            await anext(batches)  # First input batch for wc, file header for jq.
+        assert source.closes == 1
+        assert current.get() is None
+        assert not fs.engine.streams and not fs.engine.pending
 
 
 @pytest.mark.asyncio
