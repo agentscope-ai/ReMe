@@ -132,17 +132,11 @@ class LocalTagIndex(BaseTagIndex):
         if page_size > 1000:
             raise ValueError("page_size must be less than or equal to 1000")
 
-        if not isinstance(order_by, str):
-            raise ValueError("order_by must be one of ['file_count', 'tag']")
-        order_by = order_by.lower()
-        if order_by not in {"tag", "file_count"}:
+        if order_by not in ("tag", "file_count"):
             raise ValueError("order_by must be one of ['file_count', 'tag']")
         if order is None:
             order = "asc" if order_by == "tag" else "desc"
-        if not isinstance(order, str):
-            raise ValueError("order must be one of ['asc', 'desc']")
-        order = order.lower()
-        if order not in {"asc", "desc"}:
+        elif order not in ("asc", "desc"):
             raise ValueError("order must be one of ['asc', 'desc']")
 
         visible = {p.relative for p in await self.live_paths(self.path_to_tags, scope=scope)}

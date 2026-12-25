@@ -61,6 +61,16 @@ async def test_listed_tags_round_trip_across_casefold_boundary(make_app, storage
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("options", [{"order_by": "TAG"}, {"order": "ASC"}])
+async def test_list_tags_order_matches_job_schema(make_app, options):
+    async with make_app() as app:
+        assert not (await app.run_job("list_tags", **options)).success
+        index = app.context.components["tag_index"]["default"]
+        with pytest.raises(ValueError, match="order"):
+            await index.list_tags(scope=index.source_scope, **options)
+
+
+@pytest.mark.asyncio
 async def test_tag_snapshot_rebuilds_when_normalization_changes(make_app, monkeypatch):
     # The file and its header hash stay identical across the restart.
     header = LocalTagIndex.header.fget
