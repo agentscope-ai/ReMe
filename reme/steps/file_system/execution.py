@@ -74,8 +74,11 @@ class ShellStep(FileSystemStep):
         blob = await check_generation(self.file_system, path, generation, turns=turns)
         if run:
             run.validate()
-        snapshot = ReadOnlyTree(self.file_system.storage, path.parent, {path: blob})
-        citation = CallScope([PathGrant(path, recursive=False)], snapshot=snapshot)
+        if run and cmd in run.parts.sources:
+            citation = run.parts.scope(cmd)
+        else:
+            snapshot = ReadOnlyTree(self.file_system.storage, path.parent, {path: blob})
+            citation = CallScope([PathGrant(path, recursive=False)], snapshot=snapshot)
         result = await super().invoke(payload, scope.intersect(citation))
         if run:
             run.record_read(cmd, result)

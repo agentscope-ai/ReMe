@@ -240,26 +240,60 @@ async def test_each_attempt_must_read_every_source_before_writes_and_ack(make_ap
 
 
 @pytest.mark.asyncio
-async def test_truncated_source_does_not_count_as_read(make_app, tmp_path):
+@pytest.mark.parametrize("failure", ["truncated", "skipped"])
+async def test_long_source_requires_every_utf8_part(make_app, tmp_path, monkeypatch, failure):
     options = immediate_inboxes()
-    options["file_system"] = {"default": {"limits": {"display_bytes": 128}}}
+    options["connector"]["local_codex"]["max_message_chars"] = 100000
     write_session(tmp_path, "long")
+    log = next((tmp_path / "codex").rglob("*.jsonl"))
+    log.write_text(log.read_text().replace("question", "长🍀" * 11000))
     async with make_app("default", components=options) as app:
-        assert (await app.run_job("watch_codex")).success
+        assert not (await app.run_job("watch_codex")).answer["failed_files"]
+        write_session(tmp_path, "short")
+        assert not (await app.run_job("watch_codex")).answer["failed_files"]
         agent = app.context.components["context_agent"]["auto_memory"]
+        attempts, outputs = [], []
+        shell = agent.file_system.shell
+
+        async def truncate(request, **kwargs):
+            result = await shell(request, **kwargs)
+            if failure == "truncated" and attempts and request["cmd"] == attempts[0]:
+                return result.model_copy(update={"truncated": True})
+            return result
+
+        monkeypatch.setattr(agent.file_system, "shell", truncate)
 
         async def reply(query, *, injected_job_kwargs):
             batch = await app.run_job("read_inbox", **injected_job_kwargs)
-            assert len(batch.answer["items"]) == 2
-            for item in batch.answer["items"]:
-                result = await app.run_job("shell", **item["reme_shell"], **injected_job_kwargs)
-                assert result.success and result.metadata["reme_shell"]["truncated"]
+            rows = batch.answer["items"]
+            if rows[0]["session_id"] == "short":
+                await read_sources(app, injected_job_kwargs, rows)
+                outputs.append("short")
+                return {"status": "completed"}
+            if attempts:
+                assert not (await app.run_job("shell", cmd=attempts[0], **injected_job_kwargs)).success
+            attempts.append(rows[0]["reme_shell"]["cmd"])
+            assert [r["part"] for r in rows[:-1]] == [1, 2]
+            assert rows[0]["ranges"] == rows[1]["ranges"] == [[1, 1]]
+            chunks = []
+            for index, row in enumerate(rows):
+                if failure == "skipped" and index == 0 and len(attempts) == 1:
+                    continue
+                result = await app.run_job("shell", **row["reme_shell"], **injected_job_kwargs)
+                assert result.success, result.answer
+                chunks.append(result.answer)
+            if len(attempts) == 1:
+                assert not agent.active.read_complete
+            else:
+                outputs.append("".join(chunks).encode())
             return {"status": "completed"}
 
         agent.agent_wrapper.reply = reply
-        with pytest.raises(ValueError, match="read_inbox"):
-            await agent.run()
-        assert await agent.inbox.has_pending()
+        assert await agent.run() == "completed"
+        assert len(set(attempts)) == 2
+        assert outputs == [(tmp_path / "workspace/resource/codex/long/messages.jsonl").read_bytes(), "short"]
+        assert not await agent.inbox.has_pending()
+        assert not list((tmp_path / "workspace/resource").glob("inbox-*"))
 
 
 @pytest.mark.asyncio

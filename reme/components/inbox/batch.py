@@ -69,6 +69,7 @@ class Delivery:
     ref: dict | None
     items: list[dict]
     end_batch: bool = False
+    long_lines: dict[str, bytes] | None = None
 
 
 def encoded_items(items):
@@ -177,12 +178,16 @@ class BatchInbox(BaseInbox):
         batch, items = [], []
         async for delivery in deliveries:
             candidate = [*items, *delivery.items]
-            if batch and (len(candidate) > self.batch_size or len(encoded_items(candidate)) > self.batch_max_bytes):
+            if batch and (
+                delivery.long_lines
+                or len(candidate) > self.batch_size
+                or len(encoded_items(candidate)) > self.batch_max_bytes
+            ):
                 yield batch
                 batch, items = [], []
             batch.append(delivery)
             items.extend(delivery.items)
-            if delivery.end_batch or len(items) >= self.batch_size:
+            if delivery.long_lines or delivery.end_batch or len(items) >= self.batch_size:
                 yield batch
                 batch, items = [], []
         if batch:

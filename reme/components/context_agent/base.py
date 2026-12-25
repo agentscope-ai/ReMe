@@ -19,7 +19,7 @@ from ..connector.harness.sessions import ExpiredSession
 from ..file_system import CallScope, ReadOnlyTree
 from ..file_system.records import existing, save, writable
 from .catalog import SKILL_ROOT, Skill, SkillCatalog, skill_paths
-from .parts import InboxParts
+from .parts import InboxParts, PartLimit
 
 _MAX_ATTEMPTS = 3
 
@@ -51,16 +51,17 @@ class ContextRun:
     allowed: list | None
     inputs: list
     skills: tuple[Skill, ...]
+    long_lines: dict[str, bytes]
 
     def __post_init__(self):
         self.run_id = uuid4().hex
         self.inbox_read = False
-        self.parts = InboxParts(self.agent, self.run_id, self.inputs)
+        self.parts = InboxParts(self.agent, self.run_id, self.inputs, self.long_lines)
         self.versions = {}
         blobs = {skill.path: skill.blob for skill in self.skills}
         self.skill_files = ReadOnlyTree(self.agent.file_system.storage, SKILL_ROOT, blobs) if blobs else None
         self.skill_paths = tuple(PathGrant(path, recursive=False) for path in blobs)
-        evidence = self.items if self.agent.uses_harness else ()
+        evidence = self.parts.items if self.agent.uses_harness else ()
         self.commands = {item["reme_shell"]["cmd"]: item for item in evidence}
         self._pending_reads = self.parts.paths.keys() | self.commands.keys()
         self.image_digests = {
@@ -184,7 +185,11 @@ class ContextRun:
             if self.inbox_read and cmd in self.parts.paths:
                 return self.parts.scope(cmd)
             if self.opened and cmd in self.commands:
-                return CallScope([self.commands[cmd]["resource_path"]], commands=["sed"], python_enabled=False)
+                source = self.commands[cmd]["resource_path"]
+                if cmd in self.parts.sources:
+                    path = PathGrant(self.parts.sources[cmd], recursive=False)
+                    return CallScope([source, path], commands=["cat"], python_enabled=False)
+                return CallScope([source], commands=["sed"], python_enabled=False)
             return CallScope([target, *self.skill_paths], writes, summary=self.path, snapshot=self.skill_files)
         if step.operation in ("python", "apply_patch"):
             return CallScope([target], writes, summary=self.path)
@@ -342,7 +347,8 @@ class ContextAgent(BaseComponent):
         skills = await self._batch_skills(allowed)
         async with self.file_system.files(scope=scope) as files:
             await _ensure_summary(files, path)
-        return ContextRun(self, refs, path, query, items, allowed, inputs, skills)
+        long_lines = {cmd: line for row in batch for cmd, line in (row.long_lines or {}).items()}
+        return ContextRun(self, refs, path, query, items, allowed, inputs, skills, long_lines)
 
     async def _reply(self, run, query):
         injected = {"_context_agent": self.name, "_context_run_id": run.run_id}
@@ -394,17 +400,25 @@ class ContextAgent(BaseComponent):
 
     async def _drain(self, groups, allowed):
         status = "skipped"
+        blocked = None
         for directory, refs in groups.items():
             async for batch in self.inbox.batches(self.deliveries(refs)):
                 if not self.is_current() or not self.inbox.control.enabled:
                     return "disabled"
-                self.active = await self.prepare(directory, batch, allowed)
+                try:
+                    self.active = await self.prepare(directory, batch, allowed)
+                except PartLimit as exc:
+                    # Do not send an unreadable manifest to the model or starve later sessions.
+                    blocked = exc
+                    continue
                 try:
                     status = await self._execute(self.active)
                 finally:
                     self.active = None
                 if status != "completed":
                     return status
+        if blocked:
+            raise blocked
         return status
 
     async def run(self, allowed=None):

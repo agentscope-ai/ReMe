@@ -74,20 +74,23 @@ class Transcript:
                     }
 
     def read_ranges(self, turn, max_bytes):
-        """Split a turn only between stored messages, accounting for JSON escaping and UTF-8."""
+        """Keep ordinary ranges intact and isolate rows that need a chunked read."""
         lines = []
         size = 0
         for start, end in turn["ranges"]:
             for number in range(start, end + 1):
-                length = len(encode(self.rows[number - 1])) + 1
-                if lines and size + length > max_bytes:
-                    yield intervals(lines)
+                line = encode(self.rows[number - 1]) + b"\n"
+                if lines and size + len(line) > max_bytes:
+                    yield intervals(lines), None
                     lines = []
                     size = 0
-                lines.append((number, number))
-                size += length
+                if len(line) > max_bytes:
+                    yield [[number, number]], line
+                else:
+                    lines.append((number, number))
+                    size += len(line)
         if lines:
-            yield intervals(lines)
+            yield intervals(lines), None
 
     async def hint(self, files, turn, ranges, image_digests=None):
         expression = ";".join(f"{a},{b}p" for a, b in ranges)

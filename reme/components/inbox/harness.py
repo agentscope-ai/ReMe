@@ -152,11 +152,13 @@ class HarnessInbox(BatchInbox):
                         raise PermissionError("Source turn changed")
                     expired[ref["id"]] = "Source turn changed"
                     continue
-                items = [
-                    await source.hint(files, turn, ranges, image_digests)
-                    for ranges in source.read_ranges(turn, max_bytes)
-                ]
-                result.append(Delivery(ref, items))
+                items, long_lines = [], {}
+                for ranges, line in source.read_ranges(turn, max_bytes):
+                    item = await source.hint(files, turn, ranges, image_digests)
+                    items.append(item)
+                    if line and len(line) > self.file_system.limits.display_bytes:
+                        long_lines[item["reme_shell"]["cmd"]] = line
+                result.append(Delivery(ref, items, long_lines=long_lines))
             return result, len(refs)
 
     async def _fits(self, files, session):
