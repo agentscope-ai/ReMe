@@ -318,30 +318,8 @@ class CcAgentWrapper(BaseAgentWrapper):
 
         return opts
 
-    # ----- reply / reply_stream --------------------------------------------
-
     async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
-        """Keep one session lease through SDK shutdown and metadata publication."""
-        if not isinstance(inputs, str):
-            raise NotImplementedError("Only string input is supported for Claude Code.")
-
-        options = self._build_options(stream=True, **kwargs)
-        session_id = await self._target(options)
-        options.env["CLAUDE_CODE_BG_TASKS_REPORT_RUNNING"] = "1"
-        turn_id = str(uuid4())
-        async with (
-            self._open_session(session_id, options),
-            aclosing(self._stream_reply(inputs, options, turn_id)) as stream,
-        ):
-            async for chunk in stream:
-                if chunk.chunk_type == ChunkEnum.REPLY_END:
-                    terminal = chunk
-                else:
-                    yield chunk
-        yield terminal
-
-    async def _stream_reply(self, inputs: str, opts: Any, turn_id: str) -> AsyncGenerator[StreamChunk, None]:
-        """Stream one invocation, keeping model-message boundaries inside it."""
+        """Close the SDK stream and release the session before publishing the outcome."""
         from claude_agent_sdk import (
             AssistantMessage,
             MirrorErrorMessage,
@@ -353,6 +331,13 @@ class CcAgentWrapper(BaseAgentWrapper):
             query,
         )
 
+        if not isinstance(inputs, str):
+            raise NotImplementedError("Only string input is supported for Claude Code.")
+
+        options = self._build_options(stream=True, **kwargs)
+        session_id = await self._target(options)
+        options.env["CLAUDE_CODE_BG_TASKS_REPORT_RUNNING"] = "1"
+        turn_id = str(uuid4())
         block_states: dict[str | None, dict[int, events.BlockState]] = {}
         visible_tool_call_ids: set[str] = set()
         partial_message_ids: dict[str | None, str] = {}
@@ -372,7 +357,10 @@ class CcAgentWrapper(BaseAgentWrapper):
             }
 
         try:
-            async with aclosing(query(prompt=prompt(), options=opts)) as stream:
+            async with (
+                self._open_session(session_id, options),
+                aclosing(query(prompt=prompt(), options=options)) as stream,
+            ):
                 async for msg in stream:
                     current_session_id = getattr(msg, "session_id", None) or current_session_id
                     if not started:

@@ -188,6 +188,28 @@ async def test_claude_continue_without_a_message(make_app):
 
 
 @pytest.mark.asyncio
+async def test_claude_closes_sdk_before_unlocking_on_early_exit(make_app, monkeypatch):
+    from claude_agent_sdk import SystemMessage
+
+    wrapper = CcAgentWrapper(app_context=make_app().context, job_tools=[])
+    session_id = str(uuid4())
+    lock = wrapper._sessions.lease(session_id)
+    closed = []
+
+    async def query(*, prompt, options):
+        try:
+            yield SystemMessage(subtype="init", data={})
+        finally:
+            closed.append(lock.locked())
+
+    monkeypatch.setattr("claude_agent_sdk.query", query)
+    stream = wrapper.reply_stream("hello", session_id=session_id)
+    assert (await anext(stream)).chunk_type == "reply_start"
+    await stream.aclose()
+    assert closed == [True] and not lock.locked()
+
+
+@pytest.mark.asyncio
 async def test_claude_native_turn_and_resume(make_app, monkeypatch):
     from claude_agent_sdk import ResultMessage
 
