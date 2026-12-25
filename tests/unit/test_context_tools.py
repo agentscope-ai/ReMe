@@ -424,7 +424,9 @@ async def test_sdk_descriptions_and_sender_schema_are_batch_local(make_app, monk
             )
             assert agent["system_prompt"] == sdk.system_prompt["prompt"] == expected
             assert codex._thread_options(codex_options)["base_instructions"] == expected
-            assert sdk.tools == sdk.skills == sdk.plugins == [] and not sdk.extra_args
+            assert codex._thread_options(codex_options)["ephemeral"] is True
+            assert sdk.tools == sdk.skills == sdk.plugins == []
+            assert sdk.extra_args == {"no-session-persistence": None} and sdk.session_store is None
             assert sdk.strict_mcp_config and set(sdk.mcp_servers) == {"reme"}
             assert not agent["injection_config"].inject_runtime_state
             assert sdk.env["CLAUDE_CODE_SIMPLE"] == "1"

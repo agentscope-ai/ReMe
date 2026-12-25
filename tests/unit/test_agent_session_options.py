@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
 from reme.components.client.base import display_chunk
 from reme.core.context import RuntimeContext
-from reme.core.job_scope import service_tool_scope
+from reme.core.job_scope import agent_tools, service_tool_scope
 from reme.schema import StreamChunk, TokenUsage, collect_reply, replay_reply
 
 
@@ -55,6 +55,25 @@ def test_output_schema_is_scoped_to_one_call(make_app, wrapper):
     with pytest.raises(TypeError, match="output_schema"):
         agent._session_options({"output_schema": Answer(text="example")})
     assert agent._session_options({})["output_schema"] == default
+
+
+@pytest.mark.asyncio
+async def test_agentscope_skips_persistence_only_for_background_batches(make_app):
+    async with make_app("default_as") as app:
+        agent = app.context.components["agent_wrapper"]["default"]
+        model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=100))
+        model.return_value = ChatResponse(content=[TextBlock(text="synthetic evidence")], is_last=True)
+        agent.as_llm.model = model
+        token = agent_tools.set(app.context.components["context_agent"]["auto_memory"])
+        try:
+            batch = await agent.reply("one shot")
+        finally:
+            agent_tools.reset(token)
+        assert batch["status"] == "completed"
+        assert not (await agent.get_session_path(batch["session_id"])).exists()
+        user = await agent.reply("save this")
+        assert (await agent.get_session_path(user["session_id"])).exists()
+        assert (await agent.reply("follow up", resume=user["session_id"]))["session_id"] == user["session_id"]
 
 
 @pytest.mark.asyncio

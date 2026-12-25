@@ -68,7 +68,7 @@
 
 ## 后台任务的输入
 
-每批从新会话开始，只提供系统提示词、当前任务和获准的工具。选用的 [Skill](https://reme.agentscope.io/zh/prompts/skills) 先展示名称、说明和路径，需要时才用 Shell 读取正文。
+后台批次使用一次性会话，只提供系统提示词、当前任务和获准的工具。Codex、AgentScope 和 Claude Code 不为这次调用保存可恢复的会话记录。显式创建的用户会话仍可继续。选用的 [Skill](https://reme.agentscope.io/zh/prompts/skills) 先展示名称、说明和路径，需要时才用 Shell 读取正文。
 
 Codex 不注入项目指令、宿主技能、原生记忆或环境说明。如果配置的 `CODEX_HOME` 有 `AGENTS.md` 或 `AGENTS.override.md`，后台进程使用其下独立的 `reme-context/` 目录。使用 OAuth 时，该目录需要独立登录。Claude Code 使用精简模式，跳过 `CLAUDE.md` 和自动记忆，保留 SDK 的身份与计费标记。AgentScope 关闭运行状态提醒。普通会话沿用自己的配置。
 

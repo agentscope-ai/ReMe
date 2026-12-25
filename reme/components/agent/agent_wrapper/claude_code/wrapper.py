@@ -146,7 +146,8 @@ class CcAgentWrapper(BaseAgentWrapper):
             data = await self._location(options)
             if options.session_id and await self._sessions.exists(session_id, data, options.session_store):
                 raise FileExistsError(f"Claude session already exists: {session_id}")
-            await self._sessions.save(session_id, data)
+            if agent_tools.get() is None:
+                await self._sessions.save(session_id, data)
             yield data
 
     async def _location(self, options: "ClaudeAgentOptions") -> SessionData:
@@ -233,7 +234,8 @@ class CcAgentWrapper(BaseAgentWrapper):
             option_kwargs.update(
                 allowed_tools=[],
                 agents=None,
-                extra_args={},
+                extra_args={"no-session-persistence": None},
+                session_store=None,
                 add_dirs=[],
                 hooks=None,
                 settings=None,

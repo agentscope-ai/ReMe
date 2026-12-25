@@ -68,7 +68,7 @@ When the last directory is unbound, `projects` keeps the original name with an e
 
 ## Background task input
 
-Each batch starts a fresh session with the system prompt, current task and allowed tools. Selected [skills](https://reme.agentscope.io/en/prompts/skills) expose their names, descriptions and paths. The agent reads full instructions through Shell on demand.
+Each background batch starts a one-time session with the system prompt, current task and allowed tools. Codex, AgentScope and Claude Code skip session persistence for this call. Explicit user sessions remain resumable. Selected [skills](https://reme.agentscope.io/en/prompts/skills) expose their names, descriptions and paths. The agent reads full instructions through Shell on demand.
 
 Codex omits project instructions, host skills, native memories and environment descriptions. If the configured `CODEX_HOME` contains `AGENTS.md` or `AGENTS.override.md`, the background process uses a separate `reme-context/` directory inside it. OAuth requires a separate login in that directory. Claude Code runs in bare mode, skipping `CLAUDE.md` and auto memory. Its SDK retains identity and billing markers. AgentScope omits runtime state reminders. Ordinary sessions keep their own settings.
 

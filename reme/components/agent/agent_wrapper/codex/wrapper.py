@@ -77,7 +77,8 @@ class CodexAgentWrapper(BaseAgentWrapper):
 
         resume = kwargs.get("resume")
         config = dict(kwargs.get("config") or {})
-        if agent_tools.get() is not None:
+        context_batch = agent_tools.get() is not None
+        if context_batch:
             # Only ReMe's role, configured Skill catalog, task and bound tools belong in a batch.
             for key in ("features.memories", "features.hooks", "skills.include_instructions"):
                 config.pop(key, None)
@@ -110,7 +111,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
         fork = kwargs.get("fork_session")
         if fork or not resume:
             options.update(
-                ephemeral=kwargs.get("ephemeral"),
+                ephemeral=context_batch or kwargs.get("ephemeral"),
                 thread_source=self._enum(ThreadSource, kwargs.get("thread_source")),
             )
         if fork:

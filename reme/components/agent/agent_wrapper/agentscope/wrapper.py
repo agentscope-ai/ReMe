@@ -564,12 +564,13 @@ class AsAgentWrapper(BaseAgentWrapper):
             finally:
                 if not finishing and model_usages:
                     self._record_token_usage(TokenUsage.combine(model_usages))
-                try:
-                    await finish_cleanup(self._sessions.save(agent.state))
-                except (OSError, ValueError) as exc:
-                    if result is None:
-                        raise
-                    result.update(status="failed", error=f"Could not save AgentScope session: {exc}")
+                if agent_tools.get() is None:
+                    try:
+                        await finish_cleanup(self._sessions.save(agent.state))
+                    except (OSError, ValueError) as exc:
+                        if result is None:
+                            raise
+                        result.update(status="failed", error=f"Could not save AgentScope session: {exc}")
         reply_id = native_end["reply_id"] if native_end else None
         yield self._reply_end(
             result,
