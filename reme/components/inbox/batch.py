@@ -123,12 +123,13 @@ class BatchInbox(BaseInbox):
         state.setdefault("ready", []).append({"id": uuid4().hex, "queued_at": time(), "item": item})
 
     def check_capacity(self, state):
-        # The first partial acknowledgement frees at least one complete queue row
-        # before adding a fixed-size boundary. Intake needs no per-row admission flags.
+        # The versioned write already enforces both write limits. Only check
+        # readability separately when it can be more restrictive.
         limits = self.file_system.limits
-        size = len(json.dumps(state, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode())
-        if size > min(limits.max_file_bytes, limits.max_total_write_bytes, limits.max_total_read_bytes):
-            raise FileSystemError("limit_exceeded", "Inbox page exceeds the readable state budget")
+        if limits.max_total_read_bytes < min(limits.max_file_bytes, limits.max_total_write_bytes):
+            size = len(json.dumps(state, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode())
+            if size > limits.max_total_read_bytes:
+                raise FileSystemError("limit_exceeded", "max_total_read_bytes exceeded")
 
     async def snapshot(self, destination):
         """Freeze eligible groups by their actual memory directory, in arrival order."""
