@@ -654,3 +654,166 @@ async def test_codex_flat_event_does_not_duplicate_interleaved_input(make_app, t
         first, again, _ = map(json.loads, transcript.read_text().splitlines())
         assert [p.get("text") for p in first["content"]] == ["go", None, " here"]
         assert first["content"][1]["path"] == again["content"][1]["path"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("damage", ["missing", "signature", "stamp", "offset"])
+async def test_broken_last_cursor_does_not_restart_history(make_app, tmp_path, damage):
+    root = tmp_path / "codex"
+    codex_turn(root, "a", "old")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+    cursor = tmp_path / "workspace/resource/codex/a/cursor.json"
+    original = cursor.read_bytes()
+    broken = json.loads(original)
+    if damage == "missing":
+        cursor.unlink()
+    else:
+        del broken["cursor"][damage]
+        cursor.write_text(json.dumps(broken))
+    codex_turn(root, "b", "fresh")
+    async with make_app("default") as app:
+        for _ in range(2):
+            result = await app.run_job("watch_codex")
+            assert result.answer["failed_files"] == 1
+            state = await app.context.components["inbox"]["auto_memory"].state()
+            assert [row["item"]["turn_id"] for row in state["ready"]] == ["fresh"]
+    assert not cursor.with_name("messages.jsonl").exists()
+    assert not cursor.exists() if damage == "missing" else json.loads(cursor.read_bytes()) == broken
+    cursor.write_bytes(original)
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == [("fresh", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+async def test_unfinished_tail_cannot_delay_another_files_cutoff(make_app, tmp_path):
+    root = tmp_path / "codex"
+    codex_turn(root, "a", "old")
+    blocked = root / "2026/01/02/rollout-b.jsonl"
+    append(blocked, {"type": "session_meta", "payload": {"id": "b"}})
+    tail = json.dumps({"type": "progress", "data": "x" * 512}).encode()
+    with blocked.open("ab") as stream:
+        stream.write(tail)
+    options = {"connector": {"local_codex": {"max_record_bytes": len(tail)}}}
+    async with make_app("default", components=options) as app:
+        assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+        codex_turn(root, "a", "live")
+        assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+        with blocked.open("ab") as stream:
+            stream.write(b"\n")
+        # The complete header can advance before the too-large line is retried.
+        assert (await app.run_job("watch_codex")).answer["has_more"]
+        assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+    options["connector"]["local_codex"]["max_record_bytes"] += 1
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == [("live", [[1, 2]])]
+        codex_turn(root, "b", "later")
+        assert await watch(app, "watch_codex") == [("live", [[1, 2]]), ("later", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("start", ["beginning", "end"])
+@pytest.mark.parametrize("change", ["new", "format", "copy"])
+async def test_reconcile_replaced_history_by_turn(make_app, tmp_path, start, change):
+    root = tmp_path / "codex"
+    codex_turn(root, "a", "old")
+    path = root / "2026/01/02/rollout-a.jsonl"
+    append(path, {"type": "progress", "text": "x" * 7168})
+    options = {"connector": {"local_codex": {"start_at": start}}}
+    expected = [("old", [[1, 2]])] if start == "beginning" else []
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == expected
+    replacement = path.with_suffix(".tmp")
+    data = path.read_bytes()
+    if change == "new":
+        data = data.replace(b'"old"', b'"new"')
+        expected.append(("new", [[len(expected) * 2 + 1, len(expected) * 2 + 2]]))
+    elif change == "format":
+        data = data.rstrip() + b"  \n"
+    replacement.write_bytes(data)
+    replacement.replace(path)
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == expected
+        codex_turn(root, "a", "live")
+        assert [key for key, _ in await watch(app, "watch_codex")] == [*(key for key, _ in expected), "live"]
+
+
+@pytest.mark.asyncio
+async def test_native_image_wrapper_matches_local_event_across_restart(make_app, tmp_path):
+    path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+    row = codex_user("response")
+    literal = 'ask <image path="/typed.png">'
+    row["payload"].update(
+        content=[
+            dict(type="input_text", text='<image name=[Image #1] path="/private/native.png">'),
+            dict(type="input_image", image_url="data:image/png;base64," + PNG),
+            dict(type="input_text", text="</image>"),
+            dict(type="input_text", text=literal),
+        ],
+        internal_chat_message_metadata_passthrough={
+            "content_item_kinds": ["images.wrapper", "user.image", "images.wrapper", "user.text"]
+        },
+    )
+    append(path, {"type": "session_meta", "payload": {"id": "abc"}}, codex_event("task_started"), row)
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+    item = codex_item("UserMessage", "event", literal)
+    item["payload"]["item"]["content"].insert(0, dict(type="local_image", path="/private/native.png"))
+    append(path, item, codex_event("task_complete", last_agent_message="answer"))
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
+    folder = tmp_path / "workspace/resource/codex/abc"
+    data = (folder / "messages.jsonl").read_bytes()
+    assert b"/private/native.png" not in data + (folder / "cursor.json").read_bytes()
+    image, text = json.loads(data.splitlines()[0])["content"]
+    assert image["path"].endswith(".png") and text["text"] == literal
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finish", ["empty", "visible", "changed", "replaced"])
+async def test_paged_history_keeps_only_verified_open_turns(make_app, tmp_path, monkeypatch, finish):
+    from reme_engine import RemeJsonlWatcher
+
+    from reme.components.connector import BaseJsonlWatcher
+
+    def small_reader(self):
+        return RemeJsonlWatcher(
+            self.root, pattern=self.pattern, limits={"max_scan_bytes": 16384, "max_record_bytes": 16384}
+        )
+
+    monkeypatch.setattr(BaseJsonlWatcher, "open_reader", small_reader)
+    path = tmp_path / "claude/project/abc.jsonl"
+    folder = tmp_path / "workspace/resource/claude_code/abc"
+    question = "original" + "q" * 9000
+    append(
+        path,
+        claude("user", "u1", None, [dict(type="text", text="past"), dict(type="image", data=PNG)]),
+        claude("user", "u2", None, question),
+        dict(type="progress", data="x" * 5000),
+        dict(type="progress", data="x" * 8000),
+        claude("assistant", "a1", "u1", "done" if finish == "visible" else [], reason="end_turn"),
+    )
+    async with make_app("default") as app:
+        assert (await app.run_job("watch_claude")).answer["has_more"]
+    cursor = folder / "cursor.json"
+    saved = cursor.read_bytes()
+    assert len(saved) < 4096 and b"original" not in saved and b"past" not in saved
+    if finish == "replaced":
+        copy = path.with_suffix(".tmp")
+        copy.write_bytes(path.read_bytes())
+        copy.replace(path)
+    if finish in ("changed", "replaced"):
+        with path.open("r+b") as stream:
+            stream.seek(path.read_bytes().index(b"original"))
+            stream.write(b"modified")
+    append(path, claude("assistant", "a2", "u2", "answer", reason="end_turn"))
+    async with make_app("default") as app:
+        if finish in ("changed", "replaced"):
+            assert (await app.run_job("watch_claude")).answer["failed_files"] == 1
+            assert cursor.read_bytes() == saved and not (folder / "messages.jsonl").exists()
+            return
+        assert await watch(app, "watch_claude") == [("u2", [[1, 2]])]
+        assert await watch(app, "watch_claude") == [("u2", [[1, 2]])]
+    rows = (folder / "messages.jsonl").read_bytes().splitlines()
+    assert json.loads(rows[0])["content"][0]["text"].startswith("original")
+    assert not (folder / "images").exists()

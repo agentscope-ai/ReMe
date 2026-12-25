@@ -4,19 +4,65 @@ import asyncio
 import json
 import os
 import stat
-from io import BytesIO
+from fnmatch import fnmatchcase
 from pathlib import Path
 from time import time_ns
 
 from .base import BaseHarnessWatcher
-from .journal import SessionBatch
+from .jsonl_replay import JsonlBatch, records
 from .sessions import encode
 
 
-def records(data, position):
-    for line in BytesIO(data):
-        position += len(line)
-        yield position, json.loads(line)
+def _unsigned(value, bits=64):
+    return type(value) is int and 0 <= value < 1 << bits
+
+
+def _position(cursor):
+    signature = cursor.get("signature")
+    return (
+        _unsigned(cursor.get("offset"))
+        and isinstance(signature, list)
+        and len(signature) == 32
+        and all(_unsigned(byte, 8) for byte in signature)
+    )
+
+
+def _validate_checkpoint(path, pattern, cursor):
+    # Reject one damaged input here, before restore_files validates the whole map.
+    path.encode("utf-8")
+    parts = path.split("/")
+    rules = pattern.split("/")
+    if (
+        Path(path).as_posix() != path
+        or len(parts) != len(rules)
+        or any(
+            name in ("", ".", "..", "~") or "\0" in name or not fnmatchcase(name, rule)
+            for name, rule in zip(parts, rules)
+        )
+    ):
+        raise ValueError("Invalid JSONL source path")
+    stamp = cursor["stamp"]
+    identity = stamp["identity"]
+    mtime = stamp["mtime_ns"]
+    if (
+        not isinstance(identity, list)
+        or len(identity) != 2
+        or not all(_unsigned(value) for value in identity)
+        or type(mtime) is not int
+        or not -(1 << 127) <= mtime < 1 << 127
+        or not _unsigned(stamp["size"])
+        or not _position(cursor)
+        or not 0 < cursor["offset"] <= stamp["size"]
+    ):
+        raise ValueError("Invalid JSONL cursor")
+    if "history" in cursor:
+        history = cursor["history"]
+        if not isinstance(history, dict) or not _unsigned(history.get("offset")):
+            raise ValueError("Invalid JSONL history boundary")
+        if not cursor["offset"] < history["offset"] <= stamp["size"] or not (
+            _position(history) or history.get("identity") == identity
+        ):
+            raise ValueError("Invalid JSONL history checkpoint")
 
 
 class _RootChanged(Exception):
@@ -83,7 +129,7 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
         try:
             result = await asyncio.shield(task)
         except asyncio.CancelledError:
-            self._reader.cancel()
+            getattr(operation, "__self__", self._reader).cancel()
             await asyncio.gather(task, return_exceptions=True)
             raise
         self.check_source()
@@ -93,15 +139,68 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
         return first.get("sessionId") or fallback
 
     def open_reader(self):
+        return self._reader_for(self.pattern)
+
+    def _reader_for(self, pattern):
         from reme_engine import RemeJsonlWatcher
 
         limits = {"max_record_bytes": self.max_record_bytes, "max_scan_bytes": max(32 << 20, self.max_record_bytes)}
-        return RemeJsonlWatcher(self.root, pattern=self.pattern, limits=limits)
+        return RemeJsonlWatcher(self.root, pattern=pattern, limits=limits)
 
     async def _restore(self, scope):
-        self.sessions = {path: key for key, path in self.journal.paths.items()}
-        for path in self.sessions:
-            self.journal.baseline.pop(path, None)
+        journal = self.journal
+        self.sessions = {}
+        for key, path in journal.paths.items():
+            try:
+                _validate_checkpoint(path, self.pattern, journal.cursors[key])
+            except (KeyError, TypeError, ValueError) as exc:
+                self._paused(path, f"Invalid saved cursor: {exc}")
+                # Leave the original on disk. Journal.commit will reject a missing
+                # previous position if the source is encountered again.
+                del journal.cursors[key]
+                continue
+            self.sessions[path] = key
+            journal.baseline.pop(path, None)
+
+    async def _initial_sources(self, since):
+        from reme_engine import RemeFileWatcher
+
+        # Discovery does not decode records. Freeze each file's size before any
+        # oversized or incomplete line can make the JSONL baseline fail.
+        with RemeFileWatcher(self.root, pattern=self.pattern) as inventory:
+            delta = await self._read_native(inventory.poll)
+            files = inventory.snapshot()
+        sources = {
+            Path(path).as_posix(): {"offset": stamp.size, "identity": list(stamp.identity)}
+            for path, stamp in files.items()
+            if stamp.size and (since is None or stamp.mtime_ns <= since)
+        }
+        for error in delta.errors:
+            sources[Path(error.path).as_posix()] = None
+        return sources
+
+    async def _initial_boundary(self, scope, chunk, stamp):
+        path = chunk.path.as_posix()
+        initial = self.journal.baseline[path]
+        if initial is None:
+            # A previously unreadable file establishes its own boundary.
+            initial = {"offset": stamp["size"], "identity": stamp["identity"]}
+        if "identity" in initial:
+            if initial["identity"] != stamp["identity"] or stamp["size"] < initial["offset"]:
+                raise ValueError("Source changed before its initial boundary could be verified")
+            if chunk.end < initial["offset"] == stamp["size"]:
+                # Only an unfinished page needs a separate native end cursor.
+                # Isolate incomplete or oversized tails to this exact file.
+                with self._reader_for(path) as reader:
+                    await self._read_native(reader.baseline)
+                    cursor = json.loads(reader.checkpoint())["files"][str(chunk.path)]
+                if cursor["stamp"] != stamp:
+                    raise ValueError("Source changed during history scan")
+                initial = {"offset": cursor["offset"], "signature": cursor["signature"]}
+        if initial != self.journal.baseline[path]:
+            self.journal.baseline[path] = initial
+            await self.journal.save_baseline(scope, self.journal.baseline)
+        return initial
 
     async def _open(self, scope, root):
         journal = self.journal
@@ -109,21 +208,13 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
         self._bind_reader()
         since = journal.waiting_since_ns
         if journal.needs_baseline or since is not None:
-            await self._read_native(self._reader.baseline)
-            files = json.loads(self._reader.checkpoint())["files"]
             # An absent root may be a disconnected mount. Keep its old logs behind
             # the history boundary, while collecting files first written after startup.
             created = getattr(root, "st_birthtime", None)
             if since is not None and created is not None and created * 1_000_000_000 <= since:
                 since = None
-            sources = {
-                Path(path).as_posix(): cursor
-                for path, cursor in files.items()
-                if cursor["offset"] and (since is None or cursor["stamp"]["mtime_ns"] <= since)
-            }
-            # Replay history to reconstruct turns still open at the boundary.
-            self._close_reader()
-            self._bind_reader()
+            sources = await self._initial_sources(since)
+            self.check_source()
             await journal.save_baseline(scope, sources)
         if self.sessions:
             # The replay boundary belongs to the adapter, not the native reader.
@@ -137,6 +228,12 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
         if not initial:
             return -1
         boundary = initial["offset"]
+        if "identity" in initial:
+            # The cutoff may fall inside a record. A line is historical only
+            # when its terminating LF was already present at discovery.
+            if initial["identity"] != stamp["identity"] or stamp["size"] < boundary:
+                raise ValueError("Source changed before its initial boundary could be verified")
+            return boundary
         if chunk.start:
             # The first page already verified this boundary. Resume its parser state.
             return boundary
@@ -209,20 +306,20 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
                 if not chunk.reset and chunk.start != (previous or {}).get("offset", 0):
                     raise ValueError("Unexpected JSONL offset")
                 cursor = json.loads(chunk.cursor_at(chunk.end))
-                initial = self.journal.baseline.get(path)
-                if previous:
-                    initial = previous.get("history", previous if chunk.reset else None)
+                initial = previous.get("history") if previous else None
+                if not previous and path in self.journal.baseline:
+                    initial = await self._initial_boundary(scope, chunk, cursor["stamp"])
                 boundary = await self._boundary(chunk, initial, cursor["stamp"])
                 if boundary > chunk.end:
                     # A restart or file reset during a multi-page replay must retain
                     # the original boundary, even after the first page commits.
-                    cursor["history"] = {"offset": boundary, "signature": initial["signature"]}
-                page = SessionBatch(
+                    cursor["history"] = initial
+                page = JsonlBatch(
                     key,
                     path,
                     previous,
                     cursor,
-                    records(data, chunk.start),
+                    records(data, chunk, boundary > chunk.end),
                     boundary=boundary,
                     reset=chunk.reset,
                 )

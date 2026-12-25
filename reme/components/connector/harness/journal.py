@@ -22,6 +22,15 @@ class SessionBatch:
     boundary: int = -1
     reset: bool = False
 
+    def reset_state(self, progress):
+        progress.clear()
+
+    def accept(self, progress, row, historical):
+        return True
+
+    async def prepare(self, watcher, messages):
+        """Materialize any deferred input before publishing the session."""
+
 
 class Journal:
     def __init__(self, watcher):
@@ -37,10 +46,11 @@ class Journal:
         self.baseline = {}
         self.waiting_since_ns = None
         self.baseline_version = None
+        self._saved_sources = 0
 
     @property
     def needs_baseline(self):
-        return self.watcher.start_at == "end" and not self.cursors and not self.baseline_version
+        return self.watcher.start_at == "end" and self.baseline_version is None
 
     async def restore(self, scope):
         async with self.fs.files(scope=scope) as files:
@@ -58,6 +68,7 @@ class Journal:
             self.baseline_version = baseline.version
             self.baseline = checkpoint["sources"]
             self.waiting_since_ns = checkpoint["waiting_since_ns"]
+            self._saved_sources = len(self.baseline)
 
     async def save_baseline(self, scope, sources, *, waiting_since_ns=None):
         # Even an empty first scan has a boundary. Save it before any delivery.
@@ -67,19 +78,19 @@ class Journal:
             condition = WriteCondition("version", version) if version else WriteCondition("missing")
             self.baseline_version = (await files.write_bytes(self.baseline_path, data, condition=condition)).version
         self.baseline = sources
+        self._saved_sources = len(sources)
         self.waiting_since_ns = waiting_since_ns
 
     async def finish_baseline(self, scope):
-        if self.baseline_version and self.cursors and not self.baseline:
-            async with self.fs.files(scope=scope) as files:
-                await files.unlink(self.baseline_path, version=self.baseline_version)
-            self.baseline_version = None
+        # Even when the final session has finished, the source remains initialized.
+        if len(self.baseline) != self._saved_sources:
+            await self.save_baseline(scope, self.baseline)
 
     def _parse(self, batch, progress):
         # Parser state belongs to the committed cursor. A failed delivery always
         # replays the same input, even if the transcript write already succeeded.
         if batch.reset:
-            progress.clear()
+            batch.reset_state(progress)
         state = progress.setdefault("parser", {"session_id": batch.session_id})
         messages = progress.pop("pending", [])
         boundary = progress.pop("boundary", batch.boundary)
@@ -88,11 +99,14 @@ class Journal:
             row = self.watcher.parse(record, state)
             if state["session_id"] != batch.session_id:
                 raise ValueError("Session changed inside one batch")
-            if row:
+            if row and batch.accept(progress, row, position <= boundary):
                 messages.append(row)
             if position <= boundary:
                 # Carry only turns still open at the initial end of history.
-                if not state.get("active"):
+                if "open_turns" in state:
+                    # Claude can close one overlapping request without a visible reply.
+                    messages = [m for m in messages if m["turn_id"] in state["open_turns"]]
+                elif not state.get("active"):
                     messages.clear()
                 elif row and row.get("phase") == "final_answer":
                     messages = [m for m in messages if m["turn_id"] != row["turn_id"]]
@@ -126,14 +140,25 @@ class Journal:
                     raise ValueError("Conflicting session owner")
             if progress.get("cursor") != batch.previous:
                 raise ValueError("Session cursor moved")
+            if old and not previous and meta.get("pending_first") is not True:
+                raise ValueError("Missing cursor for an existing session")
+            if batch.reset and progress.get("pending"):
+                # Check any open questions against the replacement before discarding their references.
+                await batch.prepare(self.watcher, progress["pending"])
             messages = self._parse(batch, progress)
+            await batch.prepare(self.watcher, messages)
             self.watcher.check_source()
             await files.mkdir(cursor_path.parent, parents=True)
             progress.update(root=self.root, path=batch.path, cursor=batch.cursor)
+            if not previous:
+                # The first delivery may be interrupted before it can publish a cursor.
+                meta["pending_first"] = True
+            else:
+                meta.pop("pending_first", None)
             meta.update(root=self.root, path=batch.path, cursor=batch.cursor)
             if messages:
                 source = await self.store.append(files, session, meta, messages, self.watcher.max_message_chars)
-            await save(files, meta_path, meta, old)
+            meta_version = await save(files, meta_path, meta, old)
 
         if messages:
             await self._deliver(source, messages)
@@ -143,5 +168,8 @@ class Journal:
             except FileSystemError:
                 if json.loads(await files.collect(cursor_path)) != progress:
                     raise
-        self.paths[session.session_id] = batch.path
-        self.cursors[session.session_id] = batch.cursor
+            self.paths[session.session_id] = batch.path
+            self.cursors[session.session_id] = batch.cursor
+            if not previous:
+                meta.pop("pending_first")
+                await files.write_bytes(meta_path, encode(meta), condition=WriteCondition("version", meta_version))

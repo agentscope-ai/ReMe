@@ -3,6 +3,7 @@
 from ....core.registry import R
 from .base import blocks, content, message
 from .base_jsonl import BaseJsonlWatcher
+from .jsonl_replay import defer_parts
 
 
 def related_turn(turns, parent, reply_id):
@@ -37,6 +38,10 @@ def generated_prompt(record, raw):
 class ClaudeCodeWatcher(BaseJsonlWatcher):
     pattern = "*/*.jsonl"
 
+    @staticmethod
+    def record_content(record, role):
+        return content((record.get("message") or {}).get("content", []))
+
     def parse(self, record, state):
         if record.get("isSidechain"):
             return None
@@ -48,7 +53,7 @@ class ClaudeCodeWatcher(BaseJsonlWatcher):
         kind = record.get("type")
         reply_id = data.get("id")
         hidden = record.get("isMeta") or kind == "user" and generated_prompt(record, raw)
-        parts = content(raw) if not hidden and kind in ("user", "assistant") else []
+        parts = defer_parts(record, content(raw)) if not hidden and kind in ("user", "assistant") else []
         when = record.get("timestamp")
         if kind == "user" and parts:
             if not uuid or uuid in turns:
