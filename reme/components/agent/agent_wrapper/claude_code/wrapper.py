@@ -478,12 +478,4 @@ class CcAgentWrapper(BaseAgentWrapper):
                 self._record_token_usage(usage)
         if result is None:
             raise RuntimeError("Claude Code result message not received")
-        yield self._chunk(
-            ChunkEnum.REPLY_END,
-            event="end",
-            session_id=session_id,
-            turn_id=turn_id,
-            status=result["status"],
-            chunk=result,
-            metadata={"error": result["error"]},
-        )
+        yield self._reply_end(result, turn_id)

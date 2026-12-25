@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..enumeration import ChunkEnum
 from ..schema import ApplicationConfig, JobExecution, Response, StreamChunk
+from ..schema.agent_reply import reply_outcome
 from .history import JobHistory
 from .registry import ComponentRegistry, create_application_registry
 
@@ -146,10 +147,10 @@ class RuntimeContext:
             raise RuntimeError("Stream queue not initialized")
         if chunk.chunk_type == ChunkEnum.ERROR and chunk.metadata.get("will_retry") is not True:
             self.stream_error = str(chunk.chunk)
-        if chunk.chunk_type == ChunkEnum.REPLY_END and chunk.status == "failed":
-            self.stream_error = self.stream_error or str(
-                chunk.metadata.get("error") or chunk.metadata.get("finished_reason") or "Agent reply failed",
-            )
+        if chunk.chunk_type == ChunkEnum.REPLY_END:
+            outcome = reply_outcome(chunk)
+            if outcome["status"] == "failed":
+                self.stream_error = self.stream_error or outcome["error"] or "Agent reply failed"
         await self.stream_queue.put(chunk)
         self.stream_started = True
 

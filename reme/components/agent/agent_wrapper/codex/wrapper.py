@@ -324,17 +324,12 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 if completed is None:
                     await self._interrupt(turn)
                 await stream.aclose()
-        yield self._chunk(
-            ChunkEnum.REPLY_END,
-            event="end",
-            session_id=result["session_id"],
-            turn_id=completed.id,
-            status=result["status"],
-            chunk=result,
+        yield self._reply_end(
+            result,
+            completed.id,
             metadata={
                 "native": native_completion,
                 "turn_id": completed.id,
                 "duration_ms": completed.duration_ms,
-                "error": result["error"],
             },
         )

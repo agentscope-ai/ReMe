@@ -6,6 +6,7 @@ from fastapi import FastAPI
 
 from reme.components.agent.agent_wrapper.claude_code.events import raw_event_to_chunk
 from reme.components.agent.agent_wrapper.codex.events import event_to_chunks
+from reme.components.client.base import display_chunk
 from reme.jobs import StreamJob
 from reme.schema import StreamChunk, TokenUsage, collect_reply, replay_reply
 from reme.services.http.routes import register_stream
@@ -126,7 +127,7 @@ async def test_reply_end_requires_one_matching_outcome():
 
     outcome = BaseAgentWrapper._reply_result(session_id="s", result="ok", raw={"native": 1})
     assert "events" not in outcome
-    terminal = StreamChunk(chunk_type="reply_end", event="end", session_id="s", status="completed", chunk=outcome)
+    terminal = BaseAgentWrapper._reply_end(outcome, "t")
 
     async def stream(*chunks):
         for chunk in chunks:
@@ -152,6 +153,8 @@ async def test_reply_end_requires_one_matching_outcome():
         chunk = terminal.model_copy(update={"chunk": invalid})
         with pytest.raises(ValueError, match="reply_end"):
             await collect_reply(stream(chunk))
+        with pytest.raises(ValueError, match="reply_end"):
+            display_chunk(chunk, {})
 
 
 def test_done_is_a_marker_without_content():

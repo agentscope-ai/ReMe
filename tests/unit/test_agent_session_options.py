@@ -1,5 +1,6 @@
 """Session calls respect the agent wrapper configuration."""
 
+import asyncio
 import json
 from contextlib import aclosing
 from unittest.mock import AsyncMock, patch
@@ -10,8 +11,10 @@ from agentscope.message import TextBlock
 from agentscope.model import ChatResponse, ChatUsage
 
 from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
+from reme.components.client.base import display_chunk
+from reme.core.context import RuntimeContext
 from reme.core.job_scope import service_tool_scope
-from reme.schema import TokenUsage, collect_reply
+from reme.schema import StreamChunk, TokenUsage, collect_reply, replay_reply
 
 
 @pytest.mark.asyncio
@@ -334,7 +337,10 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         assert first["usage"]["input_tokens"] == 3
         usage = next(event for event in first["events"] if event["chunk_type"] == "usage")
         assert usage["chunk"] == first["usage"]
-        assert [event["chunk_type"] for event in first["events"]].count("reply_end") == 1
+        (end,) = [event for event in first["events"] if event["chunk_type"] == "reply_end"]
+        assert end is first["events"][-1]
+        assert end["session_id"] == end["chunk"]["session_id"] == session
+        assert "error" not in end["metadata"]
         other = CcAgentWrapper(app_context=app.context, cwd="other")
         resumed = await other.reply("second", resume=session)
         cwd = str(wrapper.workspace_path / "notes")
@@ -376,6 +382,36 @@ async def test_agentscope_native_state_has_a_separate_size_budget(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reason", [None, "interrupted"])
+async def test_agentscope_reply_end_keeps_the_native_snapshot(make_app, monkeypatch, reason):
+    from agentscope.agent import Agent
+    from agentscope.event import ReplyEndEvent
+    from agentscope.message import Msg
+
+    async def respond(self, inputs, *, yield_final_msg):
+        if reason:
+            event = ReplyEndEvent(session_id=self.state.session_id, reply_id="turn", finished_reason=reason)
+            yield event
+            event.metadata["late"] = True
+        yield Msg(name="agent", role="assistant", content=[], id="message", finished_reason=reason)
+
+    monkeypatch.setattr(Agent, "reply_stream", respond)
+    async with make_app("default_as") as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        wrapper.as_llm.model = AsyncMock(model="test", context_size=200000)
+        reply = await wrapper.reply("hello")
+    (end,) = reply["events"]
+    assert end["chunk_type"] == "reply_end"
+    assert end["status"] == (reason or "waiting")
+    if reason:
+        assert end["turn_id"] == end["message_id"] == "turn"
+        assert end["metadata"]["native"]["metadata"] == {}
+    else:
+        assert end["turn_id"] == "message" and end["message_id"] is None
+        assert end["metadata"] == {}
+
+
+@pytest.mark.asyncio
 async def test_agentscope_reports_save_failure_and_keeps_previous_state(make_app):
     options = {"agent_wrapper": {"default": {"session_max_bytes": 4096}}}
     async with make_app("default_as", components=options) as app:
@@ -390,6 +426,18 @@ async def test_agentscope_reports_save_failure_and_keeps_previous_state(make_app
         assert reply["status"] == "failed" and "4096" in reply["error"]
         assert reply["result"] == "answer"
         assert path.read_bytes() == before
+
+        context = RuntimeContext(stream_queue=asyncio.Queue())
+        assert await collect_reply(replay_reply(reply), context.add_stream_chunk) == reply
+        assert context.stream_error == reply["error"]
+        chunk = StreamChunk.model_validate(reply["events"][-1])
+        assert chunk.chunk_type == "reply_end"
+        assert chunk.status == chunk.chunk["status"] == "failed"
+        assert chunk.chunk["error"] == reply["error"]
+        assert chunk.metadata["native"]["finished_reason"] == "completed"
+        assert "error" not in chunk.metadata and "finished_reason" not in chunk.metadata
+        with pytest.raises(RuntimeError, match="4096"):
+            display_chunk(chunk, {})
 
 
 @pytest.mark.asyncio

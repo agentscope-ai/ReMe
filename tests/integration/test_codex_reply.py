@@ -20,7 +20,7 @@ async def test_codex_reply_end_uses_final_status(codex, schema, status):
     assert end is reply["events"][-1]
     assert end["session_id"] == reply["session_id"]
     assert end["status"] == end["chunk"]["status"] == reply["status"] == status
-    assert "status" not in end["metadata"]
+    assert "status" not in end["metadata"] and "error" not in end["metadata"]
     native = end["metadata"]["native"]
     assert native["method"] == "turn/completed"
     assert native["payload"]["turn"]["status"] == reply["raw"]["status"] == "completed"
