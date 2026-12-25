@@ -325,7 +325,7 @@ async def test_codex_block_order_excerpt_and_image_projection(make_app, tmp_path
     )
     async with make_app("default", components=options) as app:
         assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
-        raw = (tmp_path / "workspace/resource/codex/abc.jsonl").read_text()
+        raw = (tmp_path / "workspace/resource/codex/abc.jsonl").read_text(encoding="utf-8")
         assert "private" not in raw and "middle" not in raw
         row = json.loads(raw.splitlines()[0])
         first, image, omitted, local, audio, last = row["content"]
