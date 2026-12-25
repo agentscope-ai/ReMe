@@ -176,7 +176,7 @@ Configure `output_schema` on `agent_wrapper` to set the default response format.
 
 After session cleanup, the wrapper emits one `reply_end` with the final [`AgentOutcome`](../../reme/schema/agent_reply.py) in `chunk`. Read the status from `reply_end.status` and any error from `reply_end.chunk.error`.
 
-`reply()` uses `collect_reply()` to add the ordered `events` list and return an `AgentReply`.
+`reply()` uses `collect_reply()` to add the ordered `events` list and return an `AgentReply`. If you pass a callback to `collect_reply(stream, on_chunk)`, it runs after the event and any final outcome have been saved. Edits in the callback leave the collected reply unchanged.
 
 When the provider reports token usage, `total_tokens` is the sum of `input_tokens` and `output_tokens`.
 

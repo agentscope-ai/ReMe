@@ -176,7 +176,7 @@ components:
 
 会话收尾后，后端将最终结果 [`AgentOutcome`](../../reme/schema/agent_reply.py) 放入 `reply_end.chunk`，只发送一次 `reply_end`。从 `reply_end.status` 读取最终状态，从 `reply_end.chunk.error` 读取错误信息。
 
-`reply()` 通过 `collect_reply()` 按顺序收集 `events`，将结果和事件一起作为 `AgentReply` 返回。
+`reply()` 通过 `collect_reply()` 按顺序收集 `events`，将结果和事件一起作为 `AgentReply` 返回。使用 `collect_reply(stream, on_chunk)` 时，收集器先保存事件和最终结果，再调用回调。回调中对事件的修改不会改变已收集的内容。
 
 模型返回用量时，`total_tokens` 等于 `input_tokens` 加上 `output_tokens`。
 

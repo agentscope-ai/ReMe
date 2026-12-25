@@ -56,13 +56,13 @@ async def collect_reply(
     outcome = None
     async with aclosing(stream):
         async for chunk in stream:
-            events.append(chunk.model_dump(mode="json"))
-            if on_chunk is not None:
-                await on_chunk(chunk)
             if chunk.chunk_type == ChunkEnum.REPLY_END:
                 if outcome is not None:
                     raise ValueError("Expected exactly one reply_end outcome")
-                outcome = reply_outcome(chunk)
+                outcome = deepcopy(reply_outcome(chunk))
+            events.append(chunk.model_dump(mode="json"))
+            if on_chunk is not None:
+                await on_chunk(chunk)
     if outcome is None:
         raise ValueError("Agent stream ended without a reply_end outcome")
     return AgentReply(**outcome, events=events)

@@ -353,6 +353,26 @@ async def test_http_stream_requires_the_wire_sentinel(tail):
 
 
 @pytest.mark.asyncio
+async def test_collect_reply_captures_outcome_before_callback_edits():
+    from reme.components.agent.agent_wrapper import BaseAgentWrapper
+
+    outcome = BaseAgentWrapper._reply_result(session_id="s", result="ok", raw={"usage": {"input": 7}})
+
+    async def stream():
+        yield BaseAgentWrapper._reply_end(outcome, "t")
+
+    async def redact(chunk):
+        chunk.chunk["result"] = "hidden"
+        chunk.chunk["raw"]["usage"].clear()
+
+    reply = await collect_reply(stream(), redact)
+    assert reply["result"] == "ok" and reply["raw"] == {"usage": {"input": 7}}
+    assert await collect_reply(replay_reply(reply)) == reply
+    reply["raw"].clear()
+    assert reply["events"][-1]["chunk"]["raw"] == {"usage": {"input": 7}}
+
+
+@pytest.mark.asyncio
 async def test_reply_end_requires_one_matching_outcome():
     from reme.components.agent.agent_wrapper import BaseAgentWrapper
 
