@@ -562,6 +562,48 @@ async def test_keyword_search_distinguishes_empty_and_blank_tags(make_app, mode)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("date", "parsed"),
+    [
+        ("2026-02-30", "2026-02-30"),
+        ("0000-00-00", "0000-00-00"),
+        ("2026-02-28 25:00:00", "2026-02-28 25:00:00"),
+        ("2026-02-28T25:00:00", "2026-02-28T25:00:00"),
+        ("!!timestamp 2026-02-30", None),
+    ],
+)
+async def test_impossible_date_does_not_leave_stale_search_results(make_app, tmp_path, date, parsed):
+    note = tmp_path / "workspace/project/trip.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("---\nmemory_tags: [trip]\n---\nFlight to Oslo\n", encoding="utf-8")
+    path = "remefs://project/trip.md"
+    async with make_app() as app:
+
+        async def check_search(found, missing=None):
+            for query, expected in ((found, [path]), (missing, [])):
+                if query:
+                    result = await app.run_job("search", query=query, tags=["trip"])
+                    assert result.success, result.answer
+                    assert [hit["path"] for hit in result.metadata["results"]] == expected
+            listed = await app.run_job("search", tags=["trip"])
+            assert listed.success and [item["path"] for item in listed.answer["items"]] == [path]
+
+        assert (await app.run_job("reconcile_indexes")).success
+        await check_search("Oslo")
+
+        note.write_text(f"---\ndate: {date}\nmemory_tags: [trip]\n---\nFlight to Lisbon\n", encoding="utf-8")
+        result = await app.run_job("reconcile_indexes")
+        assert result.success, result.answer
+        await check_search("Lisbon", missing="Oslo")
+        (node,) = await app.context.components["file_graph"]["default"].get_nodes(["project/trip.md"])
+        assert node.front_matter.model_dump()["date"] == parsed
+
+        for name in ("keyword_index", "tag_index"):
+            await app.context.components[name]["default"].rebuild()
+        await check_search("Lisbon", missing="Oslo")
+
+
+@pytest.mark.asyncio
 async def test_search_after_restart(make_app):
     async with make_app() as app:
         cmd = "printf '%s' '---\nmemory_tags: [Live]\n---\ntoday' > remefs://project/live.md"
