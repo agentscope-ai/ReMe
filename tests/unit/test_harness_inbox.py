@@ -1162,3 +1162,42 @@ async def test_source_budget_splits_batches_and_rechecks_growth(make_app, tmp_pa
         assert sorted(sum(seen, [])) == list("01234")
         assert await agent.run() == "completed" and seen[-1] == ["later"]
         assert not await agent.inbox.has_pending()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("same_project", [False, True])
+async def test_project_rechecks_each_batch_before_starting(make_app, tmp_path, storage, same_project):
+    options = immediate_inboxes()
+    options["storage"] = {storage: {"backend": storage}}
+    options["file_system"] = {"default": {"storage": storage}}
+    async with make_app("default", components=options) as app, asyncio.timeout(15):
+        agent = app.context.components["context_agent"]["auto-project"]
+        original = "first" if same_project else "second"
+        await agent.configure_project("bind", "first", paths=["/work"])
+        if not same_project:
+            await agent.configure_project("bind", original, paths=["/other"])
+        folder = "/work" if same_project else "/other"
+        for start in (0, 5):
+            for i in range(start, start + 5):
+                write_session(tmp_path, str(i), cwd=folder if start else "/work")
+            assert not (await app.run_job("watch_codex")).answer["failed_files"]
+        seen = []
+
+        async def reply(query, *, injected_job_kwargs):
+            result = await app.run_job("read_inbox", **injected_job_kwargs)
+            rows = result.answer["items"]
+            await read_sources(app, injected_job_kwargs, rows)
+            seen.append((agent.active.path.parent.name, sorted(row["session_id"] for row in rows)))
+            if len(seen) == 1:
+                await agent.configure_project("unbind", original, paths=[folder])
+                await agent.configure_project("bind", "next", paths=[folder])
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = reply
+        assert await agent.run() == "completed"
+        assert seen == [("first", list("01234"))]
+        assert len((await agent.inbox.state())["ready"]) == 5
+        assert await agent.run() == "completed"
+        assert seen[1:] == [("next", list("56789"))]
+        assert not await agent.inbox.has_pending()

@@ -403,14 +403,24 @@ class ContextAgent(BaseComponent):
         blocked = None
         for directory, refs in groups.items():
             async for batch in self.inbox.batches(self.deliveries(refs)):
-                if not self.is_current() or not self.inbox.control.enabled:
-                    return "disabled"
-                try:
-                    self.active = await self.prepare(directory, batch, allowed)
-                except PartLimit as exc:
-                    # Do not send an unreadable manifest to the model or starve later sessions.
-                    blocked = exc
-                    continue
+                # Project edits share this guard only until the batch has its target.
+                # Never hold it during a model call, or add arrivals to this snapshot.
+                async with self.app_context.component_guard(self.component_type, self.name):
+                    if not self.is_current() or not self.inbox.control.enabled:
+                        return "disabled"
+                    if self.uses_harness:
+                        current = [row for row in batch if self.memory_dir(row.ref["item"]) == directory]
+                        if len(current) != len(batch):
+                            self.inbox.wake()
+                        if not current:
+                            continue
+                        batch = current
+                    try:
+                        self.active = await self.prepare(directory, batch, allowed)
+                    except PartLimit as exc:
+                        # Do not send an unreadable manifest to the model or starve later sessions.
+                        blocked = exc
+                        continue
                 try:
                     status = await self._execute(self.active)
                 finally:
