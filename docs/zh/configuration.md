@@ -164,6 +164,8 @@ components:
       native_tools: false
 ```
 
+用 `cwd` 指定原生工具的工作目录，默认为工作区根目录。相对路径从这里算起，绝对路径指向宿主机目录。
+
 [后台助手](./context_agent.md)每批开启独立会话，从 `components.context_agent.<名称>.job_tools` 选择工具，关闭原生工具。角色取自 [`system_prompt`](../../reme/components/context_agent/base.yaml)，与普通会话的 `base_system_prompt` 独立。[任务正文](./manage_agent.md#task)作为用户消息单独传入。
 
 `reply`、`reply_stream` 和 `create_session` 不接受临时覆盖提示词和工具。Codex 续聊或复制会话时沿用原系统提示词，改配置后请新开会话验证。

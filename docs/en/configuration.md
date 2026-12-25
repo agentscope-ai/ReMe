@@ -164,6 +164,8 @@ components:
       native_tools: false
 ```
 
+Set `cwd` to choose the working directory for native tools. It defaults to the workspace root. Relative paths start there, and absolute paths select a directory on the host.
+
 [Background agents](./context_agent.md) start a new session per batch with `components.context_agent.<name>.job_tools` and native tools disabled. They use their own [`system_prompt`](../../reme/components/context_agent/base.yaml), independent of the wrapper’s `base_system_prompt`. The [task](./manage_agent.md#task) becomes a separate user message.
 
 `reply`, `reply_stream` and `create_session` reject per-call prompt and tool overrides. Codex keeps the original system prompt when resuming or forking a session. Start a fresh session to verify changes.

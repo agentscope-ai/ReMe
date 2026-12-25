@@ -36,8 +36,8 @@ class CcAgentWrapper(BaseAgentWrapper):
     def _sdk_options():
         from claude_agent_sdk import ClaudeAgentOptions
 
-        # ReMe owns the role, Skill catalog and structured output schema.
-        return {field.name for field in fields(ClaudeAgentOptions)} - {"system_prompt", "skills", "output_format"}
+        wrapper_fields = {"cwd", "system_prompt", "skills", "output_format"}
+        return {field.name for field in fields(ClaudeAgentOptions)} - wrapper_fields
 
     @classmethod
     def config_options(cls):
@@ -67,14 +67,13 @@ class CcAgentWrapper(BaseAgentWrapper):
             self._session_owner = CcSessions(root, self.workspace_path)
         return self._session_owner
 
-    def _session_defaults(self) -> SessionData:
-        """Resolve the default native location without constructing jobs or SDK clients."""
-        environment = {**(self.kwargs.get("env") or {}), **self.subprocess_environment}
-        config_dir = Path(environment.get("CLAUDE_CONFIG_DIR") or self.session_path).expanduser()
-        return SessionData(
-            cwd=str(self.cwd.resolve()),
-            config_dir=str((self.cwd / config_dir).resolve()),
-        )
+    def _session_defaults(self, env: dict[str, str] | None = None) -> SessionData:
+        """Resolve the same location for SDK calls and standalone session lookups."""
+        if env is None:
+            env = {**(self.kwargs.get("env") or {}), **self.subprocess_environment}
+        cwd = self.cwd.resolve()
+        config_dir = Path(env.get("CLAUDE_CONFIG_DIR") or self.session_path).expanduser()
+        return SessionData(cwd=str(cwd), config_dir=str((cwd / config_dir).resolve()))
 
     @staticmethod
     async def _seed_session(options):
@@ -138,7 +137,7 @@ class CcAgentWrapper(BaseAgentWrapper):
         return target
 
     async def _location(self, options):
-        data = self._sessions.location(options)
+        data = self._session_defaults(options.env)
         if options.resume:
             data = await self._sessions.load(options.resume, data)
             if options.fork_session and not self._sessions.in_use(options.resume):
@@ -258,7 +257,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             )
         if stream:
             option_kwargs["include_partial_messages"] = True
-        opts = ClaudeAgentOptions(**option_kwargs)
+        opts = ClaudeAgentOptions(cwd=self.cwd, **option_kwargs)
 
         opts.env = dict(opts.env)
         opts.env.update(self.subprocess_environment)
@@ -296,9 +295,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             )
         opts.env.update(extra_env_dict)
         self.session_path.mkdir(parents=True, exist_ok=True)
-        opts.cwd = opts.cwd or self.cwd
-        claude_config_dir = self.session_path
-        opts.env.setdefault("CLAUDE_CONFIG_DIR", str(claude_config_dir))
+        opts.env.setdefault("CLAUDE_CONFIG_DIR", str(self.session_path))
         if sdk_tools:
             if not isinstance(opts.mcp_servers, dict):
                 raise ValueError("job_tools require mcp_servers to be a mapping so the ReMe SDK server can be merged")
@@ -327,7 +324,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                 raise ValueError("session_id cannot be used with continue_conversation unless fork_session=True")
             async with asyncio.timeout(sdk.load_timeout_ms / 1000):
                 options["resume"] = sdk.resume or await self._sessions.latest(
-                    self._sessions.location(sdk), sdk.session_store
+                    self._session_defaults(sdk.env), sdk.session_store
                 )
             options["continue_conversation"] = False
         return options

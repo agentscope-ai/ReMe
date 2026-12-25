@@ -1,4 +1,4 @@
-"""Session calls cannot redefine an agent's prompt or tools."""
+"""Session calls respect the agent wrapper configuration."""
 
 import json
 from unittest.mock import AsyncMock
@@ -14,10 +14,11 @@ from reme.core.job_scope import service_tool_scope
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("preset", ["default", "default_as", "default_cc"])
-async def test_session_calls_reject_prompt_and_tool_overrides(make_app, preset):
+async def test_session_calls_reject_wrapper_overrides(make_app, preset):
     async with make_app(preset) as app:
         agent = app.context.components["agent_wrapper"]["default"]
         for key in (
+            "cwd",
             "base_system_prompt",
             "system_prompt",
             "skills",
@@ -69,11 +70,20 @@ async def test_codex_resume_keeps_native_instructions_and_rechecks_access(make_a
             agent._bound_tools(options)
 
 
-@pytest.mark.parametrize("option", ["base_system_promt", "job_tool", "native_tool"])
+@pytest.mark.parametrize("option", ["base_system_promt", "job_tool", "native_tool", "project_path"])
 def test_unknown_wrapper_options_are_rejected(make_app, option):
     for cls in (AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper):
         with pytest.raises(TypeError, match=option):
             cls(app_context=make_app().context, **{option: "test"})
+
+
+@pytest.mark.parametrize("wrapper", [AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper])
+def test_wrapper_working_directory(make_app, tmp_path, wrapper):
+    context = make_app().context
+    workspace = tmp_path / "workspace"
+    assert wrapper(app_context=context).cwd == workspace
+    assert wrapper(app_context=context, cwd="notes").cwd == workspace / "notes"
+    assert wrapper(app_context=context, cwd=tmp_path).cwd == tmp_path
 
 
 @pytest.mark.asyncio
@@ -120,7 +130,7 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
 
     async def query(*, prompt, options):
         (message,) = [frame async for frame in prompt]
-        seen.append((message["message"]["content"], options.session_id, options.resume))
+        seen.append((message["message"]["content"], options.session_id, options.resume, str(options.cwd)))
         yield ResultMessage(
             subtype="success",
             duration_ms=2,
@@ -133,16 +143,18 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         )
 
     monkeypatch.setattr("claude_agent_sdk.query", query)
-    async with make_app("default_cc") as app:
+    async with make_app("default_cc", components={"agent_wrapper": {"default": {"cwd": "notes"}}}) as app:
         wrapper = app.context.components["agent_wrapper"]["default"]
         first = await wrapper.reply("first")
         session = first["session_id"]
         assert session and first["result"] == "ok"
         assert first["usage"]["input_tokens"] == 3
         assert [event["chunk_type"] for event in first["events"]].count("reply_end") == 1
-        reply = await wrapper.reply("second", resume=session)
+        other = CcAgentWrapper(app_context=app.context, cwd="other")
+        reply = await other.reply("second", resume=session)
         assert reply["session_id"] == session
-        assert seen == [("first", session, None), ("second", None, session)]
+        cwd = str(wrapper.workspace_path / "notes")
+        assert seen == [("first", session, None, cwd), ("second", None, session, cwd)]
 
 
 @pytest.mark.asyncio

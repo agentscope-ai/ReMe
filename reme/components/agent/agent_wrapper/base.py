@@ -43,7 +43,6 @@ class BaseAgentWrapper(BaseComponent):
     def __init__(
         self,
         cwd: str | Path | None = None,
-        project_path: str | Path | None = None,
         base_system_prompt: str | None = None,
         native_tools: bool = False,
         transfer_dir: str | Path | None = None,
@@ -66,8 +65,7 @@ class BaseAgentWrapper(BaseComponent):
             self.kwargs["injected_job_kwargs"] = configured_job_arguments(kwargs["injected_job_kwargs"])
         self.native_tools = native_tools
         self.transfer_dir = transfer_directory(transfer_dir) if transfer_dir else None
-        self._cwd = cwd
-        self._project_path = project_path
+        self.cwd = self.workspace_path / (cwd or ".")
         language = self.app_context.app_config.language if self.app_context else ""
         self.prompt = PromptHandler.for_class(type(self), language)
         self.base_system_prompt = (
@@ -84,18 +82,6 @@ class BaseAgentWrapper(BaseComponent):
             self.logger.info(f"Agent SDK name={self.name} package={self.SDK_PACKAGE} version={sdk_version}")
 
     @property
-    def cwd(self) -> Path:
-        """Working directory shared by the agent's shell and file tools.
-
-        Defaults to the project root. Override via the ``cwd`` init argument;
-        a relative value resolves against the workspace root.
-        """
-        if not self._cwd:
-            return self.project_path
-        cwd = Path(self._cwd)
-        return cwd if cwd.is_absolute() else (self.workspace_path / cwd)
-
-    @property
     def system_prompt(self) -> str:
         """Resolve the role and skills locally so concurrent batches can share a wrapper."""
         scope = agent_tools.get()
@@ -109,16 +95,6 @@ class BaseAgentWrapper(BaseComponent):
         ]
         intro = self.prompt.get_prompt("skill_instructions")
         return "\n\n".join(filter(None, (scope.system_prompt, intro, *entries)))
-
-    @property
-    def project_path(self) -> Path:
-        """Default working directory, resolved relative to the ReMe workspace."""
-        if not self._project_path:
-            return self.workspace_path
-        project_path = Path(self._project_path).expanduser()
-        if not project_path.is_absolute():
-            project_path = self.workspace_path / project_path
-        return project_path.resolve(strict=False)
 
     @property
     def subprocess_environment(self) -> dict[str, str]:
