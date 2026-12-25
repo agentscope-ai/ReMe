@@ -25,29 +25,29 @@
 
 ## 💡 What is ReMe?
 
-AI assistants often lack a complete, up-to-date picture of your work. When you switch tools or start a new session, you may have to explain your preferences, past decisions, and project status all over again.
+Today’s AI models are rarely short on intelligence—what’s missing in every conversation is **your complete, up-to-date context**. Good context management means never having to re-explain your preferences, project progress, or work history every time you switch tools or start a new session.
 
-ReMe 5 builds a **Personal Context Layer** from the conversations and external data you authorize. Context Agents keep notes and summaries up to date so your assistant can pick up where you left off and your team can trace decisions back to their sources.
+**ReMe** extends chat memory into a **Personal Context Layer**. It provides a foundation for personal AI assistants and lets team and enterprise agents build up and reuse context over time.
 
-- **What it manages** ([Unified Context Layer](https://reme.agentscope.io/en/principles/context_agent)) — Built-in connectors read authorized Codex and Claude Code sessions. Screen capture is opt-in. Plugins can bring in OpenClaw logs, meeting notes, video transcripts, news, calendars, and GitHub activity.
-- **How it operates** ([Memory Infrastructure · ReMeFS](https://reme.agentscope.io/en/principles/memory_fs)) — Building on ReMe 4’s *Memory as File* approach, ReMe 5 makes memory programmable. Agents use [Shell](https://reme.agentscope.io/en/guide/shell) commands and [Python](https://reme.agentscope.io/en/guide/python) code to read, search, analyze, and update Markdown files at `remefs://` paths.
+- **What it manages ([Unified Context Layer](https://reme.agentscope.io/en/principles/context_agent))** — ReMe brings together sessions from **multiple agents** (`Claude Code`, `Codex`, `OpenClaw`, and more), uses extensible connectors to capture **context beyond chat** (meetings, screen content, news, calendars, and GitHub activity), and supports **multiple modalities** (text, images, and video transcripts).
+- **How it operates ([Memory Infrastructure · ReMeFS](https://reme.agentscope.io/en/principles/memory_fs))** — ReMe stores memories as Markdown files (*Memory as File*). Agents use **[Shell](https://reme.agentscope.io/en/guide/shell)** commands and **[Python](https://reme.agentscope.io/en/guide/python)** code to inspect, analyze, and update those files directly at `remefs://` paths.
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe architecture: pluggable storage beneath remefs://, Shell and Python with rebuildable indexes, multi-source Connectors, active Context Agents, and shared access across AI agents.">
 
 ## ✨ Why ReMe?
 
-| Dimension | Typical Memory Frameworks | ReMe |
+| Dimension | Conventional Memory Frameworks | ReMe |
 | :--- | :--- | :--- |
-| Interface | CRUD and search APIs | Shell commands & Python code over `remefs://` |
-| Source of Truth | Vector or graph databases | Plain Markdown files with rebuildable indexes |
-| Context Scope | Single-agent chat history | Cross-agent sessions and external feeds |
-| Memory Updates | Explicit writes by the app | Proactive updates with citations and reminders |
-| Storage | Backend-specific storage | Local-first VFS (files, SQLite, SSH/SFTP, custom) |
+| **Interface** | Rigid CRUD APIs | **Shell commands & Python code** over `remefs://` |
+| **Source of Truth** | Opaque vector or graph databases | **Plain Markdown files**; all indexes are rebuildable |
+| **Context Scope** | Single-agent chat history | **Cross-agent sessions + external feeds** (Connectors) |
+| **Evolution** | Passive recall on query | **Active compilation**, source-cited updates & reminders |
+| **Storage** | Locked to one cloud or DB backend | **Local-first VFS**: Local, SQLite, SSH/SFTP, or custom |
 
-- **Memory as File, File as Memory.** Edit, back up, or move your agents’ [Markdown notes](https://reme.agentscope.io/en/guide/memory_files) directly. Add your own notes to an indexed memory directory so agents can find them by [text, tag, or link](https://reme.agentscope.io/en/guide/memory_search).
-- **Programmable Memory.** Use [Shell](https://reme.agentscope.io/en/guide/shell) to find a passage by line number and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to deduplicate tasks across notes. The same `remefs://` paths work [across storage backends](https://reme.agentscope.io/en/developers/plugins/storage_backend).
-- **Cross-Agent, Cross-Session Context.** Claude Code, Codex, and OpenClaw can [query summaries](https://reme.agentscope.io/en/guide/context) in a shared workspace to check your preferences, review decisions, and resume work.
-- **Domain-Specific Context Agents.** Use [plugins](https://reme.agentscope.io/en/developers/plugins/domain_context_agent) to connect calendars, news feeds, or GitHub. [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) tracks markets, updates notes, and [creates reminders](https://reme.agentscope.io/en/guide/reminder) in your assistant’s inbox.
+- **Memory as File, File as Memory.** Edit, back up, or move your agents’ [Markdown notes](https://reme.agentscope.io/en/guide/memory_files) directly. Drop your own notes into the workspace so agents can retrieve them by [text, tag, or link](https://reme.agentscope.io/en/guide/memory_search)—all indexes remain rebuildable.
+- **Operate on context like a codebase.** Use [Shell](https://reme.agentscope.io/en/guide/shell) to pinpoint source lines and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to deduplicate or aggregate across notes. The same `remefs://` paths work seamlessly [across storage backends](https://reme.agentscope.io/en/developers/plugins/storage_backend).
+- **Shared across apps and sessions.** Unify context across **Claude Code, Codex, OpenClaw**, and other agents—no more repeating yourself when switching tools. Preferences and project progress captured in one session [carry over seamlessly](https://reme.agentscope.io/en/guide/context) to the next.
+- **Context Agents for your domain.** [Connect the events you care about through plugins](https://reme.agentscope.io/en/developers/plugins/domain_context_agent)—from calendars and news to GitHub updates. See [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) for a reference financial workflow that tracks market feeds, updates notes, and [sends timely alerts](https://reme.agentscope.io/en/guide/reminder).
 
 ## 📰 Latest Updates
 
@@ -124,11 +124,11 @@ To summarize new conversations, stop the file service and [set up a model and ch
 
 Keep ReMe running and follow the [setup guide](https://reme.agentscope.io/en/start/quick_start_agent#skill) to install the [`reme-cli` skill](reme/builtin/skills/reme-cli/SKILL.md) so your agent can run `reme` commands in Bash.
 
-| Harness | Official skill setup guide |
-| --- | --- |
-| Codex CLI | [Install a project skill](https://developers.openai.com/codex/skills/) |
-| Claude Code | [Choose where skills load](https://code.claude.com/docs/en/skills) |
-| QwenPaw | [Install and enable skills](https://qwenpaw.agentscope.io/docs/skills/?lang=en) |
+| Harness | Skill location | Official skill setup guide |
+| --- | --- | --- |
+| Codex CLI | `.agents/skills/reme-cli/SKILL.md` relative to the project root | [Install a project skill](https://developers.openai.com/codex/skills/) |
+| Claude Code | `.claude/skills/reme-cli/SKILL.md` relative to the project root | [Choose where skills load](https://code.claude.com/docs/en/skills) |
+| QwenPaw | Target agent’s workspace (via `qwenpaw skills install`) | [Install and enable skills](https://qwenpaw.agentscope.io/docs/skills/?lang=en) |
 
 ## 🧠 How ReMe Works
 
@@ -174,18 +174,28 @@ We welcome plugins, core features, performance improvements, tests and documenta
 
 [Open an issue](https://github.com/agentscope-ai/ReMe/issues/new/choose) · [Developer guide](https://reme.agentscope.io/en/developers) · [Contributing](CONTRIBUTING.md)
 
-## 📊 Benchmarks & Research
+## 📑 Research Papers
 
-The [research overview](https://reme.agentscope.io/en/research) covers five memory and context benchmarks from earlier releases and the ReMe 5 Shell performance tests.
+| Method | Research area | Paper title | Reference code |
+| --- | --- | --- | --- |
+| [ReMe](https://reme.agentscope.io/en/research/papers/reme) | Procedural memory | [Remember Me, Refine Me: A Dynamic Procedural Memory Framework for Experience-Driven Agent Evolution](https://aclanthology.org/2026.findings-acl.829/) | [`20b37414`](https://github.com/agentscope-ai/ReMe/tree/20b37414cbb0e0dde9a38d08f2aa59edc5af0515/reme/memory/vector_based/procedural) |
+| [ExpG](https://reme.agentscope.io/en/research/papers/expg) | Tool use | [Towards Robust Tool Use in Agents via Experience-Driven Adaptive Guidance](https://arxiv.org/abs/2608.03403) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/toolmemory) |
+| [HoMe](https://reme.agentscope.io/en/research/papers/home) | Memory system optimization | [HoMe: Toward Practical Harness Optimization of Memory Systems for Personal Assistants](https://arxiv.org/abs/2611.34624) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/home) |
 
-| Area | Resources | Reference code |
+## 📊 Benchmark Results
+
+These historical results apply to the code revisions and evaluation setups shown below. See the [research overview](https://reme.agentscope.io/en/research) for details.
+
+| Benchmark | Result | Reference code |
 | --- | --- | --- |
-| Research papers | [Remember Me, Refine Me](https://reme.agentscope.io/en/research/papers/reme) | [`20b37414`](https://github.com/agentscope-ai/ReMe/tree/20b37414cbb0e0dde9a38d08f2aa59edc5af0515) |
-| Research papers | [ExpG](https://reme.agentscope.io/en/research/papers/expg) · [HoMe](https://reme.agentscope.io/en/research/papers/home) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606) |
-| Long-term memory | [LongMemEval](https://reme.agentscope.io/en/research/benchmarks/longmemeval) · [BEAM](https://reme.agentscope.io/en/research/benchmarks/beam) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark) |
-| Multimodal memory | [MemLens](https://reme.agentscope.io/en/research/benchmarks/memlens) · [MobileMem-Omni](https://reme.agentscope.io/en/research/benchmarks/mobilemem) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark) |
-| Proactive assistance | [π-Bench](https://reme.agentscope.io/en/research/benchmarks/pibench) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench) |
-| File system performance | [Shell benchmarks](https://reme.agentscope.io/en/research/performance) · [Reproduce](https://reme.agentscope.io/en/research/performance#reproduce) | [`402a032a`](https://github.com/agentscope-ai/ReMe/tree/402a032ae85ff3cb10d363b9488e7f17b1ceee13/reme) |
+| [LongMemEval](https://reme.agentscope.io/en/research/benchmarks/longmemeval) | On 250 held-out questions from `cleaned-s`, HoMe raised ReMe’s accuracy from 88.8% to **91.6%**. | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/longmemeval) |
+| [BEAM](https://reme.agentscope.io/en/research/benchmarks/beam) | The group with 100K tokens of history (400 questions) had a binary pass rate of **62.0%**, and the 1M-token group (700 questions) had a rate of **60.9%**. | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam) |
+| [MemLens](https://reme.agentscope.io/en/research/benchmarks/memlens) | On 189 questions with 256K tokens of history, Qwen3.8-Max achieved **72.49%** accuracy with ReMe Image and 65.61% with full multimodal history. | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/memlens) |
+| [MobileMem-Omni](https://reme.agentscope.io/en/research/benchmarks/mobilemem) | On 1,333 visual reasoning questions, Qwen3.8-Max achieved **60.69%** accuracy with ReMe Image and 46.81% with full multimodal history. | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/mobilemem) |
+| [π-Bench](https://reme.agentscope.io/en/research/benchmarks/pibench) | Across 5 simulated user profiles, ReMe earned a proactivity score (PROC) of **0.580** for anticipating implicit needs. | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench) |
+| [Shell](https://reme.agentscope.io/en/research/performance) | Searching 16 notes of 1 KiB each with `rg` on Linux took a median of **3.78 ms** in Bash, **3.74 ms** with Local and **3.34 ms** with SQLite. | [`402a032a`](https://github.com/agentscope-ai/ReMe/tree/402a032ae85ff3cb10d363b9488e7f17b1ceee13/reme) |
+
+Bash, ReMe Local and ReMe SQLite matched on exit status, output and file changes in all 22 Shell consistency tests. [Reproduce the Shell benchmarks](https://reme.agentscope.io/en/research/performance#reproduce)
 
 ## 📚 Documentation
 

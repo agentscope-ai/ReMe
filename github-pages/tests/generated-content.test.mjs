@@ -83,7 +83,7 @@ test("the manual and execution pages keep distinct titles and existing anchors",
   }
 });
 
-test("README harness links match the setup guides and their installation commands", async () => {
+test("README skill locations and links match the setup guides and their installation commands", async () => {
   for (const lang of ["zh", "en"]) {
     const skill = lang === "zh" ? "reme-cli_zh" : "reme-cli";
     await access(path.join(repoDir, "reme/builtin/skills", skill, "SKILL.md"));
@@ -97,12 +97,14 @@ test("README harness links match the setup guides and their installation command
     const rows = [...setup.matchAll(/^\| \[([^\]]+)\]\((https:\/\/[^)]+)\) \| .+$/gm)];
     assert.deepEqual(rows.map(([, name]) => name), harnesses);
     const table = overview.split("## 🔌 ")[1].split("\n## ")[0];
-    const links = [...table.matchAll(/^\| ([^|]+?) \| \[[^\]]+\]\((https:\/\/[^)]+)\) \|$/gm)];
-    assert.deepEqual(links.map(match => match.slice(1)), rows.map(match => match.slice(1)));
+    const overviewRows = [...table.matchAll(/^\| ([^|]+?) \| [^|]+ \| \[[^\]]+\]\((https:\/\/[^)]+)\) \|$/gm)];
+    const setupDetails = ([line, name, url]) => [name, url, line.match(/`([^`]+)`/)?.[1]];
+    assert.deepEqual(overviewRows.map(setupDetails), rows.map(setupDetails));
     for (const [, name, script] of tabs) {
       const [row] = rows.find(([, harness]) => harness === name);
       if (name === "QwenPaw") {
         assert.ok(row.includes(`https://qwenpaw.agentscope.io/docs/skills/?lang=${lang}`));
+        assert.ok(row.includes("`qwenpaw skills install`"));
         assert.ok(script.includes(`qwenpaw skills install "$pkg/builtin/skills/${skill}" --agent-id "$agent_id"`));
         assert.ok(script.includes('qwenpaw skills list --agent-id "$agent_id" --status enabled'));
         continue;

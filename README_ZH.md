@@ -25,29 +25,29 @@
 
 ## 💡 ReMe 是什么？
 
-AI 助手往往缺少完整且及时更新的上下文。换工具或开启新会话时，你可能又得从头交代自己的偏好、之前的决定和项目进展。
+如今的 AI 模型已经很聪明了，但在对话中，它们往往缺少**完整、及时更新的个人上下文**。有了良好的上下文管理，即使切换工具或开启新会话，你也不用反复交代个人偏好、项目进展和以往的工作。
 
-ReMe 5 基于你授权的对话和外部数据构建**个人上下文层（Personal Context Layer）**。Context Agent 持续更新笔记和摘要，让你的助手能继续上次的工作，也让团队能追溯决策依据。
+**ReMe** 将聊天记忆扩展为**个人上下文层（Personal Context Layer）**。它为个人 AI 助手打下基础，也让团队和企业的 Agent 能长期积累和复用上下文。
 
-- **管理什么**（[统一上下文层](https://reme.agentscope.io/zh/principles/context_agent)） — 内置连接器可读取已授权的 Codex 和 Claude Code 会话。屏幕截图需单独启用。你还可以通过插件接入 OpenClaw 日志、会议记录、视频字幕、新闻、日历和 GitHub 动态。
-- **如何操作**（[记忆基础设施 · ReMeFS](https://reme.agentscope.io/zh/principles/memory_fs)） — ReMe 5 延续了 ReMe 4 的 *Memory as File* 理念，让 Agent 能用代码管理记忆。通过 [Shell](https://reme.agentscope.io/zh/guide/shell) 命令和 [Python](https://reme.agentscope.io/zh/guide/python) 代码，Agent 可以读取、搜索、分析和更新 `remefs://` 路径下的 Markdown 文件。
+- **管理什么（[统一上下文层](https://reme.agentscope.io/zh/principles/context_agent)）** — ReMe 汇集**多个 Agent**（`Claude Code`、`Codex`、`OpenClaw` 等）的会话，通过可扩展的数据连接器接入**对话之外的信息**（会议记录、屏幕内容、新闻、日历和 GitHub 动态等），并支持**多种模态**（文本、图像和视频转写稿）。
+- **如何操作（[记忆基础设施 · ReMeFS](https://reme.agentscope.io/zh/principles/memory_fs)）** — ReMe 将记忆保存为 Markdown 文件（*Memory as File*）。Agent 可以用 **[Shell](https://reme.agentscope.io/zh/guide/shell)** 命令和 **[Python](https://reme.agentscope.io/zh/guide/python)** 代码，直接查看、分析和更新 `remefs://` 路径下的记忆文件。
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe 架构图。remefs:// 路径下的存储后端可以替换，Shell 和 Python 可操作记忆文件，索引可从文件重建。数据连接器接入多种来源，Context Agent 主动更新上下文，多个 AI Agent 共享访问。">
 
 ## ✨ 为什么用 ReMe？
 
-| 维度 | 常见记忆框架 | ReMe |
+| 维度 | 传统记忆框架 | ReMe |
 | :--- | :--- | :--- |
-| 操作接口 | 增删改查和搜索接口 | 通过 `remefs://` 路径使用 Shell 命令和 Python 代码 |
-| 记忆以什么为准 | 向量数据库或图数据库 | Markdown 纯文本文件，所有索引均可重建 |
-| 上下文范围 | 单个 Agent 的聊天记录 | 通过数据连接器汇集多个 Agent 的会话和外部数据 |
-| 记忆更新 | 应用主动写入 | 主动整理上下文，注明来源，按需创建提醒 |
-| 存储方式 | 取决于特定的存储后端 | 本地优先的虚拟文件系统，支持本地文件、SQLite、SSH/SFTP 和自定义后端 |
+| **操作接口** | 固定的增删改查接口 | 通过 **Shell 命令和 Python 代码**操作 `remefs://` 下的文件 |
+| **记忆以什么为准** | 内部数据不透明的向量数据库或图数据库 | **Markdown 纯文本文件**，所有索引均可重建 |
+| **上下文范围** | 单个 Agent 的聊天记录 | 通过数据连接器汇集**多个 Agent 的会话和外部数据** |
+| **记忆如何更新** | 查询时才检索已有记忆 | **主动整理上下文**，更新时注明来源，并按需发送提醒 |
+| **存储方式** | 绑定特定云服务或数据库 | **本地优先的虚拟文件系统**，支持本地文件、SQLite、SSH/SFTP 和自定义后端 |
 
-- **Memory as File, File as Memory。** 你可以直接编辑、备份或迁移 Agent 写的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把自己的笔记放进已纳入索引的记忆目录，Agent 就能按[正文、标签或链接](https://reme.agentscope.io/zh/guide/memory_search)查找。
-- **可编程记忆。** 用 [Shell](https://reme.agentscope.io/zh/guide/shell) 按行号查看原文，用 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 汇总多份笔记里的待办并去重。切换[存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)时，`remefs://` 路径保持不变。
-- **跨 Agent、跨会话共享上下文。** Claude Code、Codex、OpenClaw 等 Agent 可以在同一个 ReMe 工作区[查询摘要](https://reme.agentscope.io/zh/guide/context)，了解你的偏好、回顾之前的决定，接着完成上次的工作。
-- **面向特定领域的 Context Agent。** 通过[插件接入数据源](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent)，例如日历、新闻和 GitHub 动态。金融插件 [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) 会跟踪市场行情、更新笔记，并在助手的收件箱里[创建提醒](https://reme.agentscope.io/zh/guide/reminder)。
+- **记忆即文件，文件即记忆。** 你可以直接编辑、备份或迁移 Agent 写的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把自己的笔记放进工作区，Agent 就能按[正文、标签或链接](https://reme.agentscope.io/zh/guide/memory_search)查找。所有索引都可以从文件重建。
+- **像管理代码库一样管理上下文。** 用 [Shell](https://reme.agentscope.io/zh/guide/shell) 精确定位到原文的某一行，用 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 对多份笔记的内容去重或汇总。切换[存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)时，仍可使用相同的 `remefs://` 路径。
+- **跨应用、跨会话共享上下文。** 在 **Claude Code、Codex、OpenClaw** 等 Agent 之间切换时，你不用重复交代背景。上次会话中记录的偏好和项目进展，可以[直接带到下次会话](https://reme.agentscope.io/zh/guide/context)。
+- **面向特定领域的 Context Agent。** 通过[插件接入你关心的事件](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent)，例如日程安排、新闻和 GitHub 动态。以金融领域的 [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) 为例，它会跟踪市场行情、更新笔记，并[及时发送提醒](https://reme.agentscope.io/zh/guide/reminder)。
 
 ## 📰 最新动态
 
@@ -124,11 +124,11 @@ reme list_context
 
 保持 ReMe 服务运行，按[安装指南](https://reme.agentscope.io/zh/start/quick_start_agent#skill)给 Agent 安装 [`reme-cli` Skill](reme/builtin/skills/reme-cli_zh/SKILL.md)，即可通过 Bash 执行 `reme` 命令。
 
-| Harness | Skill 安装文档（官方） |
-| --- | --- |
-| Codex CLI | [在项目中安装 Skill](https://developers.openai.com/codex/skills/) |
-| Claude Code | [选择 Skill 安装位置](https://code.claude.com/docs/zh-CN/skills) |
-| QwenPaw | [安装并启用 Skill](https://qwenpaw.agentscope.io/docs/skills/?lang=zh) |
+| Harness | Skill 安装位置 | Skill 安装文档（官方） |
+| --- | --- | --- |
+| Codex CLI | 项目根目录下的 `.agents/skills/reme-cli/SKILL.md` | [在项目中安装 Skill](https://developers.openai.com/codex/skills/) |
+| Claude Code | 项目根目录下的 `.claude/skills/reme-cli/SKILL.md` | [选择 Skill 安装位置](https://code.claude.com/docs/zh-CN/skills) |
+| QwenPaw | 目标 Agent 的工作区（用 `qwenpaw skills install` 安装） | [安装并启用 Skill](https://qwenpaw.agentscope.io/docs/skills/?lang=zh) |
 
 ## 🧠 ReMe 如何工作？
 
@@ -174,18 +174,28 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 
 [提交 Issue](https://github.com/agentscope-ai/ReMe/issues/new/choose) · [开发者指南](https://reme.agentscope.io/zh/developers) · [贡献指南](CONTRIBUTING_ZH.md)
 
-## 📊 评测与研究
+## 📑 研究论文
 
-[评测与论文总览](https://reme.agentscope.io/zh/research)收录了早期版本的五项记忆与上下文评测，以及 ReMe 5 的 Shell 性能测试。
+| 方法 | 研究方向 | 论文标题 | 参考代码 |
+| --- | --- | --- | --- |
+| [ReMe](https://reme.agentscope.io/zh/research/papers/reme) | 过程记忆 | [Remember Me, Refine Me: A Dynamic Procedural Memory Framework for Experience-Driven Agent Evolution](https://aclanthology.org/2026.findings-acl.829/) | [`20b37414`](https://github.com/agentscope-ai/ReMe/tree/20b37414cbb0e0dde9a38d08f2aa59edc5af0515/reme/memory/vector_based/procedural) |
+| [ExpG](https://reme.agentscope.io/zh/research/papers/expg) | 工具使用 | [Towards Robust Tool Use in Agents via Experience-Driven Adaptive Guidance](https://arxiv.org/abs/2608.03403) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/toolmemory) |
+| [HoMe](https://reme.agentscope.io/zh/research/papers/home) | 记忆系统优化 | [HoMe: Toward Practical Harness Optimization of Memory Systems for Personal Assistants](https://arxiv.org/abs/2611.34624) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/home) |
 
-| 方向 | 相关资料 | 参考代码 |
+## 📊 评测结果
+
+以下历史结果仅适用于表中列出的代码版本和评测设置，详见[评测与论文总览](https://reme.agentscope.io/zh/research)。
+
+| 评测 | 评测结果 | 参考代码 |
 | --- | --- | --- |
-| 研究论文 | [Remember Me, Refine Me](https://reme.agentscope.io/zh/research/papers/reme) | [`20b37414`](https://github.com/agentscope-ai/ReMe/tree/20b37414cbb0e0dde9a38d08f2aa59edc5af0515) |
-| 研究论文 | [ExpG](https://reme.agentscope.io/zh/research/papers/expg) · [HoMe](https://reme.agentscope.io/zh/research/papers/home) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606) |
-| 长期记忆与长对话 | [LongMemEval](https://reme.agentscope.io/zh/research/benchmarks/longmemeval) · [BEAM](https://reme.agentscope.io/zh/research/benchmarks/beam) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark) |
-| 多模态记忆 | [MemLens](https://reme.agentscope.io/zh/research/benchmarks/memlens) · [MobileMem-Omni](https://reme.agentscope.io/zh/research/benchmarks/mobilemem) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark) |
-| 主动助手 | [π-Bench](https://reme.agentscope.io/zh/research/benchmarks/pibench) | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench) |
-| 文件系统性能 | [Shell 性能评测](https://reme.agentscope.io/zh/research/performance) · [复现实验](https://reme.agentscope.io/zh/research/performance#复现实验) | [`402a032a`](https://github.com/agentscope-ai/ReMe/tree/402a032ae85ff3cb10d363b9488e7f17b1ceee13/reme) |
+| [LongMemEval](https://reme.agentscope.io/zh/research/benchmarks/longmemeval) | 在 `cleaned-s` 的 250 道留出题上，HoMe 将 ReMe 的准确率从 88.8% 提升至 **91.6%**。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/longmemeval) |
+| [BEAM](https://reme.agentscope.io/zh/research/benchmarks/beam) | 100K token 对话历史组（400 题）的二元通过率为 **62.0%**，1M token 组（700 题）为 **60.9%**。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam) |
+| [MemLens](https://reme.agentscope.io/zh/research/benchmarks/memlens) | 在 189 道包含 256K token 历史的题目上，Qwen3.8-Max 使用 ReMe Image 的准确率为 **72.49%**，使用完整图文历史时为 65.61%。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/memlens) |
+| [MobileMem-Omni](https://reme.agentscope.io/zh/research/benchmarks/mobilemem) | 在 1,333 道视觉推理题上，Qwen3.8-Max 使用 ReMe Image 的准确率为 **60.69%**，使用完整图文历史时为 46.81%。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/mobilemem) |
+| [π-Bench](https://reme.agentscope.io/zh/research/benchmarks/pibench) | 面对 5 种模拟用户的隐含需求，ReMe 的主动性得分（PROC）为 **0.580**。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench) |
+| [Shell](https://reme.agentscope.io/zh/research/performance) | 在 Linux 上用 `rg` 搜索 16 篇 1 KiB 笔记时，Bash、Local 和 SQLite 的耗时中位数分别为 **3.78 ms**、**3.74 ms** 和 **3.34 ms**。 | [`402a032a`](https://github.com/agentscope-ai/ReMe/tree/402a032ae85ff3cb10d363b9488e7f17b1ceee13/reme) |
+
+在 22 个 Shell 一致性测试中，Bash、ReMe Local 和 ReMe SQLite 的退出码、输出和文件变化均一致。[复现 Shell 评测](https://reme.agentscope.io/zh/research/performance#复现实验)
 
 ## 📚 文档
 
