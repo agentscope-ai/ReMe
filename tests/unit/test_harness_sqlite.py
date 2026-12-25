@@ -589,3 +589,51 @@ async def test_sqlite_truncation_removing_a_whole_turn_keeps_earlier_history_exc
             db.commit()
             await poll(app, name)
             assert not await ready(app)
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_hermes_carried_messages_keep_the_original_cutoff(make_app, tmp_path, storage):
+    with hermes(tmp_path) as db:
+        for i in range(16):
+            write(db, "user", "question", message_uid=f"u{i}")
+            write(db, "assistant", "reply", message_uid=f"a{i}", finish_reason="stop")
+        write(db, "user", "open", "other", message_uid="open")
+        db.commit()
+        async with application(make_app, "hermes", start="end", storage=storage) as app:
+            assert not (await poll(app))["files"]
+        db.execute("UPDATE messages SET active=0, compacted=0")
+        db.execute("""
+            INSERT INTO messages(session_id, role, content, timestamp, message_uid, finish_reason)
+            SELECT session_id, role, content, timestamp, message_uid, finish_reason
+            FROM messages WHERE id <= 3 OR id > 12 ORDER BY id
+        """)
+        db.commit()
+        async with application(make_app, "hermes", start="end", storage=storage) as app:
+            await poll(app)
+            assert not await ready(app)
+            write(db, "user", "question", message_uid="fresh")
+            write(db, "assistant", "reply", message_uid="answer")
+            write(db, "assistant", "late", "other", message_uid="late")
+            db.commit()
+            await poll(app)
+            assert sorted(t["turn_id"] for t in await ready(app)) == ["fresh", "open"]
+            assert not (await poll(app))["files"]
+
+
+@pytest.mark.parametrize("start", ["beginning", "end"])
+async def test_hermes_carried_uid_cannot_hide_an_edit(make_app, tmp_path, start):
+    with hermes(tmp_path) as db:
+        write(db, "user", "question", message_uid="same")
+        write(db, "assistant", "reply", message_uid="answer")
+        write(db, "user", "later", message_uid="latest")
+        write(db, "assistant", "done", message_uid="last")
+        db.commit()
+        async with application(make_app, "hermes", start=start) as app:
+            await poll(app)
+            before = await ready(app)
+            db.execute("UPDATE messages SET active=0 WHERE id <= 2")
+            write(db, "user", "edited", message_uid="same")
+            write(db, "assistant", "reply", message_uid="answer")
+            db.commit()
+            assert (await app.run_job("watch_hermes")).answer["failed_files"] == 1
+            assert await ready(app) == before

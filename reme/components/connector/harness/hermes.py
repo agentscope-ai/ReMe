@@ -21,21 +21,39 @@ class HermesWatcher(BaseSQLiteWatcher):
     last_message_sql = """
         SELECT MAX(id) FROM messages WHERE session_id = ?1 AND id <= ?2 AND role = ?3
     """
+    # Compaction leaves the original in place. Read a carried message once at its
+    # original position so the existing cutoff and open-turn parser still apply.
     records_sql = """
-        SELECT m.id AS position, m.timestamp AS stamp, m.message_uid,
-               CASE WHEN (m.active OR m.compacted)
+        WITH carried AS (
+            SELECT message_uid, min(id) AS original, max(id) AS copy
+            FROM messages
+            WHERE session_id = ?1 AND message_uid <> ''
+            GROUP BY message_uid
+            HAVING min(id) = min(CASE WHEN NOT active THEN id END)
+               AND max(id) = max(CASE WHEN active THEN id END)
+        )
+        SELECT p.id AS position, m.timestamp AS stamp, m.message_uid,
+               CASE WHEN p.id IS NOT c.copy AND (m.active OR m.compacted)
                     AND NOT m._compressed_summary AND coalesce(m.display_kind, '') IN ('', 'steer')
                     AND NOT CASE WHEN json_valid(m.display_metadata)
                         THEN coalesce(json_extract(m.display_metadata, '$.model_only'), 0) ELSE 0 END
                     THEN m.role END AS visible_role,
                CASE WHEN m.role IN ('user', 'assistant') THEN m.content END AS content,
+               CASE WHEN p.id IN (c.original, c.copy) THEN
+                    old.role IS NOT m.role OR old.timestamp IS NOT m.timestamp OR old.content IS NOT m.content
+               ELSE 0 END AS conflict,
                m.tool_calls NOT IN ('', '[]', 'null') AS uses_tools, m.finish_reason, s.cwd
-        FROM messages m JOIN sessions s ON s.id = m.session_id
-        WHERE m.session_id = ?1 AND m.id >= ?2
-        ORDER BY m.id LIMIT ?3
+        FROM messages p JOIN sessions s ON s.id = p.session_id
+        LEFT JOIN carried c ON c.message_uid = p.message_uid
+        LEFT JOIN messages old ON old.id = c.original
+        JOIN messages m ON m.id = CASE WHEN p.id = c.original THEN c.copy ELSE p.id END
+        WHERE p.session_id = ?1 AND p.id >= ?2
+        ORDER BY p.id LIMIT ?3
     """
 
     def decode(self, row):
+        if row["conflict"]:
+            raise ValueError("Conflicting message identity")
         raw = row["content"]
         return row, len(raw.encode()) if isinstance(raw, str) else 0
 
