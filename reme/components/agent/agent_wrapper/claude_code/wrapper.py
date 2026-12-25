@@ -51,23 +51,16 @@ class CcAgentWrapper(BaseAgentWrapper):
             self.bind(anthropic_relay, BaseAnthropicRelay, optional=False) if anthropic_relay else None
         )
         self._warned_relay = False
-        self._session_owner: CcSessions | None = None
+        self.session_path = self.agent_root / ".claude"
+        self._sessions = self._session_store()
 
-    @property
-    def session_path(self) -> Path:
-        """Directory used for persisted Claude Code sessions."""
-        return self.agent_root / ".claude"
-
-    @property
-    def _sessions(self) -> CcSessions:
-        """Share leases among wrappers that own the same local session metadata."""
-        root = self.session_path / "claude_sessions"
-        if self.app_context is not None:
-            stores = self.app_context.metadata.setdefault("__claude_session_owners", {})
-            return stores.setdefault(str(root.resolve()), CcSessions(root, self.workspace_path))
-        if self._session_owner is None:
-            self._session_owner = CcSessions(root, self.workspace_path)
-        return self._session_owner
+    def _session_store(self) -> CcSessions:
+        """Share writer locks for the same metadata directory across wrapper replacements."""
+        root = (self.session_path / "claude_sessions").resolve()
+        stores = self.app_context.metadata.setdefault("__claude_session_owners", {}) if self.app_context else {}
+        if root not in stores:
+            stores[root] = CcSessions(root, self.workspace_path)
+        return stores[root]
 
     def _session_defaults(self, env: dict[str, str] | None = None) -> SessionData:
         """Resolve the same location for SDK calls and standalone session lookups."""

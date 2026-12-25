@@ -131,6 +131,23 @@ async def test_claude_rejects_non_text_before_creating_a_session(make_app):
 
 
 @pytest.mark.asyncio
+async def test_claude_session_locks_survive_wrapper_replacement(make_app):
+    from reme.components.agent.agent_wrapper.claude_code import wrapper as claude
+
+    with patch.object(claude, "CcSessions", wraps=claude.CcSessions) as store:
+        app = make_app("default_cc")
+        first = app.context.components["agent_wrapper"]["default"]
+        peer = CcAgentWrapper(app_context=app.context, cwd="other")
+        session_id = str(uuid4())
+        lock = first._sessions.lease(session_id)
+        async with lock:
+            replacement = await app.replace_component("agent_wrapper", "default", config={"backend": "claude_code"})
+            assert peer._sessions.lease(session_id) is lock
+            assert replacement._sessions.lease(session_id) is lock
+        store.assert_called_once()
+
+
+@pytest.mark.asyncio
 async def test_claude_continue_without_a_message(make_app):
     wrapper = CcAgentWrapper(app_context=make_app().context, job_tools=[])
     session_id = str(uuid4())
