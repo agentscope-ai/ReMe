@@ -35,6 +35,8 @@ reme search 'tags=["mail","retry"]' tag_match=all path=remefs://project/mail-tag
 
 With `tag_match=all`, a tag that exceeds the length limit or contains no letters or digits makes the whole search return no files. For example, `["mail","💡"]` matches neither note with `all` and both notes with `any`. The same rule applies when you add a keyword query.
 
+For a keyword search, omit `tags` or pass `tags=[]` to search without a tag filter. With `tags=["   "]`, the only tag is blank, so both `all` and `any` return no files.
+
 ## Read tag counts with list_tags {#list-tags}
 
 Sort by file count and request one tag per page.

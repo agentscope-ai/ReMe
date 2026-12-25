@@ -35,6 +35,8 @@ reme search 'tags=["mail","retry"]' tag_match=all path=remefs://project/mail-tag
 
 使用 `tag_match=all` 时，只要有一个标签超过长度上限，或不含任何字母、汉字或数字，查询就会返回空结果。例如，查询 `["mail","💡"]` 时，`all` 找不到任何笔记，`any` 则会返回两篇笔记。加上关键词查询时也遵循这条规则。
 
+按关键词搜索时，省略 `tags` 或传入 `tags=[]` 都会取消标签限制。传入 `tags=["   "]` 时，唯一的标签只含空格，`all` 和 `any` 都找不到文件。
+
 ## 用 list_tags 查看标签和文件数 {#list-tags}
 
 按文件数排序，每页显示一个标签。

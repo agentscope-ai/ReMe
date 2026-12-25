@@ -526,6 +526,18 @@ async def test_search_tag_matching_after_normalization(make_app, tmp_path, other
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["all", "any"])
+async def test_keyword_search_distinguishes_empty_and_blank_tags(make_app, mode):
+    async with make_app() as app:
+        path = "remefs://project/mail.md"
+        assert (await app.run_job("shell", cmd=f"echo quasar > {path}")).success
+        for tags, expected in [([], [path]), (["   "], [])]:
+            result = await app.run_job("search", query="quasar", tags=tags, tag_match=mode)
+            assert result.success
+            assert [hit["path"] for hit in result.metadata["results"]] == expected
+
+
+@pytest.mark.asyncio
 async def test_search_after_restart(make_app):
     async with make_app() as app:
         cmd = "printf '%s' '---\nmemory_tags: [Live]\n---\ntoday' > remefs://project/live.md"
