@@ -10,6 +10,7 @@ from agentscope.model import ChatResponse
 
 from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
 from reme.core.job_scope import service_tool_scope
+from reme.schema import collect_reply
 
 
 @pytest.mark.asyncio
@@ -148,6 +149,31 @@ async def test_claude_session_locks_survive_wrapper_replacement(make_app):
 
 
 @pytest.mark.asyncio
+async def test_claude_session_conflicts_leave_the_original_intact(make_app, monkeypatch):
+    wrapper = CcAgentWrapper(app_context=make_app().context, job_tools=[])
+    session_id = str(uuid4())
+    lock = wrapper._sessions.lease(session_id)
+    path = await wrapper.get_session_path(session_id)
+
+    async def seed(options):
+        assert lock.locked() and options.session_id == session_id
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"type":"user"}\n')
+
+    monkeypatch.setattr(wrapper, "_seed_session", seed)
+    assert await wrapper.create_session(session_id=session_id) == session_id
+    assert not lock.locked()
+    with patch.object(wrapper._sessions, "save", side_effect=AssertionError("overwrote session metadata")):
+        with pytest.raises(FileExistsError):
+            await wrapper.create_session(session_id=session_id)
+        assert not lock.locked()
+        with pytest.raises(FileExistsError):
+            await wrapper.reply("duplicate", session_id=session_id)
+        assert not lock.locked()
+    assert path.read_text() == '{"type":"user"}\n'
+
+
+@pytest.mark.asyncio
 async def test_claude_continue_without_a_message(make_app):
     wrapper = CcAgentWrapper(app_context=make_app().context, job_tools=[])
     session_id = str(uuid4())
@@ -185,7 +211,11 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
     monkeypatch.setattr("claude_agent_sdk.query", query)
     async with make_app("default_cc", components={"agent_wrapper": {"default": {"cwd": "notes"}}}) as app:
         wrapper = app.context.components["agent_wrapper"]["default"]
-        first = await wrapper.reply("first")
+
+        async def check_lock(chunk):
+            assert wrapper._sessions.in_use(chunk.session_id) == (chunk.chunk_type != "reply_end")
+
+        first = await collect_reply(wrapper.reply_stream("first"), check_lock)
         session = first["session_id"]
         assert session and first["result"] == "ok"
         assert first["usage"]["input_tokens"] == 3

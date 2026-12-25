@@ -2,8 +2,8 @@
 
 import asyncio
 import os
-from collections.abc import AsyncGenerator
-from contextlib import aclosing
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -113,11 +113,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             if not await self._session_exists(session_id):
                 raise FileNotFoundError(f"Claude session not found: {session_id}")
             return session_id
-        async with self._sessions.lease(session_id):
-            data = await self._location(options)
-            if await self._sessions.exists(session_id, data, options.session_store):
-                raise FileExistsError(f"Claude session already exists: {session_id}")
-            await self._sessions.save(session_id, data)
+        async with self._open_session(session_id, options) as data:
             await finish_cleanup(self._seed_session(options))
             if not await self._sessions.entries(session_id, data, options.session_store):
                 raise RuntimeError("Claude empty session was not persisted")
@@ -142,7 +138,17 @@ class CcAgentWrapper(BaseAgentWrapper):
         options.env["CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"] = "1"
         return target
 
-    async def _location(self, options):
+    @asynccontextmanager
+    async def _open_session(self, session_id: str, options: "ClaudeAgentOptions") -> AsyncIterator[SessionData]:
+        """Hold the writer lock from the conflict check through SDK shutdown."""
+        async with self._sessions.lease(session_id):
+            data = await self._location(options)
+            if options.session_id and await self._sessions.exists(session_id, data, options.session_store):
+                raise FileExistsError(f"Claude session already exists: {session_id}")
+            await self._sessions.save(session_id, data)
+            yield data
+
+    async def _location(self, options: "ClaudeAgentOptions") -> SessionData:
         data = self._session_defaults(options.env)
         if options.resume:
             data = await self._sessions.load(options.resume, data)
@@ -323,17 +329,15 @@ class CcAgentWrapper(BaseAgentWrapper):
         session_id = await self._target(options)
         options.env["CLAUDE_CODE_BG_TASKS_REPORT_RUNNING"] = "1"
         turn_id = str(uuid4())
-        async with self._sessions.lease(session_id):
-            data = await self._location(options)
-            if options.session_id and await self._sessions.exists(session_id, data, options.session_store):
-                raise FileExistsError(f"Claude session already exists: {session_id}")
-            await self._sessions.save(session_id, data)
-            async with aclosing(self._stream_reply(inputs, options, turn_id)) as stream:
-                async for chunk in stream:
-                    if chunk.chunk_type == ChunkEnum.REPLY_END:
-                        terminal = chunk
-                    else:
-                        yield chunk
+        async with (
+            self._open_session(session_id, options),
+            aclosing(self._stream_reply(inputs, options, turn_id)) as stream,
+        ):
+            async for chunk in stream:
+                if chunk.chunk_type == ChunkEnum.REPLY_END:
+                    terminal = chunk
+                else:
+                    yield chunk
         yield terminal
 
     async def _stream_reply(self, inputs: str, opts: Any, turn_id: str) -> AsyncGenerator[StreamChunk, None]:
