@@ -141,6 +141,26 @@ def test_cli_without_process_listing(monkeypatch, target):
     assert client_cls(**options).base_url == f"http://{host}:{port}"
 
 
+@pytest.mark.parametrize("backend", ["http", "mcp"])
+def test_cli_resolves_configured_port_without_overwriting_published_host(tmp_path, monkeypatch, backend):
+    config = tmp_path / "listener.yaml"
+    config.write_text('extends: file_system\nservice: {port: "29001"}\n')
+    monkeypatch.setenv("REME_SERVICE_INFO", '{"host":"localhost","port":34567}')
+    monkeypatch.setattr(remote, "running_app_config", Mock(return_value=None))
+    send = AsyncMock()
+    monkeypatch.setattr(remote, "_send_request", send)
+
+    remote.call_server("version", config=str(config), backend=backend)
+
+    client_cls, options, *_ = send.await_args.args
+    assert options == {"port": 29001}
+    client = client_cls(**options)
+    if backend == "mcp":
+        assert (client.host, client.port) == ("localhost", 29001)
+    else:
+        assert client.base_url == "http://localhost:29001"
+
+
 @pytest.mark.asyncio
 async def test_discovery_skips_invalid_listeners_and_only_probes_explicit_partial_addresses(monkeypatch, tmp_path):
     missing = f"config={tmp_path / 'missing.yaml'}"

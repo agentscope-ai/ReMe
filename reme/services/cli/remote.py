@@ -33,9 +33,11 @@ def _client_runtime(kwargs: dict):
         if (kwargs.get("backend") or service.get("backend") or "http") in ("http", "mcp"):
             return service, None
     from ...plugin import resolve_plugin_runtime
+    from ...schema import ServiceConfig
 
     runtime = resolve_plugin_runtime(config)
-    return runtime.config.get("service") or {}, runtime.registry
+    service = ServiceConfig.model_validate(runtime.config.get("service", {}))
+    return service.model_dump(exclude_unset=True), runtime.registry
 
 
 def call_server(job_name: str, /, **kwargs):
