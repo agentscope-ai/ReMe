@@ -3,7 +3,10 @@
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
 from copy import deepcopy
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal
+
+from pydantic import TypeAdapter, ValidationError
+from typing_extensions import TypedDict
 
 from .stream_chunk import StreamChunk
 from ..enumeration import ChunkEnum
@@ -34,16 +37,17 @@ class AgentReply(AgentOutcome):
     events: list[dict[str, Any]]
 
 
+_OUTCOME = TypeAdapter(AgentOutcome)
+
+
 def reply_outcome(chunk: StreamChunk) -> AgentOutcome:
     """Read the terminal payload shared by streaming clients and reply collection."""
-    outcome = chunk.chunk
-    if (
-        not isinstance(outcome, dict)
-        or outcome.keys() != AgentOutcome.__required_keys__
-        or outcome["status"] != chunk.status
-        or outcome["session_id"] != chunk.session_id
-    ):
-        raise ValueError("Expected a complete reply_end outcome matching the event")
+    try:
+        outcome = _OUTCOME.validate_python(chunk.chunk, strict=True, extra="forbid")
+    except ValidationError:
+        raise ValueError("Expected a complete reply_end outcome") from None
+    if chunk.event != "end" or outcome["status"] != chunk.status or outcome["session_id"] != chunk.session_id:
+        raise ValueError("Expected a reply_end outcome matching the event")
     return outcome
 
 

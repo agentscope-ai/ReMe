@@ -174,7 +174,7 @@ Set `cwd` to choose the working directory for native tools. It defaults to the w
 
 Configure `output_schema` on `agent_wrapper` to set the default response format. To override it for one call, pass a JSON Schema dictionary or Pydantic model class as `output_schema` to `reply()` or `reply_stream()`. Pass `output_schema=None` to disable structured output for that call.
 
-After session cleanup, the wrapper emits one `reply_end` with the final [`AgentOutcome`](../../reme/schema/agent_reply.py) in `chunk`. Read the status from `reply_end.status` and any error from `reply_end.chunk.error`.
+After session cleanup, the wrapper emits one `reply_end` with the final [`AgentOutcome`](../../reme/schema/agent_reply.py) in `chunk`. `reply_end.event` is `end`. The status must be `completed`, `failed`, `interrupted` or `waiting`. Both `status` and `session_id` must match the outcome. Read any error from `reply_end.chunk.error`.
 
 `reply()` uses `collect_reply()` to add the ordered `events` list and return an `AgentReply`. Only the optional transport marker `DONE` may follow `reply_end`. If present, it stays in `events`. If you pass a callback to `collect_reply(stream, on_chunk)`, it runs after the event and any final outcome have been saved. Edits in the callback leave the collected reply unchanged.
 

@@ -174,7 +174,7 @@ components:
 
 在 `agent_wrapper` 中用 `output_schema` 指定默认输出格式。调用 `reply()` 或 `reply_stream()` 时，可将 `output_schema` 设为 JSON Schema 字典或 Pydantic 模型类，也可用 `output_schema=None` 关闭结构化输出。传入的值只影响本次调用。
 
-会话收尾后，后端将最终结果 [`AgentOutcome`](../../reme/schema/agent_reply.py) 放入 `reply_end.chunk`，只发送一次 `reply_end`。从 `reply_end.status` 读取最终状态，从 `reply_end.chunk.error` 读取错误信息。
+会话收尾后，后端将最终结果 [`AgentOutcome`](../../reme/schema/agent_reply.py) 放入 `reply_end.chunk`，只发送一次 `reply_end`。`reply_end.event` 为 `end`，状态只能是 `completed`、`failed`、`interrupted` 或 `waiting`。事件的 `status` 和 `session_id` 必须与最终结果一致。错误信息见 `reply_end.chunk.error`。
 
 `reply()` 通过 `collect_reply()` 按顺序收集 `events`，将结果和事件一起作为 `AgentReply` 返回。`reply_end` 之后只允许出现一次可选的传输结束标记 `DONE`。收到这个标记时，收集器会把它保存在 `events` 中。使用 `collect_reply(stream, on_chunk)` 时，收集器先保存事件和最终结果，再调用回调。回调中对事件的修改不会改变已收集的内容。
 

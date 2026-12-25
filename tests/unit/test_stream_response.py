@@ -405,6 +405,8 @@ async def test_reply_end_requires_one_matching_outcome():
     ):
         with pytest.raises(ValueError, match="reply_end"):
             await collect_reply(stream(*invalid_stream))
+    with pytest.raises(ValueError, match="reply_end"):
+        await collect_reply(stream(terminal.model_copy(update={"event": "delta"})))
     for invalid in (
         None,
         {"status": "completed"},
@@ -417,6 +419,26 @@ async def test_reply_end_requires_one_matching_outcome():
             await collect_reply(stream(chunk))
         with pytest.raises(ValueError, match="reply_end"):
             display_chunk(chunk, {})
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"status": "running"},
+        {"session_id": None},
+        {"result": 42},
+        {"usage": {"input_tokens": True}},
+        {"error": ["failed"]},
+        {"raw": []},
+    ],
+)
+def test_reply_end_validates_matching_fields_against_outcome_schema(fields):
+    from reme.components.agent.agent_wrapper import BaseAgentWrapper
+
+    outcome = BaseAgentWrapper._reply_result(session_id="s", result="ok", raw={})
+    chunk = BaseAgentWrapper._reply_end({**outcome, **fields}, "t")
+    with pytest.raises(ValueError, match="reply_end"):
+        display_chunk(chunk, {})
 
 
 def test_done_is_a_marker_without_content():

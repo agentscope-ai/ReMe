@@ -35,6 +35,7 @@ dependencies = [
     "reme-engine==0.1.4",
     "rich>=15.0.0",
     "starlette",
+    "typing-extensions",
     "tzdata>=2025.2",
     "tzlocal>=5.4.5",
     "uvicorn>=0.54.0",
