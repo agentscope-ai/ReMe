@@ -392,8 +392,19 @@ async def test_reply_end_requires_one_matching_outcome():
     assert await collect_reply(replay_reply(reply)) == reply
     with pytest.raises(ValueError, match="without a reply_end"):
         await collect_reply(stream(content))
-    with pytest.raises(ValueError, match="exactly one"):
-        await collect_reply(stream(terminal, terminal))
+    done = StreamChunk(chunk_type="done")
+    transported = await collect_reply(stream(content, terminal, done))
+    assert transported == {**outcome, "events": [*events, done.model_dump(mode="json")]}
+    assert await collect_reply(replay_reply(transported)) == transported
+    for invalid_stream in (
+        (terminal, terminal),
+        (terminal, content),
+        (terminal, done, content),
+        (terminal, done, done),
+        (done, terminal),
+    ):
+        with pytest.raises(ValueError, match="reply_end"):
+            await collect_reply(stream(*invalid_stream))
     for invalid in (
         None,
         {"status": "completed"},

@@ -54,11 +54,16 @@ async def collect_reply(
     """Attach the ordered event trace to the single reply_end outcome."""
     events = []
     outcome = None
+    done = False
     async with aclosing(stream):
         async for chunk in stream:
-            if chunk.chunk_type == ChunkEnum.REPLY_END:
-                if outcome is not None:
-                    raise ValueError("Expected exactly one reply_end outcome")
+            if chunk.chunk_type == ChunkEnum.DONE:
+                if outcome is None or done:
+                    raise ValueError("DONE may occur only once after reply_end")
+                done = True
+            elif outcome is not None:
+                raise ValueError("Expected exactly one reply_end, followed only by an optional DONE")
+            elif chunk.chunk_type == ChunkEnum.REPLY_END:
                 outcome = deepcopy(reply_outcome(chunk))
             events.append(chunk.model_dump(mode="json"))
             if on_chunk is not None:
