@@ -127,3 +127,48 @@ async def test_sse_request_owns_producer(make_app, tmp_path, monkeypatch, spec, 
             assert not target.exists()
         assert finished and not remaining
         assert frames.count(b"data:[DONE]\n\n") == (1 if mode == "normal" else 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interrupt, expected", [(True, "original"), (False, "during cleanup")])
+async def test_stream_close_preserves_the_first_cancellation(interrupt, expected):
+    started = asyncio.Event()
+    cleaning = asyncio.Event()
+    finish = asyncio.Event()
+
+    class Producer(StreamJob):
+        async def __call__(self, **kwargs):
+            self.task = asyncio.current_task()
+            try:
+                started.set()
+                await asyncio.Event().wait()
+            finally:
+                cleaning.set()
+                await finish.wait()
+
+    job = Producer()
+
+    async def consumer():
+        async with job.stream():
+            await started.wait()
+            if interrupt:
+                await asyncio.Event().wait()
+
+    async with asyncio.timeout(4):
+        request = asyncio.create_task(consumer())
+        try:
+            await started.wait()
+            if interrupt:
+                request.cancel("original")
+            await cleaning.wait()
+            request.cancel("during cleanup")
+            await asyncio.sleep(0)
+            early = request.done()
+            finish.set()
+            with pytest.raises(asyncio.CancelledError) as caught:
+                await request
+            assert caught.value.args == (expected,)
+            assert not early and job.task.done()
+        finally:
+            finish.set()
+            await asyncio.gather(request, return_exceptions=True)

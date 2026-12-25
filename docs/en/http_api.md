@@ -74,7 +74,7 @@ For a regular [JSON response](../../reme/schema/response.py), check the HTTP sta
 
 Streaming jobs use server-sent events (`text/event-stream`). Ignore `: keep-alive` comments. A complete stream ends with one `data:[DONE]` marker. Check earlier events for errors before treating the job as successful.
 
-If the client disconnects or the request is cancelled, the server closes the stream and waits for its producer to stop before returning. It sends no extra completion marker. Writes that already finished remain in the workspace.
+If the client disconnects or the request is cancelled, the server closes the stream and waits for its producer to stop before returning. A second cancellation during cleanup preserves the original error or cancellation reason. The server sends no extra completion marker. Writes that already finished remain in the workspace.
 
 ## Upload and verify a note {#transfer}
 

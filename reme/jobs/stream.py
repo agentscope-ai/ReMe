@@ -1,7 +1,8 @@
 """Streaming job for real-time output delivery."""
 
 import asyncio
-from collections.abc import AsyncGenerator
+import sys
+from collections.abc import AsyncGenerator, Awaitable
 from contextlib import aclosing, asynccontextmanager
 
 from ..core.job_scope import service_tool_scope
@@ -10,6 +11,16 @@ from ..enumeration import ChunkEnum
 from ..schema.stream_chunk import StreamChunk
 from ..utils.concurrency import finish_cleanup
 from .base import BaseJob, _describe_exception
+
+
+async def finish_stream_cleanup(operation: Awaitable) -> None:
+    """Join cleanup without letting a second cancellation replace the original failure."""
+    interrupted = sys.exception() is not None
+    try:
+        await finish_cleanup(operation)
+    except asyncio.CancelledError:
+        if not interrupted:
+            raise
 
 
 @R.register("stream")
@@ -35,7 +46,7 @@ class StreamJob(BaseJob):
                 yield chunks
         finally:
             task.cancel()
-            await finish_cleanup(asyncio.gather(task, return_exceptions=True))
+            await finish_stream_cleanup(asyncio.gather(task, return_exceptions=True))
 
     async def __call__(self, **kwargs) -> None:
         """Run steps; emit failures as ERROR chunks, then a terminal DONE marker."""
@@ -74,7 +85,7 @@ class StreamJob(BaseJob):
                 finally:
                     if not waiter.done():
                         waiter.cancel()
-                        await finish_cleanup(asyncio.gather(waiter, return_exceptions=True))
+                        await finish_stream_cleanup(asyncio.gather(waiter, return_exceptions=True))
                         waiter = None
 
             if producer.done():

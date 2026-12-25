@@ -1,8 +1,7 @@
 """JSON and server-sent event endpoints for registered Jobs."""
 
 import asyncio
-import sys
-from collections.abc import AsyncGenerator, Awaitable
+from collections.abc import AsyncGenerator
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
@@ -11,20 +10,10 @@ from ...constants import REME_SSE_DONE_MARKER, SSE_MEDIA_TYPE
 from ...core.job_scope import service_tool_scope, tool_arguments
 from ...enumeration import ChunkEnum
 from ...jobs import BaseJob, StreamJob
+from ...jobs.stream import finish_stream_cleanup
 from ...schema import Request, Response
-from ...utils.concurrency import finish_cleanup
 
 _SSE_HEARTBEAT_INTERVAL = 15
-
-
-async def _finish_stream_cleanup(operation: Awaitable) -> None:
-    """Join cleanup without letting a second cancellation replace the original failure."""
-    interrupted = sys.exception() is not None
-    try:
-        await finish_cleanup(operation)
-    except asyncio.CancelledError:
-        if not interrupted:
-            raise
 
 
 class _SSEResponse(StreamingResponse):
@@ -36,7 +25,7 @@ class _SSEResponse(StreamingResponse):
         try:
             await super().__call__(scope, receive, send)
         finally:
-            await _finish_stream_cleanup(self.body_iterator.aclose())
+            await finish_stream_cleanup(self.body_iterator.aclose())
 
 
 def http_arguments(arguments: dict, injected: dict) -> dict:
@@ -79,7 +68,7 @@ def register_stream(api: FastAPI, job: StreamJob, registered_names: set[str], in
                     except BaseException:
                         # A read can finish while the heartbeat is in flight.
                         pending.cancel()
-                        await _finish_stream_cleanup(asyncio.gather(pending, return_exceptions=True))
+                        await finish_stream_cleanup(asyncio.gather(pending, return_exceptions=True))
                         raise
                     try:
                         chunk = pending.result()
