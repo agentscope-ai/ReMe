@@ -170,6 +170,8 @@ components:
 
 `reply`、`reply_stream` 和 `create_session` 不接受临时覆盖提示词和工具。Codex 续聊或复制会话时沿用原系统提示词，改配置后请新开会话验证。
 
+在 `agent_wrapper` 中用 `output_schema` 指定默认输出格式。调用 `reply()` 或 `reply_stream()` 时，可将 `output_schema` 设为 JSON Schema 字典或 Pydantic 模型类，也可用 `output_schema=None` 关闭结构化输出。传入的值只影响本次调用。
+
 会话收尾后，后端将最终结果 [`AgentOutcome`](../../reme/schema/agent_reply.py) 放入 `reply_end.chunk`，只发送一次 `reply_end`。从 `reply_end.status` 读取最终状态，从 `reply_end.chunk.error` 读取错误信息。
 
 `reply()` 通过 `collect_reply()` 按顺序收集 `events`，将结果和事件一起作为 `AgentReply` 返回。

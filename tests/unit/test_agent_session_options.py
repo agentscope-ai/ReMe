@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from agentscope.message import TextBlock
 from agentscope.model import ChatResponse, ChatUsage
+from pydantic import BaseModel
 
 from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
 from reme.components.client.base import display_chunk
@@ -40,6 +41,20 @@ async def test_session_calls_reject_wrapper_overrides(make_app, preset):
                 await agent.create_session(resume="existing", fork_session=True, **{key: None})
         with pytest.raises(TypeError, match="job_tools"):
             await agent.reply("test", job_tools=[])
+
+
+@pytest.mark.parametrize("wrapper", [AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper])
+def test_output_schema_is_scoped_to_one_call(make_app, wrapper):
+    class Answer(BaseModel):
+        text: str
+
+    default = {"type": "object", "title": "Default"}
+    agent = wrapper(app_context=make_app().context, output_schema=default.copy())
+    assert agent._session_options({"output_schema": Answer})["output_schema"] == Answer.model_json_schema()
+    assert agent._session_options({"output_schema": None})["output_schema"] is None
+    with pytest.raises(TypeError, match="output_schema"):
+        agent._session_options({"output_schema": Answer(text="example")})
+    assert agent._session_options({})["output_schema"] == default
 
 
 @pytest.mark.asyncio
