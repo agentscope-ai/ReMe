@@ -73,6 +73,12 @@ reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').splitline
 
 每个存储后端只访问配置指定的位置。少量文件可用[下载和上传](./integration.md#file-transfers)传输。
 
+## 保存文件时的权限 {#permissions}
+
+在支持 POSIX 权限的 Local、SSH 和 SFTP 上，ReMe 修改已有文件时保留普通的读、写、执行权限。例如，原本允许同组成员阅读的周报，改完标题后同组成员仍能读。新文件和临时文件默认只有当前账号能读写。SQLite 里的笔记没有单独的系统文件权限。
+
+保存时，ReMe 用写好的文件替换原文件。只有新旧文件属主相同，才会恢复属主权限。所属组也相同时，才会恢复组和其他人的权限。ReMe 不复制特殊权限位。若内容已写入但权限恢复失败，请先检查 `changed_paths` 中的文件，避免重复追加。
+
 ## 避免覆盖并发修改
 
 第一次保存，用 `tee --create-only` 防止覆盖同名文件。改已有笔记时，先取版本号，保存时带上它。具体写法见 [Python 的版本检查](./python.md#version)。

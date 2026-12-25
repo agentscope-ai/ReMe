@@ -18,6 +18,8 @@ remefs://project/mailer/tue.md:1:The server accepted mail 42 before the client t
 
 **ReMe Shell aims to match Linux command defaults.** Within authorized `remefs://` paths, supported options should have the same meaning as on Linux. Default operations should require no extra ReMe flags, and switching [storage backends](./file_system.md) should preserve the result.
 
+`remefs://` is a virtual path. For real files, ReMe uses the existing permissions of the local service account or remote login within the authorized paths and operations. For example, an executable `run.sh` should still run in your terminal after you append a line. See [permissions when saving files](./file_system.md#permissions).
+
 For example, `cp` and `mv` overwrite existing writable regular files by default. `cp` keeps the source file and `mv` moves it. If the destination is a directory, the command places the file inside it, replacing any regular file with the same name. A directory and a regular file cannot replace each other.
 
 On Local and SSH, `cp` and `mv` reject two names for the same file (hard links) and leave both names in place. This check uses the final destination, including the filename inside a destination directory. Two separate files with identical contents can still be copied or moved. SFTP cannot reliably identify hard links.

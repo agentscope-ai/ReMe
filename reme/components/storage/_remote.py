@@ -114,6 +114,9 @@ class RemoteStorage(BaseStorage):
     @abstractmethod
     async def _change(self, method, path, target=None, *, overwrite=False, times=None): ...
 
+    @abstractmethod
+    async def _replace(self, path, target, previous): ...
+
     async def stat(self, path):
         self._check_path(path)
         async with self._request():
@@ -154,12 +157,15 @@ class RemoteStorage(BaseStorage):
     @abstractmethod
     def _reader(self, path): ...
 
-    async def _commit(self, method, path, target=None, *, overwrite=False, times=None, publish=False):
+    async def _commit(self, method, path, target=None, *, overwrite=False, times=None, publish=False, previous=None):
         changed = (target,) if publish else (path, target) if target else (path,)
 
         async def commit():
             async with self._request():
-                await self._change(method, path, target, overwrite=overwrite, times=times)
+                if previous is not None and previous.needs_mode_restore:
+                    await self._replace(path, target, previous)
+                else:
+                    await self._change(method, path, target, overwrite=overwrite, times=times)
             version = None
             if target or times:
                 try:
@@ -188,13 +194,16 @@ class RemoteStorage(BaseStorage):
                 self._check_distinct_files(condition.source_file_id, info.file_id)
                 async with self._request():
                     await self._check_writable(path)
+            return info
 
         await check()
         with self._staging_name() as name:
             temp = BackendPath((*path.parts[:-1], name))
             async with self._upload(temp, data), self._mutation_lock:
-                await check()
-                return await self._commit("rename", temp, path, overwrite=condition.kind != "missing", publish=True)
+                previous = await check()
+                return await self._commit(
+                    "rename", temp, path, overwrite=condition.kind != "missing", publish=True, previous=previous
+                )
 
     @asynccontextmanager
     async def _temporary(self, path):

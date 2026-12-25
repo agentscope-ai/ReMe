@@ -16,10 +16,10 @@ from weakref import WeakValueDictionary
 
 from ...core.registry import R
 from ...schema.file_path import BackendPath, PathGrant, RemePath, validate_portable_filename
-from ...schema.storage import BackendFileInfo, BackendMutationReceipt, StorageOperations
+from ...schema.storage import BackendMutationReceipt, StorageOperations
 from ...schema.file_system_error import FileSystemError
 from ...schema.storage_config import LocalStorageConfig
-from .base import BaseStorage
+from .base import BaseStorage, PosixFileInfo
 
 
 def _version(info):
@@ -161,7 +161,7 @@ class LocalStorage(BaseStorage):
             kind = "symlink"
         if kind not in ("file", "directory") and not listing:
             raise FileSystemError("invalid_path", f"symlinks and special files are not allowed: {path}")
-        return BackendFileInfo(
+        return PosixFileInfo(
             path,
             kind,
             info.st_size,
@@ -170,6 +170,9 @@ class LocalStorage(BaseStorage):
             datetime.fromtimestamp(info.st_atime, timezone.utc),
             (info.st_blocks * 512 if hasattr(info, "st_blocks") else getattr(info, "allocated_bytes", None)),
             f"{info.st_dev:x}:{info.st_ino:x}",
+            mode=info.st_mode if os.name != "nt" else None,
+            uid=info.st_uid,
+            gid=info.st_gid,
         )
 
     def _stat_sync(self, path):
@@ -265,6 +268,7 @@ class LocalStorage(BaseStorage):
             # A directory may permit replacement even when the file cannot be opened for writing.
             with self._open_file(path, access=os.O_WRONLY):
                 pass
+        return info
 
     def _check_parent(self, path, original):
         """The staged file travels with a renamed directory, even if its old name is reused."""
@@ -285,32 +289,46 @@ class LocalStorage(BaseStorage):
                     temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | self._os.O_NOFOLLOW, 0o600, dir_fd=parent
                 )
                 try:
-                    try:
-                        self._condition(path, condition)
-                        if isinstance(data, bytes):
-                            await self._io(self._write_all, descriptor, data)
-                        else:
-                            async for chunk in data:
-                                await self._io(self._write_all, descriptor, chunk)
-                        await self._io(os.fsync, descriptor)
-                    finally:
+                    self._condition(path, condition)
+                    if isinstance(data, bytes):
+                        await self._io(self._write_all, descriptor, data)
+                    else:
+                        async for chunk in data:
+                            await self._io(self._write_all, descriptor, chunk)
+                    await self._io(os.fsync, descriptor)
+                    if os.name == "nt":
                         # Windows finalizes the last-write timestamp when the writer closes.
                         self._os.close(descriptor)
+                        descriptor = None
 
                     def publish():
                         self._check_parent(path, original)
-                        self._condition(path, condition)
+                        previous = self._condition(path, condition)
+                        mode = None
+                        if previous is not None and previous.needs_mode_restore:
+                            staged = os.fstat(descriptor)
+                            mode = previous.replacement_mode(staged.st_uid, staged.st_gid)
                         if condition.kind == "missing":
                             self._os.link(temporary, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
                             self._os.unlink(temporary, dir_fd=parent)
                         else:
                             self._os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+                        # Keep the temporary name private. Change the pinned file after publication.
+                        if mode is not None:
+                            try:
+                                os.fchmod(descriptor, mode)
+                            except OSError as exc:
+                                error = _error(exc, path)
+                                error.details["changed_paths"] = [path]
+                                raise error from exc
                         return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
 
                     # Only the final checks, replacement and receipt need to exclude renames.
                     async with self._publish_lock:
                         return await self._io(publish)
                 finally:
+                    if descriptor is not None:
+                        self._os.close(descriptor)
                     try:
                         self._os.unlink(temporary, dir_fd=parent)
                     except FileNotFoundError:

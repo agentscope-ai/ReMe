@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import os
+import stat
 import subprocess
 import sys
 from io import BytesIO
@@ -368,6 +369,47 @@ async def test_edit_rejects_external_write_between_read_and_commit(make_app, mon
                 result = await app.run_job(job, path=path, key="description", value="edited")
         assert not result.success and result.metadata["file_system"]["error"]["code"] == "file_conflict"
         assert (await app.run_job("shell", cmd=f"cat {path}")).answer == "original\nconcurrent\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+@pytest.mark.parametrize("mode", [0o600, 0o640, 0o700, 0o755])
+async def test_local_edits_keep_file_permissions(make_app, tmp_path, mode):
+    async with make_app() as app:
+        path = "remefs://project/note.md"
+        note = tmp_path / "workspace/project/note.md"
+        assert (await app.run_job("shell", cmd=f"echo old > {path}")).success
+        assert stat.S_IMODE(note.stat().st_mode) == 0o600
+        note.chmod(mode)
+        patch = f"*** Begin Patch\n*** Update File: {path}\n@@\n-old\n+edited\n*** End Patch"
+        assert (await app.run_job("apply_patch", patch=patch)).success
+        assert stat.S_IMODE(note.stat().st_mode) == mode
+        assert (await app.run_job("update_frontmatter", path=path, key="title", value="Note")).success
+        assert stat.S_IMODE(note.stat().st_mode) == mode
+        assert (await app.run_job("shell", cmd=f"echo added >> {path}")).success
+        assert note.read_bytes().endswith(b"edited\nadded\n")
+        assert stat.S_IMODE(note.stat().st_mode) == mode
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+async def test_local_permissions_restored_only_after_publication(make_app, tmp_path, monkeypatch):
+    async with make_app() as app:
+        path = "remefs://project/note.md"
+        note = tmp_path / "workspace/project/note.md"
+        note.write_bytes(b"original\n")
+        note.chmod(0o640)
+
+        def deny_restore(fd, mode):
+            assert os.path.samestat(os.fstat(fd), note.stat())
+            assert stat.S_IMODE(note.stat().st_mode) == 0o600 and mode == 0o640
+            raise PermissionError("cannot restore permissions")
+
+        monkeypatch.setattr(os, "fchmod", deny_restore)
+        result = await app.run_job("shell", cmd=f"echo added >> {path}")
+        assert not result.success and result.metadata["reme_shell"]["changed_paths"] == [path]
+        assert note.read_bytes() == b"original\nadded\n"
+        assert not list(note.parent.glob(".reme-*"))
 
 
 @pytest.mark.asyncio

@@ -1,15 +1,16 @@
 """SFTP-only storage. Never request a remote shell or exec channel."""
 
-from dataclasses import replace
+import asyncio
 import stat
 import uuid
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from ...core.registry import R
 from ...schema.file_system_error import FileSystemError
-from ...schema.storage import BackendFileInfo
 from ._remote import RemoteStorage, chunks
+from .base import PosixFileInfo
 
 
 @R.register("sftp")
@@ -58,13 +59,16 @@ class SFTPStorage(RemoteStorage):
             kind = "symlink"
         # SFTP v3 has only second-resolution mtimes. Distinguish same-size writes by this instance.
         version = f"{attrs.size}:{attrs.mtime}:{attrs.mtime_ns}:{self._revisions.get(path, '')}"
-        return BackendFileInfo(
+        return PosixFileInfo(
             path,
             kind,
             attrs.size,
             datetime.fromtimestamp(attrs.mtime, timezone.utc) if attrs.mtime is not None else None,
             version,
             datetime.fromtimestamp(attrs.atime, timezone.utc) if attrs.atime is not None else None,
+            mode=attrs.permissions,
+            uid=attrs.uid,
+            gid=attrs.gid,
         )
 
     async def _stat(self, path):
@@ -119,6 +123,24 @@ class SFTPStorage(RemoteStorage):
                 async with self._request():
                     await handle.close()
             yield
+
+    async def _replace(self, path, target, previous):
+        # Keep the handle across the rename so a later path change cannot redirect chmod.
+        published = False
+        try:
+            async with self._client.open(await self._checked(path), self._ssh.FXF_WRITE) as handle:
+                attrs = await handle.stat()
+                mode = previous.replacement_mode(attrs.uid, attrs.gid)
+                await self._change("rename", path, target, overwrite=True)
+                published = True
+                if mode is not None:
+                    await handle.chmod(mode)
+        except (OSError, self._ssh.Error, asyncio.CancelledError) as exc:
+            if not published:
+                raise
+            raise FileSystemError(
+                self._error_code(exc), "cannot restore file permissions", changed_paths=[target]
+            ) from exc
 
     async def _change(self, method, path, target=None, *, overwrite=False, times=None):
         name = await self._checked(path)

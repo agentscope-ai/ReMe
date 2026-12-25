@@ -4,7 +4,7 @@ import asyncio
 from abc import abstractmethod
 from collections.abc import AsyncIterator
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
 from uuid import uuid4
 from weakref import WeakValueDictionary
@@ -23,6 +23,26 @@ from ...schema.storage import (
 )
 from ...schema.storage_config import StorageConfig
 from ...utils.concurrency import finish_cleanup
+
+
+@dataclass(frozen=True, kw_only=True)
+class PosixFileInfo(BackendFileInfo):
+    """Keep ownership details inside storage when replacing a regular file."""
+
+    mode: int | None
+    uid: int | None
+    gid: int | None
+
+    @property
+    def needs_mode_restore(self):
+        return self.uid is not None and self.mode is not None and self.mode & 0o777 != 0o600
+
+    def replacement_mode(self, uid, gid):
+        if self.mode is None or self.uid is None or self.uid != uid:
+            return None
+        # Never transfer special bits or grant access to a different group.
+        mask = 0o777 if self.gid is not None and self.gid == gid else 0o700
+        return self.mode & mask
 
 
 class BaseStorage(BaseComponent):

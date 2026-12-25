@@ -73,6 +73,12 @@ Stop the current service and choose a [storage example](./installation.md#storag
 
 Each backend uses its configured location. Use [download and upload](./integration.md#file-transfers) to transfer individual files.
 
+## Permissions when saving files {#permissions}
+
+On Local, SSH and SFTP backends that support POSIX permissions, ReMe preserves ordinary read, write and execute permissions when editing an existing file. For example, group members can still read a shared report after you edit its title. New files and temporary files default to owner-only access. SQLite notes have no individual operating system permissions.
+
+ReMe replaces the original file when saving. It restores owner permissions only when the replacement has the same owner. Restoring group and other permissions also requires the same group. ReMe omits special permission bits. If permission restoration fails after the content has been written, check the file in `changed_paths` before retrying an append.
+
 ## Protect concurrent edits
 
 For new files, `tee --create-only` prevents overwrites. For edits, read the version first and send it with the write. See [version checks in Python](./python.md#version).
