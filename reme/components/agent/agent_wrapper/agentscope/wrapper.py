@@ -364,44 +364,35 @@ class AsAgentWrapper(BaseAgentWrapper):
 
         return agent, inputs
 
-    async def _finish_reply(self, agent: Agent, last_msg: Msg, kwargs: dict, model_reason: str | None) -> AgentOutcome:
+    async def _finish_reply(
+        self,
+        agent: Agent,
+        last_msg: Msg,
+        output_schema: dict | None,
+        model_reason: str | None,
+    ) -> AgentOutcome:
         """Preserve the native message and optional structured-model response."""
         usage = TokenUsage.from_provider(last_msg.usage) if last_msg.usage is not None else None
 
-        message = last_msg.model_dump(mode="json")
-        raw = {"message": message}
-        reason = message["finished_reason"]
+        raw = {"message": last_msg.model_dump(mode="json")}
+        reason: str | None = last_msg.finished_reason
         # AgentScope may mark the reply completed even when the last model call was filtered.
         if reason == "completed" and model_reason == "content_filter":
             reason = model_reason
-        status = "completed"
-        error = None
-        if reason is None:
-            status = "waiting"
-        elif reason == "interrupted":
-            status = "interrupted"
-        elif reason != "completed":
-            status = "failed"
-            error = (message.get("error") or {}).get("message") or f"AgentScope reply ended: {reason}"
-        structured_output = message.get("structured_output")
+        structured_output = last_msg.structured_output
 
         if usage is None:
             self.logger.error("AgentScope did not return token usage; token accounting is unavailable for this reply.")
 
         try:
-            output_schema: dict | None = kwargs.get("output_schema")
-            if status == "completed" and output_schema is not None:
-                assert self.as_llm is not None, "AsAgentWrapper requires a bound as_llm component with a valid model."
-                model = getattr(agent, "model", None) or self.as_llm.model
-                assert model is not None, "AsAgentWrapper requires a bound as_llm component with a valid model."
-                res = await model.generate_structured_output(
+            if reason == "completed" and output_schema is not None:
+                res = await agent.model.generate_structured_output(
                     messages=agent.state.context,
                     structured_model=output_schema,
                 )
                 raw["structured_response"] = self._serialize(res)
                 structured_output = res.content
-                if raw["structured_response"]["finished_reason"] == "interrupted":
-                    status = "interrupted"
+                reason = res.finished_reason
                 if res.usage is None:
                     usage = None
                     self.logger.error(
@@ -416,6 +407,15 @@ class AsAgentWrapper(BaseAgentWrapper):
         task = asyncio.current_task()
         if task is not None and task.cancelling():
             raise asyncio.CancelledError()
+        status = "completed"
+        error = None
+        if reason is None:
+            status = "waiting"
+        elif reason == "interrupted":
+            status = "interrupted"
+        elif reason != "completed":
+            status = "failed"
+            error = (last_msg.error and last_msg.error.message) or f"AgentScope reply ended: {reason}"
         return self._reply_result(
             session_id=agent.state.session_id,
             result=last_msg.get_text_content(),
@@ -554,7 +554,7 @@ class AsAgentWrapper(BaseAgentWrapper):
                 if native_end is None and last_msg.finished_reason is not None:
                     raise RuntimeError("AgentScope reply_end not received")
                 finishing = True
-                result = await self._finish_reply(agent, last_msg, kwargs, model_reason)
+                result = await self._finish_reply(agent, last_msg, kwargs.get("output_schema"), model_reason)
             finally:
                 if not finishing and model_usages:
                     self._record_token_usage(TokenUsage.combine(model_usages))

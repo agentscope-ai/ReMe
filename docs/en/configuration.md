@@ -186,7 +186,7 @@ If a Claude Code SDK message produces several chunks, only its first chunk carri
 
 Claude Code sends token counts as an object in the `chunk` field of each `usage` event. An explicit zero is preserved. If the final result reports neither input nor output tokens, `reply["usage"]` is `None` and there is no final `usage` event.
 
-When an AgentScope model call ends, read its token counts from the `usage` event’s `chunk` and the original event from `metadata.native`. For the whole reply, use `reply["usage"]`.
+Each AgentScope `usage` event reports one model call in `chunk` and preserves the original event in `metadata.native`. With `output_schema`, AgentScope makes one extra model call after a successful reply. Its result is in `reply["raw"]["structured_response"]`. A content filter on that call sets the final status to `failed`. The total in `reply["usage"]` includes both stages when both report usage.
 
 AgentScope wrappers share sessions in a workspace. Each state file has a 256 MiB limit by default. Set `components.agent_wrapper.default.session_max_bytes` in bytes and use the same value for all wrappers sharing the directory. If a save exceeds the limit, the turn reports a failure with the reply content and leaves the last saved state intact.
 

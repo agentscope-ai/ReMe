@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 from agentscope.message import TextBlock
-from agentscope.model import ChatResponse, ChatUsage
+from agentscope.model import ChatResponse, ChatUsage, FinishedReason, StructuredResponse
 from pydantic import BaseModel
 
 from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
@@ -239,6 +239,40 @@ async def test_agentscope_filtered_model_call_overrides_completed_reply(make_app
         assert reply["events"][-1]["metadata"]["native"]["finished_reason"] == "completed"
         if reason == "content_filter":
             assert "content_filter" in reply["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason,status",
+    [
+        (FinishedReason.COMPLETED, "completed"),
+        (FinishedReason.CONTENT_FILTER, "failed"),
+        (FinishedReason.INTERRUPTED, "interrupted"),
+    ],
+)
+async def test_agentscope_structured_output_finishes_the_reply(make_app, reason, status):
+    async with make_app("default_as") as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=100))
+        usage = ChatUsage(input_tokens=7, output_tokens=3, time=0)
+        model.return_value = ChatResponse(content=[TextBlock(text="ok")], is_last=True, usage=usage)
+        model.generate_structured_output.return_value = StructuredResponse(
+            content={"answer": "ok"},
+            finished_reason=reason,
+            usage=usage,
+        )
+        wrapper.as_llm.model = model
+
+        reply = await wrapper.reply("hello", output_schema={"type": "object"})
+
+        assert reply["status"] == reply["events"][-1]["status"] == status
+        assert reply["raw"]["message"]["finished_reason"] == "completed"
+        assert reply["raw"]["structured_response"]["finished_reason"] == reason
+        assert reply["structured_output"] == {"answer": "ok"}
+        assert reply["usage"] == app.context.metadata["agent.usage"][wrapper.name]
+        assert reply["usage"]["total_tokens"] == 20
+        if status == "failed":
+            assert reason in reply["error"]
 
 
 @pytest.mark.asyncio
