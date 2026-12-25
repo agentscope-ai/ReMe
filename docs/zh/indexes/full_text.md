@@ -37,7 +37,7 @@ reme search 'query=mail accepted' path=remefs://project/mailer limit=2 context_l
 
 1. **筛选候选。** [查询步骤](../../../reme/steps/index/search.py)限定可读路径。有[标签条件](./tags.md)时，先核对标签和文件版本。[全文索引](../../../reme/components/index/keyword/bm25.py)按词查找候选文件。
 2. **比较命中。** [Rust](../../../rust/src/fulltext/search.rs) 默认按连续 8 行计算查询词覆盖度。每个词在窗口内只算一次，越少见权重越高。先比较每篇笔记最好的窗口，再用整篇的 BM25 分数打破平局。BM25 考虑词频、稀有程度和文档长度。
-3. **核对版本。** Rust 只保留排名靠前的结果。Python 跳过已过期的记录，安排刷新，必要时继续取候选文件。
+3. **核对版本。** Python 先核对候选文件的类型和版本，读完后再校验实际内容。如果文件已被替换，即使新文件超过单文件上限（默认 8 MiB），搜索也会跳过旧命中，安排刷新并继续查找其他结果。权限不足或读取预算耗尽时，搜索仍会报错。
 
 ## 为什么还要读原文件
 

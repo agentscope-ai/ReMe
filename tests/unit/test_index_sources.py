@@ -1,6 +1,7 @@
 """Maintain all four indexes against the same workspace as ordinary Shell calls."""
 
 import os
+import time
 from unittest.mock import Mock
 
 import pytest
@@ -270,3 +271,121 @@ async def test_incomplete_listing_preserves_every_snapshot(storage_workspace, mo
                     assert all(set(index.sources) == {A, B} for index in indexes(app))
         await run(app, "reconcile_indexes")
         await check_b(app)
+
+
+async def test_oversized_replacement_does_not_take_a_keyword_slot(make_app, tmp_path, monkeypatch):
+    project = tmp_path / "workspace/project"
+    project.mkdir(parents=True)
+    header = "---\nmemory_tags: [review]\n---\n"
+    first = project / "large.md"
+    limit = 8 << 20
+    first.write_bytes((header + "blueberry blueberry blueberry\n").encode().ljust(limit))
+    (project / "good.md").write_text(header + "fresh blueberry note")
+    large = "remefs://project/large.md"
+    good = "remefs://project/good.md"
+    query = dict(query="blueberry", limit=1, context_lines=0)
+
+    async def check_good(app):
+        for tags in ([], ["review"]):
+            assert await run(app, "search", **query, tags=tags) == f"{good}\n[4-4] fresh blueberry note"
+
+    async with make_app() as app:
+        app.context.schedule_cron = True
+        await run(app, "reconcile_indexes")
+        index = app.context.components["keyword_index"]["default"]
+        assert await run(app, "search", **query, tags=["review"]) == f"{large}\n[4-4] blueberry blueberry blueberry\n"
+
+        replacement = tmp_path / "replacement"
+        replacement.write_bytes(b"x" * (limit + 1))
+        replacement.replace(first)
+        collect = ScopedFileOps.collect
+
+        async def no_stale_read(self, path):
+            assert str(path) != large, "search must reject the old version before reading its replacement"
+            return await collect(self, path)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ScopedFileOps, "collect", no_stale_read)
+            await check_good(app)
+        await run(app, "refresh_indexes")
+        assert index.document_ids == {good}
+        await check_good(app)
+        await index.clear()
+        await index.rebuild()
+        assert index.document_ids == {good}
+        await check_good(app)
+    async with make_app() as app:
+        app.context.schedule_cron = True
+        await check_good(app)
+
+
+@pytest.mark.parametrize("exhaust_budget", [False, True])
+async def test_keyword_hit_replaced_during_read(make_app, tmp_path, monkeypatch, exhaust_budget):
+    a, _ = prepare_notes(tmp_path / "workspace/project")
+    a.write_text("blueberry blueberry")
+    async with make_app() as app:
+        app.context.schedule_cron = True
+        await run(app, "reconcile_indexes")
+        index = app.context.components["keyword_index"]["default"]
+        collect = ScopedFileOps.collect
+
+        async def swap(self, path):
+            if str(path) == A:
+                a.write_bytes(b"x" * (self.call.limits.max_file_bytes + 1))
+            return await collect(self, path)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ScopedFileOps, "collect", swap)
+            if exhaust_budget:
+                # The new file exceeds the per-file cap, but the total budget runs out first.
+                fs = index.file_system
+                patch.setattr(fs, "limits", fs.limits.model_copy(update={"max_total_read_bytes": 32}))
+                with pytest.raises(FileSystemError) as error:
+                    await index.search_passages("blueberry", 2, scope=index.source_scope, context_lines=0)
+                assert error.value.code == "limit_exceeded"
+                assert not index._pending
+                return
+            assert await run(app, "search", query="blueberry") == f"{B}\n[1-1] blueberry"
+        await run(app, "refresh_indexes")
+        assert index.document_ids == {B}
+
+
+async def test_keyword_hit_preserves_read_errors(make_app, tmp_path, monkeypatch):
+    prepare_notes(tmp_path / "workspace/project")
+    async with make_app() as app:
+        await run(app, "reconcile_indexes")
+        index = app.context.components["keyword_index"]["default"]
+        scope = index.source_scope
+        (row,) = await index.ranked_files("blueberry", 1, scope=scope)
+        with pytest.raises(FileSystemError) as error:
+            await index._read_hit(row, CallScope([A]), 0, 100)
+        assert error.value.code == "permission_denied"
+        fs = index.file_system
+        for name in ("max_file_bytes", "max_total_read_bytes"):
+            with monkeypatch.context() as patch:
+                patch.setattr(fs, "limits", fs.limits.model_copy(update={name: 4}))
+                with pytest.raises(FileSystemError) as error:
+                    await index.search_passages("blueberry", 1, scope=scope, context_lines=0)
+                assert error.value.code == "limit_exceeded"
+        assert not index._pending
+
+
+async def test_keyword_hit_rechecks_same_version_content_on_sftp(storage_workspace):
+    start, project = storage_workspace
+    _, b = prepare_notes(project)
+    # Force a shared SFTP timestamp in the window that requires content verification.
+    stamp = int(time.time()) + 30
+    os.utime(b, (stamp, stamp))
+    async with start() as app:
+        app.context.schedule_cron = True
+        await run(app, "reconcile_indexes")
+        index = app.context.components["keyword_index"]["default"]
+        source = index.sources[B]
+        assert source.pending_checksum
+        b.write_text("cranberry")
+        os.utime(b, (stamp, stamp))
+        async with index.file_system.files(scope=index.source_scope) as files:
+            assert (await files.stat(B)).version == source.version
+        assert not await run(app, "search", query="blueberry")
+        await run(app, "refresh_indexes")
+        assert await run(app, "search", query="cranberry") == f"{B}\n[1-1] cranberry"

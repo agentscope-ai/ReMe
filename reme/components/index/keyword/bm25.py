@@ -29,6 +29,22 @@ _DOCUMENT_LIMITS = frozenset(
 )
 
 
+async def _read_candidate(files, row):
+    async def replaced():
+        info = await files.stat(row.path)
+        return info.kind != "file" or (info.version is not None and info.version != row.source.version)
+
+    if await replaced():
+        return None
+    try:
+        return await files.read_blob(row.path)
+    except FileSystemError as exc:
+        # A replacement can explain a per-file overflow, never a shared budget failure.
+        if exc.code == "limit_exceeded" and exc.details.get("limit") == "max_file_bytes" and await replaced():
+            return None
+        raise
+
+
 @R.register("bm25")
 class BM25Index(BaseKeywordIndex):
     def __init__(
@@ -265,12 +281,12 @@ class BM25Index(BaseKeywordIndex):
     async def _read_hit(self, row, scope, context_lines, remaining):
         try:
             async with self.file_system.files(scope=scope) as files:
-                blob = await files.read_blob(row.path)
+                blob = await _read_candidate(files, row)
         except FileSystemError as exc:
             if not is_stale_source(exc):
                 raise
         else:
-            if matches_source(row.source, blob):
+            if blob is not None and matches_source(row.source, blob):
                 return await asyncio.to_thread(source_passages, row, blob, context_lines, remaining)
         self.enqueue_path(RemePath.parse(row.path))
         return None

@@ -236,7 +236,7 @@ class ScopedFileOps:
                     self.call.check()
                     size += len(chunk)
                     if size > self.call.limits.max_file_bytes:
-                        raise FileSystemError("limit_exceeded", "max_file_bytes exceeded")
+                        raise FileSystemError("limit_exceeded", "max_file_bytes exceeded", limit="max_file_bytes")
                     self.call.consume("max_total_read_bytes", len(chunk))
                     yield chunk
         except FileSystemError as exc:
