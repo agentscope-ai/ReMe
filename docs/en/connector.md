@@ -81,7 +81,7 @@ If a tool is running or the client is waiting for confirmation or clarification,
 
 ## Why are earlier conversations missing? {#history}
 
-The first scan starts at the end of existing logs (`start_at=end`). Restarts reuse valid saved positions. If a Codex or Claude Code log is touched or replaced by an identical copy, ReMe checks the saved position and its content signature. Previously completed turns stay out of the inbox, and an open turn can still receive its reply. To process approved history from the beginning, use a fresh workspace and a separate directory containing just those logs, with the nesting shown above.
+The first scan starts at the end of existing logs (`start_at=end`). ReMe saves that initial boundary and resumes each session separately on restart. A missing or damaged cursor pauses the affected session while other sessions continue. When a Codex or Claude Code log is replaced, ReMe checks the turns and messages again. Previously completed turns stay out of the inbox, and an open turn can still receive its reply. To process approved history from the beginning, use a fresh workspace and a separate directory containing just those logs, with the nesting shown above.
 
 To import only approved Codex history, save this as `history.yaml` and replace `root`. Start with a small sample. Larger imports may require more model calls.
 
@@ -105,7 +105,7 @@ reme start config=history.yaml workspace_dir=./history-workspace
 
 ## When a JSONL source is unavailable or a record is too large {#recovery}
 
-Codex and Claude Code report `source_ready=false` while the log directory is missing. A saved cursor takes priority when the directory returns. With `start_at=end` and no cursor, ReMe records the time of the first missing scan, including across restarts. At first discovery it treats files last modified by that time as history. If the file system reports that the directory itself already existed, all its initial contents count as history. Mount existing logs before startup when timestamps are unreliable or files may change while disconnected.
+Codex and Claude Code report `source_ready=false` while the log directory is missing. A saved cursor takes priority when the directory returns. With `start_at=end` on an uninitialized source, ReMe records the time of the first missing scan, including across restarts. At first discovery it treats files last modified by that time as history. If the file system reports that the directory itself already existed, all its initial contents count as history. Mount existing logs before startup when timestamps are unreliable or files may change while disconnected.
 
 Codex and Claude Code watch the directory at the configured path. If you move it and create a new directory there, ReMe switches to the new directory and discards uncommitted records from the old one. If a symbolic link replaces the directory, collection pauses with `source_ready=false`. When a real directory returns, collection resumes from saved positions.
 
@@ -113,7 +113,7 @@ Each JSONL record can occupy **20 MiB (20,971,520 bytes) including the newline**
 
 1. Check the size and contents of the record. A higher limit can increase memory use.
 2. Restart with the same workspace, source root and settings. Raise only the affected connector's `max_record_bytes`. For a record up to 24 MiB, add `components.connector.local_claude.max_record_bytes=25165824` to your start command. For Codex, use `local_codex`.
-3. Verify that the file resumes and the original open turn receives its reply. Keep the original logs, baseline and cursor files intact. Changing `start_at` or deleting the cursor can import history.
+3. Verify that the file resumes and the original open turn receives its reply. Keep the original logs, baseline and cursor files intact. Deleting a cursor will not reimport history.
 
 If a write stops between saving a session copy and its metadata, the inbox keeps earlier turns queued. The watcher replays the source to verify the pending bytes before delivery resumes.
 

@@ -64,6 +64,8 @@ class HarnessCleanup:
             except (ValueError, KeyError, TypeError):
                 self.store.logger.warning(f"Skipping invalid session records in {folder}")
                 return
+        if not progress and meta.get("pending_first") is not True:
+            return
         if not progress or not meta.get("version"):
             if meta.get("creation") == f"{session.key}/{meta['generation']}":
                 await self._discard_first(session, progress, meta, blob)

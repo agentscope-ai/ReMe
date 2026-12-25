@@ -21,9 +21,12 @@ def encode(value):
 def decode_cursor(blob, session):
     progress = json.loads(blob.data)
     if (
-        progress["parser"]["session_id"] != session.session_id
+        not isinstance(progress, dict)
+        or not isinstance(progress.get("parser"), dict)
+        or progress["parser"].get("session_id") != session.session_id
         or not isinstance(progress["root"], str)
         or not isinstance(progress["path"], str)
+        or not progress["path"]
         or not isinstance(progress["cursor"], dict)
         or not progress["cursor"]
     ):
