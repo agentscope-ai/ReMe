@@ -191,6 +191,11 @@ class ApplicationConfig(BaseModel):
                 raise ValueError(f"Transfer arguments are set by the client. Job {name!r} cannot specify defaults")
         return jobs
 
+    @property
+    def file_roots(self) -> tuple[RemePath, ...]:
+        """Directories initialized by a writable workspace file system."""
+        return tuple(map(self.workspace_path, _FILE_DIRS))
+
     def workspace_path(self, value):
         """Expand directory settings only in configured path lists. Explicit URIs stay literal."""
         if not isinstance(value, str) or value.startswith("remefs://"):
@@ -255,12 +260,7 @@ class ApplicationConfig(BaseModel):
         """Expand home-relative paths once so every component sees the same absolute workspace."""
         return str(Path(value).expanduser().resolve(strict=False))
 
-    @field_validator(
-        "agent_dir",
-        *_FILE_DIRS,
-        "storage_dir",
-        "index_dir",
-    )
+    @field_validator("agent_dir", *_FILE_DIRS, "storage_dir", "index_dir")
     @classmethod
     def validate_workspace_subdirectory(cls, value: str) -> str:
         """Require a normalized workspace-relative subdirectory."""

@@ -641,8 +641,8 @@ async def test_python_reads_shell_output_without_a_model(make_app):
 @pytest.mark.parametrize("preset", ["file_system", "default"])
 async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset):
     workspace = tmp_path / "workspace"
-    async with make_app(preset, project_dir="notes") as app:
-        roots = {"notes", "session", "global", "plugin"}
+    async with make_app(preset, project_dir="notes/projects") as app:
+        roots = {"notes/projects", "session", "global", "plugin"}
         for root in roots | {"resource"}:
             assert (workspace / root).is_dir()
         for root in ("daily", "digest", "project"):
@@ -659,7 +659,7 @@ async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset
             assert (await app.run_job("apply_patch", patch=patch)).success
             assert (await app.run_job("update_frontmatter", path=path, key="description", value="ok")).success
             assert "verified" in (workspace / root / "note.md").read_text()
-        for root in {"session", "plugin", "global", "project", "daily", "digest", "indexes", "reme_agents"} - roots:
+        for root in ("notes", "project", "daily", "digest", "indexes", "reme_agents"):
             result = await app.run_job("shell", cmd=f"echo forbidden > remefs://{root}/note.md")
             assert not result.success
             assert not (workspace / root / "note.md").exists()
