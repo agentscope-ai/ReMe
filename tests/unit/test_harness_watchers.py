@@ -1070,3 +1070,47 @@ async def test_large_history_cache_checks_possible_matches_against_the_log(make_
         changed["payload"]["turn_id"] = "old-1"
         append(path, changed)
         assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", [False, True])
+async def test_retired_claude_history_is_verified_across_pages(make_app, tmp_path, monkeypatch, changed):
+    from reme_engine import RemeJsonlWatcher
+
+    from reme.components.connector import BaseJsonlWatcher
+    from reme.components.connector.harness import cleanup
+
+    path = tmp_path / "claude/project/abc.jsonl"
+    append(path, claude("user", "old", None, "old question" + "x" * 600))
+    async with make_app("default") as app:
+        assert await watch(app, "watch_claude") == []
+        append(path, claude("assistant", "answer", "old", "done" + "y" * 600, reason="end_turn"))
+        assert await watch(app, "watch_claude") == [("old", [[1, 2]])]
+        for box in app.context.components["resource_store"]["harness"].inboxes:
+            await box.ack((await box.state())["ready"])
+        monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
+        assert (await app.run_job("cleanup_resources")).answer["deleted"] == [
+            "remefs://resource/claude_code/abc/messages.jsonl"
+        ]
+
+    def small_reader(self):
+        return RemeJsonlWatcher(
+            self.root, pattern=self.pattern, limits={"max_scan_bytes": 1024, "max_record_bytes": 1024}
+        )
+
+    copy = path.with_suffix(".copy")
+    data = path.read_bytes()
+    copy.write_bytes(data.replace(b"old question", b"new question") if changed else data)
+    copy.replace(path)
+    append(path, claude("user", "new", None, "in flight"))
+    monkeypatch.setattr(BaseJsonlWatcher, "open_reader", small_reader)
+    async with make_app("default") as app:
+        assert await watch(app, "watch_claude") == []
+    async with make_app("default") as app:
+        if changed:
+            assert (await app.run_job("watch_claude")).answer["failed_files"] == 1
+            assert not await app.context.components["inbox"]["auto_memory"].has_pending()
+            return
+        assert await watch(app, "watch_claude") == []
+        append(path, claude("assistant", "reply", "new", "done", reason="end_turn"))
+        assert await watch(app, "watch_claude") == [("new", [[1, 2]])]

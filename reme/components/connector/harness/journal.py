@@ -59,7 +59,7 @@ class Journal:
         async with self.fs.files(scope=scope) as files:
             await files.mkdir(self.folder, parents=True)
             baseline = await existing(files, self.baseline_path)
-        async for session, record in self.store.checkpoints(scope, self.watcher.backend):
+        async for session, record, _ in self.store.checkpoints(scope, self.watcher.backend):
             if record["root"] != self.root:
                 raise ValueError("Session cursor belongs to another root")
             self.paths[session.session_id] = record["path"]

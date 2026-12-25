@@ -46,7 +46,7 @@ class HarnessCleanup:
             else:
                 await files.unlink(meta_path, version=blob.version)
 
-    async def _retire(self, session, progress):
+    async def _retire(self, session, progress, checkpoint):
         folder = session.folder(self.store.resource)
         path = folder.child("messages.jsonl")
         meta_path = folder.child("meta.json")
@@ -97,6 +97,12 @@ class HarnessCleanup:
                 if len(images) != before:
                     await save(files, meta_path, meta, blob)
                 return
+            # Freeze the verified JSONL history before deleting its delivery evidence.
+            # Future native resets must match this prefix before accepting new turns.
+            if progress.get("processed"):
+                progress["prefix"] = progress["processed"]
+                progress.pop("recent", None)
+                await save(files, folder.child("cursor.json"), progress, checkpoint)
             # Invalidate citations before removing the transcript.
             meta.pop("creation", None)
             meta.update(version=None, retired_version=retired)
@@ -125,9 +131,15 @@ class HarnessCleanup:
             protected.update(await box.pending_sessions())
         try:
             for harness in self.store.sources:
-                async for session, progress in self.store.checkpoints(self.scope, harness, include_uncommitted=True):
-                    if session.key not in protected and not (progress and progress["parser"].get("active")):
-                        await self._retire(session, progress)
+                checkpoints = self.store.checkpoints(self.scope, harness, include_uncommitted=True)
+                async for session, progress, checkpoint in checkpoints:
+                    if session.key in protected:
+                        continue
+                    if progress and (
+                        progress["parser"].get("active") or "replay" in progress or "boundary" in progress
+                    ):
+                        continue
+                    await self._retire(session, progress, checkpoint)
         finally:
             await self._forget()
         return self.deleted

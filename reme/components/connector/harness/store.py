@@ -159,7 +159,7 @@ class HarnessStore(BaseResourceStore):
                 # A subsequent commit checks the cursor again and cannot overwrite a damaged record.
                 self.logger.warning(f"Skipping invalid session cursor in {folder}")
                 continue
-            yield session, progress
+            yield session, progress, blob
 
     async def cleanup(self, scope):
         async with self.file_system.guard_resources():

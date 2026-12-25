@@ -658,6 +658,18 @@ async def test_session_owns_images_and_cleanup_respects_pending_turns(make_app, 
         assert hint["turn_id"] == "pending"
         assert (await app.run_job("view_image", **hint["reme_view_image"][0])).success
 
+    # Replacing the client log forces a full replay even though its bytes match.
+    log = tmp_path / "codex/2026/01/02/rollout-finished.jsonl"
+    copy = log.with_suffix(".copy")
+    copy.write_bytes(log.read_bytes())
+    copy.replace(log)
+    write_session(tmp_path, "finished", turn="new")
+    async with make_app("default", components=options) as app:
+        assert not (await app.run_job("watch_codex")).answer["failed_files"]
+        box = app.context.components["inbox"]["auto_memory"]
+        assert {ref["item"]["turn_id"] for ref in (await box.state())["ready"]} == {"pending", "new"}
+        assert not (await app.run_job("view_image", path=f"{root}/finished/images/{image}")).success
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("after_unlink", [False, True])

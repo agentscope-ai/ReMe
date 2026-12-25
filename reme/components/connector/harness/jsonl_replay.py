@@ -137,27 +137,27 @@ class JsonlBatch(SessionBatch):
             progress["recent"] = recent
 
     def accept(self, progress, row, historical):
+        # Once a transcript expires, its rows can no longer deduplicate a reset.
+        # Count every visible event in source order, including skipped history.
+        key, digest = _identity(row), _fingerprint(row)
         if "replay" in progress:
-            if _matches_prefix(progress["replay"], progress["prefix"], _identity(row), _fingerprint(row)):
-                del progress["replay"]
+            if _matches_prefix(progress["replay"], progress["prefix"], key, digest):
+                progress["processed"] = progress.pop("replay")
             # During the initial scan, the parser still needs open questions.
             # Journal only retains turns that remain open at the cutoff.
             return historical
 
+        _extend(progress.setdefault("processed", {}), key, digest)
         recent = progress.setdefault("recent", []) if historical else progress.get("recent", [])
-        if not historical and not recent and "prefix" not in progress:
-            return True
-        key = _identity(row)
-        duplicate = next((digest for previous, digest in recent if previous == key), None)
-        if duplicate and duplicate != _fingerprint(row):
+        duplicate = next((value for previous, value in recent if previous == key), None)
+        if duplicate and duplicate != digest:
             raise ValueError("Conflicting JSONL message identity")
         if historical:
             # Count every occurrence so replay sees the same ordered sequence.
-            recent.append([key, _fingerprint(row)])
+            recent.append([key, digest])
             if len(recent) > _RECENT_MESSAGES:
                 _extend(progress.setdefault("prefix", {}), *recent.pop(0))
         elif not duplicate and "prefix" in progress:
-            digest = _fingerprint(row)
             if self.live.setdefault(key, digest) != digest:
                 raise ValueError("Conflicting JSONL message identity")
         return not duplicate
