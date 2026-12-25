@@ -201,14 +201,7 @@ class HarnessStore(BaseResourceStore):
     async def prepare_append(self, files, session, meta, messages, max_message_chars):
         path = session.path(self.resource)
         raw = await existing(files, path)
-        # An interrupted cleanup can leave the expired copy in place. Replace only
-        # that exact file with the new generation, using its version for the write.
-        retired = meta.pop("retired_version", None)
         data = raw.data if raw else b""
-        if retired and raw:
-            if raw.version != retired or not matches_content(meta, data):
-                raise ValueError("Retired transcript changed")
-            data = b""
         # A crash may leave the latest append on disk without its metadata.
         # Only replay an uncommitted tail over the exact previous prefix.
         if meta.get("version"):
@@ -223,7 +216,7 @@ class HarnessStore(BaseResourceStore):
                 if raw and not matches_content(meta, data):
                     raise ValueError("Uncommitted transcript changed")
             else:
-                if raw and not retired:
+                if raw:
                     raise ValueError("Refusing to adopt an existing transcript")
                 meta.pop("images", None)
                 meta["generation"] = uuid4().hex

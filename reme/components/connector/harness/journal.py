@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from ....schema.context import Session
 from ....schema.file_system import FileBlob, FileSystemError, WriteCondition
 from ...file_system.records import existing, save
+from .cleanup import HarnessCleanup
 from .sessions import decode_cursor, encode
 from .store import check_writes
 
@@ -129,6 +130,14 @@ class Journal:
                     raise ValueError("Conflicting session owner")
             if progress.get("cursor") != batch.previous:
                 raise ValueError("Session cursor moved")
+        if meta.get("retired_version"):
+            await HarnessCleanup(self.store, scope).resume(session, progress)
+            async with self.fs.files(scope=scope) as files:
+                old = await files.read_blob(meta_path)
+                meta = json.loads(old.data)
+            if meta != {key: progress[key] for key in ("root", "path", "cursor")}:
+                raise ValueError("Session changed during retirement")
+        async with self.fs.files(scope=scope) as files:
             messages = self._parse(batch, progress)
             self.watcher.check_source()
             await files.mkdir(cursor_path.parent, parents=True)

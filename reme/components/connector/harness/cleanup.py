@@ -14,7 +14,7 @@ class HarnessCleanup:
         self.scope = scope
         self.sessions = cutoff_time(store.session_ttl_days)
         self.images = cutoff_time(store.image_ttl_days)
-        self.retired = set()
+        self.retired = {}
         self.deleted = []
 
     def _files(self):
@@ -74,8 +74,9 @@ class HarnessCleanup:
             if raw and not await matches_copy(files, raw, meta):
                 return
             if retired:
-                # Only retry unlinking the exact file we already retired.
-                if raw and raw.version != retired:
+                # matches_copy checked the full digest of the retired bytes. A coarse
+                # version is connection-local, so unlink against the verified live token.
+                if raw and raw.version != retired and not files.capabilities(path).coarse_file_versions:
                     return
             elif not raw or not meta.get("version"):
                 return
@@ -96,11 +97,30 @@ class HarnessCleanup:
             meta.pop("creation", None)
             meta.update(version=None, retired_version=retired)
             version = await save(files, meta_path, meta, blob)
-            self.retired.add(f"{session.key}/{meta['generation']}")
             if raw:
-                await files.unlink(path, version=retired)
+                await files.unlink(path, version=raw.version)
                 self.deleted.append(str(path))
-            await files.write_bytes(meta_path, encode(owner), condition=WriteCondition("version", version))
+            self.retired[f"{session.key}/{meta['generation']}"] = (meta_path, version, owner)
+
+    async def _forget(self):
+        if not self.retired:
+            return
+        # Keep the generation on disk until every inbox has acknowledged its removal.
+        for box in self.store.inboxes:
+            await box.forget_retired(self.retired.keys())
+        for meta_path, version, owner in self.retired.values():
+            async with self._files() as files:
+                await files.write_bytes(meta_path, encode(owner), condition=WriteCondition("version", version))
+
+    async def resume(self, session, progress):
+        """Finish an interrupted retirement before a watcher can publish the next generation."""
+        for box in self.store.inboxes:
+            if session.key in await box.pending_sessions():
+                raise ValueError("Retired session still referenced")
+        await self._retire(session, progress)
+        if not self.retired:
+            raise ValueError("Retired session changed")
+        await self._forget()
 
     async def run(self):
         if self.sessions is None and self.images is None:
@@ -115,7 +135,5 @@ class HarnessCleanup:
                     if session.key not in protected and not (progress and progress["parser"].get("active")):
                         await self._retire(session, progress)
         finally:
-            if self.retired:
-                for box in boxes:
-                    await box.forget_retired(self.retired)
+            await self._forget()
         return self.deleted

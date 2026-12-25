@@ -1046,3 +1046,47 @@ async def test_first_collection_does_not_adopt_user_files(first_collection, monk
         async with store.file_system.files(scope=store.scope) as files:
             assert (await files.stat(user_file)).version == version
             assert not await files.exists(first) and not await files.exists(second)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop_at", [1, 2])
+@pytest.mark.parametrize("resume", ["cleanup", "watch"])
+async def test_retirement_survives_interrupted_receipt_cleanup(first_collection, tmp_path, monkeypatch, stop_at, resume):
+    from reme.components.connector.harness import cleanup
+    from reme.components.inbox.harness import HarnessInbox
+
+    start, path, *_ = first_collection
+    original = HarnessInbox.forget_retired
+    calls = []
+
+    async def interrupt(box, keys):
+        calls.append(box.name)
+        if len(calls) == stop_at:
+            raise OSError("Interrupted inbox update")
+        await original(box, keys)
+
+    monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
+    async with start() as app:
+        assert not (await app.run_job("watch_codex")).answer["failed_files"]
+        await acknowledge_turn(app, "draft")
+        with monkeypatch.context() as patch:
+            patch.setattr(HarnessInbox, "forget_retired", interrupt)
+            assert not (await app.run_job("cleanup_resources")).success
+        assert len(calls) == stop_at
+        store = app.context.components["resource_store"]["harness"]
+        async with store.file_system.files(scope=store.scope) as files:
+            assert not await files.exists(path)
+            assert json.loads(await files.collect(path.parent.child("meta.json")))["retired_version"]
+
+    async with start() as app:
+        if resume == "cleanup":
+            assert (await app.run_job("cleanup_resources")).success
+        write_session(tmp_path, "draft", turn="next")
+        for _ in range(2):
+            assert not (await app.run_job("watch_codex")).answer["failed_files"]
+            assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+        for box in app.context.components["resource_store"]["harness"].inboxes:
+            state = await box.state()
+            assert not state.get("acked")
+            (ref,) = state["ready"]
+            assert ref["item"]["turn_id"] == "next" and (await box.read([ref]))
