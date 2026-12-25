@@ -106,13 +106,14 @@ def test_startup_deadline_and_owner_stop():
 def test_recovery_stops_after_one_failure(monkeypatch, capsys):
     original = {"service": {"port": 2333}, "plugins": []}
     candidate = {"cli_args": {}, "env": {"LLM_API_KEY": "private-value"}}
-    message = json.dumps([candidate, {"service": {"port": 2444}, "plugins": []}, "next"]).encode()
+    message = json.dumps([candidate, {"service": {"port": 2444}, "plugins": [], "config": {}}, "next"]).encode()
     run = Mock(side_effect=[(True, message, 0), OSError("private-value"), (False, b"", 3)])
     monkeypatch.setattr(supervisor, "_run_worker", run)
     with pytest.raises(SystemExit) as exit_info:
         supervisor.run_supervised({"config": "file_system"}, original, {}, {})
     assert exit_info.value.code == 3 and run.call_count == 3
     assert run.call_args.args[2] == original
+    assert run.call_args.args[3]["config"] == run.call_args_list[0].args[3]["config"]
     assert run.call_args.args[3]["launch"] == {"cli_args": {"config": "file_system"}, "env": {}}
     assert "LLM_API_KEY" not in run.call_args.args[4]
     errors = capsys.readouterr().err

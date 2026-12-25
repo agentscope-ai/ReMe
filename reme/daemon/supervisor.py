@@ -13,6 +13,7 @@ from contextlib import contextmanager, suppress
 
 import psutil
 
+from ..config import resolve_app_config
 from ..constants import DEFAULT_MCP_PATH, REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT
 from ..schema.launch import LAUNCH_ENV_FIELDS
 from . import WORKER_READY
@@ -151,6 +152,9 @@ def run_supervised(
     }
     run_id = None
     launch = {"cli_args": arguments, "env": {}}
+    # Keep the resolved input private. Reopening the same filename on recovery
+    # could send the old listener to a different workspace.
+    config = resolve_app_config(log_config=False, _environment=baseline, **arguments)
     previous = None
     phase = "startup"
     with _stop_requests(exit_on_stdin_eof) as stop:
@@ -160,7 +164,7 @@ def run_supervised(
                     stop,
                     worker,
                     connection,
-                    {**inputs, "launch": launch, "run_id": run_id},
+                    {**inputs, "launch": launch, "config": config, "run_id": run_id},
                     {**baseline, **launch["env"]},
                     start_new_session=not exit_on_stdin_eof,
                     startup_timeout=None if phase == "startup" else _RESTART_STARTUP_TIMEOUT,
@@ -176,7 +180,7 @@ def run_supervised(
                 print(f"ReMe worker {phase} failed ({failure}).", file=sys.stderr, flush=True)
                 if previous is None:
                     raise SystemExit(status or 1)
-                launch, connection = previous
+                launch, connection, config = previous
                 previous = None
                 phase = "recovery"
                 run_id = None  # A restored worker has its own identity.
@@ -185,6 +189,7 @@ def run_supervised(
                 raise SystemExit(status)
             if not message:
                 return
-            previous = launch, connection
+            previous = launch, connection, config
             phase = "replacement"
             launch, connection, run_id = json.loads(message)
+            config = connection.pop("config")
