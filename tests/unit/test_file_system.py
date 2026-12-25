@@ -889,6 +889,52 @@ async def test_search_tag_limits_and_read_scope(make_app, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_mcp_list_frontmatter_returns_readable_scoped_paths(make_app, tmp_path, monkeypatch):
+    from fastmcp.exceptions import ToolError
+
+    directory = tmp_path / "workspace/project/team"
+    directory.mkdir(parents=True)
+    (directory / "a b.md").write_text("---\nname: Visible\n---\nReadable body\n")
+    (directory / "private.md").write_text("---\nname: Private\n---\nSecret body\n")
+    async with make_app(service={"injected_job_kwargs": {"_allowed_paths": ["project/team/a b.md"]}}) as app:
+        reconcile = AsyncMock(side_effect=RuntimeError("index unavailable"))
+        monkeypatch.setattr(app.context.components["tag_index"]["default"], "reconcile", reconcile)
+        monkeypatch.setattr(app.context.components["keyword_index"]["default"], "reconcile", reconcile)
+        service = http_service(app)
+        async with Client(service.mcp_server) as mcp:
+            result = await mcp.call_tool("reme_list_frontmatter", {"path": "remefs://project/team"})
+            items = json.loads(result.content[0].text)["items"]
+            assert items == [
+                {"filename": "a b.md", "path": "remefs://project/team/a%20b.md", "frontmatter": {"name": "Visible"}}
+            ]
+            result = await mcp.call_tool("reme_shell", {"cmd": f"cat '{items[0]['path']}'"})
+            assert result.content[0].text == "---\nname: Visible\n---\nReadable body\n"
+            with pytest.raises(ToolError):
+                await mcp.call_tool("reme_list_frontmatter", {"path": "remefs://project/team/private.md"})
+            with pytest.raises(ToolError):
+                await mcp.call_tool("reme_shell", {"cmd": "cat remefs://project/team/private.md"})
+        reconcile.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_mcp_search_result_can_be_read_without_metadata_lookup(make_app, tmp_path):
+    directory = tmp_path / "workspace/project/team"
+    directory.mkdir(parents=True)
+    (directory / "a b.md").write_text("A distinctive quokka rehearsal note.\n")
+    (directory / "private.md").write_text("A private quokka rehearsal note.\n")
+    async with make_app("default", service={"injected_job_kwargs": {"_allowed_paths": ["project/team/a b.md"]}}) as app:
+        service = http_service(app)
+        async with Client(service.mcp_server) as mcp:
+            result = await mcp.call_tool("reme_search", {"query": "quokka", "path": "remefs://project/team"})
+            answer = result.content[0].text
+            assert "private.md" not in answer
+            path = answer.splitlines()[0]
+            assert path == "remefs://project/team/a%20b.md"
+            result = await mcp.call_tool("reme_python", {"code": f"print(reme.cat({path!r}), end='')"})
+            assert result.content[0].text == "A distinctive quokka rehearsal note.\n"
+
+
+@pytest.mark.asyncio
 async def test_http_and_mcp_share_workspace(make_app):
     async with make_app() as app:
         service = http_service(app)
