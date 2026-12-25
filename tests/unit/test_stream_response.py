@@ -31,15 +31,46 @@ async def test_unicode_separators_and_single_done():
     assert data[1:] == ["[DONE]"]
 
 
+def test_codex_turn_projects_serialized_items_without_copying_native_metadata():
+    items = [
+        {"type": "userMessage", "id": "user", "content": []},
+        {"type": "reasoning", "id": "r", "summary": ["summary"], "content": ["thought"]},
+        {"type": "agentMessage", "id": "a", "text": "ok", "phase": "final_answer"},
+        {"type": "commandExecution", "id": "cmd", "status": "completed", "exitCode": 1},
+    ]
+    turn = {"id": "t", "items": items, "status": "completed", "error": None, "durationMs": 5}
+    event = {"method": "turn/completed", "payload": {"threadId": "s", "turn": turn}}
+    chunks = event_to_chunks(event, "s")
+    assert [chunk.block_id for chunk in chunks[:4]] == ["r:summary:0", "r:content:0", "a", "cmd"]
+    assert [chunk.chunk for chunk in chunks[:3]] == ["summary", "thought", "ok"]
+    assert chunks[2].metadata["phase"] == "final_answer"
+    assert chunks[3].status == "failed" and chunks[3].chunk == items[3]
+    assert all("native" not in chunk.metadata for chunk in chunks)
+
+
+def test_codex_display_changes_leave_the_native_review_intact():
+    payload = {
+        "reviewId": "review",
+        "turnId": "turn",
+        "action": {"type": "command", "command": "version"},
+        "review": {"status": "denied"},
+        "decisionSource": "agent",
+    }
+    (chunk,) = event_to_chunks({"method": "item/autoApprovalReview/completed", "payload": payload}, "session")
+    assert chunk.status == "failed"
+    chunk.metadata["review"]["status"] = "hidden"
+    assert payload["review"]["status"] == "denied"
+
+
 def test_codex_usage_snapshot_is_scoped_to_the_turn():
-    from openai_codex.types import Notification, ThreadTokenUsageUpdatedNotification
+    from openai_codex.types import ThreadTokenUsageUpdatedNotification
 
     total = dict(input_tokens=17, output_tokens=5, cached_input_tokens=2, reasoning_output_tokens=1, total_tokens=22)
     last = dict(total, input_tokens=4, output_tokens=1, total_tokens=5)
     payload = ThreadTokenUsageUpdatedNotification.model_validate(
         {"thread_id": "session", "turn_id": "turn", "token_usage": {"last": last, "total": total}},
     )
-    event = Notification("thread/tokenUsage/updated", payload)
+    event = {"method": "thread/tokenUsage/updated", "payload": payload.model_dump(mode="json", by_alias=True)}
     assert event_to_chunks(event, "session") == []
 
     usage = TokenUsage(input_tokens=7, output_tokens=3)

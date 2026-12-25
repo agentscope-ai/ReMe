@@ -300,14 +300,13 @@ class CodexAgentWrapper(BaseAgentWrapper):
                     elif event.method == "turn/completed" and payload.turn.id == turn.id:
                         completed = payload.turn
                     update = usage.usage if usage.usage != emitted_usage else None
-                    chunks = event_to_chunks(event, thread.id, usage=update)
+                    native = self._serialize(event)
+                    chunks = event_to_chunks(native, thread.id, usage=update)
                     if event.method == "thread/tokenUsage/updated":
                         emitted_usage = usage.usage
                     if not chunks:
                         chunks = [self._chunk(ChunkEnum.DATA, chunk=None, metadata={"visibility": "diagnostic"})]
-                    for chunk in chunks:
-                        chunk.metadata.pop("native", None)
-                    chunks[0].metadata["native"] = {"method": event.method, "payload": self._serialize(payload)}
+                    chunks[0].metadata["native"] = native
                     for chunk in chunks:
                         chunk.session_id = thread.id
                         chunk.turn_id = chunk.turn_id or turn.id

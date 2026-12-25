@@ -1,51 +1,43 @@
-"""Convert Codex app-server notifications to portable stream chunks."""
+"""Convert serialized Codex notifications to portable stream chunks."""
 
 from __future__ import annotations
 
 from functools import partial
-from typing import TYPE_CHECKING
 
 from .....enumeration import ChunkEnum
 from .....schema import StreamChunk, TokenUsage
 from .....schema.stream_chunk import stream_status
-from ..base import BaseAgentWrapper
-
-if TYPE_CHECKING:
-    from openai_codex.types import Notification
 
 
-def item_chunks(item, *, event="end", session_id=None, turn_id=None) -> list[StreamChunk]:
-    """Map one native item to its stream blocks."""
-    payload = item.model_dump(mode="json", by_alias=True)
-    common = {"event": event, "session_id": session_id, "turn_id": turn_id, "message_id": item.id}
-    if item.type == "userMessage":
+def item_chunks(item: dict, *, event="end", session_id=None, turn_id=None) -> list[StreamChunk]:
+    """Map one serialized thread item to its stream blocks."""
+    item_type, item_id = item["type"], item["id"]
+    if item_type == "userMessage":
         return []
-    if item.type in {"agentMessage", "plan", "reasoning"}:
-        metadata = {
-            "native": {key: value for key, value in payload.items() if key not in {"text", "summary", "content"}},
-        }
-        if item.type == "reasoning":
-            return [
-                StreamChunk(
-                    **common,
-                    chunk_type=ChunkEnum.THINK,
-                    block_id=f"{item.id}:{kind}:{index}",
-                    chunk=text,
-                    metadata={**metadata, "kind": f"reasoning_{kind}", "index": index},
-                )
-                for kind in ("summary", "content")
-                for index, text in enumerate(getattr(item, kind, None) or [])
-            ]
+    common = {"event": event, "session_id": session_id, "turn_id": turn_id, "message_id": item_id}
+    if item_type == "reasoning":
         return [
             StreamChunk(
                 **common,
-                chunk_type=ChunkEnum.CONTENT if item.type == "agentMessage" else ChunkEnum.THINK,
-                block_id=item.id,
-                chunk=item.text,
-                metadata={**metadata, "kind": item.type, "phase": payload.get("phase")},
+                chunk_type=ChunkEnum.THINK,
+                block_id=f"{item_id}:{kind}:{index}",
+                chunk=text,
+                metadata={"kind": f"reasoning_{kind}", "index": index},
+            )
+            for kind in ("summary", "content")
+            for index, text in enumerate(item[kind] or [])
+        ]
+    if item_type in {"agentMessage", "plan"}:
+        return [
+            StreamChunk(
+                **common,
+                chunk_type=ChunkEnum.CONTENT if item_type == "agentMessage" else ChunkEnum.THINK,
+                block_id=item_id,
+                chunk=item["text"],
+                metadata={"kind": item_type, "phase": item.get("phase")},
             ),
         ]
-    if item.type in {
+    if item_type in {
         "commandExecution",
         "fileChange",
         "mcpToolCall",
@@ -57,170 +49,140 @@ def item_chunks(item, *, event="end", session_id=None, turn_id=None) -> list[Str
         "clock",
         "sleep",
     }:
-        native_status = getattr(item, "status", None)
         status = (
-            stream_status(native_status)
-            if native_status is not None
-            else "running" if event == "start" else "completed"
+            stream_status(item["status"])
+            if item.get("status") is not None
+            else ("running" if event == "start" else "completed")
         )
-        if event == "end":
-            if getattr(item, "error", None) or getattr(item, "success", None) is False:
-                status = "failed"
-            if getattr(item, "exit_code", None) not in {None, 0}:
-                status = "failed"
+        if event == "end" and (
+            item.get("error") or item.get("success") is False or item.get("exitCode") not in {None, 0}
+        ):
+            status = "failed"
         return [
             StreamChunk(
                 **common,
                 chunk_type=ChunkEnum.TOOL_CALL if event == "start" else ChunkEnum.TOOL_RESULT,
-                block_id=item.id,
-                tool_call_id=item.id,
-                tool_call_name=getattr(item, "tool", None) or item.type,
-                chunk=payload,
+                block_id=item_id,
+                tool_call_id=item_id,
+                tool_call_name=item.get("tool") or item_type,
+                chunk=item,
                 status=status,
             ),
         ]
-    return [StreamChunk(**common, chunk_type=ChunkEnum.DATA, block_id=item.id, chunk=payload)]
+    return [StreamChunk(**common, chunk_type=ChunkEnum.DATA, block_id=item_id, chunk=item)]
 
 
 # pylint: disable=too-many-return-statements
 def event_to_chunks(
-    event: Notification,
+    event: dict,
     session_id: str,
     *,
     usage: TokenUsage | None = None,
 ) -> list[StreamChunk]:
-    """Map notifications; usage replaces the cumulative counts for its turn block."""
-    method, payload = event.method, event.payload
-    make_chunk = partial(BaseAgentWrapper._chunk, session_id=session_id, turn_id=getattr(payload, "turn_id", None))
+    """Build display blocks from the same JSON notification retained by the wrapper."""
+    method, payload = event["method"], event["payload"]
+    turn_id, item_id = payload.get("turnId"), payload.get("itemId")
+    make_chunk = partial(StreamChunk, session_id=session_id, turn_id=turn_id)
     if method == "turn/started":
+        turn_id = payload["turn"]["id"]
         return [
-            BaseAgentWrapper._chunk(
-                ChunkEnum.REPLY_START,
+            make_chunk(
+                chunk_type=ChunkEnum.REPLY_START,
                 event="start",
-                session_id=session_id,
-                turn_id=payload.turn.id,
+                turn_id=turn_id,
                 status="running",
-                metadata={"turn_id": payload.turn.id},
+                metadata={"turn_id": turn_id},
             ),
         ]
     if method == "item/agentMessage/delta":
         return [
-            make_chunk(
-                ChunkEnum.CONTENT,
-                block_id=payload.item_id,
-                message_id=payload.item_id,
-                chunk=payload.delta,
-            ),
+            make_chunk(chunk_type=ChunkEnum.CONTENT, block_id=item_id, message_id=item_id, chunk=payload["delta"]),
         ]
     if method in {"item/reasoning/summaryTextDelta", "item/reasoning/textDelta", "item/plan/delta"}:
         kind = {"item/reasoning/summaryTextDelta": "summary", "item/reasoning/textDelta": "content"}.get(method)
-        index = getattr(payload, "summary_index" if kind == "summary" else "content_index", 0)
+        index = payload[f"{kind}Index"] if kind else 0
         return [
             make_chunk(
-                ChunkEnum.THINK,
-                block_id=f"{payload.item_id}:{kind}:{index}" if kind else payload.item_id,
-                message_id=payload.item_id,
-                chunk=payload.delta,
+                chunk_type=ChunkEnum.THINK,
+                block_id=f"{item_id}:{kind}:{index}" if kind else item_id,
+                message_id=item_id,
+                chunk=payload["delta"],
                 metadata={"kind": f"reasoning_{kind}" if kind else "plan", "index": index},
             ),
         ]
-    if method in {"item/commandExecution/outputDelta", "item/fileChange/outputDelta"}:
+    if method in {"item/commandExecution/outputDelta", "item/fileChange/outputDelta", "item/mcpToolCall/progress"}:
         return [
             make_chunk(
-                ChunkEnum.TOOL_RESULT,
-                block_id=payload.item_id,
-                tool_call_id=payload.item_id,
-                chunk=payload.delta,
-                status="running",
-            ),
-        ]
-    if method == "item/mcpToolCall/progress":
-        return [
-            make_chunk(
-                ChunkEnum.TOOL_RESULT,
-                block_id=payload.item_id,
-                tool_call_id=payload.item_id,
-                chunk=payload.message,
+                chunk_type=ChunkEnum.TOOL_RESULT,
+                block_id=item_id,
+                tool_call_id=item_id,
+                chunk=payload["message"] if method == "item/mcpToolCall/progress" else payload["delta"],
                 status="running",
             ),
         ]
     if method in {"item/autoApprovalReview/started", "item/autoApprovalReview/completed"}:
-        action = BaseAgentWrapper._serialize(payload.action)
-        review = BaseAgentWrapper._serialize(payload.review)
-        review_id = payload.review_id
-        target_item_id = getattr(payload, "target_item_id", None)
-        status = "started" if method.endswith("/started") else "completed"
-        decision_source = BaseAgentWrapper._serialize(getattr(payload, "decision_source", None))
+        review, review_id = payload["review"], payload["reviewId"]
+        target_item_id = payload.get("targetItemId")
+        started = method.endswith("/started")
         return [
             make_chunk(
-                ChunkEnum.APPROVAL,
+                chunk_type=ChunkEnum.APPROVAL,
                 block_id=target_item_id or review_id,
                 tool_call_id=target_item_id,
-                chunk=action,
-                event="start" if status == "started" else "end",
-                status="running" if status == "started" else stream_status((review or {}).get("status")),
+                chunk=payload["action"],
+                event="start" if started else "end",
+                status="running" if started else stream_status(review["status"]),
                 metadata={
                     "review_id": review_id,
-                    "status": status,
-                    "review": review,
-                    "decision_source": decision_source,
-                    "turn_id": payload.turn_id,
+                    "status": "started" if started else "completed",
+                    "review": review.copy(),
+                    "decision_source": payload.get("decisionSource"),
+                    "turn_id": turn_id,
                 },
             ),
         ]
     if method in {"item/started", "item/completed"}:
         return item_chunks(
-            payload.item.root,
+            payload["item"],
             event="start" if method == "item/started" else "end",
             session_id=session_id,
-            turn_id=payload.turn_id,
+            turn_id=turn_id,
         )
     if method == "thread/tokenUsage/updated":
         if usage is None:
             return []
-        return [
-            StreamChunk.from_usage(
-                usage, session_id=session_id, turn_id=payload.turn_id, block_id=f"usage:{payload.turn_id}"
-            ),
-        ]
+        return [StreamChunk.from_usage(usage, session_id=session_id, turn_id=turn_id, block_id=f"usage:{turn_id}")]
     if method == "error":
         return [
             make_chunk(
-                ChunkEnum.ERROR,
-                chunk=payload.error.message,
-                metadata={"will_retry": payload.will_retry, "native": BaseAgentWrapper._serialize(payload.error)},
+                chunk_type=ChunkEnum.ERROR,
+                chunk=payload["error"]["message"],
+                metadata={"will_retry": payload["willRetry"]},
             ),
         ]
     if method == "turn/completed":
-        turn = payload.turn
+        turn = payload["turn"]
         chunks = [
-            chunk
-            for item in getattr(turn, "items", [])
-            for chunk in item_chunks(getattr(item, "root", item), session_id=session_id, turn_id=turn.id)
+            chunk for item in turn["items"] for chunk in item_chunks(item, session_id=session_id, turn_id=turn["id"])
         ]
-        if turn.error:
-            chunks.append(make_chunk(ChunkEnum.ERROR, chunk=turn.error.message))
+        if turn["error"]:
+            chunks.append(make_chunk(chunk_type=ChunkEnum.ERROR, chunk=turn["error"]["message"]))
         chunks.append(
-            BaseAgentWrapper._chunk(
-                ChunkEnum.REPLY_END,
+            make_chunk(
+                chunk_type=ChunkEnum.REPLY_END,
                 event="end",
-                session_id=session_id,
-                turn_id=turn.id,
-                status=stream_status(turn.status),
-                metadata={
-                    "turn_id": turn.id,
-                    "status": turn.status.value,
-                    "duration_ms": turn.duration_ms,
-                },
+                turn_id=turn["id"],
+                status=stream_status(turn["status"]),
+                metadata={"turn_id": turn["id"], "status": turn["status"], "duration_ms": turn["durationMs"]},
             ),
         )
         return chunks
-    diagnostic = method.startswith("hook/") or not getattr(payload, "turn_id", None)
+    diagnostic = method.startswith("hook/") or not turn_id
     return [
         make_chunk(
-            ChunkEnum.DATA,
-            block_id=getattr(payload, "item_id", None),
-            chunk=BaseAgentWrapper._serialize(payload),
+            chunk_type=ChunkEnum.DATA,
+            block_id=item_id,
+            chunk=payload,
             metadata={"codex_method": method, **({"visibility": "diagnostic"} if diagnostic else {})},
         ),
     ]
