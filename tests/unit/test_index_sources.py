@@ -1,12 +1,17 @@
 """Maintain all four indexes against the same workspace as ordinary Shell calls."""
 
+import os
+from unittest.mock import Mock
+
 import pytest
 
+from reme.components.file_system import CallScope
 from reme.components.file_system.runtime.files import ScopedFileOps
 from reme.schema.file_path import RemePath
 from reme.schema.file_system_error import FileSystemError
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.parametrize("storage_workspace", ["local", "sftp"], indirect=True)]
+pytestmark = pytest.mark.asyncio
+workspaces = pytest.mark.parametrize("storage_workspace", ["local", "sftp"], indirect=True)
 A = "remefs://project/A/SUMMARY.md"
 B = "remefs://project/B/SUMMARY.md"
 KINDS = ("keyword_index", "tag_index", "file_graph", "context_index")
@@ -46,6 +51,7 @@ async def check_b(app):
     assert await run(app, "shell", cmd=f"cat {B}") == "blueberry"
 
 
+@workspaces
 @pytest.mark.parametrize("stage", ["cold", "refresh", "restart", "after_scan"])
 async def test_link_never_becomes_a_source(storage_workspace, stage, monkeypatch):
     start, project = storage_workspace
@@ -108,6 +114,7 @@ async def test_link_never_becomes_a_source(storage_workspace, stage, monkeypatch
         await check_b(app)
 
 
+@workspaces
 @pytest.mark.parametrize("code", ["invalid_path", "permission_denied", "io_error"])
 async def test_uncertain_read_is_not_a_removal(storage_workspace, code, monkeypatch):
     start, project = storage_workspace
@@ -129,3 +136,120 @@ async def test_uncertain_read_is_not_a_removal(storage_workspace, code, monkeypa
         result = await app.run_job("refresh_indexes")
         assert not result.success and all(kind in result.answer for kind in KINDS)
         assert all(A in index.sources for index in indexes(app))
+
+
+@workspaces
+@pytest.mark.skipif(os.name == "nt", reason="Requires POSIX filenames")
+async def test_unrepresentable_siblings_do_not_hide_notes(storage_workspace, monkeypatch):
+    start, project = storage_workspace
+    project.mkdir(parents=True)
+    names = ["a\\bad.txt", "b\nsecond line.txt"]
+    for name in names:
+        (project / name).write_text("untouched")
+    b = project / "B/SUMMARY.md"
+    b.parent.mkdir()
+    b.write_text("yesterday")
+    root = "remefs://project"
+    async with start() as app:
+        fs = app.context.components["file_system"]["default"]
+        log = Mock()
+        monkeypatch.setattr(fs, "logger", log)
+        await run(app, "reconcile_indexes")
+        assert all(B in index.sources for index in indexes(app))
+        warnings = [call.args[0] for call in log.warning.call_args_list]
+        assert warnings and all("\n" not in message for message in warnings)
+        assert any("Skipped 2" in msg and root in msg and all(repr(n) in msg for n in names) for msg in warnings)
+
+        # Both flags are required. Navigation grants cannot expose sibling names.
+        async with fs.files(scope=CallScope([root])) as files:
+            for options in ({}, {"maintenance": True}, {"skip_unsupported": True}):
+                with pytest.raises(FileSystemError) as error:
+                    _ = [info async for info in files.iterdir(root, **options)]
+                assert error.value.code == "invalid_path"
+        log.reset_mock()
+        async with fs.files(scope=CallScope([B])) as files:
+            items = [info async for info in files.iterdir(root, maintenance=True, skip_unsupported=True)]
+            assert [info.path.name for info in items] == ["B"]
+        log.warning.assert_not_called()
+        for cmd in (f"ls {root}", f"cat {root}/a%5Cbad.txt", f"cat {root}/b%0Asecond%20line.txt"):
+            rejected = await app.run_job("shell", cmd=cmd)
+            assert not rejected.success and rejected.metadata["reme_shell"]["error"]["code"] == "invalid_path"
+
+        await run(app, "shell", cmd=f"printf blueberry > {B}")
+        await run(app, "refresh_indexes")
+        await check_b(app)
+    async with start() as app:
+        await run(app, "reconcile_indexes")
+        await check_b(app)
+        for index in indexes(app):
+            await index.clear()
+            await index.rebuild()
+        await check_b(app)
+    assert all((project / name).read_text() == "untouched" for name in names)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Requires directory descriptors")
+async def test_long_encoded_uri_skips_only_that_branch(make_app, tmp_path, monkeypatch):
+    project = tmp_path / "workspace/project"
+    b = project / "B/SUMMARY.md"
+    b.parent.mkdir(parents=True)
+    b.write_text("blueberry")
+    # Avoid platform limits on absolute paths. The eighth component crosses 4096 URI bytes.
+    part = "中" * 64
+    flags = os.O_DIRECTORY | os.O_RDONLY
+    fd = os.open(project, flags)
+    try:
+        for _ in range(8):
+            os.mkdir(part, dir_fd=fd)
+            old, fd = fd, os.open(part, flags, dir_fd=fd)
+            os.close(old)
+    finally:
+        os.close(fd)
+
+    async with make_app() as app:
+        fs = app.context.components["file_system"]["default"]
+        log = Mock()
+        monkeypatch.setattr(fs, "logger", log)
+        await run(app, "reconcile_indexes")
+        await check_b(app)
+        assert any("URI exceeds 4096 bytes" in call.args[0] for call in log.warning.call_args_list)
+        parent = RemePath(("project",) + (part,) * 7)
+        async with fs.files(scope=CallScope([parent])) as files:
+            with pytest.raises(FileSystemError) as error:
+                _ = [info async for info in files.iterdir(parent)]
+            assert error.value.code == "invalid_path"
+
+
+@workspaces
+@pytest.mark.parametrize("code", ["io_error", "permission_denied", "invalid_path", "limit_exceeded", "not_directory"])
+async def test_incomplete_listing_preserves_every_snapshot(storage_workspace, code, monkeypatch):
+    start, project = storage_workspace
+    for letter in ("A", "B"):
+        note = project / letter / "SUMMARY.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("blueberry" if letter == "B" else "yesterday")
+    async with start() as app:
+        await run(app, "reconcile_indexes")
+        versions = [index.snapshot.version for index in indexes(app)]
+        storage = app.context.components["file_system"]["default"].storage
+        iterdir = storage.iterdir
+
+        async def interrupted(path):
+            if path.parts == ("project",):
+                if code != "not_directory":
+                    async for info in iterdir(path):
+                        if info.path.parts[-1] == "B":
+                            yield info
+                raise FileSystemError(code, "directory read failed")
+            async for info in iterdir(path):
+                yield info
+
+        (project / "A/SUMMARY.md").unlink()
+        with monkeypatch.context() as patch:
+            patch.setattr(storage, "iterdir", interrupted)
+            result = await app.run_job("reconcile_indexes")
+            assert not result.success and all(kind in result.answer for kind in KINDS)
+            assert [index.snapshot.version for index in indexes(app)] == versions
+            assert all(set(index.sources) == {A, B} for index in indexes(app))
+        await run(app, "reconcile_indexes")
+        await check_b(app)

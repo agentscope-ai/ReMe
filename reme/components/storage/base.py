@@ -19,6 +19,7 @@ from ...schema.storage import (
     BackendMutationReceipt,
     ByteSource,
     StorageOperations,
+    UnsupportedEntry,
     WriteCondition,
 )
 from ...schema.storage_config import StorageConfig
@@ -112,7 +113,7 @@ class BaseStorage(BaseComponent):
         raise NotImplementedError
 
     @abstractmethod
-    def iterdir(self, path: BackendPath) -> AsyncIterator[BackendFileInfo]:
+    def iterdir(self, path: BackendPath) -> AsyncIterator[BackendFileInfo | UnsupportedEntry]:
         raise NotImplementedError
 
     @abstractmethod

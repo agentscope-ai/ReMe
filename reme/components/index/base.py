@@ -125,9 +125,11 @@ class BaseIndex(BaseComponent):
                 except FileSystemError as exc:
                     if seen or root not in self.source_dirs:
                         raise
-                    if exc.code == "not_directory":
-                        continue
-                    if exc.code != "not_found" or await files.exists(root):
+                    if exc.code not in {"not_found", "not_directory"}:
+                        raise
+                    # Never infer an empty root from an interrupted listing.
+                    current = await files.exists(root)
+                    if current is not None and current.kind != "file":
                         raise
             await asyncio.sleep(0)
 

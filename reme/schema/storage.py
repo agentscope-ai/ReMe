@@ -3,11 +3,33 @@
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Literal, TypeVar
 from .file_path import BackendPath, RemePath
+from .file_system_error import FileSystemError
 
 VersionCheck = Literal["none", "optimistic", "atomic"]
 ByteSource = bytes | AsyncIterator[bytes]
+_Path = TypeVar("_Path", BackendPath, RemePath)
+
+
+@dataclass(frozen=True)
+class UnsupportedEntry:
+    """One directory name that cannot be represented as a path."""
+
+    name: str
+    reason: str
+
+
+def listed_child(parent: _Path, name: str | bytes) -> _Path | UnsupportedEntry:
+    """Report a bad name without terminating the storage iterator."""
+    if isinstance(name, bytes):
+        name = name.decode("utf-8", "surrogateescape")
+    try:
+        return parent.child(name)
+    except FileSystemError as exc:
+        if exc.code != "invalid_path":
+            raise
+        return UnsupportedEntry(name, exc.message)
 
 
 @dataclass(frozen=True)

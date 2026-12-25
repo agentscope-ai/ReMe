@@ -3,7 +3,7 @@
 import asyncio
 from contextlib import aclosing, asynccontextmanager
 
-from ....schema.storage import BackendFileInfo, MUTATION_KINDS
+from ....schema.storage import BackendFileInfo, MUTATION_KINDS, UnsupportedEntry, listed_child
 from ....schema.file_path import BackendPath, RemePath
 from ....schema.file_system_error import UnsupportedFileType
 from ....schema.file_system import FileInfo, FileSystemError, MutationReceipt, WriteCondition
@@ -44,7 +44,7 @@ class ReadOnlyTree:
         if not self._contains(path):
             async with aclosing(self.storage.iterdir(path)) as children:
                 async for child in children:
-                    if child.path != self.root:
+                    if isinstance(child, UnsupportedEntry) or child.path != self.root:
                         yield child
         elif (await self.stat(path)).kind != "directory":
             raise FileSystemError("not_directory", "Expected a directory")
@@ -149,8 +149,19 @@ class ScopedFileOps:
                 raise
             return None
 
+    @staticmethod
+    def _listed_child(parent, info):
+        if isinstance(info, UnsupportedEntry):
+            return info
+        path = info.path
+        if not isinstance(path, BackendPath) or path.is_root or path.parts[:-1] != parent.parts:
+            raise FileSystemError("storage_protocol", "directory returned a non-child path")
+        return listed_child(parent, path.parts[-1])
+
     async def iterdir(self, raw, *, hidden=True, hidden_files=False, maintenance=False, skip_unsupported=False):
         path, relative = self.resolve(raw, navigation=True)
+        skip = maintenance and skip_unsupported
+        skipped, examples = 0, []
         try:
             async with self._stream(self.reader.iterdir(relative)) as entries:
                 seen = 0
@@ -162,19 +173,28 @@ class ScopedFileOps:
                         self.call.check()
                     else:
                         self.call.consume("max_entries")
-                    child = self._bind(info.path)
-                    if not child.parts or child.parts[:-1] != path.parts:
-                        raise FileSystemError("storage_protocol", "directory returned a non-child path")
+                    child = self._listed_child(path, info)
+                    if isinstance(child, UnsupportedEntry):
+                        if not skip:
+                            raise FileSystemError("invalid_path", child.reason)
+                        # Navigation alone does not grant access to sibling names.
+                        if any(grant.recursive and grant.covers(path) for grant in self.scope.read_paths):
+                            skipped += 1
+                            if len(examples) < 3:
+                                examples.append(f"{child.name!r} ({child.reason!r})")
+                        continue
                     if not hidden and child.name.startswith(".") and not (hidden_files and info.kind == "file"):
                         continue
                     if not self.scope.allows(child, navigation=True):
                         continue
                     if info.kind not in ("file", "directory"):
-                        if skip_unsupported:
+                        if skip:
                             self.fs.logger.warning(f"Skipping unsupported {info.kind} entry: {child}")
                             continue
                         raise FileSystemError("invalid_path", f"symlinks and special files are not allowed: {child}")
                     yield self._info(info, child)
+                if skipped:
+                    self.fs.logger.warning(f"Skipped {skipped} unsupported names in {path}: {', '.join(examples)}")
         except FileSystemError as exc:
             raise self._error(exc, path) from None
 

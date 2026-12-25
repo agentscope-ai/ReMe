@@ -77,6 +77,8 @@ class CatalogStorage(BaseStorage):
 
 Use a constant `v1` only for immutable data. Change the version whenever content changes. A `BackendPath` is relative to the storage root. Keep symlinks and object key mappings within that root, and release connections and cursors on cancellation.
 
+For names from external storage, use `listed_child(parent, name)` from `reme.schema.storage` in `iterdir`. If it returns an `UnsupportedEntry`, yield that item and continue. This lets index scans skip a single name while ordinary listings report a path error. Let directory read errors propagate.
+
 ## Register and verify {#verify}
 
 Create `catalog_demo/plugin.yaml`. Registration is local to applications that enable the plugin.

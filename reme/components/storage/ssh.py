@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 from ...core.registry import R
 from ...schema.file_system_error import FileSystemError
+from ...schema.storage import UnsupportedEntry, listed_child
 from ._remote import RemoteStorage, chunks
 from .base import PosixFileInfo
 
@@ -101,8 +102,10 @@ class SSHStorage(RemoteStorage):
                     raw = await process.stdout.readline()
                 if not raw.endswith(b"\n"):
                     raise FileSystemError("io_error", "truncated SSH file metadata")
-                child = path.child(filename[2:-1].decode())
-                if not self._private(child):
+                child = listed_child(path, filename[2:-1])
+                if isinstance(child, UnsupportedEntry):
+                    yield child
+                elif not self._private(child):
                     yield self._info(child, raw)
 
     @asynccontextmanager

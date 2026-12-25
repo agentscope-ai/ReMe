@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from ...core.registry import R
 from ...schema.file_path import BackendPath, validate_portable_filename
 from ...schema.file_system_error import FileSystemError
-from ...schema.storage import BackendFileInfo, BackendMutationReceipt, StorageOperations
+from ...schema.storage import BackendFileInfo, BackendMutationReceipt, StorageOperations, UnsupportedEntry, listed_child
 from ...utils.concurrency import finish_cleanup
 from .base import BaseStorage
 
@@ -187,7 +187,8 @@ class SQLiteStorage(BaseStorage):
             if not rows:
                 return
             for row in rows:
-                yield self._info(path.child(row["name"]), row)
+                child = listed_child(path, row["name"])
+                yield child if isinstance(child, UnsupportedEntry) else self._info(child, row)
             last = rows[-1]["name"]
 
     def _read_group(self, paths, file_limit, remaining):

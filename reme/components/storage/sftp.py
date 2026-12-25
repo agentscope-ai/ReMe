@@ -10,6 +10,7 @@ from itertools import count
 
 from ...core.registry import R
 from ...schema.file_system_error import FileSystemError
+from ...schema.storage import UnsupportedEntry, listed_child
 from ._remote import RemoteStorage, chunks
 from .base import PosixFileInfo
 
@@ -87,17 +88,20 @@ class SFTPStorage(RemoteStorage):
         self._check_path(path)
         async with self._request():
             name = await self._checked(path, directory=True)
-            entries = self._client.scandir(name)
+            # Ask for raw names so decoding a single entry cannot close the cursor.
+            entries = self._client.scandir(name.encode("utf-8"))
         try:
             while True:
                 async with self._request():
                     entry = await anext(entries, None)
                 if entry is None:
                     return
-                if entry.filename in (".", ".."):
+                if entry.filename in (b".", b".."):
                     continue
-                child = path.child(entry.filename)
-                if not self._private(child):
+                child = listed_child(path, entry.filename)
+                if isinstance(child, UnsupportedEntry):
+                    yield child
+                elif not self._private(child):
                     yield self._info(child, entry.attrs)
         finally:
             async with self._request():

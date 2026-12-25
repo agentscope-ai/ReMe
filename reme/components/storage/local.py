@@ -16,7 +16,7 @@ from weakref import WeakValueDictionary
 
 from ...core.registry import R
 from ...schema.file_path import BackendPath, PathGrant, RemePath, validate_portable_filename
-from ...schema.storage import BackendMutationReceipt, StorageOperations
+from ...schema.storage import BackendMutationReceipt, StorageOperations, UnsupportedEntry, listed_child
 from ...schema.file_system_error import FileSystemError, UnsupportedFileType
 from ...schema.storage_config import LocalStorageConfig
 from .base import BaseStorage, PosixFileInfo
@@ -212,11 +212,15 @@ class LocalStorage(BaseStorage):
         def page(entries):
             batch = []
             for entry in itertools.islice(entries, 128):
+                child = listed_child(path, entry.name)
+                if isinstance(child, UnsupportedEntry):
+                    batch.append(child)
+                    continue
                 info = entry.stat(follow_symlinks=False)
                 if os.name == "nt" and not info.st_file_attributes & 0x400:
                     # Windows directory entries omit the device and file ID used in versions.
                     info = self._os.stat(entry.path, follow_symlinks=False)
-                batch.append(self._info(path.child(entry.name), info, listing=True))
+                batch.append(self._info(child, info, listing=True))
             return batch
 
         try:
