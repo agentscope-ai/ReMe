@@ -125,6 +125,22 @@ def test_wrapper_working_directory(make_app, tmp_path, wrapper):
     assert wrapper(app_context=context, cwd=tmp_path).cwd == tmp_path
 
 
+def test_codex_rollout_only_defers_an_unfinished_tail(tmp_path):
+    from reme.components.agent.codex_app_server.rollout_records import RolloutRecordError, read_records
+    from reme.components.agent.codex_app_server.tool_config import saved_dynamic_tools
+
+    path = tmp_path / "rollout.jsonl"
+    header = {"type": "session_meta", "payload": {"name": "中文"}}
+    complete = b"\n\0" + json.dumps(header, ensure_ascii=False).encode("utf-8") + b"\n"
+    path.write_bytes(complete + b'{"incomplete"')
+    assert list(read_records(path, "session")) == [header]
+
+    path.write_bytes(complete + b'{"incomplete"\n')
+    assert saved_dynamic_tools(path, "session") == []
+    with pytest.raises(RolloutRecordError, match=f"line=3 offset={len(complete)}"):
+        list(read_records(path, "session"))
+
+
 def test_token_usage_uses_only_native_input_and_output_counters():
     from agentscope.message import Usage
 

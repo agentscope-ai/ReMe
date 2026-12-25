@@ -38,7 +38,7 @@ _log_lock = Lock()
 
 
 def _report(location, result):
-    # The live subscription and tool statistics can reread the same record from different threads.
+    # Session checks and token accounting can read the same record concurrently.
     with _log_lock:
         counter = _counter(location, result)
         counter.count += 1
@@ -57,44 +57,30 @@ def _decode(line):
     return value
 
 
-def read_records(path: Path, session_id: str, *, byte_limit: int | None = None):
-    """A live, unfinished tail can be retried on the next read. A fork's prefix is immutable."""
+def read_records(path: Path, session_id: str):
+    """Read native records, leaving an incomplete final write for the next poll."""
     with path.open("rb") as stream:
         offset = 0
-        number = 0
-        while byte_limit is None or offset < byte_limit:
-            line = stream.readline(-1 if byte_limit is None else byte_limit - offset + 1)
-            if not line:
-                break
-            number += 1
+        for number, line in enumerate(stream, 1):
             start, offset = offset, offset + len(line)
-            if byte_limit is not None and offset > byte_limit:
-                raise ValueError("Codex history base prefix ends inside a record")
             if not line.strip():
                 continue
+            # Sparse writes may leave NUL padding before a valid record.
+            trimmed = line.lstrip(b"\0")
+            padding = len(line) - len(trimmed)
             try:
-                record = _decode(line)
-            except ValueError as first:
-                trimmed = line.lstrip(b"\0")
-                padding = len(line) - len(trimmed)
-                failure = type(first).__name__
-                result = "retry=not_applicable"
-                record = None
-                if padding:
-                    try:
-                        record = _decode(trimmed)
-                        result = "retry=recovered"
-                    except ValueError as retry:
-                        result = f"retry=failed retry_error={type(retry).__name__}"
-                if record is None and byte_limit is None and not line.endswith(b"\n"):
+                record = _decode(trimmed)
+            except ValueError as exc:
+                if not line.endswith(b"\n"):
                     return
                 error = RolloutRecordError(session_id, path.name, number, start)
-                _report(str(error), f"decode_error={failure} leading_nuls={padding} {result}")
-                if record is None:
-                    raise error from None
+                _report(str(error), f"decode_error={type(exc).__name__} leading_nuls={padding}")
+                raise error from None
+            if padding:
+                _report(
+                    str(RolloutRecordError(session_id, path.name, number, start)), f"leading_nuls={padding} recovered"
+                )
             yield record
-        if byte_limit is not None and offset < byte_limit:
-            raise ValueError("Codex history base is shorter than its recorded prefix")
 
 
 def read_token_usage(thread, home: Path) -> TokenUsage:
