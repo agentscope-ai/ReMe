@@ -4,7 +4,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from reme.components.agent.agent_wrapper.claude_code.events import raw_event_to_chunk
+from reme.components.agent.agent_wrapper.claude_code.events import message_content_to_chunks, raw_event_to_chunk
 from reme.components.agent.agent_wrapper.codex.events import event_to_chunks
 from reme.components.client.base import display_chunk
 from reme.jobs import StreamJob
@@ -91,6 +91,30 @@ def test_claude_message_delta_only_reports_observed_counters():
     event = raw_event_to_chunk({**delta, "usage": {"output_tokens": 0}}, block_states={})
     assert event.chunk_type == "usage"
     assert event.chunk == {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+
+
+def test_claude_completed_blocks_follow_message_role_and_visible_calls():
+    import claude_agent_sdk as sdk
+
+    visible = set()
+
+    def chunks(msg):
+        return message_content_to_chunks(msg, visible_tool_call_ids=visible, message_id="m")
+
+    text = sdk.TextBlock(text="hello")
+    call = sdk.ToolUseBlock(id="tool", name="version", input={})
+    assert chunks(sdk.UserMessage(content="echo")) == []
+    assert chunks(sdk.UserMessage(content=[text, call])) == []
+    assert not visible
+
+    reply, tool = chunks(sdk.AssistantMessage(model="test", content=[text, call]))
+    assert (reply.block_id, reply.chunk) == ("m:0", "hello")
+    assert visible == {tool.tool_call_id} == {"tool"}
+
+    hidden = sdk.ToolResultBlock(tool_use_id="other", content="hidden")
+    shown = sdk.ToolResultBlock(tool_use_id="tool", content="ok")
+    (result,) = chunks(sdk.UserMessage(content=[text, hidden, shown]))
+    assert result.tool_call_id == tool.tool_call_id and result.chunk["content"] == "ok"
 
 
 def test_claude_block_identity_is_preserved():

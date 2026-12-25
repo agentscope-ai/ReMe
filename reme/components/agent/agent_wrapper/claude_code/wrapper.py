@@ -403,7 +403,6 @@ class CcAgentWrapper(BaseAgentWrapper):
                         chunks = events.message_content_to_chunks(
                             msg,
                             visible_tool_call_ids=visible_tool_call_ids,
-                            include_text=isinstance(msg, AssistantMessage),
                             message_id=message_id,
                         )
                         if isinstance(msg, AssistantMessage):

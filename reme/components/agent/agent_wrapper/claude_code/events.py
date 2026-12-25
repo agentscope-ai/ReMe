@@ -108,13 +108,12 @@ def raw_event_to_chunk(
 def message_content_to_chunks(
     msg: "AssistantMessage | UserMessage",
     *,
-    visible_tool_call_ids: set[str] | None = None,
-    include_text: bool = False,
-    message_id: str | None = None,
-    block_offset: int = 0,
+    visible_tool_call_ids: set[str],
+    message_id: str,
 ) -> list[StreamChunk]:
     """Use completed SDK blocks as authoritative snapshots, including tool results."""
     from claude_agent_sdk import (
+        AssistantMessage,
         ServerToolResultBlock,
         ServerToolUseBlock,
         TextBlock,
@@ -124,26 +123,16 @@ def message_content_to_chunks(
     )
 
     chunks: list[StreamChunk] = []
-    content = getattr(msg, "content", None)
-    if isinstance(content, str):
-        if include_text:
-            chunks.append(
-                BaseAgentWrapper._chunk(
-                    ChunkEnum.CONTENT,
-                    message_id=message_id,
-                    block_id=f"{message_id}:0",
-                    event="end",
-                    chunk=content,
-                ),
-            )
+    if isinstance(msg.content, str):
         return chunks
-    for index, block in enumerate(content or [], start=block_offset):
+    assistant = isinstance(msg, AssistantMessage)
+    for index, block in enumerate(msg.content):
         common = {
             "message_id": message_id,
             "event": "end",
-            "block_id": f"{message_id or 'message'}:{index}",
+            "block_id": f"{message_id}:{index}",
         }
-        if include_text and isinstance(block, (TextBlock, ThinkingBlock)):
+        if assistant and isinstance(block, (TextBlock, ThinkingBlock)):
             thinking = isinstance(block, ThinkingBlock)
             chunks.append(
                 BaseAgentWrapper._chunk(
@@ -152,7 +141,7 @@ def message_content_to_chunks(
                     chunk=block.thinking if thinking else block.text,
                 ),
             )
-        elif include_text and isinstance(block, (ToolUseBlock, ServerToolUseBlock)):
+        elif assistant and isinstance(block, (ToolUseBlock, ServerToolUseBlock)):
             common["block_id"] = block.id
             chunks.append(
                 BaseAgentWrapper._chunk(
@@ -163,10 +152,9 @@ def message_content_to_chunks(
                     chunk=block.input,
                 ),
             )
-            if visible_tool_call_ids is not None:
-                visible_tool_call_ids.add(block.id)
+            visible_tool_call_ids.add(block.id)
         elif isinstance(block, (ToolResultBlock, ServerToolResultBlock)):
-            if visible_tool_call_ids is not None and block.tool_use_id not in visible_tool_call_ids:
+            if block.tool_use_id not in visible_tool_call_ids:
                 continue
             common["block_id"] = block.tool_use_id
             payload = {"tool_use_id": block.tool_use_id, "content": block.content}
