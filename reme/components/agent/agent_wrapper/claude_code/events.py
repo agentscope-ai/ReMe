@@ -29,13 +29,13 @@ def usage_from_message(usage: dict[str, Any] | None) -> TokenUsage:
 # pylint: disable=too-many-return-statements
 def raw_event_to_chunk(
     raw: dict,
-    session_id: str | None = None,
+    *,
     block_states: dict[int, BlockState] | None = None,
     message_id: str | None = None,
 ) -> StreamChunk:
     """Normalize model-message and block events, retaining unknown payloads."""
     event_type = raw.get("type", "")
-    common = {"session_id": session_id, "message_id": message_id, "chunk": None}
+    common = {"message_id": message_id, "chunk": None}
     if event_type in {"message_start", "message_stop"}:
         if event_type == "message_start" and block_states is not None:
             block_states.clear()
@@ -114,7 +114,7 @@ def raw_event_to_chunk(
 
 def message_content_to_chunks(
     msg: "AssistantMessage | UserMessage",
-    session_id: str | None = None,
+    *,
     visible_tool_call_ids: set[str] | None = None,
     include_text: bool = False,
     message_id: str | None = None,
@@ -137,7 +137,6 @@ def message_content_to_chunks(
             chunks.append(
                 BaseAgentWrapper._chunk(
                     ChunkEnum.CONTENT,
-                    session_id=session_id,
                     message_id=message_id,
                     block_id=f"{message_id}:0",
                     event="end",
@@ -147,7 +146,6 @@ def message_content_to_chunks(
         return chunks
     for index, block in enumerate(content or [], start=block_offset):
         common = {
-            "session_id": session_id,
             "message_id": message_id,
             "event": "end",
             "block_id": f"{message_id or 'message'}:{index}",
@@ -201,13 +199,11 @@ def result_error_text(msg: "ResultMessage") -> str:
 
 def result_message_to_chunks(msg: "ResultMessage") -> list[StreamChunk]:
     """Convert the SDK terminal result into usage and error chunks."""
-    session_id = msg.session_id or ""
     usage = msg.usage or {}
     normalized = usage_from_message(usage)
     chunks = [
         BaseAgentWrapper._chunk(
             ChunkEnum.USAGE,
-            session_id=session_id,
             chunk=json.dumps(normalized.model_dump()),
             input_tokens=normalized.input_tokens,
             output_tokens=normalized.output_tokens,
@@ -230,7 +226,6 @@ def result_message_to_chunks(msg: "ResultMessage") -> list[StreamChunk]:
         chunks.append(
             BaseAgentWrapper._chunk(
                 ChunkEnum.ERROR,
-                session_id=session_id,
                 chunk=result_error_text(msg),
                 metadata={"api_error_status": msg.api_error_status},
             ),

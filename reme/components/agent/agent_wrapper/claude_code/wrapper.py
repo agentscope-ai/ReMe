@@ -341,7 +341,6 @@ class CcAgentWrapper(BaseAgentWrapper):
         block_states: dict[str | None, dict[int, events.BlockState]] = {}
         visible_tool_call_ids: set[str] = set()
         partial_message_ids: dict[str | None, str] = {}
-        current_session_id = None
         emitted_content = False
         started = False
         result: AgentReply | None = None
@@ -362,14 +361,13 @@ class CcAgentWrapper(BaseAgentWrapper):
                 aclosing(query(prompt=prompt(), options=options)) as stream,
             ):
                 async for msg in stream:
-                    current_session_id = getattr(msg, "session_id", None) or current_session_id
                     if not started:
                         started = True
                         yield self._chunk(
                             ChunkEnum.REPLY_START,
                             event="start",
                             turn_id=turn_id,
-                            session_id=current_session_id,
+                            session_id=session_id,
                             status="running",
                         )
                     if expected_trailing_error is not None and not (
@@ -383,7 +381,6 @@ class CcAgentWrapper(BaseAgentWrapper):
                             partial_message_ids[parent_id] = msg.event.get("message", {}).get("id") or msg.uuid
                         chunk = events.raw_event_to_chunk(
                             msg.event,
-                            session_id=current_session_id,
                             block_states=block_states.setdefault(parent_id, {}),
                             message_id=partial_message_ids.get(parent_id),
                         )
@@ -400,8 +397,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                         )
                         chunks = events.message_content_to_chunks(
                             msg,
-                            current_session_id,
-                            visible_tool_call_ids,
+                            visible_tool_call_ids=visible_tool_call_ids,
                             include_text=isinstance(msg, AssistantMessage),
                             message_id=message_id,
                         )
@@ -431,7 +427,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                             status = "waiting"
                         usage = events.usage_from_message(msg.usage) if msg.usage is not None else None
                         result = self._reply_result(
-                            session_id=msg.session_id or "",
+                            session_id=session_id,
                             result=msg.result,
                             structured_output=msg.structured_output,
                             usage=usage,
@@ -468,7 +464,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                     for chunk in chunks:
                         chunk.metadata["parent_tool_use_id"] = parent_id
                         chunk.turn_id = turn_id
-                        chunk.session_id = chunk.session_id or current_session_id
+                        chunk.session_id = session_id
                         if chunk.chunk_type == ChunkEnum.CONTENT and chunk.chunk:
                             emitted_content = True
                         yield chunk
@@ -484,7 +480,7 @@ class CcAgentWrapper(BaseAgentWrapper):
         yield self._chunk(
             ChunkEnum.REPLY_END,
             event="end",
-            session_id=result["session_id"],
+            session_id=session_id,
             turn_id=turn_id,
             status=result["status"],
             chunk={key: value for key, value in result.items() if key != "events"},

@@ -204,28 +204,38 @@ async def test_claude_closes_sdk_before_unlocking_on_early_exit(make_app, monkey
 
     monkeypatch.setattr("claude_agent_sdk.query", query)
     stream = wrapper.reply_stream("hello", session_id=session_id)
-    assert (await anext(stream)).chunk_type == "reply_start"
+    start = await anext(stream)
     await stream.aclose()
+    assert (start.chunk_type, start.session_id) == ("reply_start", session_id)
     assert closed == [True] and not lock.locked()
 
 
 @pytest.mark.asyncio
 async def test_claude_native_turn_and_resume(make_app, monkeypatch):
-    from claude_agent_sdk import ResultMessage
+    from claude_agent_sdk import ResultMessage, StreamEvent, SystemMessage
 
     seen = []
+    nested_session = str(uuid4())
 
     async def query(*, prompt, options):
         assert not options.continue_conversation
         (message,) = [frame async for frame in prompt]
         seen.append((message["message"]["content"], options.session_id, options.resume, str(options.cwd)))
+        target = options.session_id or options.resume
+        yield SystemMessage(subtype="init", data={"session_id": target})
+        yield StreamEvent(
+            uuid=str(uuid4()),
+            session_id=nested_session,
+            parent_tool_use_id="tool",
+            event={"type": "message_start", "message": {"id": "nested"}},
+        )
         yield ResultMessage(
             subtype="success",
             duration_ms=2,
             duration_api_ms=1,
             is_error=False,
             num_turns=1,
-            session_id=options.session_id or options.resume,
+            session_id=target,
             result="ok",
             usage={"input_tokens": 3, "output_tokens": 1},
         )
@@ -240,11 +250,12 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         first = await collect_reply(wrapper.reply_stream("first"), check_lock)
         session = first["session_id"]
         assert session and first["result"] == "ok"
+        nested = next(e for e in first["events"] if e["metadata"].get("parent_tool_use_id") == "tool")
+        assert nested["metadata"]["native"]["session_id"] == nested_session
         assert first["usage"]["input_tokens"] == 3
         assert [event["chunk_type"] for event in first["events"]].count("reply_end") == 1
         other = CcAgentWrapper(app_context=app.context, cwd="other")
-        reply = await other.reply("second", resume=session)
-        assert reply["session_id"] == session
+        resumed = await other.reply("second", resume=session)
         cwd = str(wrapper.workspace_path / "notes")
         assert seen == [("first", session, None, cwd), ("second", None, session, cwd)]
 
@@ -253,10 +264,12 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         path.write_text('{"type":"user"}\n')
         child = str(uuid4())
         with patch.object(wrapper, "_build_options", wraps=wrapper._build_options) as build:
-            reply = await wrapper.reply("fork", continue_conversation=True, fork_session=True, session_id=child)
+            forked = await wrapper.reply("fork", continue_conversation=True, fork_session=True, session_id=child)
         build.assert_called_once()
-        assert reply["session_id"] == child
         assert seen[-1] == ("fork", child, session, cwd)
+        for reply, target in ((first, session), (resumed, session), (forked, child)):
+            assert reply["session_id"] == target
+            assert {event["session_id"] for event in reply["events"]} == {target}
 
 
 @pytest.mark.asyncio
