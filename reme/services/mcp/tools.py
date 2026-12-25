@@ -57,10 +57,10 @@ def make_mcp_job_tool(
             response = await invoke_tool(job, kwargs, injected_job_kwargs, registered_names, owner="the MCP server")
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
-        image_result = getattr(job, "result_kind", "auto") == "image"
+        image_result = job.result_kind == "image"
         if not response.success and (tool_error_on_failure or image_result or job.name in FILE_TRANSFER_JOBS):
             raise ToolError(str(response.answer))
-        text, previews = response.tool_content(getattr(job, "result_kind", "auto"))
+        text, previews = response.tool_content(job.result_kind)
         if previews:
             from mcp.types import TextContent
 

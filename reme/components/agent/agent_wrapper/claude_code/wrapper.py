@@ -186,7 +186,7 @@ class CcAgentWrapper(BaseAgentWrapper):
 
         async def run_job(args):
             response = await invoke_tool(job, dict(args), injected, names)
-            text, previews = response.tool_content(getattr(job, "result_kind", "auto"))
+            text, previews = response.tool_content(job.result_kind)
             blocks = [{"type": "text", "text": text}] if text is not None else []
             blocks.extend(image_content(item).model_dump(by_alias=True, exclude_none=True) for item in previews)
             return {"content": blocks, "is_error": not response.success}
