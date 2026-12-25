@@ -195,6 +195,19 @@ class BaseAgentWrapper(BaseComponent):
             raw=raw,
         )
 
+    @staticmethod
+    def _reply_end(outcome: AgentOutcome, turn_id: str, **kwargs: Any) -> StreamChunk:
+        """Build the terminal event from the final outcome after session cleanup."""
+        return StreamChunk(
+            chunk_type=ChunkEnum.REPLY_END,
+            event="end",
+            session_id=outcome["session_id"],
+            turn_id=turn_id,
+            status=outcome["status"],
+            chunk=outcome,
+            **kwargs,
+        )
+
     async def reply(self, inputs: Any, **kwargs) -> AgentReply:
         """Collect the same execution used by streaming; errors and cancellation propagate."""
         return await collect_reply(self.reply_stream(inputs, **kwargs))

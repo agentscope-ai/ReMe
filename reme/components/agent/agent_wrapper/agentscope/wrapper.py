@@ -438,32 +438,21 @@ class AsAgentWrapper(BaseAgentWrapper):
     # ----- StreamChunk conversion -------------------------------------------
 
     @classmethod
-    # pylint: disable=too-many-return-statements
     def _event_to_chunk(cls, event: Any) -> StreamChunk:
         """Normalize block operations while retaining native fields and unknown events."""
         native = event.model_dump(mode="json")
         operation = (
             "start" if str(event.type).endswith("START") else "end" if str(event.type).endswith("END") else "delta"
         )
-        metadata = {"native": native}
         common = {
             "event": operation,
             "turn_id": getattr(event, "reply_id", None),
             "message_id": getattr(event, "reply_id", None),
             "chunk": None,
-            "metadata": metadata,
+            "metadata": {"native": native},
         }
         if isinstance(event, ReplyStartEvent):
             return cls._chunk(ChunkEnum.REPLY_START, **common, session_id=event.session_id, status="running")
-        if isinstance(event, ReplyEndEvent):
-            metadata["finished_reason"] = native["finished_reason"]
-            metadata["error"] = (native.get("error") or {}).get("message")
-            return cls._chunk(
-                ChunkEnum.REPLY_END,
-                **common,
-                session_id=event.session_id,
-                status=stream_status(event.finished_reason) or "waiting",
-            )
 
         for classes, chunk_type in (
             ((TextBlockStartEvent, TextBlockDeltaEvent, TextBlockEndEvent), ChunkEnum.CONTENT),
@@ -536,7 +525,7 @@ class AsAgentWrapper(BaseAgentWrapper):
         async with self._sessions.open(kwargs, PermissionMode(kwargs.get("permission_mode", "bypass"))) as state:
             agent, inputs = await self._build_agent(inputs, state=state, **kwargs)
             search_events = agent.model.search_events if isinstance(agent.model, SearchModelMixin) else None
-            last_msg, terminal = None, None
+            last_msg = native_end = result = None
             turn_id = None
             model_usages = []
             finishing = False
@@ -547,6 +536,10 @@ class AsAgentWrapper(BaseAgentWrapper):
                             yield chunk
                         if isinstance(event, Msg):
                             last_msg = event
+                            continue
+                        if isinstance(event, ReplyEndEvent):
+                            native_end = event.model_dump(mode="json")
+                            turn_id = event.reply_id
                             continue
                         if isinstance(event, ModelCallEndEvent):
                             usage = TokenUsage.from_provider(event)
@@ -561,38 +554,26 @@ class AsAgentWrapper(BaseAgentWrapper):
                             chunk = self._event_to_chunk(event)
                         chunk.session_id = chunk.session_id or agent.state.session_id
                         turn_id = chunk.turn_id or turn_id
-                        if isinstance(event, ReplyEndEvent):
-                            terminal = chunk
-                        else:
-                            yield chunk
+                        yield chunk
                 if last_msg is None:
                     raise RuntimeError("AgentScope final message not received")
-                if terminal is None:
-                    if last_msg.finished_reason is not None:
-                        raise RuntimeError("AgentScope reply_end not received")
-                    terminal = self._chunk(
-                        ChunkEnum.REPLY_END,
-                        event="end",
-                        chunk=None,
-                        session_id=agent.state.session_id,
-                        turn_id=last_msg.id,
-                        status="waiting",
-                    )
+                if native_end is None and last_msg.finished_reason is not None:
+                    raise RuntimeError("AgentScope reply_end not received")
                 finishing = True
                 result = await self._finish_reply(agent, last_msg, kwargs)
-                terminal.chunk = result
-                terminal.status = result["status"]
-                terminal.metadata["error"] = result["error"]
             finally:
                 if not finishing and model_usages:
                     self._record_token_usage(TokenUsage.combine(model_usages))
                 try:
                     await finish_cleanup(self._sessions.save(agent.state))
                 except (OSError, ValueError) as exc:
-                    if not finishing or terminal is None or not isinstance(terminal.chunk, dict):
+                    if result is None:
                         raise
-                    error = f"Could not save AgentScope session: {exc}"
-                    terminal.status = "failed"
-                    terminal.metadata["error"] = error
-                    terminal.chunk.update(status="failed", error=error)
-        yield terminal
+                    result.update(status="failed", error=f"Could not save AgentScope session: {exc}")
+        reply_id = native_end["reply_id"] if native_end else None
+        yield self._reply_end(
+            result,
+            reply_id or last_msg.id,
+            message_id=reply_id,
+            metadata={"native": native_end} if native_end else {},
+        )
