@@ -1278,7 +1278,8 @@ async def test_project_rechecks_each_batch_before_starting(make_app, tmp_path, s
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("storage", ["local", "sqlite"])
-async def test_model_rejection_stops_only_its_directory(make_app, tmp_path, storage):
+@pytest.mark.parametrize("failure", ["status", "error", "unread", "permission"])
+async def test_model_rejection_stops_only_its_directory(make_app, tmp_path, storage, failure):
     options = immediate_inboxes()
     options["storage"] = {storage: {"backend": storage}}
     options["file_system"] = {"default": {"storage": storage}}
@@ -1288,9 +1289,16 @@ async def test_model_rejection_stops_only_its_directory(make_app, tmp_path, stor
     async def reply(query, *, injected_job_kwargs):
         listing = await app.run_job("read_inbox", **injected_job_kwargs)
         rows = listing.answer["items"]
-        await read_sources(app, injected_job_kwargs, rows)
         calls.append([row["turn_id"] for row in rows])
-        return {"status": "failed" if reject and rows[0]["session_id"] == "a" else "completed"}
+        rejected = reject and rows[0]["session_id"] == "a"
+        if rejected and failure == "unread":
+            return {"status": "completed"}
+        await read_sources(app, injected_job_kwargs, rows)
+        if rejected and failure == "error":
+            raise RuntimeError("Provider rejected this input")
+        if rejected and failure == "permission":
+            raise PermissionError("Input evidence expired")
+        return {"status": "failed" if rejected else "completed"}
 
     async with make_app("default", components=options) as app:
         for turn in range(6):
@@ -1300,7 +1308,18 @@ async def test_model_rejection_stops_only_its_directory(make_app, tmp_path, stor
         assert not (await app.run_job("watch_codex")).answer["failed_files"]
         agent = app.context.components["context_agent"]["auto_memory"]
         agent.agent_wrapper.reply = reply
-        assert await agent.run() == "failed"
+        if failure == "permission":
+            with pytest.raises(PermissionError, match="expired"):
+                await agent.run()
+            assert calls == [list("01234")]
+            assert len((await agent.inbox.state())["ready"]) == 7
+            return
+        if failure == "status":
+            assert await agent.run() == "failed"
+        else:
+            error = RuntimeError if failure == "error" else ValueError
+            with pytest.raises(error, match="Provider rejected|read_inbox"):
+                await agent.run()
         assert calls == [list("01234")] * 3 + [["b"]]
         state = await agent.inbox.state()
         assert [ref["item"]["turn_id"] for ref in state["ready"]] == list("012345")

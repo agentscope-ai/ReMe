@@ -56,6 +56,7 @@ class ContextRun:
     def __post_init__(self):
         self.run_id = uuid4().hex
         self.inbox_read = False
+        self.model_completed = False
         self.parts = InboxParts(self.agent, self.run_id, self.inputs, self.long_lines)
         self.versions = {}
         blobs = {skill.path: skill.blob for skill in self.skills}
@@ -367,11 +368,10 @@ class ContextAgent(BaseComponent):
         # Share one budget across model calls and acknowledgement. Once the
         # model finishes, retry only the acknowledgement to avoid replaying writes.
         query = run.query
-        completed = False
         for attempt in range(1, _MAX_ATTEMPTS + 1):
             run.validate()
             try:
-                if not completed:
+                if not run.model_completed:
                     reply = await self._reply(run, query)
                     run.validate()
                     status = reply["status"]
@@ -383,7 +383,7 @@ class ContextAgent(BaseComponent):
                         # Reinforce the required read on the next attempt.
                         query = f"{run.query}\n\n{self.private_job.description}"
                         raise ValueError(f"{self.name} completed without reading all read_inbox inputs")
-                    completed = True
+                    run.model_completed = True
                 if run.refs:
                     async with run.verified():
                         await self.inbox.ack(run.refs)
@@ -394,7 +394,7 @@ class ContextAgent(BaseComponent):
                 if attempt == _MAX_ATTEMPTS:
                     raise
                 self.logger.warning(f"{self.name} attempt {attempt}/{_MAX_ATTEMPTS} failed: {exc}")
-                if not completed:
+                if not run.model_completed:
                     # Keep the inputs, but never inherit a read or a callback from a failed attempt.
                     self.active = run = replace(run)
 
@@ -431,6 +431,16 @@ class ContextAgent(BaseComponent):
                         continue
                 try:
                     status = await self._execute(self.active)
+                except (PermissionError, FileSystemError):
+                    raise
+                except Exception as exc:
+                    # A provider can raise instead of returning a failed reply.
+                    # Keep the original error, but do not retry a completed model call.
+                    self.active.validate()
+                    if self.active.model_completed:
+                        raise
+                    blocked = exc
+                    break
                 finally:
                     self.active = None
                 if status == "failed":
