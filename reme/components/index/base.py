@@ -115,10 +115,8 @@ class BaseIndex(BaseComponent):
             async with self.file_system.files(scope=self.source_scope) as files:
                 seen = 0
                 try:
-                    async for info in files.iterdir(root, maintenance=True):
+                    async for info in files.iterdir(root, maintenance=True, skip_unsupported=True):
                         seen += 1
-                        if seen % 128 == 0:
-                            await asyncio.sleep(0)
                         if info.kind == "directory":
                             if not any(info.path.is_within(excluded) for excluded in self.excluded_dirs):
                                 directories.append(info.path)

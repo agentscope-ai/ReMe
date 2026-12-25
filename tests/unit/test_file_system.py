@@ -622,3 +622,22 @@ async def test_intersection_preserves_nested_python_limits(make_app):
         assert denied.exit_code != 0 and not denied.stdout
         assert task.intersect(restricted).nested_python == restricted.nested_python
         assert shell.intersect(restricted).nested_python == CallScope([root + "/notes"], commands=["cat"])
+
+
+@pytest.mark.asyncio
+async def test_index_scan_skips_symlinks_without_relaxing_shell(make_app, tmp_path):
+    directory = tmp_path / "workspace/project"
+    directory.mkdir(parents=True)
+    (directory / "note.md").write_text("---\nmemory_tags: [unique]\n---\nreal note", encoding="utf-8")
+    try:
+        (directory / "link.md").symlink_to("note.md")
+    except OSError as exc:
+        pytest.skip(f"Cannot create a symlink: {exc}")
+    async with make_app("default") as app:
+        result = await app.run_job("reconcile_indexes")
+        assert result.success, result.answer
+        match = await app.run_job("search", path="remefs://project", tags=["unique"])
+        assert match.success and match.answer["total_files"] == 1
+        for cmd in ("cat remefs://project/link.md", "ls remefs://project"):
+            result = await app.run_job("shell", cmd=cmd)
+            assert not result.success, result.answer

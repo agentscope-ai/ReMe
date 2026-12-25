@@ -1,5 +1,6 @@
 """Authorized file view over one component and its protected storage primitives."""
 
+import asyncio
 from contextlib import aclosing, asynccontextmanager
 
 from ....schema.storage import BackendFileInfo, MUTATION_KINDS
@@ -146,12 +147,16 @@ class ScopedFileOps:
                 raise
             return None
 
-    async def iterdir(self, raw, *, hidden=True, hidden_files=False, maintenance=False):
+    async def iterdir(self, raw, *, hidden=True, hidden_files=False, maintenance=False, skip_unsupported=False):
         path, relative = self.resolve(raw, navigation=True)
         try:
             async with self._stream(self.reader.iterdir(relative)) as entries:
+                seen = 0
                 async for info in entries:
                     if maintenance:
+                        seen += 1
+                        if seen % 128 == 0:
+                            await asyncio.sleep(0)
                         self.call.check()
                     else:
                         self.call.consume("max_entries")
@@ -163,6 +168,9 @@ class ScopedFileOps:
                     if not self.scope.allows(child, navigation=True):
                         continue
                     if info.kind not in ("file", "directory"):
+                        if skip_unsupported:
+                            self.fs.logger.warning(f"Skipping unsupported {info.kind} entry: {child}")
+                            continue
                         raise FileSystemError("invalid_path", f"symlinks and special files are not allowed: {child}")
                     yield self._info(info, child)
         except FileSystemError as exc:
