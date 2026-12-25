@@ -18,6 +18,10 @@ class OpenClawWatcher(BaseSQLiteWatcher):
         WHERE s.spawned_by IS NULL AND s.session_key NOT LIKE '%:subagent:%'
             AND s.session_key NOT LIKE '%:cron:%'
     """
+    message_key = "id"
+    last_message_sql = """
+        SELECT MAX(seq) FROM transcript_events WHERE session_id = ?1 AND seq <= ?2 AND message_role = ?3
+    """
     records_sql = """
         SELECT seq AS position, created_at AS stamp, event_json, event_zstd, event_utf8_bytes
         FROM transcript_events

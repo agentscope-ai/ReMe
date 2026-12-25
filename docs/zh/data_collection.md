@@ -12,6 +12,8 @@
 
 [SQLite 采集器](../../reme/components/connector/harness/base_sqlite.py)按会话读取已提交的记录。OpenClaw 使用 `transcript_events.seq`，Hermes 使用 `messages.id`。首次从末尾开始时，采集器记下已有会话的边界。如果用户已经提问、助手稍后才回答，采集器会把提问和回答一起交给收件箱。
 
+换库或截尾后，采集器会核对读取位置里保留的最近一次提问和回答的摘要。即使末尾的工具事件被删除，已经跳过或交付过的相同轮次也不会重新入队。
+
 ## 一行日志不等于一轮对话
 
 原始日志可能包含用户输入、中间进度、工具事件和最终回复。各个 Connector 分别解释客户端事件，再交给各自的[采集日志](../../reme/components/connector/harness/journal.py)。

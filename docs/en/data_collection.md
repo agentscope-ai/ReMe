@@ -12,6 +12,8 @@ The [JSONL watcher](../../reme/components/connector/harness/base_jsonl.py) passe
 
 The [SQLite watcher](../../reme/components/connector/harness/base_sqlite.py) reads committed rows per session using OpenClaw’s `transcript_events.seq` or Hermes’s `messages.id`. Starting at the end saves the initial boundary for each session. If a user asks a question before startup and the assistant answers later, the inbox receives both messages.
 
+After a database replacement or truncation, the watcher checks the latest question and answer against fingerprints in the saved position. Matching history stays excluded, even when a trailing tool event has disappeared.
+
 ## A log line and a completed turn
 
 Logs can contain user input, progress reports, tool events and final answers. Each connector interprets its own events before passing messages to a [shared journal](../../reme/components/connector/harness/journal.py).

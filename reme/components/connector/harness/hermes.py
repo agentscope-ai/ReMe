@@ -17,6 +17,10 @@ class HermesWatcher(BaseSQLiteWatcher):
         WHERE NOT s.hidden AND s.source NOT IN ('cron', 'subagent')
             AND CASE WHEN json_valid(s.model_config) THEN json_extract(s.model_config, '$._delegate_from') END IS NULL
     """
+    message_key = "message_uid"
+    last_message_sql = """
+        SELECT MAX(id) FROM messages WHERE session_id = ?1 AND id <= ?2 AND role = ?3
+    """
     records_sql = """
         SELECT m.id AS position, m.timestamp AS stamp, m.message_uid,
                CASE WHEN (m.active OR m.compacted)

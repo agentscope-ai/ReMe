@@ -503,3 +503,89 @@ async def test_replayed_message_cannot_restore_an_expired_attachment(make_app, t
             await poll(app)
             assert not await ready(app)
             assert not image.exists()
+
+
+@pytest.mark.parametrize("name", ["hermes", "openclaw"])
+@pytest.mark.parametrize("start", ["end", "beginning"])
+async def test_sqlite_copy_and_truncation_preserve_delivered_and_excluded_turns(make_app, tmp_path, name, start):
+    is_hermes = name == "hermes"
+    path = tmp_path / ("hermes/state.db" if is_hermes else "openclaw/main/agent/openclaw-agent.sqlite")
+
+    def pair(db, n, text):
+        if is_hermes:
+            write(db, "user", text, message_uid=f"e{n}")
+            write(db, "assistant", "answer", message_uid=f"e{n + 1}")
+        else:
+            event(db, n, "user", text)
+            event(db, n + 1, "assistant", "answer", stopReason="stop")
+
+    with (hermes if is_hermes else openclaw)(tmp_path) as db:
+        pair(db, 1, "excluded-history")
+        if is_hermes:
+            write(db, "tool", "trailing")
+        else:
+            event(db, 3, "toolResult", "trailing")
+        db.commit()
+
+    async def drain(app):
+        app.context.components["connector"]["local_" + name].max_records = 1
+        for _ in range(10):
+            if not (await poll(app, name))["has_more"]:
+                return [turn["turn_id"] for turn in await ready(app)]
+        pytest.fail("SQLite watcher did not reach the tail")
+
+    async with application(make_app, name, start=start) as app:
+        assert await drain(app) == (["e1"] if start == "beginning" else [])
+        for recipient in ("auto_memory", "auto-dream", "auto-project"):
+            box = app.context.components["inbox"][recipient]
+            if entries := (await box.state()).get("ready"):
+                await box.ack(entries)
+
+    copy = path.with_suffix(".copy")
+    copy.write_bytes(path.read_bytes())
+    copy.replace(path)
+    async with application(make_app, name, start=start) as app:
+        app.context.components["connector"]["local_" + name].max_records = 1
+        assert (await poll(app, name))["has_more"]
+    # Restoring another identical copy mid-page must retain the original cutoff.
+    copy.write_bytes(path.read_bytes())
+    copy.replace(path)
+    async with application(make_app, name, start=start) as app:
+        assert await drain(app) == []
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("DELETE FROM messages WHERE id=3" if is_hermes else "DELETE FROM transcript_events WHERE seq=3")
+        db.commit()
+    async with application(make_app, name, start=start) as app:
+        assert await drain(app) == []
+    with closing(sqlite3.connect(path)) as db:
+        pair(db, 4, "new")
+        db.commit()
+    async with application(make_app, name, start=start) as app:
+        assert await drain(app) == ["e4"]
+        assert not (await poll(app, name))["files"]
+        if start == "end":
+            assert all(
+                b"excluded-history" not in item.read_bytes()
+                for item in (tmp_path / "workspace/resource" / name).rglob("*")
+                if item.is_file()
+            )
+
+
+@pytest.mark.parametrize("name", ["openclaw", "hermes"])
+async def test_sqlite_truncation_removing_a_whole_turn_keeps_earlier_history_excluded(make_app, tmp_path, name):
+    is_hermes = name == "hermes"
+    with (hermes if is_hermes else openclaw)(tmp_path) as db:
+        for n in (1, 3):
+            if is_hermes:
+                write(db, "user", "old", message_uid=f"u{n}")
+                write(db, "assistant", "past")
+            else:
+                event(db, n, "user", "old")
+                event(db, n + 1, "assistant", "past", stopReason="stop")
+        db.commit()
+        async with application(make_app, name, start="end") as app:
+            assert not (await poll(app, name))["files"]
+            db.execute("DELETE FROM messages WHERE id>2" if is_hermes else "DELETE FROM transcript_events WHERE seq>2")
+            db.commit()
+            await poll(app, name)
+            assert not await ready(app)
