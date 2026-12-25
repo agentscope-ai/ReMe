@@ -47,6 +47,8 @@ reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
 
 The application, built-in components, Jobs and Steps check configuration fields. Spelling `commands` as `comands` stops startup. Set `jobs.watch_codex.enabled=false` to turn off Codex collection. Supply the service token through `REME_API_TOKEN`.
 
+ReMe reserves `.reme.lock` at the workspace root to prevent two services from writing to the same workspace. Choose a different top-level name for workspace directories and local storage mounts.
+
 Set invocation defaults under the Job’s `defaults` field. For example, `jobs.search.defaults.limit=3` returns up to three files per search. Both `reme help job=search` and the MCP tool schema show that default. An explicit `limit` takes precedence. In the CLI, `null` supplies a null value and `effort=none` passes the string `none`.
 
 To limit local file access, start the service with `'jobs.shell.allowed_paths=["project/mailer"]'`. Paths are relative to the workspace. Access requires permission from this list, the Step and the caller's grants. An empty list `[]` denies file access. Use `null` to apply no additional Job restriction.

@@ -9,6 +9,7 @@ from functools import partial
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
+from ...constants import WORKSPACE_LOCK_FILE
 from ...core.component import BaseComponent
 from ...enumeration import ComponentEnum
 from ...schema.file_path import BackendPath, portable_filename_key
@@ -64,7 +65,7 @@ class BaseStorage(BaseComponent):
         self.subscriptions = set()
         self._staging: set[str] = set()
         app = app_context.app_config if app_context is not None else None
-        private = (".reme.lock", app.agent_dir if app else "reme_agents", app.storage_dir if app else "storage")
+        private = (WORKSPACE_LOCK_FILE, app.agent_dir if app else "reme_agents", app.storage_dir if app else "storage")
         self._reserved = tuple(tuple(portable_filename_key(name).split("/")) for name in private)
 
     def _reserved_path(self, parts, *, ancestors: bool) -> bool:

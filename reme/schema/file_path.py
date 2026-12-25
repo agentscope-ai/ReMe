@@ -9,6 +9,7 @@ from urllib.parse import quote, unquote
 
 from pydantic import BeforeValidator, PlainSerializer, WithJsonSchema
 
+from reme.constants import WORKSPACE_LOCK_FILE
 from reme.schema.file_system_error import FileSystemError
 
 BAD_ESCAPE = re.compile(r"%(?![0-9a-fA-F]{2})")
@@ -219,8 +220,10 @@ class PathGrant:
 
 
 def workspace_relative(value, *, allow_root=False):
-    if value == "." and allow_root:
-        return value
+    if value == ".":
+        if allow_root:
+            return value
+        raise ValueError("a workspace subdirectory must be below the workspace root")
     path = PurePosixPath(value)
     if (
         not value
@@ -230,7 +233,8 @@ def workspace_relative(value, *, allow_root=False):
         or path.is_absolute()
         or ".." in path.parts
         or path.as_posix() != value
-        or value == "."
     ):
         raise ValueError("Expected a normalized workspace-relative path")
+    if portable_filename_key(path.parts[0]) == WORKSPACE_LOCK_FILE:
+        raise ValueError(f"{WORKSPACE_LOCK_FILE} is the workspace lock file")
     return value

@@ -558,6 +558,23 @@ async def test_local_write_rejects_moved_parent(make_app, tmp_path, monkeypatch,
         assert not list(project.rglob(".reme-*"))
 
 
+@pytest.mark.parametrize(
+    "key,path", [("project_dir", ".reme.lock"), ("agent_dir", ".REME.LOCK/sessions"), ("storage_dir", ".reme.lock/db")]
+)
+def test_workspace_lock_cannot_be_a_directory(make_app, key, path):
+    with pytest.raises(ValueError, match="workspace lock"):
+        make_app(**{key: path})
+    assert getattr(make_app(**{key: "notes/.reme.lock"}).config, key) == "notes/.reme.lock"
+
+
+def test_local_storage_cannot_mount_the_workspace_lock():
+    from reme.schema.storage_config import LocalStorageConfig
+
+    with pytest.raises(ValueError, match="workspace lock"):
+        LocalStorageConfig(path=".reme.lock/mount")
+    assert LocalStorageConfig(path=".").path == "."
+
+
 def test_workspace_scopes_reject_equivalent_directory_spellings(make_app):
     with pytest.raises(ValueError, match="project_dir overlaps"):
         make_app(agent_dir="Privé/sessions", project_dir="PRIVE\u0301")

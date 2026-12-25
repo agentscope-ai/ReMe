@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, AsyncGenerator, TypeVar
 
 from .._version import __version__
+from ..constants import WORKSPACE_LOCK_FILE
 from ..enumeration import ComponentEnum, ComponentType, component_type_name
 from ..jobs import BackgroundJob, BaseJob, CronJob, StreamJob
 from ..config.prepare import prepare_context
@@ -59,7 +60,7 @@ class Application(BaseComponent):
         if create:
             root.mkdir(parents=True, exist_ok=True)
             flags |= os.O_CREAT
-        fd = os.open(root / ".reme.lock", flags, 0o600)
+        fd = os.open(root / WORKSPACE_LOCK_FILE, flags, 0o600)
         locks.callback(os.close, fd)
         try:
             if os.name == "nt":

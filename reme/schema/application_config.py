@@ -264,6 +264,4 @@ class ApplicationConfig(BaseModel):
     @classmethod
     def validate_workspace_subdirectory(cls, value: str) -> str:
         """Require a normalized workspace-relative subdirectory."""
-        if value == ".":
-            raise ValueError("a workspace subdirectory must be below the workspace root")
         return workspace_relative(value)

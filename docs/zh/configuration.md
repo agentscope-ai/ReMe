@@ -47,6 +47,8 @@ reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
 
 应用、内置组件、Job 和 Step 会校验配置字段。把 `commands` 拼成 `comands` 会导致启动失败。关闭 Codex 采集请设置 `jobs.watch_codex.enabled=false`。服务令牌使用环境变量 `REME_API_TOKEN`。
 
+ReMe 在工作区根目录用 `.reme.lock` 防止两个服务同时写入。配置工作区子目录或本地存储挂载点时，请避开这个顶层名称。
+
 在 Job 的 `defaults` 中设置调用默认值。例如，`jobs.search.defaults.limit=3` 让一次搜索默认返回最多 3 个文件，`reme help job=search` 和 MCP 工具说明也会显示 3。调用时传入的 `limit` 优先。命令行用 `null` 表示空值，`effort=none` 中的 `none` 是字符串。
 
 要限制本地文件访问范围，可在启动时传入 `'jobs.shell.allowed_paths=["project/mailer"]'`。路径相对于工作区。最终可访问的范围是这个列表、Step 权限和调用方授权的交集。空列表 `[]` 禁止访问文件，`null` 表示该 Job 不额外限制路径。
