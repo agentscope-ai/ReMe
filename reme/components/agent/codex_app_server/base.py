@@ -88,8 +88,6 @@ class BaseCodexAppServer(BaseComponent):
         turn_options: dict[str, Any] | None = None,
         jobs: list[Any] | None = None,
         injected: dict[str, Any] | None = None,
-        mcp_startup_timeout: float = 30,
-        mcp_tool_timeout: float = 300,
         keep_empty: bool = False,
     ) -> AsyncIterator[AsyncThread]:
         """Serialize one conversation while allowing independent threads to run concurrently."""
