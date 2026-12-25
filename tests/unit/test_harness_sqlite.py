@@ -660,3 +660,28 @@ async def test_openclaw_tool_blocks_wait_for_the_final_answer(make_app, tmp_path
         path = tmp_path / "workspace/resource/openclaw/main.s1/messages.jsonl"
         rows = map(json.loads, path.read_text().splitlines())
         assert [r["content"][0]["text"] for r in rows if r.get("phase") == "final_answer"] == ["toolUse done"]
+
+
+async def test_hermes_large_bodies_are_limited_only_for_visible_rows(make_app, tmp_path):
+    large = "x" * (21 << 20)
+    with hermes(tmp_path) as db:
+        write(db, "user", large, display_kind="hidden")
+        write(db, "assistant", large, active=0)
+        write(db, "user", large, display_metadata='{"model_only":true}')
+        write(db, "assistant", large, _compressed_summary=1)
+        write(db, "tool", large)
+        db.commit()
+        async with application(make_app, "hermes", start="end") as app:
+            assert not (await poll(app))["files"]
+            write(db, "user", "fresh", message_uid="fresh")
+            write(db, "assistant", "done")
+            db.commit()
+            await poll(app)
+            assert not (await poll(app))["files"]
+            write(db, "user", large)
+            write(db, "user", "healthy", "other", message_uid="other")
+            write(db, "assistant", "reply", "other")
+            db.commit()
+            for _ in range(2):
+                assert (await app.run_job("watch_hermes")).answer["failed_files"] == 1
+            assert [t["turn_id"] for t in await ready(app)] == ["fresh", "other"]

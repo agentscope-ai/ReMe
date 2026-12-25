@@ -32,23 +32,29 @@ class HermesWatcher(BaseSQLiteWatcher):
             HAVING min(id) = min(CASE WHEN NOT active THEN id END)
                AND max(id) = max(CASE WHEN active THEN id END)
         )
-        SELECT p.id AS position, m.timestamp AS stamp, m.message_uid,
-               CASE WHEN p.id IS NOT c.copy AND (m.active OR m.compacted)
-                    AND NOT m._compressed_summary AND coalesce(m.display_kind, '') IN ('', 'steer')
-                    AND NOT CASE WHEN json_valid(m.display_metadata)
-                        THEN coalesce(json_extract(m.display_metadata, '$.model_only'), 0) ELSE 0 END
-                    THEN m.role END AS visible_role,
-               CASE WHEN m.role IN ('user', 'assistant') THEN m.content END AS content,
-               CASE WHEN p.id IN (c.original, c.copy) THEN
-                    old.role IS NOT m.role OR old.timestamp IS NOT m.timestamp OR old.content IS NOT m.content
-               ELSE 0 END AS conflict,
-               m.tool_calls NOT IN ('', '[]', 'null') AS uses_tools, m.finish_reason, s.cwd
-        FROM messages p JOIN sessions s ON s.id = p.session_id
-        LEFT JOIN carried c ON c.message_uid = p.message_uid
-        LEFT JOIN messages old ON old.id = c.original
-        JOIN messages m ON m.id = CASE WHEN p.id = c.original THEN c.copy ELSE p.id END
-        WHERE p.session_id = ?1 AND p.id >= ?2
-        ORDER BY p.id LIMIT ?3
+        SELECT position, stamp, message_uid,
+               CASE WHEN position IS NOT copy THEN visible_role END AS visible_role,
+               CASE WHEN position IS NOT copy AND visible_role IN ('user', 'assistant') THEN content END AS content,
+               CASE WHEN visible_role IN ('user', 'assistant') AND position IN (original, copy)
+                    THEN old_role IS NOT visible_role OR old_stamp IS NOT stamp OR old_content IS NOT content
+                    ELSE 0 END AS conflict,
+               tool_calls NOT IN ('', '[]', 'null') AS uses_tools, finish_reason, cwd
+        FROM (
+            SELECT p.id AS position, m.timestamp AS stamp, m.message_uid, m.content,
+                   m.tool_calls, m.finish_reason, s.cwd, c.original, c.copy,
+                   old.role AS old_role, old.timestamp AS old_stamp, old.content AS old_content,
+                   CASE WHEN (m.active OR m.compacted)
+                        AND NOT m._compressed_summary AND coalesce(m.display_kind, '') IN ('', 'steer')
+                        AND NOT CASE WHEN json_valid(m.display_metadata)
+                            THEN coalesce(json_extract(m.display_metadata, '$.model_only'), 0) ELSE 0 END
+                        THEN m.role END AS visible_role
+            FROM messages p JOIN sessions s ON s.id = p.session_id
+            LEFT JOIN carried c ON c.message_uid = p.message_uid
+            LEFT JOIN messages old ON old.id = c.original
+            JOIN messages m ON m.id = CASE WHEN p.id = c.original THEN c.copy ELSE p.id END
+            WHERE p.session_id = ?1 AND p.id >= ?2
+        )
+        ORDER BY position LIMIT ?3
     """
 
     def decode(self, row):
