@@ -5,6 +5,7 @@ import json
 import os
 from contextlib import asynccontextmanager
 
+import asyncssh
 import pytest
 import pytest_asyncio
 
@@ -63,6 +64,36 @@ async def test_sftp_directory_moves_invalidate_nested_versions(sftp_app, cached)
     assert current != old
     await shell(f"echo fresh | tee --expected-version '{current}' {path}")
     await shell(f"echo valid | tee --expected-version '{unchanged}' {other}")
+
+
+@pytest.mark.asyncio
+async def test_sftp_closes_matching_mode_before_rename(sftp_app, monkeypatch):
+    app, project = sftp_app
+    note = project / "note.md"
+    note.write_bytes(b"old\n")
+    note.chmod(0o666)
+    handles = []
+    server = asyncssh.SFTPServer
+    fstat, rename = server.fstat, server.posix_rename
+
+    def writable_mode(self, handle):
+        # Windows reports the same ordinary permissions for both writable files.
+        attrs = asyncssh.SFTPAttrs.from_local(fstat(self, handle))
+        attrs.permissions = note.stat().st_mode
+        handles.append(handle)
+        return attrs
+
+    def rename_closed(self, source, target):
+        if any(not handle.closed for handle in handles):
+            raise asyncssh.SFTPPermissionDenied("cannot rename an open file")
+        return rename(self, source, target)
+
+    monkeypatch.setattr(server, "fstat", writable_mode)
+    monkeypatch.setattr(server, "posix_rename", rename_closed)
+    result = await app.run_job("shell", cmd="echo fresh > remefs://project/note.md")
+    assert handles and result.success, result.answer
+    assert note.read_bytes() == b"fresh\n"
+    assert not list(project.glob(".reme-*"))
 
 
 @pytest.mark.asyncio

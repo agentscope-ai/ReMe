@@ -138,22 +138,25 @@ class SFTPStorage(RemoteStorage):
             yield
 
     async def _replace(self, path, target, previous):
-        # Keep the handle across the rename so a later path change cannot redirect chmod.
         published = False
         try:
             async with self._client.open(await self._checked(path), self._ssh.FXF_WRITE) as handle:
                 attrs = await handle.stat()
                 mode = previous.replacement_mode(attrs.uid, attrs.gid)
-                await self._change("rename", path, target, overwrite=True)
-                published = True
-                if mode is not None:
+                if mode is not None and (attrs.permissions is None or stat.S_IMODE(attrs.permissions) != mode):
+                    # Pin the file across publication only when we need to change its permissions.
+                    await self._change("rename", path, target, overwrite=True)
+                    published = True
                     await handle.chmod(mode)
+                    return
         except (OSError, self._ssh.Error, asyncio.CancelledError) as exc:
             if not published:
                 raise
             raise FileSystemError(
                 self._error_code(exc), "cannot restore file permissions", changed_paths=[target]
             ) from exc
+        # Some servers, including Windows, reject renames of open files.
+        await self._change("rename", path, target, overwrite=True)
 
     async def _change(self, method, path, target=None, *, overwrite=False, times=None):
         name = await self._checked(path)
