@@ -11,16 +11,21 @@ from .base_sqlite import BaseSQLiteWatcher
 @R.register("openclaw")
 class OpenClawWatcher(BaseSQLiteWatcher):
     pattern = "*/agent/openclaw-agent.sqlite"
+    # The ID lives inside a possibly compressed or oversized payload. Decode
+    # it only inside the per-session error boundary.
     sessions_sql = """
-        SELECT s.session_id, e.seq, e.created_at FROM session_windows s
+        SELECT s.session_id, e.seq, e.created_at, NULL AS message_uid
+        FROM session_windows s
         JOIN transcript_events e ON e.session_id = s.session_id
             AND e.seq = (SELECT MAX(seq) FROM transcript_events WHERE session_id = s.session_id)
         WHERE s.spawned_by IS NULL AND s.session_key NOT LIKE '%:subagent:%'
             AND s.session_key NOT LIKE '%:cron:%'
     """
     message_key = "id"
-    last_message_sql = """
-        SELECT MAX(seq) FROM transcript_events WHERE session_id = ?1 AND seq <= ?2 AND message_role = ?3
+    positions_sql = """
+        SELECT seq, message_role FROM transcript_events
+        WHERE session_id = ?1 AND seq <= ?2 AND message_role IN ('user', 'assistant')
+        ORDER BY seq DESC LIMIT ?3
     """
     records_sql = """
         SELECT seq AS position, created_at AS stamp, event_json, event_zstd, event_utf8_bytes

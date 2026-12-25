@@ -12,7 +12,9 @@ The [JSONL watcher](../../reme/components/connector/harness/base_jsonl.py) passe
 
 The [SQLite watcher](../../reme/components/connector/harness/base_sqlite.py) reads committed rows per session using OpenClaw’s `transcript_events.seq` or Hermes’s `messages.id`. Starting at the end saves the initial boundary for each session. If a user asks a question before startup and the assistant answers later, the inbox receives both messages.
 
-After a database replacement or truncation, the watcher checks the latest question and answer against fingerprints in the saved position. Matching history stays excluded, even when a trailing tool event has disappeared.
+After a database replacement or truncation, ReMe checks the identities of the last eight user and assistant messages. A new message can reuse a sequence number and timestamp. Its ID distinguishes it from the skipped turn. If ReMe cannot verify where the shared history ends, it pauses that session to keep older turns out of the inbox.
+
+Changing a Hermes session's working directory affects new turns. Messages already collected keep their identity. If you retract an unanswered question in Hermes, the next reply cannot be attributed to that question.
 
 When Hermes compacts a session and carries a message forward with the same UID, role, timestamp and content, the watcher reads it at its original position. Completed history stays excluded, and an open question can still receive a later answer.
 

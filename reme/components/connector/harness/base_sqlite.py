@@ -39,9 +39,10 @@ class BaseSQLiteWatcher(BaseHarnessWatcher):
     pattern: str
     sessions_sql: str
     records_sql: str
-    last_message_sql: str
+    positions_sql: str
     message_key: str
     max_sessions = 256
+    max_marks = 8
     max_records = 1024
     max_bytes = 32 << 20
 
@@ -52,38 +53,49 @@ class BaseSQLiteWatcher(BaseHarnessWatcher):
     def decode(self, row):
         """Return the record and its decoded byte cost."""
 
+    def message_fields(self, record):
+        """Return the message's own fields, or None for a withdrawn row."""
+        return record
+
     def _mark(self, db, native_id, pos):
         row = db.execute(self.records_sql, (native_id, pos, 1)).fetchone()
         if row is None or row["position"] != pos:
             return None
         record, _ = self.decode(row)
-        value = dict(record)
+        value = self.message_fields(record)
+        if value is None:
+            return [pos, record[self.message_key], None]
         return [pos, value.get(self.message_key), sha256(encode(value)).hexdigest()]
 
     def _marks(self, db, native_id, end):
-        # A trailing tool event can disappear independently of the conversation.
-        # Retain at most two message fingerprints, without the excluded text.
-        marks = {}
-        for role in ("user", "assistant"):
-            pos = db.execute(self.last_message_sql, (native_id, end, role)).fetchone()[0]
-            if pos is not None:
-                marks[role] = self._mark(db, native_id, pos)
-        return marks
+        # Keep a small ordered tail. Multiple turns can be replaced between
+        # polls, and a tool event may outlive the most recent answer.
+        positions = db.execute(self.positions_sql, (native_id, end, self.max_marks)).fetchall()
+        return [[role, self._mark(db, native_id, pos)] for pos, role in reversed(positions)]
 
     def _boundary(self, db, native_id, anchor, tail):
         boundary = -1
-        for role, mark in sorted(anchor["marks"].items(), key=lambda item: item[1][0]):
+        replaced = anchor["file"] != tail["file"]
+        intact = True
+        for role, mark in anchor["marks"]:
             pos, uid, _ = mark
             current = self._mark(db, native_id, pos)
-            if current != mark:
-                replaced = anchor["file"] != tail["file"]
+            if not replaced and current == [pos, uid, None] and current != mark:
+                # A withdrawn row keeps its place in history. Rebuild the parser
+                # so a retracted question cannot take ownership of a new reply.
+                intact = False
+            elif current != mark:
+                if boundary < 0 and len(anchor["marks"]) == self.max_marks:
+                    # We cannot identify an older shared prefix beyond the saved tail.
+                    if db.execute(self.positions_sql, (native_id, pos - 1, 1)).fetchone():
+                        raise ValueError("Cannot verify earlier SQLite history")
                 if current is None and not replaced and tail["position"] < pos:
-                    return tail["position"]
+                    return tail["position"], False
                 if current and current[1] == uid and (uid or not replaced or role != "user"):
                     raise ValueError("Conflicting message identity")
-                break
+                return boundary, False
             boundary = pos
-        return boundary
+        return boundary, intact
 
     def _scan(self):
         sources, errors = {}, {}
@@ -93,15 +105,22 @@ class BaseSQLiteWatcher(BaseHarnessWatcher):
                 with snapshot(self._root, relative) as (db, identity):
                     initial = self.journal.needs_baseline or self.journal.baseline.get(relative, {}) is None
                     sessions = {}
-                    for sid, pos, stamp in db.execute(self.sessions_sql):
+                    for sid, pos, stamp, uid in db.execute(self.sessions_sql):
                         tail = {"file": identity, "position": pos, "stamp": stamp}
-                        if initial:
+                        key = self.session_id(relative, sid)
+                        known = self.journal.cursors.get(key) or (self.journal.baseline.get(relative) or {}).get(key)
+                        # A reused sequence and timestamp alone cannot identify the tail.
+                        if initial or (known and all(known[k] == v for k, v in tail.items())):
                             try:
+                                if not initial and known["marks"]:
+                                    _, last = known["marks"][-1]
+                                    if last[0] == pos and (last[1] == uid if uid else self._mark(db, sid, pos) == last):
+                                        continue
                                 tail["marks"] = self._marks(db, sid, pos)
                             except Exception as exc:
                                 tail["marks"] = None
                                 errors[relative] = exc
-                        sessions[self.session_id(relative, sid)] = sid, tail
+                        sessions[key] = sid, tail
                     sources[relative] = sessions
             except Exception as exc:
                 errors[relative] = exc
@@ -150,15 +169,16 @@ class BaseSQLiteWatcher(BaseHarnessWatcher):
             if anchor and anchor["file"] == identity:
                 row = db.execute(self.records_sql, (native_id, anchor["position"], 1)).fetchone()
                 valid = row is not None and (row["position"], row["stamp"]) == (anchor["position"], anchor["stamp"])
-            start = previous["position"] + 1 if previous and valid else 0
             boundary = baseline["position"] if baseline else -1
             verified = -1
             if anchor and anchor["marks"] is not None:
-                verified = self._boundary(db, native_id, anchor, tail)
+                verified, matches = self._boundary(db, native_id, anchor, tail)
+                valid = valid and matches
                 if not valid:
                     boundary = verified
             elif anchor and not valid:
                 raise ValueError("Cannot verify SQLite history")
+            start = previous["position"] + 1 if previous and valid else 0
             for row in db.execute(self.records_sql, (native_id, start, remaining)):
                 record, cost = self.decode(row)
                 if size + cost > budget:
@@ -171,7 +191,7 @@ class BaseSQLiteWatcher(BaseHarnessWatcher):
             if records:
                 # A restart during a paged replay must still exclude the rest of the verified turn.
                 if cursor["position"] < verified:
-                    cursor["marks"] = {k: m for k, m in anchor["marks"].items() if m[0] <= verified}
+                    cursor["marks"] = [[role, m] for role, m in anchor["marks"] if m[0] <= verified]
                 else:
                     cursor["marks"] = self._marks(db, native_id, cursor["position"])
         if not records:
@@ -188,7 +208,7 @@ class BaseSQLiteWatcher(BaseHarnessWatcher):
             for key, (native_id, tail) in sessions.items()
             if not (known := journal.cursors.get(key) or journal.baseline.get(path, {}).get(key))
             or known["marks"] is None
-            or any(known[field] != tail[field] for field in ("file", "position", "stamp"))
+            or known != tail
         }
         # Give the first deferred session a fresh budget on the next pass.
         order = sorted(pending, key=lambda key: (key <= self._after, key))
