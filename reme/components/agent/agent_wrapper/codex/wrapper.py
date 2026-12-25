@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from .....core.job_scope import agent_tools
 from .....core.registry import R
 from .....enumeration import ChunkEnum
-from .....schema import AgentReply, StreamChunk, TokenUsage
+from .....schema import AgentOutcome, StreamChunk, TokenUsage
 from .....utils.concurrency import finish_cleanup
 from ...codex_app_server import BaseCodexAppServer, SdkCodexAppServer
 from ..base import BaseAgentWrapper
@@ -193,7 +193,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
         finally:
             await stream.aclose()
 
-    def _finish_reply(self, session_id, completed, items, native_usage, usage, output_schema) -> AgentReply:
+    def _finish_reply(self, session_id, completed, items, native_usage, usage, output_schema) -> AgentOutcome:
         """Build the native TurnResult and portable outcome from this turn's events."""
         from openai_codex import TurnResult
 
@@ -330,7 +330,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
             session_id=result["session_id"],
             turn_id=completed.id,
             status=result["status"],
-            chunk={key: value for key, value in result.items() if key != "events"},
+            chunk=result,
             metadata={
                 "native": native_completion,
                 "turn_id": completed.id,

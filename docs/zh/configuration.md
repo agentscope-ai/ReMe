@@ -170,6 +170,8 @@ components:
 
 `reply`、`reply_stream` 和 `create_session` 不接受临时覆盖提示词和工具。Codex 续聊或复制会话时沿用原系统提示词，改配置后请新开会话验证。
 
+`reply_end.chunk` 只包含最终结果 [`AgentOutcome`](../../reme/schema/agent_reply.py)。`reply()` 通过 `collect_reply()` 按顺序收集 `events`，将结果和事件一起作为 `AgentReply` 返回。
+
 模型返回用量时，`total_tokens` 等于 `input_tokens` 加上 `output_tokens`。
 
 Codex 的最终结果以 `reply_end.status` 为准。设置 `output_schema` 后，如果模型返回的 JSON 无效，即使 `reply_end.metadata.native.payload.turn.status` 为 `completed`，最终状态也会是 `failed`。
