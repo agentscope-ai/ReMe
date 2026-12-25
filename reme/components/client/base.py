@@ -6,6 +6,7 @@ from abc import abstractmethod
 from collections.abc import AsyncGenerator
 
 import httpx
+from pydantic import BaseModel, Field, ValidationError
 
 from ...constants import (
     REME_API_TOKEN,
@@ -20,6 +21,13 @@ from ...enumeration import ChunkEnum, ComponentEnum
 from ...schema.agent_reply import reply_outcome
 
 
+class _ServiceInfo(BaseModel, strict=True, extra="forbid", hide_input_in_errors=True):
+    """Network address published by a running ReMe service."""
+
+    host: str = Field(pattern=r"^\S+$")
+    port: int = Field(ge=1, le=65535)
+
+
 class BaseClient(BaseComponent):
     """Abstract base for clients that communicate with ReMe services."""
 
@@ -29,19 +37,21 @@ class BaseClient(BaseComponent):
         super().__init__(**kwargs)
         self.client = None
 
-    def _resolve_service_address(self, host: str | None, port: int | None) -> tuple[str, int]:
-        """Resolve explicit, discovered, or default network coordinates."""
-        if not (host and port):
-            fallback_host, fallback_port = REME_DEFAULT_HOST, REME_DEFAULT_PORT
-            if service_info := os.environ.get(REME_SERVICE_INFO):
-                try:
-                    data = json.loads(service_info)
-                    fallback_host, fallback_port = data["host"], data["port"]
-                except Exception:
-                    self.logger.warning(f"Invalid service info: {service_info}")
-            host = host or fallback_host
-            port = port or fallback_port
-        return normalize_connect_host(host), port
+    @staticmethod
+    def _resolve_service_address(host: str | None, port: int | None) -> tuple[str, int]:
+        """Use the published address for missing fields and defaults only when unpublished."""
+        default_host, default_port = REME_DEFAULT_HOST, REME_DEFAULT_PORT
+        if (host is None or port is None) and (raw := os.getenv(REME_SERVICE_INFO)):
+            try:
+                info = _ServiceInfo.model_validate_json(raw)
+            except ValidationError:
+                raise ValueError(f"Invalid {REME_SERVICE_INFO}") from None
+            default_host, default_port = info.host, info.port
+        address = _ServiceInfo(
+            host=default_host if host is None else host,
+            port=default_port if port is None else port,
+        )
+        return normalize_connect_host(address.host), address.port
 
     @staticmethod
     def _build_service_url(host: str, port: int, path: str = "") -> str:

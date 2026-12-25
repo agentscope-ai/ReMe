@@ -76,6 +76,40 @@ def test_worker_record_validation(tmp_path, monkeypatch, port):
     assert lookup() is fallback
 
 
+@pytest.mark.parametrize(
+    "info",
+    ["broken", "{}", '{"host":"localhost"}', '{"host":"localhost","port":true}', '{"host":"","port":1234}'],
+)
+def test_invalid_service_info_never_selects_another_endpoint(monkeypatch, info):
+    from reme.components.client import HttpClient, MCPClient
+
+    monkeypatch.setenv("REME_SERVICE_INFO", info)
+    for client in (HttpClient, MCPClient):
+        with pytest.raises(ValueError, match="REME_SERVICE_INFO") as error:
+            client()
+        assert info not in str(error.value)
+    assert HttpClient(host="localhost", port=1234).base_url == "http://localhost:1234"
+
+
+@pytest.mark.parametrize("options", [{"host": ""}, {"port": 0}, {"port": 65536}, {"port": True}])
+def test_clients_reject_invalid_explicit_service_coordinates(monkeypatch, options):
+    from reme.components.client import HttpClient, MCPClient
+
+    monkeypatch.setenv("REME_SERVICE_INFO", '{"host":"localhost","port":34567}')
+    for client in (HttpClient, MCPClient):
+        with pytest.raises(ValueError):
+            client(**options)
+
+
+def test_clients_resolve_only_missing_service_coordinates(monkeypatch):
+    from reme.components.client import HttpClient, MCPClient
+
+    monkeypatch.setenv("REME_SERVICE_INFO", '{"host":"::","port":34567}')
+    assert HttpClient(port=1234).base_url == "http://[::1]:1234"
+    client = MCPClient(host="localhost")
+    assert (client.host, client.port) == ("localhost", 34567)
+
+
 @pytest.mark.parametrize("target", [{}, {"host": "localhost", "port": 34567}])
 def test_cli_without_process_listing(monkeypatch, target):
     """A restricted client can still call its configured HTTP endpoint."""
