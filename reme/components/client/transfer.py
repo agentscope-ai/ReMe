@@ -5,13 +5,11 @@ import json
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 
 from ...constants import FILE_TRANSFER_JOBS
 from ...core.job_scope import is_tool_job
-from ...schema.application_config import ApplicationConfig
 from ...schema.file_path import RemePath
 from ...schema.file_system_error import FileSystemError
 from ...schema.file_transfer import TransferRequest
@@ -38,6 +36,19 @@ class TransferError(ValueError):
         super().__init__(json.dumps({"error": message, "progress": self.progress}, ensure_ascii=False))
 
 
+class _ClientDisk(LocalStorage):
+    """Client-selected paths use the drive root and have no ReMe workspace directories."""
+
+    def __init__(self, path: Path):
+        super().__init__()
+        self._anchor = Path(path.anchor)
+        self._reserved = ()
+
+    @property
+    def workspace_path(self) -> Path:
+        return self._anchor
+
+
 @asynccontextmanager
 async def local_files(local_path):
     path = Path(local_path)
@@ -45,8 +56,7 @@ async def local_files(local_path):
         raise ValueError("local_path must name an absolute file or directory")
     # Pinned directory traversal rejects symlinks in every path component.
     root = RemePath(tuple(path.parts[1:]))
-    context = SimpleNamespace(app_config=ApplicationConfig(workspace_dir=path.anchor))
-    async with LocalStorage(app_context=context, _client_disk=True) as storage:
+    async with _ClientDisk(path) as storage:
         async with FileSystem(storage=storage) as fs:
             # Parent creation may traverse missing ancestors; all targets are
             # constructed from the client's chosen path and validated members.

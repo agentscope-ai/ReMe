@@ -16,6 +16,7 @@ import pytest
 import yaml
 from fastmcp import Client
 
+from reme.components.client.transfer import TransferTool
 from reme.components.file_system import CallScope
 from reme.components.file_system.runtime.files import ScopedFileOps
 from reme.components.file_system.transfer import DIRECTORY, FILE, run_transfer
@@ -565,6 +566,26 @@ def test_workspace_lock_cannot_be_a_directory(make_app, key, path):
     with pytest.raises(ValueError, match="workspace lock"):
         make_app(**{key: path})
     assert getattr(make_app(**{key: "notes/.reme.lock"}).config, key) == "notes/.reme.lock"
+
+
+def test_local_storage_rejects_client_disk_setting(make_app):
+    with pytest.raises(ValueError, match="_client_disk"):
+        make_app(components={"storage": {"local": {"backend": "local", "_client_disk": True}}})
+
+
+@pytest.mark.asyncio
+async def test_client_disk_transfer_round_trip(make_app, tmp_path):
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    source = disk / "note.md"
+    source.write_bytes(b"evidence")
+    target = disk / "copies/note.md"
+    async with make_app() as app:
+        for name, path in (("upload", source), ("download", target)):
+            tool = TransferTool(name, disk, job=app.context.jobs[name])
+            result = await tool(local_path=str(path), remefs_path="remefs://project/note.md")
+            assert result.success, result.answer
+    assert target.read_bytes() == source.read_bytes()
 
 
 def test_local_storage_cannot_mount_the_workspace_lock():

@@ -62,13 +62,11 @@ def _committed(*paths):
 class LocalStorage(BaseStorage):
     config_model = LocalStorageConfig
 
-    def __init__(self, *, backend="local", _client_disk=False, **kwargs):
+    def __init__(self, *, backend="local", **kwargs):
         super().__init__(backend=backend, **kwargs)
         self.root = BackendPath(() if self.config.path == "." else tuple(self.config.path.split("/")))
         self._root_fd = None
         self._locks = WeakValueDictionary()
-        if _client_disk:
-            self._reserved = ()
 
     def _private(self, parts, *, ancestors=False):
         if parts and parts[-1].casefold() in self._staging:
