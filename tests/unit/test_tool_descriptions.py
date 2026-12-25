@@ -57,6 +57,11 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
         assert set(re.findall(r"\{\w+\}", text)) == expected
         assert "description_zh" not in json.dumps(job.parameters)
         examples = argument_examples(text)
+        if name in ("shell", "python"):
+            # Run each example once per access mode below. Both translations must supply the same commands.
+            original = app.config.jobs[name].description
+            assert examples == argument_examples(original)
+            assert text.split("```")[1::2] == original.split("```")[1::2]
         if name == "list_frontmatter":
             assert all(f"`{field}`" in text for field in ("filename", "path", "frontmatter"))
             assert [example["path"] for example in examples] == [
@@ -117,8 +122,7 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", ["zh", "en"])
-@pytest.mark.parametrize("read_only", [True, False])
+@pytest.mark.parametrize("language,read_only", [("zh", True), ("en", False)])
 async def test_shell_prompt_example(make_app, tmp_path, language, read_only):
     directory = tmp_path / "workspace/project/mailer"
     directory.mkdir(parents=True)
@@ -148,8 +152,7 @@ async def test_shell_prompt_example(make_app, tmp_path, language, read_only):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", ["zh", "en"])
-@pytest.mark.parametrize("read_only", [True, False])
+@pytest.mark.parametrize("language,read_only", [("zh", True), ("en", False)])
 async def test_python_prompt_example(make_app, tmp_path, language, read_only):
     directory = tmp_path / "workspace/project/mailer"
     directory.mkdir(parents=True)

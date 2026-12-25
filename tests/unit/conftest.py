@@ -1,13 +1,22 @@
 """Keep shipped presets offline and isolated from local sessions."""
 
-from functools import partial
+from copy import deepcopy
+from functools import lru_cache, partial
+from types import SimpleNamespace
 
 import asyncssh
 import pytest
 import pytest_asyncio
+import yaml
 
 from reme import Application
-from reme.config import resolve_app_config
+from reme.config import loader
+
+_parse_yaml = lru_cache(maxsize=8)(yaml.safe_load)
+
+
+def _load_yaml(stream):
+    return deepcopy(_parse_yaml(stream.read()))
 
 
 @pytest.fixture
@@ -19,9 +28,12 @@ def make_app(tmp_path, monkeypatch):
     monkeypatch.setenv("REME_SERVICE_INFO", "")
 
     def start(preset="file_system", **options):
-        config = resolve_app_config(
-            config=preset, workspace_dir=str(tmp_path / "workspace"), log_config=False, log_to_file=False, **options
-        )
+        # Only reuse parsing of identical YAML. Expand the current environment and apply overrides on fresh data.
+        with monkeypatch.context() as patch:
+            patch.setattr(loader, "yaml", SimpleNamespace(safe_load=_load_yaml))
+            config = loader.resolve_app_config(
+                config=preset, workspace_dir=str(tmp_path / "workspace"), log_config=False, log_to_file=False, **options
+            )
         app = Application(**config)
         app.context.schedule_cron = False
         return app
