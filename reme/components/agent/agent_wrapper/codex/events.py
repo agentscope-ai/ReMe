@@ -135,7 +135,6 @@ def event_to_chunks(
                     "status": "started" if started else "completed",
                     "review": review.copy(),
                     "decision_source": payload.get("decisionSource"),
-                    "turn_id": turn_id,
                 },
             ),
         ]

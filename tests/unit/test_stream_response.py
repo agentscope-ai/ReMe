@@ -98,18 +98,23 @@ def test_codex_turn_projects_serialized_items_without_copying_native_metadata():
     assert all("native" not in chunk.metadata for chunk in chunks)
 
 
-def test_codex_display_changes_leave_the_native_review_intact():
+@pytest.mark.parametrize(
+    ("phase", "decision", "status"),
+    [("started", "inProgress", "running"), ("completed", "denied", "failed")],
+)
+def test_codex_display_changes_leave_the_native_review_intact(phase, decision, status):
     payload = {
         "reviewId": "review",
         "turnId": "turn",
         "action": {"type": "command", "command": "version"},
-        "review": {"status": "denied"},
+        "review": {"status": decision},
         "decisionSource": "agent",
     }
-    (chunk,) = event_to_chunks({"method": "item/autoApprovalReview/completed", "payload": payload}, "session")
-    assert chunk.status == "failed"
+    (chunk,) = event_to_chunks({"method": f"item/autoApprovalReview/{phase}", "payload": payload}, "session")
+    assert chunk.status == status and chunk.turn_id == payload["turnId"]
+    assert "turn_id" not in chunk.metadata
     chunk.metadata["review"]["status"] = "hidden"
-    assert payload["review"]["status"] == "denied"
+    assert payload["review"]["status"] == decision
 
 
 def test_codex_usage_snapshot_is_scoped_to_the_turn():
