@@ -346,7 +346,7 @@ class ScopedFileOps:
 
     async def _bounded_write(self, source):
         size = 0
-        async with self._stream(source):
+        async with _storage_stream(source, self.call.stream_closers):
             async for chunk in source:
                 size += len(chunk)
                 if size > self.call.limits.max_file_bytes:
