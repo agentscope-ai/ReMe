@@ -27,6 +27,8 @@ Hermes 压缩会话后，如果保留的原行和副本具有相同的 UID、角
 | [OpenClaw](../../reme/components/connector/harness/openclaw.py) | 助手的 `stopReason` 为 `stop` 且没有工具调用 | 跳过旁支和内部输入，与 `toolCall`、`toolUse` 或 `functionCall` 一起出现的文字只记为进度 |
 | [Hermes](../../reme/components/connector/harness/hermes.py) | 助手正常结束或未标注结束原因，且没有工具调用 | 只读取可见的用户和助手消息正文，跳过子 Agent 和定时任务 |
 
+Claude Code 会在日志中标记本地命令和任务通知。采集器按这些标记过滤消息，用户粘贴的命令示例仍会保留。
+
 用户先发一张图，助手说“正在检查”并调用工具，用户又补充一句“只看右边”。等最终回复出现，收件箱才会收到这一轮的引用，包含最初的图片、中间进度、用户补充和最终回复。工具结果和隐藏推理不会写入副本。
 
 ## 工作区里保存了什么

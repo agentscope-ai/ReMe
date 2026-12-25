@@ -27,6 +27,8 @@ Logs can contain user input, progress reports, tool events and final answers. Ea
 | [OpenClaw](../../reme/components/connector/harness/openclaw.py) | Assistant `stopReason` is `stop` with no tool call | Skip side entries and internal input. Text alongside `toolCall`, `toolUse` or `functionCall` is progress |
 | [Hermes](../../reme/components/connector/harness/hermes.py) | Normal or omitted finish reason with no tool calls | Read message bodies only for visible users and assistants. Skip subagents and scheduled tasks |
 
+Claude Code marks local commands and task notifications in the log. The connector checks these markers so a message quoting a command still counts as user input.
+
 Suppose you send a picture, the assistant says “Checking” and calls a tool, then you add “Only check the right side.” The inbox receives one reference when the final answer arrives. It covers the picture, progress update, follow-up and answer. Tool results and hidden reasoning stay out of the copy.
 
 ## What the workspace keeps

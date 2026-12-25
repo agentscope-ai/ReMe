@@ -153,13 +153,31 @@ async def test_claude_notifications_preserve_only_explicit_links_across_restart(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("source", [{}, {"rowSource": "local", "origin": {"kind": "human"}}])
+async def test_claude_keeps_user_text_that_looks_like_a_command(make_app, tmp_path, source):
+    path = tmp_path / "claude/project/abc.jsonl"
+    options = {"connector": {"local_claude": {"start_at": "beginning"}}}
+    literal = "<command-name>/x</command-name><command-message>x</command-message>"
+    append(
+        path,
+        claude("user", "cmd", None, literal, rowSource="local"),
+        claude("user", "u1", None, literal, **source),
+        claude("assistant", "a1", "u1", "explained", reason="end_turn"),
+    )
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_claude") == [("u1", [[1, 2]])]
+        transcript = tmp_path / "workspace/resource/claude_code/abc/messages.jsonl"
+        rows = [json.loads(line) for line in transcript.read_text(encoding="utf-8").splitlines()]
+        assert [row["content"][0]["text"] for row in rows] == [literal, "explained"]
+
+
+@pytest.mark.asyncio
 async def test_claude_queued_followup_stays_with_its_parent_across_restart(make_app, tmp_path):
     path = tmp_path / "claude/project/abc.jsonl"
     options = {"connector": {"local_claude": {"start_at": "beginning"}}}
     queued = claude("user", "u3", "result", "again", promptSource="queued")
     append(
         path,
-        claude("user", "cmd", None, "<command-name>/x</command-name><command-message>x</command-message>"),
         claude("user", "local", None, "local", rowSource="local"),
         claude("user", "task", None, "notification", origin={"kind": "task-notification"}),
         claude("assistant", "reply", "task", "task finished", reason="end_turn"),

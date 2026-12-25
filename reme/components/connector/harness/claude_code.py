@@ -21,17 +21,15 @@ def related_turn(turns, parent, reply_id):
     return None
 
 
-def generated_prompt(record, raw):
+def generated_prompt(record):
     """Local commands and task notifications can be logged with the user role."""
     origin = record.get("origin")
-    if isinstance(origin, dict) and origin.get("kind") == "human":
-        return False
-    if record.get("rowSource") == "local" or record.get("turnOrigin") == "task_notification":
-        return True
-    if isinstance(origin, dict) and origin.get("kind") == "task-notification":
-        return True
-    # Older logs omit the origin on the local command envelope.
-    return isinstance(raw, str) and raw.startswith("<command-name>") and "<command-message>" in raw
+    kind = origin.get("kind") if isinstance(origin, dict) else None
+    return kind != "human" and (
+        record.get("rowSource") == "local"
+        or record.get("turnOrigin") == "task_notification"
+        or kind == "task-notification"
+    )
 
 
 @R.register("claude_code")
@@ -52,7 +50,7 @@ class ClaudeCodeWatcher(BaseJsonlWatcher):
         parent = record.get("parentUuid")
         kind = record.get("type")
         reply_id = data.get("id")
-        hidden = record.get("isMeta") or kind == "user" and generated_prompt(record, raw)
+        hidden = record.get("isMeta") or kind == "user" and generated_prompt(record)
         parts = defer_parts(record, content(raw)) if not hidden and kind in ("user", "assistant") else []
         when = record.get("timestamp")
         if kind == "user" and parts:
