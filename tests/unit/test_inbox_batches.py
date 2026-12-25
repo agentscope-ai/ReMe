@@ -384,7 +384,7 @@ async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, sto
         await box.ack(tail)
         assert not await box.snapshot(lambda item: "one")
         (arrival,) = (await box.state())["ready"]
-        assert arrival["item"] == {"n": 6} and "through" not in arrival
+        assert arrival["item"] == {"n": 6} and "admitted" not in arrival
 
 
 async def test_enable_during_disable_preserves_the_consumer(make_app):
@@ -453,4 +453,4 @@ async def test_health_detects_a_dead_inbox_loop(make_app):
         await asyncio.gather(job._task, return_exceptions=True)
         result = await app.run_job("health_check")
         assert result.answer == "unhealthy"
-        assert result.metadata["health"]["stopped_jobs"] == ["run_auto_memory"]
+        assert not result.metadata["health"]["healthy"]

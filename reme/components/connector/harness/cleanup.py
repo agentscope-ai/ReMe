@@ -28,7 +28,9 @@ class HarnessCleanup:
         async with self._files() as files:
             raw = await files.exists(path)
             expired = self.sessions is not None and raw and raw.mtime and raw.mtime.timestamp() < self.sessions
-            if expired and await matches_copy(files, raw, meta):
+            if expired:
+                if not await matches_copy(files, raw, meta):
+                    return
                 await files.unlink(path, version=raw.version)
                 self.deleted.append(str(path))
 
@@ -111,16 +113,6 @@ class HarnessCleanup:
         for meta_path, version, owner in self.retired.values():
             async with self._files() as files:
                 await files.write_bytes(meta_path, encode(owner), condition=WriteCondition("version", version))
-
-    async def resume(self, session, progress):
-        """Finish an interrupted retirement before a watcher can publish the next generation."""
-        for box in self.store.inboxes:
-            if session.key in await box.pending_sessions():
-                raise ValueError("Retired session still referenced")
-        await self._retire(session, progress)
-        if not self.retired:
-            raise ValueError("Retired session changed")
-        await self._forget()
 
     async def run(self):
         if self.sessions is None and self.images is None:

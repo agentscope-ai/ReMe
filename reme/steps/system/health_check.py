@@ -21,15 +21,10 @@ class HealthCheckStep(BaseStep):
                     state["index_ready"] = instance.source_snapshot_valid
                 healthy &= state["is_started"]
                 bucket[name] = state
-        stopped = [
-            name
-            for name, job in self.app_context.jobs.items()
-            if isinstance(job, CronJob) and job.enabled and job.loop_stopped
-        ]
-        healthy = healthy and not stopped
+        healthy = healthy and not any(
+            isinstance(job, CronJob) and job.enabled and job.loop_stopped for job in self.app_context.jobs.values()
+        )
         health = {"version": __version__, "healthy": healthy, "components": components}
-        if stopped:
-            health["stopped_jobs"] = stopped
         if run_id := self.app_context.metadata.get("launch.run_id"):
             health["run_id"] = run_id
         self.context.response.metadata["health"] = health

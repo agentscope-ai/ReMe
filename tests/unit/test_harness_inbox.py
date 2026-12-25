@@ -273,7 +273,10 @@ async def test_long_source_requires_every_utf8_part(make_app, tmp_path, monkeypa
             if attempts:
                 assert not (await app.run_job("shell", cmd=attempts[0], **injected_job_kwargs)).success
             attempts.append(rows[0]["reme_shell"]["cmd"])
-            assert [r["part"] for r in rows[:-1]] == [1, 2]
+            assert len(rows) == 3
+            fragment = attempts[-1].split()[-1]
+            denied = await app.run_job("shell", cmd=attempts[-1], _allowed_paths=[fragment], **injected_job_kwargs)
+            assert not denied.success
             assert rows[0]["ranges"] == rows[1]["ranges"] == [[1, 1]]
             chunks = []
             for index, row in enumerate(rows):
@@ -294,6 +297,37 @@ async def test_long_source_requires_every_utf8_part(make_app, tmp_path, monkeypa
         assert outputs == [(tmp_path / "workspace/resource/codex/long/messages.jsonl").read_bytes(), "short"]
         assert not await agent.inbox.has_pending()
         assert not list((tmp_path / "workspace/resource").glob("inbox-*"))
+
+
+@pytest.mark.asyncio
+async def test_oversized_command_list_keeps_the_turn_and_skips_to_next_session(make_app, tmp_path):
+    options = immediate_inboxes()
+    options["connector"]["local_codex"]["max_message_chars"] = 100000
+    options["file_system"] = {"default": {"limits": {"display_bytes": 1024}}}
+    options["inbox"]["auto_memory"] = {"batch_max_bytes": 1024}
+    write_session(tmp_path, "long")
+    log = next((tmp_path / "codex").rglob("*.jsonl"))
+    log.write_text(log.read_text().replace("question", "x" * 90000))
+    async with make_app("default", components=options) as app:
+        assert not (await app.run_job("watch_codex")).answer["failed_files"]
+        write_session(tmp_path, "short")
+        assert not (await app.run_job("watch_codex")).answer["failed_files"]
+        agent = app.context.components["context_agent"]["auto_memory"]
+        seen = []
+
+        async def reply(query, *, injected_job_kwargs):
+            result = await app.run_job("read_inbox", **injected_job_kwargs)
+            rows = result.answer["items"]
+            seen.extend(row["session_id"] for row in rows)
+            await read_sources(app, injected_job_kwargs, rows)
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = reply
+        with pytest.raises(FileSystemError, match="part list"):
+            await agent.run()
+        assert seen == ["short"]
+        (pending,) = (await agent.inbox.state())["ready"]
+        assert pending["item"]["session_key"] == "codex/long"
 
 
 @pytest.mark.asyncio
@@ -1085,7 +1119,9 @@ async def test_first_collection_does_not_adopt_user_files(first_collection, monk
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stop_at", [1, 2])
 @pytest.mark.parametrize("resume", ["cleanup", "watch"])
-async def test_retirement_survives_interrupted_receipt_cleanup(first_collection, tmp_path, monkeypatch, stop_at, resume):
+async def test_retirement_survives_interrupted_receipt_cleanup(
+    first_collection, tmp_path, monkeypatch, stop_at, resume
+):
     from reme.components.connector.harness import cleanup
     from reme.components.inbox.harness import HarnessInbox
 
@@ -1113,9 +1149,10 @@ async def test_retirement_survives_interrupted_receipt_cleanup(first_collection,
             assert json.loads(await files.collect(path.parent.child("meta.json")))["retired_version"]
 
     async with start() as app:
-        if resume == "cleanup":
-            assert (await app.run_job("cleanup_resources")).success
         write_session(tmp_path, "draft", turn="next")
+        if resume == "watch":
+            assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+        assert (await app.run_job("cleanup_resources")).success
         for _ in range(2):
             assert not (await app.run_job("watch_codex")).answer["failed_files"]
             assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}

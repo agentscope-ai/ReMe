@@ -155,10 +155,10 @@ class BatchInbox(BaseInbox):
                 # A group may span many model calls. A prior partial acknowledgement
                 # pins its tail, so arrivals cannot inherit the old admission.
                 group = blake2s(str(path).encode(), digest_size=16).hexdigest()
-                end = next((i for i, r in enumerate(refs, 1) if r.get("through") == group), None)
+                end = next((i for i, r in enumerate(refs, 1) if r.get("admitted") == group), None)
                 if end is not None:
                     refs = refs[:end]
-                elif len(refs) < self.min_items and refs[0]["queued_at"] > cutoff:
+                elif len(refs) < self.min_items and all(r["queued_at"] > cutoff for r in refs):
                     continue
                 boundary = (refs[-1]["id"], group)
                 selected[path] = [dict(ref, boundary=boundary) for ref in refs]
@@ -227,7 +227,7 @@ class BatchInbox(BaseInbox):
                     self.record_ack(state, ref["item"])
                 continue
             if ref["id"] in boundaries:
-                ref["through"] = boundaries[ref["id"]]
+                ref["admitted"] = boundaries[ref["id"]]
             ready.append(ref)
         state["ready"] = ready
 

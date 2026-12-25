@@ -27,7 +27,7 @@ class ScopedStep(BaseStep):
         if run := ContextRun.current(self):
             if run.agent.file_system is not file_system:
                 raise PermissionError("Wrong file system for this run")
-            scope = scope.intersect(run.scope(self))
+            scope = scope.intersect(run.scope(self, scope))
         return scope.with_stop_event(self.context.stop_event)
 
 

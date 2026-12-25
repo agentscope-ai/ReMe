@@ -5,9 +5,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from ....schema.context import Session
-from ....schema.file_system import FileBlob, FileSystemError, WriteCondition
+from ....schema.file_system import FileSystemError, WriteCondition
 from ...file_system.records import existing, save
-from .cleanup import HarnessCleanup
 from .sessions import decode_cursor, encode
 from .store import check_writes
 
@@ -130,14 +129,9 @@ class Journal:
                     raise ValueError("Conflicting session owner")
             if progress.get("cursor") != batch.previous:
                 raise ValueError("Session cursor moved")
-        if meta.get("retired_version"):
-            await HarnessCleanup(self.store, scope).resume(session, progress)
-            async with self.fs.files(scope=scope) as files:
-                old = await files.read_blob(meta_path)
-                meta = json.loads(old.data)
-            if meta != {key: progress[key] for key in ("root", "path", "cursor")}:
-                raise ValueError("Session changed during retirement")
-        async with self.fs.files(scope=scope) as files:
+            if meta.get("retired_version"):
+                # Only cleanup may remove receipts across all inboxes.
+                raise ValueError("Session retirement is incomplete")
             messages = self._parse(batch, progress)
             self.watcher.check_source()
             await files.mkdir(cursor_path.parent, parents=True)
@@ -145,23 +139,18 @@ class Journal:
             check_writes(files, len(encode(progress)))
             meta.update(root=self.root, path=batch.path, cursor=batch.cursor)
             if messages:
-                plan = await self.store.prepare_append(files, session, meta, messages, self.watcher.max_message_chars)
-                record = plan.preflight(files, old)
-                if record is not None:
-                    # A reservation has no version and cannot authorize a citation.
-                    version = await save(files, meta_path, record, old)
-                    old = FileBlob(record, version, None)
-                await plan.publish(files)
+                source, old = await self.store.append(
+                    files, session, meta, messages, self.watcher.max_message_chars, old=old
+                )
             elif meta.get("creation") and not meta.get("version"):
                 raise ValueError("Expected the uncommitted session input")
-            # The first cursor is written after delivery. Keep ownership across that gap,
-            # but never classify an active turn as an abandoned publication.
-            if previous or progress["parser"].get("active"):
+            # Keep ownership until the first cursor has been committed.
+            if previous:
                 meta.pop("creation", None)
             await save(files, meta_path, meta, old)
 
         if messages:
-            await self._deliver(plan.source, messages)
+            await self._deliver(source, messages)
         async with self.fs.files(scope=scope) as files:
             try:
                 await save(files, cursor_path, progress, previous)

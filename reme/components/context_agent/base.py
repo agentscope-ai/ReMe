@@ -172,7 +172,7 @@ class ContextRun:
             await self._check_inputs()
         return deepcopy(self.parts.answer)
 
-    def scope(self, step):
+    def scope(self, step, configured):
         if step.operation == "view_image":
             if self.opened:
                 path = RemePath.parse(step.context["path"])
@@ -188,8 +188,10 @@ class ContextRun:
             if self.opened and cmd in self.commands:
                 source = self.commands[cmd]["resource_path"]
                 if cmd in self.parts.sources:
-                    path = PathGrant(self.parts.sources[cmd], recursive=False)
-                    return CallScope([source, path], commands=["cat"], python_enabled=False)
+                    # The caller must already be allowed to read the original.
+                    if not configured.allows(source) or "sed" not in configured.commands:
+                        return CallScope()
+                    return self.parts.scope(cmd)
                 return CallScope([source], commands=["sed"], python_enabled=False)
             return CallScope([target, *self.skill_paths], writes, summary=self.path, snapshot=self.skill_files)
         if step.operation in ("python", "apply_patch"):

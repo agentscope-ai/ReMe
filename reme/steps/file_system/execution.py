@@ -60,7 +60,11 @@ class ShellStep(FileSystemStep):
         turns = []
         if run and cmd in run.commands:
             item = run.commands[cmd]
-            path = scope.require(item["resource_path"])
+            if cmd in run.parts.sources:
+                scope.require(run.parts.sources[cmd])
+                path = RemePath.parse(item["resource_path"])
+            else:
+                path = scope.require(item["resource_path"])
             generation = item["generation"]
             key = f"{item['harness']}/{item['session_id']}"
             turns = [ref["item"] for ref in run.refs if ref["item"]["session_key"] == key]
@@ -74,12 +78,10 @@ class ShellStep(FileSystemStep):
         blob = await check_generation(self.file_system, path, generation, turns=turns)
         if run:
             run.validate()
-        if run and cmd in run.parts.sources:
-            citation = run.parts.scope(cmd)
-        else:
+        if not run or cmd not in run.parts.sources:
             snapshot = ReadOnlyTree(self.file_system.storage, path.parent, {path: blob})
-            citation = CallScope([PathGrant(path, recursive=False)], snapshot=snapshot)
-        result = await super().invoke(payload, scope.intersect(citation))
+            scope = scope.intersect(CallScope([PathGrant(path, recursive=False)], snapshot=snapshot))
+        result = await super().invoke(payload, scope)
         if run:
             run.record_read(cmd, result)
         return result

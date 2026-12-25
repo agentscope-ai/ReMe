@@ -34,8 +34,9 @@ class SnapshotStore(BaseResourceStore):
             previous = await existing(files, self.checkpoint)
             state = json.loads(previous.data) if previous else {"devices": {}, "last_seen": {}}
             devices = {device: sha256(data).hexdigest() + ".png" for device, data in samples.items()}
+            unique = {devices[key]: data for key, data in samples.items()}
             missing = {}
-            for name, data in {devices[key]: data for key, data in samples.items()}.items():
+            for name, data in unique.items():
                 try:
                     await files.read_image(self.folder.child(name), name.removesuffix(".png"))
                 except FileSystemError as exc:

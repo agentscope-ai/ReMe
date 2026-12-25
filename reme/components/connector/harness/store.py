@@ -3,7 +3,6 @@
 import asyncio
 import base64
 import json
-from dataclasses import dataclass
 from hashlib import sha256
 from time import time
 from uuid import uuid4
@@ -11,7 +10,7 @@ from uuid import uuid4
 from ....core.registry import R
 from ....enumeration import ComponentEnum
 from ....schema.context import Session
-from ....schema.file_path import RemePath, validate_portable_filename
+from ....schema.file_path import validate_portable_filename
 from ....schema.file_system import FileBlob, FileSystemError
 from ...file_system import CallScope
 from ...file_system.records import existing, save
@@ -110,38 +109,6 @@ def check_writes(files, *sizes):
         raise FileSystemError("limit_exceeded", "max_total_write_bytes exceeded")
 
 
-@dataclass
-class PreparedAppend:
-    source: Transcript
-    previous: FileBlob | None
-    data: bytes
-    images: dict[RemePath, bytes]
-
-    def preflight(self, files, old):
-        """Reserve only a new transcript. An existing generation keeps its valid metadata."""
-        meta = self.source.meta
-        reservation = None
-        if self.previous is None or (meta.get("creation") and not meta.get("version")):
-            meta["creation"] = f"{self.source.session.key}/{meta['generation']}"
-            reservation = encode(meta)
-        # The new version token is available only after the transcript write.
-        check_writes(
-            files,
-            len(reservation) if reservation and (not old or reservation != old.data) else 0,
-            len(encode({**meta, "version": ""})),
-            len(self.data) if not self.previous or self.previous.data != self.data else 0,
-            *(len(data) for data in self.images.values()),
-        )
-        return reservation
-
-    async def publish(self, files):
-        if self.images:
-            await files.mkdir(self.source.path.parent.child("images"), parents=True)
-            for path, data in self.images.items():
-                await save(files, path, data, None)
-        self.source.meta["version"] = await save(files, self.source.path, self.data, self.previous)
-
-
 @R.register("harness")
 class HarnessStore(BaseResourceStore):
     def __init__(self, *, sources, session_ttl_days=90, image_ttl_days=7, **kwargs):
@@ -198,7 +165,7 @@ class HarnessStore(BaseResourceStore):
         async with self.file_system.guard_resources():
             return await HarnessCleanup(self, scope).run()
 
-    async def prepare_append(self, files, session, meta, messages, max_message_chars):
+    async def append(self, files, session, meta, messages, max_message_chars, *, old):
         path = session.path(self.resource)
         raw = await existing(files, path)
         data = raw.data if raw else b""
@@ -245,5 +212,25 @@ class HarnessStore(BaseResourceStore):
                     continue
                 seen[image_path.name] = time()
         meta.update(size=len(replay), digest=sha256(replay).hexdigest())
-        source = Transcript(session, path, meta, rows + added)
-        return PreparedAppend(source, raw, replay, missing)
+        # Reserve only a new transcript. Existing generations keep their valid
+        # metadata until publication. A reservation cannot authorize a citation.
+        reservation = None
+        if not meta.get("version"):
+            meta["creation"] = f"{session.key}/{meta['generation']}"
+            reservation = encode(meta)
+        check_writes(
+            files,
+            len(reservation) if reservation and (not old or reservation != old.data) else 0,
+            len(encode({**meta, "version": ""})),  # the storage token is not known yet
+            len(replay) if not raw or raw.data != replay else 0,
+            *(len(data) for data in missing.values()),
+        )
+        if reservation:
+            version = await save(files, path.parent.child("meta.json"), reservation, old)
+            old = FileBlob(reservation, version, None)
+        if missing:
+            await files.mkdir(folder, parents=True)
+            for image_path, image_bytes in missing.items():
+                await save(files, image_path, image_bytes, None)
+        meta["version"] = await save(files, path, replay, raw)
+        return Transcript(session, path, meta, rows + added), old
