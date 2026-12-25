@@ -35,6 +35,7 @@ The inbox reads each session once per batch and splits sessions across batches t
 [Model execution and acknowledgement](../../reme/components/context_agent/base.py) share **three attempts** including the first call.
 
 - Missing reads, a `failed` reply or a retryable exception require fresh reads of the same batch. Check existing writes before appending.
+- If the model still returns `failed` on the last attempt, this directory keeps the batch and all later turns. Other directories in the snapshot can finish. The run reports failure.
 - If only acknowledgement fails after a successful run, remaining attempts retry acknowledgement alone.
 - Permission errors, deactivation or interruption stop the run. Committed writes may remain.
 

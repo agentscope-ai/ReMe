@@ -1246,3 +1246,44 @@ async def test_project_rechecks_each_batch_before_starting(make_app, tmp_path, s
         assert await agent.run() == "completed"
         assert seen[1:] == [("next", list("56789"))]
         assert not await agent.inbox.has_pending()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_model_rejection_stops_only_its_directory(make_app, tmp_path, storage):
+    options = immediate_inboxes()
+    options["storage"] = {storage: {"backend": storage}}
+    options["file_system"] = {"default": {"storage": storage}}
+    calls = []
+    reject = True
+
+    async def reply(query, *, injected_job_kwargs):
+        listing = await app.run_job("read_inbox", **injected_job_kwargs)
+        rows = listing.answer["items"]
+        await read_sources(app, injected_job_kwargs, rows)
+        calls.append([row["turn_id"] for row in rows])
+        return {"status": "failed" if reject and rows[0]["session_id"] == "a" else "completed"}
+
+    async with make_app("default", components=options) as app:
+        for turn in range(6):
+            write_session(tmp_path, "a", turn=str(turn))
+        assert not (await app.run_job("watch_codex")).answer["failed_files"]
+        write_session(tmp_path, "b")
+        assert not (await app.run_job("watch_codex")).answer["failed_files"]
+        agent = app.context.components["context_agent"]["auto_memory"]
+        agent.agent_wrapper.reply = reply
+        assert await agent.run() == "failed"
+        assert calls == [list("01234")] * 3 + [["b"]]
+        state = await agent.inbox.state()
+        assert [ref["item"]["turn_id"] for ref in state["ready"]] == list("012345")
+        assert len(state["acked"]) == 1
+
+    async with make_app("default", components=options) as app:
+        agent = app.context.components["context_agent"]["auto_memory"]
+        agent.agent_wrapper.reply = reply
+        reject = False
+        calls.clear()
+        assert await agent.run() == "completed"
+        assert calls == [list("01234"), ["5"]]
+        state = await agent.inbox.state()
+        assert not state["ready"] and sorted(state["acked"].values()) == [[[1, 2]], [[1, 12]]]

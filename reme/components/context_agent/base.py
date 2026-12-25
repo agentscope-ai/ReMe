@@ -403,6 +403,7 @@ class ContextAgent(BaseComponent):
 
     async def _drain(self, groups, allowed):
         status = "skipped"
+        failed = False
         blocked = None
         deferred = set()
         for directory, refs in groups.items():
@@ -432,11 +433,15 @@ class ContextAgent(BaseComponent):
                     status = await self._execute(self.active)
                 finally:
                     self.active = None
+                if status == "failed":
+                    # Leave this directory in order, but give independent targets their turn.
+                    failed = True
+                    break
                 if status != "completed":
                     return status
         if blocked:
             raise blocked
-        return status
+        return "failed" if failed else status
 
     async def run(self, allowed=None):
         """Claim a finite snapshot. Incoming deliveries belong to the next invocation."""
