@@ -53,6 +53,12 @@ class _MarkdownDumper(yaml.SafeDumper):
     # Quote strings that the reader would otherwise interpret as numbers, booleans or null.
     yaml_implicit_resolvers = _MarkdownLoader.yaml_implicit_resolvers
 
+    def represent_scalar(self, tag, value, style=None):
+        # PyYAML folds a literal NEXT LINE into a space. Double quotes preserve it as a YAML escape.
+        if "\x85" in value:
+            style = '"'
+        return super().represent_scalar(tag, value, style)
+
 
 class _ReadLoader(_MarkdownLoader):
     """Keep malformed scalar values out of the UTF-8 index without losing sibling fields."""

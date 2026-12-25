@@ -168,6 +168,30 @@ async def test_frontmatter_scalar_types_survive_list_edit_and_index(make_app, st
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_frontmatter_preserves_next_line_in_keys_and_values(make_app, storage):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    path = "remefs://project/fields.md"
+    note = '---\n"chosen\\Ntime": morning\n"chosen time": afternoon\n---\nBody\n'
+    async with make_app(components=components) as app:
+        assert (await app.run_job("shell", cmd=f"printf '%s' '{note}' > {path}")).success
+        assert (await app.run_job("update_frontmatter", path=path, key="reviewed", value=True)).success
+        result = await app.run_job("list_frontmatter", path=path)
+        assert result.answer["items"][0]["frontmatter"] == {
+            "chosen\x85time": "morning",
+            "chosen time": "afternoon",
+            "reviewed": True,
+        }
+        for value in ("a\x85b", "a\r\nb\u2028c\u2029d"):
+            field = dict(path=path, key="description", value=value)
+            first = await app.run_job("update_frontmatter", **field)
+            retry = await app.run_job("update_frontmatter", **field)
+            assert first.success and first.answer["changed"]
+            assert retry.success and retry.answer == {**first.answer, "changed": False}
+        assert (await app.run_job("shell", cmd=f"cat {path}")).answer.endswith("---\nBody\n")
+
+
+@pytest.mark.asyncio
 async def test_frontmatter_writes_custom_json_values(make_app):
     async with make_app() as app:
         path = "remefs://project/note.md"
