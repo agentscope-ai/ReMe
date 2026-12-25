@@ -133,6 +133,25 @@ def test_codex_usage_snapshot_is_scoped_to_the_turn():
     assert "native" not in snapshot.metadata  # The wrapper attaches the complete notification once.
 
 
+def test_agentscope_block_payloads_preserve_empty_text_and_tool_data():
+    from agentscope.event import TextBlockEndEvent, ToolResultDataDeltaEvent, ToolResultEndEvent
+
+    from reme.components.agent.agent_wrapper import AsAgentWrapper
+
+    convert = AsAgentWrapper._event_to_chunk
+    end = convert(TextBlockEndEvent(reply_id="r", block_id="b", text=""))
+    assert (end.chunk_type, end.event, end.block_id, end.chunk) == ("content", "end", "b", "")
+    event = ToolResultDataDeltaEvent(
+        reply_id="r", tool_call_id="t", media_type="image/png", url="https://example.org/x"
+    )
+    data = convert(event)
+    assert (data.chunk_type, data.event, data.chunk) == ("tool_result", "delta", {"url": event.url})
+    assert data.metadata["native"] == event.model_dump(mode="json")
+    result = convert(ToolResultEndEvent(reply_id="r", tool_call_id="t", state="denied"))
+    assert result.status == "failed" and result.tool_call_id == data.tool_call_id == "t"
+    assert result.chunk is None and result.turn_id == result.message_id == "r"
+
+
 def test_claude_message_delta_only_reports_observed_counters():
     delta = {"type": "message_delta", "delta": {"stop_reason": "end_turn"}}
     event = raw_event_to_chunk(delta, block_states={})

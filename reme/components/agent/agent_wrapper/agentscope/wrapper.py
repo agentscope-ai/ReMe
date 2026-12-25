@@ -11,29 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from agentscope.agent import Agent, ContextConfig, InjectionConfig, ModelConfig, ReActConfig
-from agentscope.event import (
-    DataBlockDeltaEvent,
-    DataBlockEndEvent,
-    DataBlockStartEvent,
-    ExceedMaxItersEvent,
-    ModelCallEndEvent,
-    ModelCallStartEvent,
-    ReplyEndEvent,
-    ReplyStartEvent,
-    TextBlockDeltaEvent,
-    TextBlockEndEvent,
-    TextBlockStartEvent,
-    ThinkingBlockDeltaEvent,
-    ThinkingBlockEndEvent,
-    ThinkingBlockStartEvent,
-    ToolCallDeltaEvent,
-    ToolCallEndEvent,
-    ToolCallStartEvent,
-    ToolResultDataDeltaEvent,
-    ToolResultEndEvent,
-    ToolResultStartEvent,
-    ToolResultTextDeltaEvent,
-)
+from agentscope.event import EventBase, EventType, ModelCallEndEvent, ReplyEndEvent
 from agentscope.message import Base64Source, DataBlock, Msg, TextBlock, UserMsg
 from agentscope.permission import (
     PermissionBehavior,
@@ -69,6 +47,26 @@ from ...as_llm.hosted_search import SearchModelMixin
 from ...environment import agent_timezone
 from ..base import BaseAgentWrapper
 from .session_store import DEFAULT_SESSION_MAX_BYTES, AsSessionStore
+
+# Each SDK block event has exactly one operation and at most one payload field.
+_BLOCK_EVENTS = {
+    EventType.TEXT_BLOCK_START: (ChunkEnum.CONTENT, "start", None),
+    EventType.TEXT_BLOCK_DELTA: (ChunkEnum.CONTENT, "delta", "delta"),
+    EventType.TEXT_BLOCK_END: (ChunkEnum.CONTENT, "end", "text"),
+    EventType.THINKING_BLOCK_START: (ChunkEnum.THINK, "start", None),
+    EventType.THINKING_BLOCK_DELTA: (ChunkEnum.THINK, "delta", "delta"),
+    EventType.THINKING_BLOCK_END: (ChunkEnum.THINK, "end", None),
+    EventType.DATA_BLOCK_START: (ChunkEnum.DATA, "start", None),
+    EventType.DATA_BLOCK_DELTA: (ChunkEnum.DATA, "delta", "data"),
+    EventType.DATA_BLOCK_END: (ChunkEnum.DATA, "end", None),
+    EventType.TOOL_CALL_START: (ChunkEnum.TOOL_CALL, "start", None),
+    EventType.TOOL_CALL_DELTA: (ChunkEnum.TOOL_CALL, "delta", "delta"),
+    EventType.TOOL_CALL_END: (ChunkEnum.TOOL_CALL, "end", None),
+    EventType.TOOL_RESULT_START: (ChunkEnum.TOOL_RESULT, "start", None),
+    EventType.TOOL_RESULT_TEXT_DELTA: (ChunkEnum.TOOL_RESULT, "delta", "delta"),
+    EventType.TOOL_RESULT_DATA_DELTA: (ChunkEnum.TOOL_RESULT, "delta", "data"),
+    EventType.TOOL_RESULT_END: (ChunkEnum.TOOL_RESULT, "end", None),
+}
 
 
 class WorkspaceBackend(LocalBackend):
@@ -441,56 +439,47 @@ class AsAgentWrapper(BaseAgentWrapper):
     # ----- StreamChunk conversion -------------------------------------------
 
     @classmethod
-    def _event_to_chunk(cls, event: Any) -> StreamChunk:
-        """Normalize block operations while retaining native fields and unknown events."""
+    def _event_to_chunk(cls, event: EventBase) -> StreamChunk:
+        """Project the native event once, keeping its complete payload for replay."""
         native = event.model_dump(mode="json")
-        operation = (
-            "start" if str(event.type).endswith("START") else "end" if str(event.type).endswith("END") else "delta"
-        )
-        common = {
-            "event": operation,
-            "turn_id": getattr(event, "reply_id", None),
-            "message_id": getattr(event, "reply_id", None),
-            "chunk": None,
-            "metadata": {"native": native},
-        }
-        if isinstance(event, ReplyStartEvent):
-            return cls._chunk(ChunkEnum.REPLY_START, **common, session_id=event.session_id, status="running")
-
-        for classes, chunk_type in (
-            ((TextBlockStartEvent, TextBlockDeltaEvent, TextBlockEndEvent), ChunkEnum.CONTENT),
-            ((ThinkingBlockStartEvent, ThinkingBlockDeltaEvent, ThinkingBlockEndEvent), ChunkEnum.THINK),
-            ((DataBlockStartEvent, DataBlockDeltaEvent, DataBlockEndEvent), ChunkEnum.DATA),
-            ((ToolCallStartEvent, ToolCallDeltaEvent, ToolCallEndEvent), ChunkEnum.TOOL_CALL),
-            (
-                (ToolResultStartEvent, ToolResultTextDeltaEvent, ToolResultDataDeltaEvent, ToolResultEndEvent),
-                ChunkEnum.TOOL_RESULT,
-            ),
-        ):
-            if isinstance(event, classes):
-                common["chunk"] = getattr(event, "delta", getattr(event, "text", getattr(event, "data", None)))
-                if getattr(event, "url", None):
-                    common["chunk"] = {"url": event.url}
-                return cls._chunk(
-                    chunk_type,
-                    **common,
-                    block_id=getattr(event, "block_id", None),
-                    tool_call_id=getattr(event, "tool_call_id", None),
-                    tool_call_name=getattr(event, "tool_call_name", None),
-                    media_type=getattr(event, "media_type", None),
-                    status=stream_status(getattr(event, "state", None)),
-                )
-        if isinstance(event, ModelCallStartEvent):
-            return cls._chunk(ChunkEnum.USAGE, **common)
-        if isinstance(event, ExceedMaxItersEvent):
-            common["chunk"] = "Exceeded max iterations"
-            return cls._chunk(ChunkEnum.ERROR, **common)
-        common["chunk"] = native
-        common["event"] = "end"
-        approval = str(event.type) in {"REQUIRE_USER_CONFIRM", "REQUIRE_EXTERNAL_EXECUTION"}
+        kind = native["type"]
+        reply_id = native.get("reply_id")
+        common = {"turn_id": reply_id, "message_id": reply_id, "metadata": {"native": native}}
+        if block := _BLOCK_EVENTS.get(kind):
+            chunk_type, operation, field = block
+            value = native.get(field) if field else None
+            if url := native.get("url"):
+                value = {"url": url}
+            return cls._chunk(
+                chunk_type,
+                **common,
+                event=operation,
+                chunk=value,
+                block_id=native.get("block_id"),
+                tool_call_id=native.get("tool_call_id"),
+                tool_call_name=native.get("tool_call_name"),
+                media_type=native.get("media_type"),
+                status=stream_status(native.get("state")),
+            )
+        if kind == EventType.REPLY_START:
+            return cls._chunk(
+                ChunkEnum.REPLY_START,
+                **common,
+                event="start",
+                chunk=None,
+                session_id=native["session_id"],
+                status="running",
+            )
+        if kind == EventType.MODEL_CALL_START:
+            return cls._chunk(ChunkEnum.USAGE, **common, event="start", chunk=None)
+        if kind == EventType.EXCEED_MAX_ITERS:
+            return cls._chunk(ChunkEnum.ERROR, **common, chunk="Exceeded max iterations")
+        approval = kind in (EventType.REQUIRE_USER_CONFIRM, EventType.REQUIRE_EXTERNAL_EXECUTION)
         return cls._chunk(
             ChunkEnum.APPROVAL if approval else ChunkEnum.DATA,
             **common,
+            event="end",
+            chunk=native,
             status="waiting" if approval else None,
         )
 
