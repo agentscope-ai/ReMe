@@ -29,7 +29,7 @@ class SessionBatch:
     def accept(self, progress, row, historical):
         return True
 
-    async def prepare(self, watcher, messages):
+    async def prepare(self, watcher, messages, *, progress=None):
         """Materialize any deferred input before publishing the session."""
 
 
@@ -152,7 +152,7 @@ class Journal:
                 # Check any open questions against the replacement before discarding their references.
                 await batch.prepare(self.watcher, progress["pending"])
             messages = self._parse(batch, progress)
-            await batch.prepare(self.watcher, messages)
+            await batch.prepare(self.watcher, messages, progress=progress)
             self.watcher.check_source()
             await files.mkdir(cursor_path.parent, parents=True)
             progress.update(root=self.root, path=batch.path, cursor=batch.cursor)

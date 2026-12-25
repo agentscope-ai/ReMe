@@ -137,12 +137,16 @@ class CodexWatcher(BaseJsonlWatcher):
             return None
         event = data.get("type")
         turn = data.get("turn_id")
-        if turn and state.get("turn_id") != turn:
-            # Delayed events (including aborts) belong to their own task.
+        if turn:
+            changed = state.get("turn_id") != turn
             user_item = event == "item_completed" and data["item"].get("type") == "UserMessage"
-            if kind != "turn_context" and event not in ("task_started", "user_message") and not user_item:
+            starts = event in ("task_started", "user_message") or user_item
+            # Delayed events (including aborts) belong to their own task.
+            if changed and kind != "turn_context" and not starts:
                 return None
-            state.update(turn_id=turn, sequence=0, active=False, projections={}, message_ids={})
+            # Replaying a closed turn must generate the same sequence IDs.
+            if changed or (starts and not state.get("active")):
+                state.update(turn_id=turn, sequence=0, active=False, projections={}, message_ids={})
         if kind == "turn_context":
             state["cwd"] = data.get("cwd", state.get("cwd"))
         when = record.get("timestamp")

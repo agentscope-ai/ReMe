@@ -83,6 +83,8 @@ If a tool is running or the client is waiting for confirmation or clarification,
 
 The first scan starts at the end of existing logs (`start_at=end`). ReMe saves that initial boundary and resumes each session separately on restart. A missing or damaged cursor pauses the affected session while other sessions continue. When a Codex or Claude Code log is replaced, ReMe checks the turns and messages again. Previously completed turns stay out of the inbox, and an open turn can still receive its reply. To process approved history from the beginning, use a fresh workspace and a separate directory containing just those logs, with the nesting shown above.
 
+The cursor keeps individual fingerprints for the latest 64 skipped messages and a single digest for the earlier sequence. ReMe can rebuild a lookup of earlier message IDs from the approved log. Replaying the same history or appending an old message again leaves it out of the inbox. If the earlier sequence changes or ends before it can be verified, collection pauses for that file. Keep the original log and cursor together when investigating a pause.
+
 To import only approved Codex history, save this as `history.yaml` and replace `root`. Start with a small sample. Larger imports may require more model calls.
 
 ```yaml

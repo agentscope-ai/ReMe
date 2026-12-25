@@ -72,6 +72,7 @@ class _RootChanged(Exception):
 class BaseJsonlWatcher(BaseHarnessWatcher):
     pattern: str
     _reader = None
+    _history_cache = None
 
     def __init__(self, *, max_record_bytes=20 << 20, **kwargs):
         super().__init__(**kwargs)
@@ -115,6 +116,7 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
             raise _RootChanged
 
     def _close_reader(self):
+        self._history_cache = None
         if self._reader is not None:
             self._reader.close()
             self._reader = None
