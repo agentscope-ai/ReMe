@@ -141,3 +141,40 @@ async def test_harness_cleanup_without_an_inbox_ignores_foreign_files(make_app, 
         result = await app.run_job("cleanup_resources")
         assert result.success and result.answer == {"deleted": []}
         assert (folder / "messages.jsonl").read_text() == "unrelated"
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("damage", ["change", "directory", "missing", "same"])
+async def test_snapshot_verifies_reused_content(make_app, monkeypatch, storage, damage):
+    options = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    monkeypatch.setattr(snapshot, "time", lambda: 1)
+    async with make_app("connector", components=options) as app:
+        target = app.context.components["resource_store"]["screenshots"]
+        for data in (b"first", b"second", b"first"):
+            (item,) = await target.record(target.scope, {"screen": data})
+        path = item["path"]
+        async with target.file_system.files(scope=target.scope) as files:
+            if damage == "change":
+                await files.write_bytes(path, b"replacement")
+            if damage in ("directory", "missing"):
+                await files.unlink(path)
+            if damage == "directory":
+                await files.mkdir(path)
+            before = await files.read_blob(target.checkpoint)
+    monkeypatch.setattr(snapshot, "time", lambda: 2)
+    async with make_app("connector", components=options) as app:
+        target = app.context.components["resource_store"]["screenshots"]
+        if damage in ("change", "directory"):
+            from reme.schema.file_system import FileSystemError
+
+            with pytest.raises(FileSystemError):
+                await target.record(target.scope, {"screen": b"first"})
+            async with target.file_system.files(scope=target.scope) as files:
+                assert (await files.read_blob(target.checkpoint)).data == before.data
+                if damage == "change":
+                    assert await files.collect(path) == b"replacement"
+                else:
+                    assert (await files.stat(path)).kind == "directory"
+        else:
+            assert await target.record(target.scope, {"screen": b"first"}) == ([item] if damage == "missing" else [])
+            assert await target.record(target.scope, {"screen": b"first"}) == []

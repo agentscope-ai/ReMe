@@ -8,7 +8,7 @@ from time import time
 
 from ...core.registry import R
 from ...schema.file_path import validate_portable_filename
-from ...schema.file_system import WriteCondition
+from ...schema.file_system import FileBlob, FileSystemError
 from ..file_system import CallScope
 from ..file_system.records import existing, save
 from .base import BaseConnector
@@ -34,21 +34,35 @@ class SnapshotStore(BaseResourceStore):
             previous = await existing(files, self.checkpoint)
             state = json.loads(previous.data) if previous else {"devices": {}, "last_seen": {}}
             devices = {device: sha256(data).hexdigest() + ".png" for device, data in samples.items()}
-            # Track every file before writing it. Only advance devices after the whole batch succeeds.
-            state["last_seen"].update(dict.fromkeys(devices.values(), time()))
-            version = await save(files, self.checkpoint, state, previous)
-            items = []
-            for device, name in devices.items():
-                path = self.folder.child(name)
-                if state["devices"].get(device) == name and await files.exists(path):
-                    continue
-                await save_image(files, path, samples[device])
-                items.append({"device": device, "path": str(path)})
-            if state["devices"] != devices:
-                state["devices"] = devices
-                await files.write_bytes(
-                    self.checkpoint, json.dumps(state).encode(), condition=WriteCondition("version", version)
-                )
+            missing = {}
+            for name, data in {devices[key]: data for key, data in samples.items()}.items():
+                try:
+                    await files.read_image(self.folder.child(name), name.removesuffix(".png"))
+                except FileSystemError as exc:
+                    if exc.code != "not_found":
+                        raise
+                    missing[name] = data
+
+            # Track planned creations for cleanup. Refresh observations only after success.
+            now = time()
+            if missing:
+                for name in missing:
+                    state["last_seen"].setdefault(name, now)
+                record = json.dumps(state).encode()
+                version = await save(files, self.checkpoint, record, previous)
+                previous = FileBlob(record, version, None)
+            created = set()
+            for name, data in missing.items():
+                if await save_image(files, self.folder.child(name), data):
+                    created.add(name)
+            items = [
+                {"device": device, "path": str(self.folder.child(name))}
+                for device, name in devices.items()
+                if state["devices"].get(device) != name or name in created
+            ]
+            state["last_seen"].update(dict.fromkeys(devices.values(), now))
+            state["devices"] = devices
+            await save(files, self.checkpoint, state, previous)
             return items
 
     async def cleanup(self, scope):

@@ -50,6 +50,8 @@
 
 屏幕采集默认关闭。[手动开启](./configuration.md#screen-capture)后，[采集器](../../reme/components/connector/snapshot.py)每 5 分钟比较每个显示器的画面。首次采集保存所有显示器的截图，之后只保存有变化的画面。例如，双屏中只有左屏变化时，右屏不会新增文件。
 
+复用截图前会核对实际内容。缺失的截图会重新创建。如果同一路径已经变成目录或内容不同，采集会报错并保留现有文件。
+
 截图保存在 `remefs://resource/screenshots/`。文件名是 PNG 内容的 SHA-256 值，相同内容共用一个文件。`cursor.json` 记录各显示器上次采集的哈希值，重启后可继续比较。
 
 **截图保留原始画面，可能包含敏感信息。** [采集步骤](../../reme/steps/connector/collection.py)不会把截图投递到 Context Agent 的收件箱。[截图存储](../../reme/components/connector/snapshot.py)会记录每张图最近一次出现的时间。即使画面没有变化，采集也会刷新该时间。默认满 3 天未再出现的截图会在下次[定时清理](./configuration.md#retention)时删除。

@@ -50,6 +50,8 @@ Next, [Messages and scheduling](./inbox_scheduling.md) explains why the same tur
 
 Screen capture is off by default. Once [enabled](./configuration.md#screen-capture), the [collector](../../reme/components/connector/snapshot.py) checks each display every five minutes. It saves all displays on the first pass, then only changed screens. For example, if only your left display changes, the right display produces no new file.
 
+ReMe verifies the stored bytes before reusing a screenshot and recreates a missing copy. If the path contains different data or has become a directory, capture reports an error and leaves it untouched.
+
 ReMe stores screenshots under `remefs://resource/screenshots/`. Each PNG takes its name from the SHA-256 hash of its contents, so identical images share a file. The collector saves the last hash for each display in `cursor.json` to resume comparisons after a restart.
 
 **Screenshots preserve the full display and may contain sensitive information.** The [collection step](../../reme/steps/connector/collection.py) does not deliver screenshots to Context Agent inboxes. The [snapshot store](../../reme/components/connector/snapshot.py) updates the last observation time even when the screen is unchanged. By default, screenshots unseen for three days are removed at the next [scheduled cleanup](./configuration.md#retention).
