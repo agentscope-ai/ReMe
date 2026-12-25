@@ -437,17 +437,20 @@ async def test_missing_source_separates_fresh_logs_from_late_history(make_app, t
         turn(root, "fresh", "first")
         (offline / "2026/01/02/rollout-existing.jsonl").rename(root / "2026/01/02/rollout-existing.jsonl")
         assert await watch(app, "watch_codex") == [("first", [[1, 2]])]
-        root.rename(tmp_path / "disconnected")
-        assert not (await app.run_job("watch_codex")).answer["source_ready"]
-        (tmp_path / "disconnected").rename(root)
-        turn(root, "existing", "next")
-        assert await watch(app, "watch_codex") == [("first", [[1, 2]]), ("next", [[1, 2]])]
 
     async with make_app("default") as app:
         for _ in range(2):
             assert not (await app.run_job("watch_codex")).answer["source_ready"]
         if not restart:
             await mount(app)
-            return
+    if restart:
+        async with make_app("default") as app:
+            await mount(app)
+
+    # Windows keeps the watched directory open until the reader closes.
+    root.rename(tmp_path / "disconnected")
     async with make_app("default") as app:
-        await mount(app)
+        assert not (await app.run_job("watch_codex")).answer["source_ready"]
+        (tmp_path / "disconnected").rename(root)
+        turn(root, "existing", "next")
+        assert await watch(app, "watch_codex") == [("first", [[1, 2]]), ("next", [[1, 2]])]
