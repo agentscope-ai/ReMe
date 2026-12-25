@@ -22,6 +22,7 @@ class _BatchControl:
         self.scope = writable(self.path)
         self.lock = asyncio.Lock()
         self.running = None
+        self.stopping = None
         self.settings_model = inbox.settings_model
         self.settings = self.settings_model()
 
@@ -57,8 +58,11 @@ class _BatchControl:
             if enabled or self.running is None:
                 return
             task = self.running
+            cancel = self.stopping is not task
+            self.stopping = task
+        # A subsequent enable must not change why this particular task stopped.
+        if cancel:
             task.cancel()
-        # Let the cancelled task finish outside the lock used for acknowledgement.
         await asyncio.gather(task, return_exceptions=True)
 
 

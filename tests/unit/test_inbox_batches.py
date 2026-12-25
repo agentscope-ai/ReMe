@@ -385,3 +385,72 @@ async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, sto
         assert not await box.snapshot(lambda item: "one")
         (arrival,) = (await box.state())["ready"]
         assert arrival["item"] == {"n": 6} and "through" not in arrival
+
+
+async def test_enable_during_disable_preserves_the_consumer(make_app):
+    async with application(make_app, min_items=1) as app, asyncio.timeout(10):
+        agent = app.context.components["context_agent"]["review"]
+        await deliver(agent, [{"n": 1}])
+        control = agent.inbox.control
+        started, stopping, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        seen = []
+
+        async def reply(query, *, injected_job_kwargs):
+            if not started.is_set():
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    stopping.set()
+                    await release.wait()
+            result = await app.run_job("read_inbox", **injected_job_kwargs)
+            seen.extend(result.answer["items"])
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = reply
+        run = asyncio.create_task(agent.run())
+        await started.wait()
+        disable = asyncio.create_task(control.switch(False))
+        try:
+            await stopping.wait()
+            await control.switch(True)
+            assert await agent.run() == "skipped"
+        finally:
+            release.set()
+        await disable
+        assert await run == "disabled"
+        assert control.running is control.stopping is None
+        await deliver(agent, [{"n": 2}], 2)
+        assert await agent.run() == "completed"
+        assert seen == [{"n": 1}, {"n": 2}]
+
+
+async def test_caller_cancellation_still_propagates(make_app):
+    async with application(make_app, min_items=1) as app, asyncio.timeout(10):
+        agent = app.context.components["context_agent"]["review"]
+        await deliver(agent, [{"n": 1}])
+        started = asyncio.Event()
+
+        async def wait(*args, **kwargs):
+            started.set()
+            await asyncio.Event().wait()
+
+        agent.agent_wrapper.reply = wait
+        task = asyncio.create_task(agent.run())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert agent.inbox.control.running is None and await agent.inbox.has_pending()
+
+
+async def test_health_detects_a_dead_inbox_loop(make_app):
+    async with make_app("default") as app:
+        job = app.context.jobs["run_auto_memory"]
+        job._launch()
+        assert (await app.run_job("health_check")).answer == "healthy"
+        job._task.cancel()
+        await asyncio.gather(job._task, return_exceptions=True)
+        result = await app.run_job("health_check")
+        assert result.answer == "unhealthy"
+        assert result.metadata["health"]["stopped_jobs"] == ["run_auto_memory"]

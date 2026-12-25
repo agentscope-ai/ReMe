@@ -49,6 +49,11 @@ class CronJob(SupervisedJob):
         self.cron_expr = cron
 
     @property
+    def loop_stopped(self):
+        """Manually invoked schedules without a background task are not stalled."""
+        return self._task is not None and self._task.done()
+
+    @property
     def all_steps(self):
         return self.steps + self.init_steps
 

@@ -101,7 +101,8 @@ class ContextRun:
 
     def validate(self):
         agent = self.agent
-        if not agent.inbox.control.enabled or agent.active is not self or not agent.is_current():
+        control = agent.inbox.control
+        if not control.enabled or control.stopping is not None or agent.active is not self or not agent.is_current():
             raise PermissionError("Inactive context task")
         if self.image_failed:
             raise PermissionError("Input image unavailable")
@@ -442,12 +443,20 @@ class ContextAgent(BaseComponent):
             groups = await self.snapshot()
             if not groups or not control.enabled:
                 return "skipped"
-            self._runner = control.running = asyncio.create_task(self._drain(groups, allowed))
+            task = asyncio.create_task(self._drain(groups, allowed))
+            self._runner = control.running = task
         try:
-            return await self._runner
+            return await task
         except asyncio.CancelledError:
-            if control.enabled or asyncio.current_task().cancelling():
+            if control.stopping is not task or asyncio.current_task().cancelling():
                 raise
             return "disabled"
         finally:
-            self._runner = control.running = None
+            if self._runner is task:
+                self._runner = None
+            if control.running is task:
+                control.running = None
+            if control.stopping is task:
+                control.stopping = None
+                if control.enabled and self.is_current():
+                    self.inbox.wake()

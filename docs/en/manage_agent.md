@@ -40,6 +40,8 @@ While disabled, this agent stops accepting new input. Capture and other agents c
 reme manage_agent action=enable agent_name=auto-dream
 ```
 
+If the previous run is still stopping when you enable the agent, the agent checks pending inputs again once that run exits. Run `reme health_check` to check the service. It reports `unhealthy` if a scheduled loop has exited unexpectedly.
+
 Switching `auto-project` affects every project. To change how one project is handled, leave the agent enabled and follow the steps below.
 
 ## Edit only the mailer task {#task}
