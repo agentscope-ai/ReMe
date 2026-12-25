@@ -14,19 +14,18 @@ SMALL_FILE_BYTES = 65536
 
 
 @asynccontextmanager
-async def _storage_stream(stream, active=None):
-    """Storage returns async iterators. Only closeable ones need lifetime tracking."""
-    if (close := getattr(stream, "aclose", None)) is None:
-        yield stream
-        return
-    if active is not None:
-        active.add(stream)
+async def _storage_stream(stream, closers=None):
+    """The iterator or its file session takes the close callback, whichever ends first."""
+    close = getattr(stream, "aclose", None)
+    if close is not None and closers is not None:
+        closers[id(stream)] = close
     try:
         yield stream
     finally:
-        if active is not None:
-            active.discard(stream)
-        await close()
+        if closers is not None:
+            close = closers.pop(id(stream), None)
+        if close is not None:
+            await close()
 
 
 class ReadOnlyTree:
@@ -168,7 +167,7 @@ class ScopedFileOps:
         skip = maintenance and skip_unsupported
         skipped, examples = 0, []
         try:
-            async with _storage_stream(self.reader.iterdir(relative), self.call.streams) as entries:
+            async with _storage_stream(self.reader.iterdir(relative), self.call.stream_closers) as entries:
                 seen = 0
                 async for info in entries:
                     if maintenance:
@@ -235,7 +234,7 @@ class ScopedFileOps:
         self.call.consume("max_visited_files")
         size = 0
         try:
-            async with _storage_stream(self.reader.read_bytes(relative), self.call.streams) as source:
+            async with _storage_stream(self.reader.read_bytes(relative), self.call.stream_closers) as source:
                 async for chunk in source:
                     self.call.check()
                     size += len(chunk)

@@ -5,6 +5,7 @@ import os
 import threading
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from dataclasses import dataclass
 from unittest.mock import patch
 
 import pytest
@@ -23,15 +24,16 @@ async def put(storage, name, data):
     await storage.write_bytes(ROOT.child(name), data, condition=WriteCondition())
 
 
+@dataclass
+class PlainIterator(AsyncIterator):
+    stream: AsyncIterator
+
+    async def __anext__(self):
+        return await anext(self.stream)
+
+
 @pytest.mark.asyncio
 async def test_snapshot_accepts_plain_storage_iterators(tmp_path, monkeypatch):
-    class PlainIterator(AsyncIterator):
-        def __init__(self, stream):
-            self.stream = stream
-
-        async def __anext__(self):
-            return await anext(self.stream)
-
     async with project(LocalStorage, tmp_path) as (fs, scope):
         await put(fs.storage, "note", b"live")
         for method in ("iterdir", "read_bytes"):
@@ -44,6 +46,34 @@ async def test_snapshot_accepts_plain_storage_iterators(tmp_path, monkeypatch):
             assert [item.path.name async for item in files.iterdir(root.parent)] == ["note", "pinned"]
             assert await files.collect(root.parent.child("note")) == b"live"
             assert await files.collect(note) == b"pinned"
+
+
+@pytest.mark.asyncio
+async def test_file_session_closes_each_paused_reader_once_even_on_failure(tmp_path, monkeypatch):
+    closed = []
+
+    class Reader(PlainIterator):
+        async def aclose(self):
+            await self.stream.aclose()
+            closed.append(self)
+            if len(closed) == 1:
+                raise RuntimeError("close failed")
+
+    async with project(LocalStorage, tmp_path) as (fs, scope):
+        await put(fs.storage, "note", b"live")
+        read = fs.storage.read_bytes
+        monkeypatch.setattr(fs.storage, "read_bytes", lambda path: Reader(read(path)))
+        with pytest.raises(RuntimeError, match="close failed"):
+            async with fs.files(scope=scope) as files:
+                streams = [files.read_bytes("remefs://project/note") for _ in range(2)]
+                for stream in streams:
+                    assert await anext(stream) == b"live"
+        assert len(closed) == 2 and closed[0] is not closed[1]
+        for stream in streams:
+            await stream.aclose()
+        assert len(closed) == 2
+        with pytest.raises(FileSystemError, match="file session has ended"):
+            await files.collect("remefs://project/note")
 
 
 @pytest.mark.asyncio

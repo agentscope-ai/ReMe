@@ -4,7 +4,7 @@ import asyncio
 import time
 from collections import defaultdict
 from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager, contextmanager, suppress
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 
@@ -155,7 +155,7 @@ class ExecutionContext:
         self.stopped = False
         self.finished = asyncio.Event()
         self.counts = defaultdict(int)
-        self.streams = set()
+        self.stream_closers = {}
         self.closed = False
         self.command_plans = {}
         self.native_validations = {}
@@ -183,10 +183,12 @@ class ExecutionContext:
             self._watcher.cancel()
             with suppress(asyncio.CancelledError):
                 await self._watcher
-        for stream in tuple(self.streams):
-            await stream.aclose()
-        self.streams.clear()
         self.closed = True
+        if self.stream_closers:
+            async with AsyncExitStack() as cleanup:
+                for close in self.stream_closers.values():
+                    cleanup.push_async_callback(close)
+                self.stream_closers.clear()
 
     def check(self):
         if self.closed:
