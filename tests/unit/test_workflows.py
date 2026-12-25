@@ -142,6 +142,22 @@ def test_out_of_order_history(make_app):
     assert [row["id"] for row in history.get_job_status("version")["version"]] == [new.id]
 
 
+def test_registry_requires_named_backends_and_isolates_applications():
+    from reme.core.registry import R, create_application_registry
+    from reme.steps import BaseStep
+
+    registry = create_application_registry()
+    with pytest.raises(TypeError, match="name"):
+        registry.register(BaseStep)
+    assert registry.register("test_step")(BaseStep) is BaseStep
+    assert registry.get("step", "test_step") is BaseStep
+    assert create_application_registry().get("step", "test_step") is None
+    with pytest.raises(ValueError, match="test_step.*another_plugin"):
+        registry.add("test_step", BaseStep, owner="another_plugin")
+    with pytest.raises(RuntimeError, match="frozen"):
+        R.register("test_step")(BaseStep)
+
+
 @pytest.mark.asyncio
 async def test_job_owns_input_and_each_step_is_fresh(make_app):
     from reme.core.registry import R

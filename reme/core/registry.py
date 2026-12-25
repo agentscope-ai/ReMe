@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from threading import RLock
-from typing import Callable, TypeVar, cast
+from typing import Callable, TypeVar
 
 from ..enumeration import ComponentEnum, ComponentType, component_type_name
 from .component import ComponentMixin
@@ -12,11 +12,7 @@ T = TypeVar("T", bound=ComponentMixin)
 
 
 class ComponentRegistry:
-    """Two-level registry: ``component_type -> name -> class``.
-
-    Supports both direct calls — ``R.register(MyClass, "name")`` — and
-    decorator usage — ``@R.register("name")``.
-    """
+    """Resolve named built-ins and application-local plugin backends by component type."""
 
     def __init__(self) -> None:
         self._registry: dict[str, dict[str, type[ComponentMixin]]] = {}
@@ -70,25 +66,13 @@ class ComponentRegistry:
         """Register one explicitly owned plugin contribution."""
         return self._do_register(cls, name, owner=owner)
 
-    def register(
-        self,
-        cls_or_name: type[T] | str,
-        name: str | None = None,
-    ) -> Callable[[type[T]], type[T]] | type[T]:
-        """Register a component class directly, or return a decorator that does so."""
-        # Direct call: register(MyClass) or register(MyClass, "alias").
-        if isinstance(cls_or_name, type):
-            cls = cast(type[T], cls_or_name)
-            return self._do_register(cls, name if name is not None else cls.__name__)
+    def register(self, name: str) -> Callable[[type[T]], type[T]]:
+        """Register a built-in under its explicit configuration name."""
+        if not isinstance(name, str):
+            raise TypeError("Component name must be a string")
 
-        # Decorator call: @R.register("alias") — must receive a string name.
-        if not isinstance(cls_or_name, str):
-            raise TypeError(f"Expected a class or string, got {type(cls_or_name).__name__}")
-
-        registration_name = cls_or_name
-
-        def decorator(decorated_cls: type[T]) -> type[T]:
-            return self._do_register(decorated_cls, registration_name)
+        def decorator(cls: type[T]) -> type[T]:
+            return self._do_register(cls, name)
 
         return decorator
 
