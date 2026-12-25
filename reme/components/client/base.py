@@ -48,12 +48,6 @@ class BaseClient(BaseComponent):
         """Build a valid HTTP URL for the resolved service address, including IPv6 literals."""
         return str(httpx.URL(scheme="http", host=host, port=port, path=path))
 
-    async def _start(self) -> None:
-        """Initialize the client."""
-
-    async def _close(self) -> None:
-        """Close the client and release resources."""
-
     @abstractmethod
     def _execute(self, action: str, payload: dict) -> AsyncGenerator[str, None]:
         """Backend-specific execution; yield text chunks (single yield for non-streaming backends)."""

@@ -88,9 +88,6 @@ class BaseAsLLM(BaseComponent):
             self._closing_depth -= 1
             self._closed = self._closing_depth > 0 or not self._is_started
 
-    async def _start(self) -> None:
-        """Keep service startup independent of provider credentials."""
-
     @property
     def model(self) -> ChatModelBase:
         """Initialize on first access, including direct Step dependency resolution."""
