@@ -40,6 +40,8 @@ reme manage_agent action=list agent_name=auto-dream
 reme manage_agent action=enable agent_name=auto-dream
 ```
 
+重新启用时，如果上一轮还在退出，助手会等它退出后再检查待处理的输入。用 `reme health_check` 检查服务状态。已启动的定时任务意外退出时，健康检查会返回 `unhealthy`。
+
 启停 `auto-project` 会影响所有项目。只想改一个项目的整理方式，保持助手开启，按下面的步骤操作。
 
 ## 只改 mailer 的整理规则 {#task}

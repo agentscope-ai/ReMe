@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable, TypeVar, cast
 
 from ..enumeration import ComponentEnum, component_type_name
+from ..schema.application_config import WorkspaceDirectories
 from ..utils.logging import get_logger
 from .dependencies import Dependency
 
@@ -45,8 +46,12 @@ class ComponentMixin:
         return Path(self.app_context.app_config.workspace_dir).absolute()
 
     @property
+    def workspace_dirs(self) -> WorkspaceDirectories:
+        return self.app_context.app_config if self.app_context is not None else WorkspaceDirectories()
+
+    @property
     def agent_root(self) -> Path:
-        return self.workspace_path / (self.app_context.app_config.agent_dir if self.app_context else "reme_agents")
+        return self.workspace_path / self.workspace_dirs.agent_dir
 
 
 class BaseComponent(ComponentMixin, ABC):

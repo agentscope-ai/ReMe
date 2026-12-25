@@ -234,14 +234,21 @@ async def _install(files, root, items, read, overwrite, progress):
         targets.append((target, payload, condition))
     for target, payload, condition in targets:
         progress["path"] = str(target)
-        if payload is None:
-            await files.mkdir(target, parents=True)
-            progress["dirs_created"] += 1
-        else:
-            if not target.parent.is_root:
-                await files.mkdir(target.parent, parents=True)
-            content = await complete_in_thread(read, payload)
-            await files.write_bytes(target, content, condition=condition)
-            progress["files_copied"] += 1
-            progress["bytes_copied"] += len(content)
+        if payload is not None and not target.parent.is_root:
+            await files.mkdir(target.parent, parents=True)
+        content = await complete_in_thread(read, payload) if payload is not None else None
+        # A timeout can arrive after publication. Count only this entry's confirmed change.
+        with files.call.invocation_scope(files.scope) as entry:
+            try:
+                if content is None:
+                    await files.mkdir(target, parents=True)
+                else:
+                    await files.write_bytes(target, content, condition=condition)
+            finally:
+                if target in entry.changed_paths:
+                    if content is None:
+                        progress["dirs_created"] += 1
+                    else:
+                        progress["files_copied"] += 1
+                        progress["bytes_copied"] += len(content)
     progress.pop("path", None)

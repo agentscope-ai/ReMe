@@ -17,6 +17,7 @@ from ...constants import (
 )
 from ...core.component import BaseComponent
 from ...enumeration import ChunkEnum, ComponentEnum
+from ...schema.agent_reply import reply_outcome
 
 
 class BaseClient(BaseComponent):
@@ -61,8 +62,8 @@ class BaseClient(BaseComponent):
     async def list_actions(self) -> list[dict]:
         """Discover available actions on the server; each dict is the raw backend descriptor."""
 
-    async def __call__(self, action: str, **kwargs) -> AsyncGenerator[str, None]:
-        """Dispatch: action='list' returns the action catalog; otherwise delegate to _execute()."""
+    async def __call__(self, action: str, /, **kwargs) -> AsyncGenerator[str, None]:
+        """Pass the Job name positionally so every keyword belongs to the Job."""
         async for chunk in self.call_job(action, kwargs):
             yield chunk
 
@@ -86,16 +87,14 @@ def display_chunk(chunk, text_blocks: dict[str, str]) -> str | None:
     """Render one event using the snapshots already displayed for this response."""
     if chunk.chunk_type == ChunkEnum.ERROR and chunk.metadata.get("will_retry") is not True:
         raise RuntimeError(str(chunk.chunk))
-    if chunk.chunk_type == ChunkEnum.DONE:
+    if chunk.chunk_type in {ChunkEnum.DONE, ChunkEnum.REPLY_START}:
         return None
-    if chunk.chunk_type == ChunkEnum.REPLY_END and chunk.status != "completed":
-        outcome = chunk.chunk if isinstance(chunk.chunk, dict) else {}
-        raise RuntimeError(
-            outcome.get("error") or chunk.metadata.get("error") or f"Agent reply ended: {chunk.status}",
-        )
+    if chunk.chunk_type == ChunkEnum.REPLY_END:
+        outcome = reply_outcome(chunk)
+        if outcome["status"] != "completed":
+            raise RuntimeError(outcome["error"] or f"Agent reply ended: {outcome['status']}")
+        return None
     chunk_payload = chunk.chunk
-    if chunk.chunk_type in {ChunkEnum.REPLY_START, ChunkEnum.REPLY_END}:
-        return None
     if chunk_payload is None or chunk.metadata.get("visibility") == "diagnostic":
         return None
     if chunk.chunk_type == ChunkEnum.CONTENT and isinstance(chunk_payload, str) and chunk.block_id:

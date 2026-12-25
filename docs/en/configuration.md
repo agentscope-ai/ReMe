@@ -47,6 +47,8 @@ reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
 
 The application, built-in components, Jobs and Steps check configuration fields. Spelling `commands` as `comands` stops startup. Set `jobs.watch_codex.enabled=false` to turn off Codex collection. Supply the service token through `REME_API_TOKEN`.
 
+ReMe reserves `.reme.lock` at the workspace root to prevent two services from writing to the same workspace. Choose a different top-level name for workspace directories and local storage mounts.
+
 Set invocation defaults under the Job’s `defaults` field. For example, `jobs.search.defaults.limit=3` returns up to three files per search. Both `reme help job=search` and the MCP tool schema show that default. An explicit `limit` takes precedence. In the CLI, `null` supplies a null value and `effort=none` passes the string `none`.
 
 To limit local file access, start the service with `'jobs.shell.allowed_paths=["project/mailer"]'`. Paths are relative to the workspace. Access requires permission from this list, the Step and the caller's grants. An empty list `[]` denies file access. Use `null` to apply no additional Job restriction.
@@ -164,9 +166,29 @@ components:
       native_tools: false
 ```
 
+Set `cwd` to choose the working directory for native tools. It defaults to the workspace root. Relative paths start there, and absolute paths select a directory on the host.
+
 [Background agents](./context_agent.md) start a new session per batch with `components.context_agent.<name>.job_tools` and native tools disabled. They use their own [`system_prompt`](../../reme/components/context_agent/base.yaml), independent of the wrapper’s `base_system_prompt`. The [task](./manage_agent.md#task) becomes a separate user message.
 
 `reply`, `reply_stream` and `create_session` reject per-call prompt and tool overrides. Codex keeps the original system prompt when resuming or forking a session. Start a fresh session to verify changes.
+
+Configure `output_schema` on `agent_wrapper` to set the default response format. To override it for one call, pass a JSON Schema dictionary or Pydantic model class as `output_schema` to `reply()` or `reply_stream()`. Pass `output_schema=None` to disable structured output for that call.
+
+After session cleanup, the wrapper emits one `reply_end` with the final [`AgentOutcome`](../../reme/schema/agent_reply.py) in `chunk`. Read the status from `reply_end.status` and any error from `reply_end.chunk.error`.
+
+`reply()` uses `collect_reply()` to add the ordered `events` list and return an `AgentReply`.
+
+When the provider reports token usage, `total_tokens` is the sum of `input_tokens` and `output_tokens`.
+
+For Codex, `reply_end.status` is the final ReMe status. If the model returns invalid JSON for `output_schema`, it is `failed` even when `reply_end.metadata.native.payload.turn.status` is `completed`.
+
+Codex stores each original notification once in `metadata.native`, even when it produces several stream chunks. Each `usage` event replaces the previous snapshot for that turn. Read the current turn’s counts from `chunk` and the original thread totals from `metadata.native.payload.tokenUsage.total`.
+
+If a Claude Code SDK message produces several chunks, only its first chunk carries the complete message in `metadata.native`. Read per-model usage, permission denials, deferred tool requests and the API error status from `reply["raw"]`.
+
+Claude Code sends token counts as an object in the `chunk` field of each `usage` event. An explicit zero is preserved. If the final result reports neither input nor output tokens, `reply["usage"]` is `None` and there is no final `usage` event.
+
+Each AgentScope `usage` event reports one model call in `chunk` and preserves the original event in `metadata.native`. With `output_schema`, AgentScope makes one extra model call after a successful reply. Its result is in `reply["raw"]["structured_response"]`. A content filter on that call sets the final status to `failed`. The total in `reply["usage"]` includes both stages when both report usage.
 
 AgentScope wrappers share sessions in a workspace. Each state file has a 256 MiB limit by default. Set `components.agent_wrapper.default.session_max_bytes` in bytes and use the same value for all wrappers sharing the directory. If a save exceeds the limit, the turn reports a failure with the reply content and leaves the last saved state intact.
 

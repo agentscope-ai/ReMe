@@ -215,13 +215,28 @@ def test_local_http_accepts_restart_receipt_without_replaying(monkeypatch, capsy
     monkeypatch.setattr(loopback, "HTTPConnection", Mock(return_value=connection))
     response = Mock(status=202)
     connection.getresponse.return_value = nullcontext(response)
-    response.read.return_value = b'{"success":true,"answer":"accepted"}'
+    response.read.return_value = b'{"success":true,"answer":"accepted","metadata":{}}'
 
     remote.call_server("restart_service", cli_args={}, env={})
 
     assert capsys.readouterr().out == "accepted\n"
     connection.request.assert_called_once()
     connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b'{"answer":"ok","metadata":{}}', b'{"answer":"ok","success":1,"metadata":{}}', b'{"answer":"ok","success":true}'],
+)
+def test_local_http_rejects_incomplete_job_responses(monkeypatch, capsys, body):
+    from reme.components.client import loopback
+
+    response = Mock()
+    response.read.return_value = body
+    monkeypatch.setattr(loopback, "local_response", lambda *args: nullcontext(response))
+    with pytest.raises(SystemExit, match="Invalid Job response"):
+        remote._local_http("localhost", {"port": 2333}, "version", {}, False)
+    assert not capsys.readouterr().out
 
 
 def test_client_does_not_accept_listener_overrides(monkeypatch):

@@ -2,8 +2,9 @@
 
 import asyncio
 import os
-from collections.abc import AsyncGenerator
-from contextlib import aclosing
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing, asynccontextmanager
+from copy import deepcopy
 from dataclasses import fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -13,7 +14,7 @@ from .....constants import REME_IPV4_LOOPBACK_HOST
 from .....core.job_scope import agent_tool_definition, agent_tools, invoke_tool
 from .....core.registry import R
 from .....enumeration import ChunkEnum
-from .....schema import AgentReply, StreamChunk
+from .....schema import AgentOutcome, StreamChunk
 from .....utils.concurrency import finish_cleanup
 from ...anthropic_relay import BaseAnthropicRelay
 from ..base import BaseAgentWrapper
@@ -21,6 +22,8 @@ from . import events
 from .sessions import CcSessions, SessionData
 
 if TYPE_CHECKING:
+    from claude_agent_sdk import ClaudeAgentOptions
+
     from .....jobs import BaseJob
 
 
@@ -36,8 +39,8 @@ class CcAgentWrapper(BaseAgentWrapper):
     def _sdk_options():
         from claude_agent_sdk import ClaudeAgentOptions
 
-        # ReMe owns the role, Skill catalog and structured output schema.
-        return {field.name for field in fields(ClaudeAgentOptions)} - {"system_prompt", "skills", "output_format"}
+        wrapper_fields = {"cwd", "system_prompt", "skills", "output_format"}
+        return {field.name for field in fields(ClaudeAgentOptions)} - wrapper_fields
 
     @classmethod
     def config_options(cls):
@@ -49,32 +52,24 @@ class CcAgentWrapper(BaseAgentWrapper):
             self.bind(anthropic_relay, BaseAnthropicRelay, optional=False) if anthropic_relay else None
         )
         self._warned_relay = False
-        self._session_owner: CcSessions | None = None
+        self.session_path = self.agent_root / ".claude"
+        self._sessions = self._session_store()
 
-    @property
-    def session_path(self) -> Path:
-        """Directory used for persisted Claude Code sessions."""
-        return self.agent_root / ".claude"
+    def _session_store(self) -> CcSessions:
+        """Share writer locks for the same metadata directory across wrapper replacements."""
+        root = (self.session_path / "claude_sessions").resolve()
+        stores = self.app_context.metadata.setdefault("__claude_session_owners", {}) if self.app_context else {}
+        if root not in stores:
+            stores[root] = CcSessions(root, self.workspace_path)
+        return stores[root]
 
-    @property
-    def _sessions(self) -> CcSessions:
-        """Share leases among wrappers that own the same local session metadata."""
-        root = self.session_path / "claude_sessions"
-        if self.app_context is not None:
-            stores = self.app_context.metadata.setdefault("__claude_session_owners", {})
-            return stores.setdefault(str(root.resolve()), CcSessions(root, self.workspace_path))
-        if self._session_owner is None:
-            self._session_owner = CcSessions(root, self.workspace_path)
-        return self._session_owner
-
-    def _session_defaults(self) -> SessionData:
-        """Resolve the default native location without constructing jobs or SDK clients."""
-        environment = {**(self.kwargs.get("env") or {}), **self.subprocess_environment}
-        config_dir = Path(environment.get("CLAUDE_CONFIG_DIR") or self.session_path).expanduser()
-        return SessionData(
-            cwd=str(self.cwd.resolve()),
-            config_dir=str((self.cwd / config_dir).resolve()),
-        )
+    def _session_defaults(self, env: dict[str, str] | None = None) -> SessionData:
+        """Resolve the same location for SDK calls and standalone session lookups."""
+        if env is None:
+            env = {**(self.kwargs.get("env") or {}), **self.subprocess_environment}
+        cwd = self.cwd.resolve()
+        config_dir = Path(env.get("CLAUDE_CONFIG_DIR") or self.session_path).expanduser()
+        return SessionData(cwd=str(cwd), config_dir=str((cwd / config_dir).resolve()))
 
     @staticmethod
     async def _seed_session(options):
@@ -100,7 +95,8 @@ class CcAgentWrapper(BaseAgentWrapper):
                     if isinstance(message, ResultMessage):
                         if message.is_error or message.subtype != "success":
                             raise RuntimeError(events.result_error_text(message))
-                        if message.num_turns or events.usage_from_message(message.usage).total_tokens:
+                        usage = events.usage_from_message(message.usage)
+                        if message.num_turns or (usage is not None and usage.total_tokens):
                             raise RuntimeError("Claude session creation unexpectedly invoked a model")
                         return
             raise RuntimeError("Claude session creation receipt not received")
@@ -112,33 +108,51 @@ class CcAgentWrapper(BaseAgentWrapper):
         CLI --resume --fork-session also restores the running source's input queue.
         Neither path clones a tool process or interrupts the source execution.
         """
-        options = self._build_options("", **{**kwargs, "job_tools": [], "native_tools": False, "output_schema": None})
-        session_id = self._target(options)
+        kwargs.update(job_tools=[], native_tools=False, output_schema=None)
+        options = self._build_options(**kwargs)
+        session_id = await self._target(options)
         if session_id == options.resume:
             if not await self._session_exists(session_id):
                 raise FileNotFoundError(f"Claude session not found: {session_id}")
             return session_id
-        async with self._sessions.lease(session_id):
-            data = await self._location(options)
-            if await self._sessions.exists(session_id, data, options.session_store):
-                raise FileExistsError(f"Claude session already exists: {session_id}")
-            await self._sessions.save(session_id, data)
+        async with self._open_session(session_id, options) as data:
             await finish_cleanup(self._seed_session(options))
             if not await self._sessions.entries(session_id, data, options.session_store):
                 raise RuntimeError("Claude empty session was not persisted")
         return session_id
 
-    def _target(self, options):
-        source, target = self._sessions.resolve(
+    async def _target(self, options: "ClaudeAgentOptions") -> str:
+        """Resolve the session once so the writer lock and the SDK use the same target."""
+        if options.continue_conversation:
+            if options.session_id and not options.fork_session:
+                raise ValueError("session_id cannot be used with continue_conversation unless fork_session=True")
+            if not options.resume:
+                async with asyncio.timeout(options.load_timeout_ms / 1000):
+                    options.resume = await self._sessions.latest(
+                        self._session_defaults(options.env), options.session_store
+                    )
+            options.continue_conversation = False
+
+        options.resume, target = self._sessions.resolve(
             resume=options.resume, session_id=options.session_id, fork_session=options.fork_session
         )
-        options.resume = source
-        options.session_id = None if target == source else target
+        options.session_id = None if target == options.resume else target
         options.env["CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"] = "1"
         return target
 
-    async def _location(self, options):
-        data = self._sessions.location(options)
+    @asynccontextmanager
+    async def _open_session(self, session_id: str, options: "ClaudeAgentOptions") -> AsyncIterator[SessionData]:
+        """Hold the writer lock from the conflict check through SDK shutdown."""
+        async with self._sessions.lease(session_id):
+            data = await self._location(options)
+            if options.session_id and await self._sessions.exists(session_id, data, options.session_store):
+                raise FileExistsError(f"Claude session already exists: {session_id}")
+            if agent_tools.get() is None:
+                await self._sessions.save(session_id, data)
+            yield data
+
+    async def _location(self, options: "ClaudeAgentOptions") -> SessionData:
+        data = self._session_defaults(options.env)
         if options.resume:
             data = await self._sessions.load(options.resume, data)
             if options.fork_session and not self._sessions.in_use(options.resume):
@@ -172,7 +186,7 @@ class CcAgentWrapper(BaseAgentWrapper):
 
         async def run_job(args):
             response = await invoke_tool(job, dict(args), injected, names)
-            text, previews = response.tool_content(getattr(job, "result_kind", "auto"))
+            text, previews = response.tool_content(job.result_kind)
             blocks = [{"type": "text", "text": text}] if text is not None else []
             blocks.extend(image_content(item).model_dump(by_alias=True, exclude_none=True) for item in previews)
             return {"content": blocks, "is_error": not response.success}
@@ -199,17 +213,9 @@ class CcAgentWrapper(BaseAgentWrapper):
             return "direct"
         return "relay" if self.anthropic_relay.endpoint else "unavailable"
 
-    def _build_options(self, inputs: Any, stream: bool = False, **kwargs) -> Any:
-        """Build ClaudeAgentOptions from kwargs.
-
-        ``stream=True`` enables ``include_partial_messages`` so that
-        ``StreamEvent`` messages are emitted alongside the final
-        ``ResultMessage``.
-        """
+    def _build_options(self, *, stream: bool = False, **kwargs) -> "ClaudeAgentOptions":
+        """Build SDK options for session management or a streaming reply."""
         from claude_agent_sdk import ClaudeAgentOptions, create_sdk_mcp_server
-
-        if not isinstance(inputs, str):
-            raise NotImplementedError("Only string input is supported for Claude Code.")
 
         option_kwargs = {key: kwargs[key] for key in self._sdk_options() if key in kwargs}
         option_kwargs["system_prompt"] = {"type": "custom", "prompt": self.system_prompt, "snapshot": False}
@@ -229,7 +235,8 @@ class CcAgentWrapper(BaseAgentWrapper):
             option_kwargs.update(
                 allowed_tools=[],
                 agents=None,
-                extra_args={},
+                extra_args={"no-session-persistence": None},
+                session_store=None,
                 add_dirs=[],
                 hooks=None,
                 settings=None,
@@ -258,7 +265,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             )
         if stream:
             option_kwargs["include_partial_messages"] = True
-        opts = ClaudeAgentOptions(**option_kwargs)
+        opts = ClaudeAgentOptions(cwd=self.cwd, **option_kwargs)
 
         opts.env = dict(opts.env)
         opts.env.update(self.subprocess_environment)
@@ -296,9 +303,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             )
         opts.env.update(extra_env_dict)
         self.session_path.mkdir(parents=True, exist_ok=True)
-        opts.cwd = opts.cwd or self.cwd
-        claude_config_dir = self.session_path
-        opts.env.setdefault("CLAUDE_CONFIG_DIR", str(claude_config_dir))
+        opts.env.setdefault("CLAUDE_CONFIG_DIR", str(self.session_path))
         if sdk_tools:
             if not isinstance(opts.mcp_servers, dict):
                 raise ValueError("job_tools require mcp_servers to be a mapping so the ReMe SDK server can be merged")
@@ -317,42 +322,8 @@ class CcAgentWrapper(BaseAgentWrapper):
 
         return opts
 
-    # ----- reply / reply_stream --------------------------------------------
-
-    async def _session_options(self, kwargs):
-        options = await super()._session_options(kwargs)
-        if options.get("continue_conversation"):
-            sdk = self._build_options("", **options)
-            if sdk.session_id and not sdk.fork_session:
-                raise ValueError("session_id cannot be used with continue_conversation unless fork_session=True")
-            async with asyncio.timeout(sdk.load_timeout_ms / 1000):
-                options["resume"] = sdk.resume or await self._sessions.latest(
-                    self._sessions.location(sdk), sdk.session_store
-                )
-            options["continue_conversation"] = False
-        return options
-
     async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
-        """Keep one session lease through SDK shutdown and metadata publication."""
-        options = self._build_options(inputs, stream=True, **kwargs)
-        session_id = self._target(options)
-        options.env["CLAUDE_CODE_BG_TASKS_REPORT_RUNNING"] = "1"
-        turn_id = str(uuid4())
-        async with self._sessions.lease(session_id):
-            data = await self._location(options)
-            if options.session_id and await self._sessions.exists(session_id, data, options.session_store):
-                raise FileExistsError(f"Claude session already exists: {session_id}")
-            await self._sessions.save(session_id, data)
-            async with aclosing(self._stream_reply(inputs, options, turn_id)) as stream:
-                async for chunk in stream:
-                    if chunk.chunk_type == ChunkEnum.REPLY_END:
-                        terminal = chunk
-                    else:
-                        yield chunk
-        yield terminal
-
-    async def _stream_reply(self, inputs: str, opts: Any, turn_id: str) -> AsyncGenerator[StreamChunk, None]:
-        """Stream one invocation, keeping model-message boundaries inside it."""
+        """Close the SDK stream and release the session before publishing the outcome."""
         from claude_agent_sdk import (
             AssistantMessage,
             MirrorErrorMessage,
@@ -364,13 +335,19 @@ class CcAgentWrapper(BaseAgentWrapper):
             query,
         )
 
+        if not isinstance(inputs, str):
+            raise NotImplementedError("Only string input is supported for Claude Code.")
+
+        options = self._build_options(stream=True, **kwargs)
+        session_id = await self._target(options)
+        options.env["CLAUDE_CODE_BG_TASKS_REPORT_RUNNING"] = "1"
+        turn_id = str(uuid4())
         block_states: dict[str | None, dict[int, events.BlockState]] = {}
         visible_tool_call_ids: set[str] = set()
         partial_message_ids: dict[str | None, str] = {}
-        current_session_id = None
         emitted_content = False
         started = False
-        result: AgentReply | None = None
+        result: AgentOutcome | None = None
         usage = None
         expected_trailing_error = None
 
@@ -383,22 +360,25 @@ class CcAgentWrapper(BaseAgentWrapper):
             }
 
         try:
-            async with aclosing(query(prompt=prompt(), options=opts)) as stream:
+            async with (
+                self._open_session(session_id, options),
+                aclosing(query(prompt=prompt(), options=options)) as stream,
+            ):
                 async for msg in stream:
-                    current_session_id = getattr(msg, "session_id", None) or current_session_id
                     if not started:
                         started = True
                         yield self._chunk(
                             ChunkEnum.REPLY_START,
                             event="start",
                             turn_id=turn_id,
-                            session_id=current_session_id,
+                            session_id=session_id,
                             status="running",
                         )
                     if expected_trailing_error is not None and not (
                         isinstance(msg, SystemMessage) and msg.subtype == "session_state_changed"
                     ):
                         expected_trailing_error = None
+                    native = self._serialize(msg)
                     chunks = []
                     parent_id = getattr(msg, "parent_tool_use_id", None)
                     if isinstance(msg, StreamEvent):
@@ -406,11 +386,9 @@ class CcAgentWrapper(BaseAgentWrapper):
                             partial_message_ids[parent_id] = msg.event.get("message", {}).get("id") or msg.uuid
                         chunk = events.raw_event_to_chunk(
                             msg.event,
-                            session_id=current_session_id,
                             block_states=block_states.setdefault(parent_id, {}),
                             message_id=partial_message_ids.get(parent_id),
                         )
-                        chunk.metadata["parent_tool_use_id"] = msg.parent_tool_use_id
                         if chunk.chunk_type == ChunkEnum.TOOL_CALL and chunk.tool_call_id:
                             visible_tool_call_ids.add(chunk.tool_call_id)
                         chunks.append(chunk)
@@ -418,14 +396,12 @@ class CcAgentWrapper(BaseAgentWrapper):
                         message_id = (
                             getattr(msg, "message_id", None)
                             or partial_message_ids.get(parent_id)
-                            or getattr(msg, "uuid", None)
+                            or msg.uuid
                             or uuid4().hex
                         )
                         chunks = events.message_content_to_chunks(
                             msg,
-                            current_session_id,
-                            visible_tool_call_ids,
-                            include_text=isinstance(msg, AssistantMessage),
+                            visible_tool_call_ids=visible_tool_call_ids,
                             message_id=message_id,
                         )
                         if isinstance(msg, AssistantMessage):
@@ -444,7 +420,8 @@ class CcAgentWrapper(BaseAgentWrapper):
                                     chunk=msg.result,
                                 ),
                             )
-                        chunks.extend(events.result_message_to_chunks(msg))
+                        usage = events.usage_from_message(msg.usage)
+                        chunks.extend(events.result_message_to_chunks(msg, usage))
                         status = "completed"
                         if msg.terminal_reason in {"aborted_streaming", "aborted_tools"}:
                             status = "interrupted"
@@ -452,15 +429,15 @@ class CcAgentWrapper(BaseAgentWrapper):
                             status = "failed"
                         elif msg.deferred_tool_use is not None:
                             status = "waiting"
-                        usage = events.usage_from_message(msg.usage) if msg.usage is not None else None
                         result = self._reply_result(
-                            session_id=msg.session_id or "",
+                            session_id=session_id,
                             result=msg.result,
                             structured_output=msg.structured_output,
                             usage=usage,
                             status=status,
                             error=events.result_error_text(msg) if status == "failed" else None,
-                            raw=self._serialize(msg),
+                            # A stream consumer may edit the event before reply_end is emitted.
+                            raw=deepcopy(native),
                         )
                     elif isinstance(msg, MirrorErrorMessage):
                         chunks.append(
@@ -479,19 +456,17 @@ class CcAgentWrapper(BaseAgentWrapper):
                             self._chunk(
                                 ChunkEnum.DATA,
                                 event="end",
-                                chunk=self._serialize(msg),
+                                chunk=native,
                                 metadata={"visibility": "diagnostic"},
                             ),
                         )
                     if not chunks:
                         chunks = [self._chunk(ChunkEnum.DATA, chunk=None, metadata={"visibility": "diagnostic"})]
-                    for chunk in chunks:
-                        chunk.metadata.pop("native", None)
-                    chunks[0].metadata["native"] = self._serialize(msg)
+                    chunks[0].metadata["native"] = native
                     for chunk in chunks:
                         chunk.metadata["parent_tool_use_id"] = parent_id
                         chunk.turn_id = turn_id
-                        chunk.session_id = chunk.session_id or current_session_id
+                        chunk.session_id = session_id
                         if chunk.chunk_type == ChunkEnum.CONTENT and chunk.chunk:
                             emitted_content = True
                         yield chunk
@@ -504,12 +479,4 @@ class CcAgentWrapper(BaseAgentWrapper):
                 self._record_token_usage(usage)
         if result is None:
             raise RuntimeError("Claude Code result message not received")
-        yield self._chunk(
-            ChunkEnum.REPLY_END,
-            event="end",
-            session_id=result["session_id"],
-            turn_id=turn_id,
-            status=result["status"],
-            chunk={key: value for key, value in result.items() if key != "events"},
-            metadata={"error": result["error"]},
-        )
+        yield self._reply_end(result, turn_id)

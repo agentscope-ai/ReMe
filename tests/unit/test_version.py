@@ -6,15 +6,28 @@ import stat
 import pytest
 
 from reme import __version__
-from reme.schema import ApplicationConfig
-from reme.services import banner
+from reme.services import banner, create_service
 from scripts.bump_version import bump_version, check_version
 
 
-def test_banner_uses_running_version(monkeypatch, capsys):
+@pytest.mark.parametrize("backend", ["http", "mcp"])
+def test_banner_reports_running_service(make_app, monkeypatch, capsys, backend):
     monkeypatch.setattr(banner, "get_version", lambda name: "stale")
-    banner.print_logo(ApplicationConfig())
-    assert __version__ in capsys.readouterr().out
+    monkeypatch.setenv("COLUMNS", "120")
+    create_service(make_app(service={"backend": backend, "host": "::1", "port": 3456, "mcp_path": "/tools"}))
+    output = capsys.readouterr().out
+    assert __version__ in output and "http://[::1]:3456/tools" in output
+
+
+def test_banner_omits_disabled_mcp(make_app, capsys):
+    create_service(make_app(service={"backend": "http", "mcp_enabled": False}))
+    output = capsys.readouterr().out
+    assert "FastAPI" in output and "MCP" not in output
+
+
+def test_stdio_reserves_stdout_for_mcp(make_app, capsys):
+    create_service(make_app(service={"backend": "mcp", "transport": "stdio"}))
+    assert not capsys.readouterr().out
 
 
 def test_update_and_check_release_tag(tmp_path):

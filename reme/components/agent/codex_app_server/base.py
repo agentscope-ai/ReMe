@@ -41,10 +41,12 @@ class BaseCodexAppServer(BaseComponent):
     @staticmethod
     def validate_job_tools(jobs: list[Any] | None) -> None:
         """Validate the currently configured job tools."""
-        if any(not is_tool_job(job) for job in jobs or []):
+        for job in jobs or ():
+            if is_tool_job(job):
+                continue
+            if not job.enabled:
+                raise ValueError("Codex job_tools must be enabled")
             raise TypeError("Codex job_tools must be non-stream request jobs enabled for tool use")
-        if any(not getattr(job, "enabled", True) for job in jobs or []):
-            raise ValueError("Codex job_tools must be enabled")
 
     @abstractmethod
     async def release_session(self, session_id: str) -> None:
@@ -88,8 +90,6 @@ class BaseCodexAppServer(BaseComponent):
         turn_options: dict[str, Any] | None = None,
         jobs: list[Any] | None = None,
         injected: dict[str, Any] | None = None,
-        mcp_startup_timeout: float = 30,
-        mcp_tool_timeout: float = 300,
         keep_empty: bool = False,
     ) -> AsyncIterator[AsyncThread]:
         """Serialize one conversation while allowing independent threads to run concurrently."""

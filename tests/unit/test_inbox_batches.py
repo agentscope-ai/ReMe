@@ -243,3 +243,214 @@ async def test_pending_status_waits_for_acknowledgement(make_app, monkeypatch):
             resume.set()
             await ack
             assert not await status
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("when", ["before", "retry", "conflict"])
+async def test_correction_keeps_the_whole_batch_for_a_fresh_read(make_app, monkeypatch, storage, when):
+    from reme.components.file_system import records
+
+    original = [{"status": "first"}, {"status": "preparing"}]
+    corrected = [original[0], {"status": "cancelled"}]
+    seen = []
+
+    async def reply(query, *, injected_job_kwargs):
+        batch = await app.run_job("read_inbox", **injected_job_kwargs)
+        seen.append(batch.answer["items"])
+        return {"status": "completed"}
+
+    def correct(state):
+        state["ready"][1]["item"]["status"] = "cancelled"
+
+    async with application(make_app, storage, min_items=1) as app:
+        agent = app.context.components["context_agent"]["review"]
+        inbox = agent.inbox
+        await deliver(agent, original)
+        refs = (await inbox.state())["ready"]
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+        save = records.save
+        ack = inbox.ack
+        attempts = []
+
+        async def acknowledge(batch):
+            attempts.append(batch)
+            if len(attempts) == 1 and when != "conflict":
+                await inbox.update_state(correct)
+                if when == "retry":
+                    raise OSError("interrupted before commit")
+            await ack(batch)
+
+        async def race(files, path, data, previous):
+            if when == "conflict" and path == inbox.state_path and not data["ready"]:
+                # Another writer wins after the callback ran. update_json must
+                # validate the whole selection again against the winning version.
+                current = json.loads(previous.data)
+                correct(current)
+                await save(files, path, current, previous)
+            return await save(files, path, data, previous)
+
+        monkeypatch.setattr(inbox, "ack", acknowledge)
+        monkeypatch.setattr(records, "save", race)
+        with pytest.raises(PermissionError, match="changed"):
+            await agent.run()
+        agent.agent_wrapper.reply.assert_awaited_once()
+        assert attempts == [refs] * (2 if when == "retry" else 1)
+        with pytest.raises(ValueError, match="changed"):
+            await inbox.read(refs)
+        assert seen == [original]
+
+    async with application(make_app, storage, min_items=1) as app:
+        agent = app.context.components["context_agent"]["review"]
+        state = await agent.inbox.state()
+        assert state["cursors"] == {"test": {"id": 1}}
+        assert [r["id"] for r in state["ready"]] == [r["id"] for r in refs]
+        assert await agent.inbox.read(state["ready"]) == corrected
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+        assert await agent.run() == "completed"
+        assert seen == [original, corrected] and not await agent.inbox.has_pending()
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_ack_ignores_queue_metadata_and_other_arrivals(make_app, storage):
+    async with application(make_app, storage, min_items=1) as app:
+        agent = app.context.components["context_agent"]["review"]
+        inbox = agent.inbox
+        message = {"status": "preparing", "details": {"quantity": 1}}
+        await deliver(agent, [message])
+        refs = (await inbox.state())["ready"]
+        await deliver(agent, [{"status": "new"}], 2)
+
+        def update(state):
+            state["last_poll"] = 42
+            state["ready"][0].update(queued_at=0, admitted=True, item=dict(reversed(message.items())))
+
+        await inbox.update_state(update)
+        assert await inbox.read(refs) == [message]
+        await inbox.ack(refs)
+        state = await inbox.state()
+        assert state["last_poll"] == 42 and state["cursors"]["test"]["id"] == 2
+        assert [r["item"] for r in state["ready"]] == [{"status": "new"}]
+
+
+@pytest.mark.parametrize("change", ["missing", "duplicate", "type"])
+async def test_ambiguous_or_changed_selection_cannot_record_partial_receipts(make_app, monkeypatch, change):
+    async with application(make_app) as app:
+        agent = app.context.components["context_agent"]["review"]
+        inbox = agent.inbox
+        await deliver(agent, [{"index": 0}, {"index": 1}])
+        refs = (await inbox.state())["ready"]
+
+        def edit(state):
+            ready = state["ready"]
+            if change == "missing":
+                ready.pop()
+            elif change == "duplicate":
+                ready.append(ready[-1])
+            else:
+                ready[-1]["item"]["index"] = True
+
+        await inbox.update_state(edit)
+        before = await inbox.state()
+        monkeypatch.setattr(inbox, "record_ack", lambda *_: pytest.fail("partial receipt"))
+        with pytest.raises(PermissionError, match="changed"):
+            await inbox.ack(refs)
+        assert await inbox.state() == before
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, storage):
+    from reme.schema.file_system import FileSystemError
+
+    async with application(make_app, storage) as app:
+        box = app.context.components["inbox"]["review"]
+        await deliver(app.context.components["context_agent"]["review"], [{"n": n} for n in range(6)])
+        before = await box.state()
+        size = len(json.dumps(before, separators=(",", ":")).encode())
+        box.file_system.limits = box.file_system.limits.model_copy(update={"max_file_bytes": size})
+        refs = (await box.snapshot(lambda item: "one"))["one"]
+        assert len(refs) == 6 and await box.state() == before
+        feed = SimpleNamespace(name="test", fetch=AsyncMock(return_value=Page(items=[{"n": 6}], next_cursor={"id": 2})))
+        with pytest.raises(FileSystemError):
+            await box.collect(feed)
+        assert await box.state() == before
+        await box.ack(refs[:5])
+        assert await box.collect(feed) == 1
+
+    async with application(make_app, storage) as app:
+        box = app.context.components["inbox"]["review"]
+        assert not await box.snapshot(lambda item: "other")
+        tail = (await box.snapshot(lambda item: "one"))["one"]
+        assert [row["item"] for row in tail] == [{"n": 5}]
+        await box.ack(tail)
+        assert not await box.snapshot(lambda item: "one")
+        (arrival,) = (await box.state())["ready"]
+        assert arrival["item"] == {"n": 6} and "admitted" not in arrival
+
+
+async def test_enable_during_disable_preserves_the_consumer(make_app):
+    async with application(make_app, min_items=1) as app, asyncio.timeout(10):
+        agent = app.context.components["context_agent"]["review"]
+        await deliver(agent, [{"n": 1}])
+        control = agent.inbox.control
+        started, stopping, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        seen = []
+
+        async def reply(query, *, injected_job_kwargs):
+            if not started.is_set():
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    stopping.set()
+                    await release.wait()
+            result = await app.run_job("read_inbox", **injected_job_kwargs)
+            seen.extend(result.answer["items"])
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = reply
+        run = asyncio.create_task(agent.run())
+        await started.wait()
+        disable = asyncio.create_task(control.switch(False))
+        try:
+            await stopping.wait()
+            await control.switch(True)
+            assert await agent.run() == "skipped"
+        finally:
+            release.set()
+        await disable
+        assert await run == "disabled"
+        assert control.running is control.stopping is None
+        await deliver(agent, [{"n": 2}], 2)
+        assert await agent.run() == "completed"
+        assert seen == [{"n": 1}, {"n": 2}]
+
+
+async def test_caller_cancellation_still_propagates(make_app):
+    async with application(make_app, min_items=1) as app, asyncio.timeout(10):
+        agent = app.context.components["context_agent"]["review"]
+        await deliver(agent, [{"n": 1}])
+        started = asyncio.Event()
+
+        async def wait(*args, **kwargs):
+            started.set()
+            await asyncio.Event().wait()
+
+        agent.agent_wrapper.reply = wait
+        task = asyncio.create_task(agent.run())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert agent.inbox.control.running is None and await agent.inbox.has_pending()
+
+
+async def test_health_detects_a_dead_inbox_loop(make_app):
+    async with make_app("default") as app:
+        job = app.context.jobs["run_auto_memory"]
+        job._launch()
+        assert (await app.run_job("health_check")).answer == "healthy"
+        job._task.cancel()
+        await asyncio.gather(job._task, return_exceptions=True)
+        result = await app.run_job("health_check")
+        assert result.answer == "unhealthy"
+        assert not result.metadata["health"]["healthy"]

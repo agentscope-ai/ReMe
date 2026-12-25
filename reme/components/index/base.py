@@ -11,7 +11,7 @@ from ...utils.concurrency import finish_cleanup
 from ..file_system import CallScope, FileSystem
 from .markdown import FRONTMATTER_PARSER
 from .snapshot import InvalidSnapshot, SnapshotStore, bucket_for, encode
-from .source import UNCHANGED, DocumentError, SourceBatch, SourceReader
+from .source import UNCHANGED, DocumentError, SourceBatch, SourceReader, is_stale_source, matches_source
 
 
 class BaseIndex(BaseComponent):
@@ -125,9 +125,11 @@ class BaseIndex(BaseComponent):
                 except FileSystemError as exc:
                     if seen or root not in self.source_dirs:
                         raise
-                    if exc.code == "not_directory":
-                        continue
-                    if exc.code != "not_found" or await files.exists(root):
+                    if exc.code not in {"not_found", "not_directory"}:
+                        raise
+                    # Never infer an empty root from an interrupted listing.
+                    current = await files.exists(root)
+                    if current is not None and current.kind != "file":
                         raise
             await asyncio.sleep(0)
 
@@ -168,7 +170,9 @@ class BaseIndex(BaseComponent):
                     return UNCHANGED
                 if exc.code in {"invalid_encoding", "limit_exceeded"}:
                     self.logger.warning(f"Cannot index {path} ({exc.code}), retrying on reconciliation")
-                elif exc.code not in {"not_found", "is_directory", "not_directory"}:
+                elif is_stale_source(exc):
+                    self.source_reader.discard(path, previous, self._batch)
+                else:
                     raise
             return None
 
@@ -272,6 +276,22 @@ class RecordIndex(BaseIndex):
     @abstractmethod
     def project(self, updates, *, replace):
         """Apply prepared entries without yielding to concurrent readers."""
+
+    async def source_is_current(self, files, path, source):
+        """Verify a query result and queue stale sources for the next refresh."""
+        try:
+            if source.pending_checksum is not None:
+                if matches_source(source, await files.read_blob(path)):
+                    return True
+            elif source.version is not None:
+                info = await files.stat(path)
+                if info.kind == "file" and info.version == source.version:
+                    return True
+        except FileSystemError as exc:
+            if not is_stale_source(exc):
+                raise
+        self.enqueue_path(path)
+        return False
 
     def record_path(self, record):
         return record["path"]

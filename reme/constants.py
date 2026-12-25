@@ -31,7 +31,8 @@ def normalize_connect_host(host: str) -> str:
 # The caller selects disk paths. These Jobs only receive a scoped byte channel.
 FILE_TRANSFER_JOBS = frozenset({"upload", "download"})
 
-# Private workspace roots shared by their owners and directory validation.
+# Private workspace paths shared by their owners and directory validation.
+WORKSPACE_LOCK_FILE = ".reme.lock"
 INBOX_DIR = "agents"
 SKILLS_DIR = "skills"
 # Keep device location data outside ordinary workspace grants.

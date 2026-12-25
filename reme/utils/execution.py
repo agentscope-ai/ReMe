@@ -1,4 +1,19 @@
-"""Text accompanying a shell or Python result. Never change the raw streams."""
+"""Job response decoding and display of Shell and Python results."""
+
+import json
+
+
+def decode_job_response(body: bytes) -> dict:
+    """Validate the HTTP envelope without importing the server on the CLI fast path."""
+    data = json.loads(body)
+    if not (
+        isinstance(data, dict)
+        and "answer" in data
+        and isinstance(data.get("success"), bool)
+        and isinstance(data.get("metadata"), dict)
+    ):
+        raise ValueError("Invalid Job response")
+    return data
 
 
 def execution_data(metadata):

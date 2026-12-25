@@ -12,6 +12,12 @@ The [JSONL watcher](../../reme/components/connector/harness/base_jsonl.py) passe
 
 The [SQLite watcher](../../reme/components/connector/harness/base_sqlite.py) reads committed rows per session using OpenClaw’s `transcript_events.seq` or Hermes’s `messages.id`. Starting at the end saves the initial boundary for each session. If a user asks a question before startup and the assistant answers later, the inbox receives both messages.
 
+After a database replacement or truncation, ReMe checks the identities of the last eight user and assistant messages. A new message can reuse a sequence number and timestamp. Its ID distinguishes it from the skipped turn. If ReMe cannot verify where the shared history ends, it pauses that session to keep older turns out of the inbox.
+
+Changing a Hermes session's working directory affects new turns. Messages already collected keep their identity. If you retract an unanswered question in Hermes, the next reply cannot be attributed to that question.
+
+When Hermes compacts a session and carries a message forward with the same UID, role, timestamp and content, the watcher reads it at its original position. Completed history stays excluded, and an open question can still receive a later answer.
+
 ## A log line and a completed turn
 
 Logs can contain user input, progress reports, tool events and final answers. Each connector interprets its own events before passing messages to a [shared journal](../../reme/components/connector/harness/journal.py).
@@ -20,8 +26,10 @@ Logs can contain user input, progress reports, tool events and final answers. Ea
 | --- | --- | --- |
 | [Codex](../../reme/components/connector/harness/codex.py) | Final responses and task completion events | An asynchronous question marked `final_answer` still counts as commentary |
 | [Claude Code](../../reme/components/connector/harness/claude_code.py) | An assistant reply with stop reason `end_turn` | Intermediate replies remain progress messages |
-| [OpenClaw](../../reme/components/connector/harness/openclaw.py) | Assistant `stopReason` is `stop` with no tool call | Skip side entries and internal input. Text during tool calls is progress |
-| [Hermes](../../reme/components/connector/harness/hermes.py) | Normal or omitted finish reason with no tool calls | Exclude hidden and model-only rows, subagents and scheduled tasks |
+| [OpenClaw](../../reme/components/connector/harness/openclaw.py) | Assistant `stopReason` is `stop` with no tool call | Skip side entries and internal input. Text alongside `toolCall`, `toolUse` or `functionCall` is progress |
+| [Hermes](../../reme/components/connector/harness/hermes.py) | Normal or omitted finish reason with no tool calls | Read message bodies only for visible users and assistants. Skip subagents and scheduled tasks |
+
+Claude Code marks local commands and task notifications in the log. The connector checks these markers so a message quoting a command still counts as user input.
 
 Suppose you send a picture, the assistant says “Checking” and calls a tool, then you add “Only check the right side.” The inbox receives one reference when the final answer arrives. It covers the picture, progress update, follow-up and answer. Tool results and hidden reasoning stay out of the copy.
 
@@ -49,6 +57,8 @@ Next, [Messages and scheduling](./inbox_scheduling.md) explains why the same tur
 ## Screenshot storage and deduplication {#screen-capture}
 
 Screen capture is off by default. Once [enabled](./configuration.md#screen-capture), the [collector](../../reme/components/connector/snapshot.py) checks each display every five minutes. It saves all displays on the first pass, then only changed screens. For example, if only your left display changes, the right display produces no new file.
+
+ReMe verifies the stored bytes before reusing a screenshot and recreates a missing copy. If the path contains different data or has become a directory, capture reports an error and leaves it untouched.
 
 ReMe stores screenshots under `remefs://resource/screenshots/`. Each PNG takes its name from the SHA-256 hash of its contents, so identical images share a file. The collector saves the last hash for each display in `cursor.json` to resume comparisons after a restart.
 

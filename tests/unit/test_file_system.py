@@ -1,9 +1,13 @@
 """Core workspace operations and public entry points."""
 
+import asyncio
 import base64
 import json
+import os
+import stat
 import subprocess
 import sys
+import zipfile
 from io import BytesIO
 from unittest.mock import AsyncMock
 
@@ -12,9 +16,12 @@ import pytest
 import yaml
 from fastmcp import Client
 
+from reme.components.client.transfer import TransferTool, local_files
 from reme.components.file_system import CallScope
 from reme.components.file_system.runtime.files import ScopedFileOps
-from reme.components.file_system.transfer import FILE, run_transfer
+from reme.components.file_system.transfer import DIRECTORY, FILE, run_transfer
+from reme.schema.file_path import BackendPath
+from reme.schema.file_system_error import FileSystemError
 from reme.services import create_service
 
 
@@ -369,6 +376,277 @@ async def test_edit_rejects_external_write_between_read_and_commit(make_app, mon
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["create", "append", "move", "move_directory"])
+async def test_local_post_commit_error_reports_changes_once(make_app, tmp_path, monkeypatch, operation):
+    async with make_app() as app:
+        fs = app.context.components["file_system"]["default"]
+        project = tmp_path / "workspace/project"
+        source, target = "remefs://project/src", "remefs://project/dst"
+        if operation == "move_directory":
+            (project / "src").mkdir()
+        elif operation == "move":
+            (project / "src").write_bytes(b"X")
+        elif operation == "append":
+            (project / "dst").write_bytes(b"old")
+        moved = operation.startswith("move")
+        cmd = f"mv {source} {target}" if moved else f"printf X {'>>' if operation == 'append' else '>'} {target}"
+        events = []
+        stop = fs.subscribe(kinds={"content", "move"}, source_dirs=["remefs://project"], enqueue=events.append)
+        stat_sync = fs.storage._stat_sync
+
+        def fail_after_commit(path):
+            dst = project / "dst"
+            if path.parts == ("project", "dst") and dst.exists() and (dst.is_dir() or dst.read_bytes().endswith(b"X")):
+                raise FileSystemError("io_error", "cannot read committed version")
+            return stat_sync(path)
+
+        monkeypatch.setattr(fs.storage, "_stat_sync", fail_after_commit)
+        result = await app.run_job("shell", cmd=cmd)
+        stop()
+        meta = result.metadata["reme_shell"]
+        assert not result.success and meta["error"]["code"] == "io_error"
+        assert meta["changed_paths"] == ([source, target] if moved else [target])
+        (event,) = events
+        assert list(map(str, event.paths)) == meta["changed_paths"]
+        assert event.kind == ("move" if moved else "content")
+        assert event.subtree == (operation == "move_directory")
+        if operation == "append":
+            assert (project / "dst").read_bytes() == b"oldX"
+
+
+@pytest.mark.asyncio
+async def test_upload_cancellation_keeps_the_completed_write(make_app, monkeypatch):
+    async with make_app() as app:
+        storage = app.context.components["storage"]["local"]
+        write = storage.write_bytes
+        channel = {"data": BytesIO(b"new-value"), "media": FILE}
+
+        async def cancel_after_write(*args, **kwargs):
+            receipt = await write(*args, **kwargs)
+            # Cancel the waiting transfer before it can receive the worker's result.
+            transfer.cancel()
+            return receipt
+
+        monkeypatch.setattr(storage, "write_bytes", cancel_after_write)
+        transfer = asyncio.create_task(
+            run_transfer(app.context.jobs["upload"], channel, remefs_path="remefs://project/note")
+        )
+        with pytest.raises(asyncio.CancelledError):
+            await transfer
+        assert channel["progress"]["files_copied"] == 1
+        assert channel["progress"]["bytes_copied"] == 9
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("committed", [False, True])
+async def test_upload_progress_counts_only_committed_entries(make_app, tmp_path, monkeypatch, committed):
+    async with make_app() as app:
+        storage = app.context.components["storage"]["local"]
+        project = tmp_path / "workspace/project"
+        (project / "same").write_bytes(b"same")
+        data = BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr("same", b"same")
+            archive.writestr("dir/first", b"abc")
+            archive.writestr("dir/second", b"new-value")
+            archive.writestr("dir/last", b"untouched")
+        write = storage.write_bytes
+        stat_sync = storage._stat_sync
+
+        async def write_entry(path, *args, **kwargs):
+            if not committed and path.parts[-1] == "second":
+                raise FileSystemError("timeout", "before publish")
+            return await write(path, *args, **kwargs)
+
+        def stat_entry(path):
+            if path.parts[-1:] == ("second",) and (project / "dir/second").exists():
+                raise FileSystemError("io_error", "after publish")
+            return stat_sync(path)
+
+        monkeypatch.setattr(storage, "write_bytes", write_entry)
+        monkeypatch.setattr(storage, "_stat_sync", stat_entry)
+        channel = {"data": data, "media": DIRECTORY}
+        result = await run_transfer(app.context.jobs["upload"], channel, remefs_path="remefs://project")
+        assert not result.success
+        progress = result.metadata["transfer"]
+        assert progress["files_skipped"] == progress["dirs_created"] == 1
+        assert progress["files_copied"] == (2 if committed else 1)
+        assert progress["bytes_copied"] == (12 if committed else 3)
+        assert progress["path"] == "remefs://project/dir/second"
+        assert (project / "dir/second").exists() == committed
+        assert not (project / "dir/last").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+@pytest.mark.parametrize("mode", [0o600, 0o640, 0o700, 0o755])
+async def test_local_edits_keep_file_permissions(make_app, tmp_path, mode):
+    async with make_app() as app:
+        path = "remefs://project/note.md"
+        note = tmp_path / "workspace/project/note.md"
+        assert (await app.run_job("shell", cmd=f"echo old > {path}")).success
+        assert stat.S_IMODE(note.stat().st_mode) == 0o600
+        note.chmod(mode)
+        patch = f"*** Begin Patch\n*** Update File: {path}\n@@\n-old\n+edited\n*** End Patch"
+        assert (await app.run_job("apply_patch", patch=patch)).success
+        assert stat.S_IMODE(note.stat().st_mode) == mode
+        assert (await app.run_job("update_frontmatter", path=path, key="title", value="Note")).success
+        assert stat.S_IMODE(note.stat().st_mode) == mode
+        assert (await app.run_job("shell", cmd=f"echo added >> {path}")).success
+        assert note.read_bytes().endswith(b"edited\nadded\n")
+        assert stat.S_IMODE(note.stat().st_mode) == mode
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+async def test_local_permissions_restored_only_after_publication(make_app, tmp_path, monkeypatch):
+    async with make_app() as app:
+        path = "remefs://project/note.md"
+        note = tmp_path / "workspace/project/note.md"
+        note.write_bytes(b"original\n")
+        note.chmod(0o640)
+
+        def deny_restore(fd, mode):
+            assert os.path.samestat(os.fstat(fd), note.stat())
+            assert stat.S_IMODE(note.stat().st_mode) == 0o600 and mode == 0o640
+            raise PermissionError("cannot restore permissions")
+
+        monkeypatch.setattr(os, "fchmod", deny_restore)
+        result = await app.run_job("shell", cmd=f"echo added >> {path}")
+        assert not result.success and result.metadata["reme_shell"]["changed_paths"] == [path]
+        assert note.read_bytes() == b"original\nadded\n"
+        assert not list(note.parent.glob(".reme-*"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name == "nt", reason="Windows pins the open directory against moves")
+@pytest.mark.parametrize(("child", "recreate"), [("", True), ("", False), ("/nested", True)])
+async def test_local_write_rejects_moved_parent(make_app, tmp_path, monkeypatch, child, recreate):
+    async with make_app() as app:
+        root = "remefs://project"
+        source, target = f"{root}/drafts{child}", f"{root}/published{child}"
+        assert (await app.run_job("shell", cmd=f"mkdir -p {source}; echo original > {source}/note.md")).success
+        storage = app.context.components["storage"]["local"]
+        io = storage._io
+        staged, resume = asyncio.Event(), asyncio.Event()
+
+        async def pause_after_sync(function, *args):
+            result = await io(function, *args)
+            if function is os.fsync and not staged.is_set():
+                staged.set()
+                await resume.wait()
+            return result
+
+        monkeypatch.setattr(storage, "_io", pause_after_sync)
+        early = asyncio.create_task(app.run_job("shell", cmd=f"echo draft > {source}/note.md"))
+        try:
+            async with asyncio.timeout(10):
+                await staged.wait()
+                assert (await app.run_job("shell", cmd=f"mv {root}/drafts {root}/published")).success
+                assert (await app.run_job("shell", cmd=f"echo final > {target}/note.md")).success
+                if recreate:
+                    assert (await app.run_job("shell", cmd=f"mkdir -p {source}")).success
+        finally:
+            resume.set()
+            result = await early
+
+        data = result.metadata["reme_shell"]
+        assert not result.success and data["error"]["code"] == "file_conflict", data
+        assert not data["changed_paths"]
+        project = tmp_path / "workspace/project"
+        assert (project / f"published{child}/note.md").read_bytes() == b"final\n"
+        assert not (project / f"drafts{child}/note.md").exists()
+        assert not list(project.rglob(".reme-*"))
+
+
+@pytest.mark.parametrize(
+    "key,path", [("project_dir", ".reme.lock"), ("agent_dir", ".REME.LOCK/sessions"), ("storage_dir", ".reme.lock/db")]
+)
+def test_workspace_lock_cannot_be_a_directory(make_app, key, path):
+    with pytest.raises(ValueError, match="workspace lock"):
+        make_app(**{key: path})
+    assert getattr(make_app(**{key: "notes/.reme.lock"}).config, key) == "notes/.reme.lock"
+
+
+def test_local_storage_rejects_client_disk_setting(make_app):
+    with pytest.raises(ValueError, match="_client_disk"):
+        make_app(components={"storage": {"local": {"backend": "local", "_client_disk": True}}})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("write", [False, True])
+async def test_client_disk_scope_only_covers_selected_tree(tmp_path, write):
+    async with local_files(tmp_path / "disk/selected", write=write) as (files, root):
+        assert files.scope.allows(root.child("note.md"))
+        assert files.scope.allows(root, write=True) is write
+        assert files.scope.allows(root.parent, write=True) is write
+        sibling = root.parent.child("other")
+        assert not files.scope.allows(sibling)
+        assert not files.scope.allows(sibling, write=True)
+
+
+@pytest.mark.asyncio
+async def test_client_disk_transfer_round_trip(make_app, tmp_path):
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    source = disk / "note.md"
+    source.write_bytes(b"evidence")
+    target = disk / "copies/note.md"
+    async with make_app() as app:
+        for name, path in (("upload", source), ("download", target)):
+            tool = TransferTool(name, disk, job=app.context.jobs[name])
+            result = await tool(local_path=str(path), remefs_path="remefs://project/note.md")
+            assert result.success, result.answer
+    assert target.read_bytes() == source.read_bytes()
+
+
+def test_local_storage_cannot_mount_the_workspace_lock():
+    from reme.schema.storage_config import LocalStorageConfig
+
+    with pytest.raises(ValueError, match="workspace lock"):
+        LocalStorageConfig(path=".reme.lock/mount")
+    assert LocalStorageConfig(path=".").path == "."
+
+
+@pytest.mark.parametrize("path", ["bad\nname", "bad\0name", "dir\\child", "dir//child", "dir/../child", "dir/"])
+def test_directory_errors_identify_the_config_field(path):
+    from pydantic import ValidationError
+
+    from reme.schema.application_config import ApplicationConfig
+    from reme.schema.storage_config import LocalStorageConfig, SSHStorageConfig
+
+    for model, field, settings in (
+        (ApplicationConfig, "agent_dir", {"agent_dir": path}),
+        (LocalStorageConfig, "path", {"path": path}),
+        (SSHStorageConfig, "path", {"host": "example", "path": "/" + path}),
+    ):
+        with pytest.raises(ValidationError) as invalid:
+            model(**settings)
+        assert invalid.value.errors()[0]["loc"] == (field,)
+
+
+def test_workspace_scopes_reject_equivalent_directory_spellings(make_app):
+    with pytest.raises(ValueError, match="project_dir overlaps"):
+        make_app(agent_dir="Privé/sessions", project_dir="PRIVE\u0301")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage_workspace", ["local", "sftp"], indirect=True)
+async def test_storage_protects_private_paths_and_their_ancestors(storage_workspace):
+    start, _ = storage_workspace
+    async with start(agent_dir="Privé/sessions", storage_dir="Privé/data") as app:
+        storage = app.context.components["file_system"]["default"].storage
+        parent = BackendPath(("PRIVE\u0301",))
+        for path in (parent.child("sessions"), parent.child("data").child("db"), BackendPath((".REME.LOCK",))):
+            with pytest.raises(FileSystemError) as denied:
+                await storage.stat(path)
+            assert denied.value.code == "permission_denied"
+        with pytest.raises(FileSystemError) as denied:
+            await storage.rename(parent, BackendPath(("moved",)))
+        assert denied.value.code == "permission_denied"
+
+
+@pytest.mark.asyncio
 async def test_workspace_lock_released_on_close(make_app):
     async with make_app():
         with pytest.raises(RuntimeError, match="already in use"):
@@ -396,8 +674,8 @@ async def test_python_reads_shell_output_without_a_model(make_app):
 @pytest.mark.parametrize("preset", ["file_system", "default"])
 async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset):
     workspace = tmp_path / "workspace"
-    async with make_app(preset, project_dir="notes") as app:
-        roots = {"notes", "session", "global", "plugin"}
+    async with make_app(preset, project_dir="notes/projects") as app:
+        roots = {"notes/projects", "session", "global", "plugin"}
         for root in roots | {"resource"}:
             assert (workspace / root).is_dir()
         for root in ("daily", "digest", "project"):
@@ -414,7 +692,7 @@ async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset
             assert (await app.run_job("apply_patch", patch=patch)).success
             assert (await app.run_job("update_frontmatter", path=path, key="description", value="ok")).success
             assert "verified" in (workspace / root / "note.md").read_text()
-        for root in {"session", "plugin", "global", "project", "daily", "digest", "indexes", "reme_agents"} - roots:
+        for root in ("notes", "project", "daily", "digest", "indexes", "reme_agents"):
             result = await app.run_job("shell", cmd=f"echo forbidden > remefs://{root}/note.md")
             assert not result.success
             assert not (workspace / root / "note.md").exists()
@@ -759,3 +1037,46 @@ async def test_index_scan_skips_symlinks_without_relaxing_shell(make_app, tmp_pa
         for cmd in ("cat remefs://project/link.md", "ls remefs://project"):
             result = await app.run_job("shell", cmd=cmd)
             assert not result.success, result.answer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("operation", ["redirect", "python", "upload", "delete", "move_parent", "replace"])
+async def test_resource_mutations_wait_for_publication(make_app, monkeypatch, storage, operation):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(resource_dir="assets/raw", components=components) as app, asyncio.timeout(20):
+        path = "remefs://assets/raw/session/messages.jsonl"
+        assert (await app.run_job("shell", cmd="mkdir remefs://assets/raw/session")).success
+        assert (await app.run_job("shell", cmd=f"echo original > {path}")).success
+        assert (await app.run_job("shell", cmd="echo other > remefs://global/input")).success
+        waiting = asyncio.Event()
+        guard = app.context.job_guard
+
+        def signal(group):
+            if group == "context.resources":
+                waiting.set()
+            return guard(group)
+
+        async def write():
+            if operation == "upload":
+                channel = {"data": BytesIO(b"changed"), "media": FILE}
+                return await run_transfer(app.context.jobs["upload"], channel, remefs_path=path, overwrite=True)
+            if operation == "python":
+                return await app.run_job("python", code=f"assert reme.tee('{path}', stdin='changed').exit_code == 0")
+            cmd = {
+                "redirect": f"echo changed > {path}",
+                "delete": f"rm {path}",
+                "move_parent": "mv remefs://assets/raw/session remefs://global/old",
+                "replace": f"mv remefs://global/input {path}",
+            }[operation]
+            return await app.run_job("shell", cmd=cmd)
+
+        monkeypatch.setattr(app.context, "job_guard", signal)
+        writer = asyncio.create_task(write())
+        async with guard("context.resources"):
+            await waiting.wait()
+            assert not writer.done()
+            assert (await app.run_job("shell", cmd=f"cat {path}")).answer.strip() == "original"
+            assert (await app.run_job("shell", cmd="echo ok > remefs://project/unrelated")).success
+        result = await writer
+        assert result.success, result.answer

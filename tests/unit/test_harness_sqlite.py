@@ -75,8 +75,8 @@ def openclaw(tmp_path, agent="main"):
     return closing(db)
 
 
-def event(db, seq, role=None, content=None, *, compressed=False, kind="message", side=False, **attributes):
-    item = dict(type=kind, id=f"e{seq}", timestamp="2026-01-01T00:00:00Z")
+def event(db, seq, role=None, content=None, *, compressed=False, kind="message", side=False, uid=None, **attributes):
+    item = dict(type=kind, id=uid or f"e{seq}", timestamp="2026-01-01T00:00:00Z")
     if side:
         item["appendMode"] = "side"
     if role:
@@ -503,3 +503,311 @@ async def test_replayed_message_cannot_restore_an_expired_attachment(make_app, t
             await poll(app)
             assert not await ready(app)
             assert not image.exists()
+
+
+@pytest.mark.parametrize("name", ["hermes", "openclaw"])
+@pytest.mark.parametrize("start", ["end", "beginning"])
+async def test_sqlite_copy_and_truncation_preserve_delivered_and_excluded_turns(make_app, tmp_path, name, start):
+    is_hermes = name == "hermes"
+    path = tmp_path / ("hermes/state.db" if is_hermes else "openclaw/main/agent/openclaw-agent.sqlite")
+
+    def pair(db, n, text):
+        if is_hermes:
+            write(db, "user", text, message_uid=f"e{n}")
+            write(db, "assistant", "answer", message_uid=f"e{n + 1}")
+        else:
+            event(db, n, "user", text)
+            event(db, n + 1, "assistant", "answer", stopReason="stop")
+
+    with (hermes if is_hermes else openclaw)(tmp_path) as db:
+        pair(db, 1, "excluded-history")
+        if is_hermes:
+            write(db, "tool", "trailing")
+        else:
+            event(db, 3, "toolResult", "trailing")
+        db.commit()
+
+    async def drain(app):
+        app.context.components["connector"]["local_" + name].max_records = 1
+        for _ in range(10):
+            if not (await poll(app, name))["has_more"]:
+                return [turn["turn_id"] for turn in await ready(app)]
+        pytest.fail("SQLite watcher did not reach the tail")
+
+    async with application(make_app, name, start=start) as app:
+        assert await drain(app) == (["e1"] if start == "beginning" else [])
+        for recipient in ("auto_memory", "auto-dream", "auto-project"):
+            box = app.context.components["inbox"][recipient]
+            if entries := (await box.state()).get("ready"):
+                await box.ack(entries)
+
+    copy = path.with_suffix(".copy")
+    copy.write_bytes(path.read_bytes())
+    copy.replace(path)
+    async with application(make_app, name, start=start) as app:
+        app.context.components["connector"]["local_" + name].max_records = 1
+        assert (await poll(app, name))["has_more"]
+    # Restoring another identical copy mid-page must retain the original cutoff.
+    copy.write_bytes(path.read_bytes())
+    copy.replace(path)
+    async with application(make_app, name, start=start) as app:
+        assert await drain(app) == []
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("DELETE FROM messages WHERE id=3" if is_hermes else "DELETE FROM transcript_events WHERE seq=3")
+        db.commit()
+    async with application(make_app, name, start=start) as app:
+        assert await drain(app) == []
+    with closing(sqlite3.connect(path)) as db:
+        pair(db, 4, "new")
+        db.commit()
+    async with application(make_app, name, start=start) as app:
+        assert await drain(app) == ["e4"]
+        assert not (await poll(app, name))["files"]
+        if start == "end":
+            assert all(
+                b"excluded-history" not in item.read_bytes()
+                for item in (tmp_path / "workspace/resource" / name).rglob("*")
+                if item.is_file()
+            )
+
+
+@pytest.mark.parametrize("name", ["openclaw", "hermes"])
+async def test_sqlite_truncation_removing_a_whole_turn_keeps_earlier_history_excluded(make_app, tmp_path, name):
+    is_hermes = name == "hermes"
+    with (hermes if is_hermes else openclaw)(tmp_path) as db:
+        for n in (1, 3):
+            if is_hermes:
+                write(db, "user", "old", message_uid=f"u{n}")
+                write(db, "assistant", "past")
+            else:
+                event(db, n, "user", "old")
+                event(db, n + 1, "assistant", "past", stopReason="stop")
+        db.commit()
+        async with application(make_app, name, start="end") as app:
+            assert not (await poll(app, name))["files"]
+            db.execute("DELETE FROM messages WHERE id>2" if is_hermes else "DELETE FROM transcript_events WHERE seq>2")
+            db.commit()
+            await poll(app, name)
+            assert not await ready(app)
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_hermes_carried_messages_keep_the_original_cutoff(make_app, tmp_path, storage):
+    with hermes(tmp_path) as db:
+        for i in range(16):
+            write(db, "user", "question", message_uid=f"u{i}")
+            write(db, "assistant", "reply", message_uid=f"a{i}", finish_reason="stop")
+        write(db, "user", "open", "other", message_uid="open")
+        db.commit()
+        async with application(make_app, "hermes", start="end", storage=storage) as app:
+            assert not (await poll(app))["files"]
+        db.execute("UPDATE messages SET active=0, compacted=0")
+        db.execute("""
+            INSERT INTO messages(session_id, role, content, timestamp, message_uid, finish_reason)
+            SELECT session_id, role, content, timestamp, message_uid, finish_reason
+            FROM messages WHERE id <= 3 OR id > 12 ORDER BY id
+        """)
+        db.commit()
+        async with application(make_app, "hermes", start="end", storage=storage) as app:
+            await poll(app)
+            assert not await ready(app)
+            write(db, "user", "question", message_uid="fresh")
+            write(db, "assistant", "reply", message_uid="answer")
+            write(db, "assistant", "late", "other", message_uid="late")
+            db.commit()
+            await poll(app)
+            assert sorted(t["turn_id"] for t in await ready(app)) == ["fresh", "open"]
+            assert not (await poll(app))["files"]
+
+
+@pytest.mark.parametrize("start", ["beginning", "end"])
+async def test_hermes_carried_uid_cannot_hide_an_edit(make_app, tmp_path, start):
+    with hermes(tmp_path) as db:
+        write(db, "user", "question", message_uid="same")
+        write(db, "assistant", "reply", message_uid="answer")
+        write(db, "user", "later", message_uid="latest")
+        write(db, "assistant", "done", message_uid="last")
+        db.commit()
+        async with application(make_app, "hermes", start=start) as app:
+            await poll(app)
+            before = await ready(app)
+            db.execute("UPDATE messages SET active=0 WHERE id <= 2")
+            write(db, "user", "edited", message_uid="same")
+            write(db, "assistant", "reply", message_uid="answer")
+            db.commit()
+            assert (await app.run_job("watch_hermes")).answer["failed_files"] == 1
+            assert await ready(app) == before
+
+
+async def test_openclaw_tool_blocks_wait_for_the_final_answer(make_app, tmp_path):
+    with openclaw(tmp_path) as db:
+        event(db, 1, "user", "question")
+        event(db, 2, "assistant", [{"type": "functionCall"}], stopReason="stop")
+        for seq, kind in enumerate(("toolCall", "toolUse", "functionCall"), 3):
+            event(db, seq, "assistant", [{"type": "text", "text": "checking"}, {"type": kind}], stopReason="stop")
+        db.commit()
+        async with application(make_app, "openclaw") as app:
+            await poll(app, "openclaw")
+            assert not await ready(app)
+        event(db, 6, "toolResult", "output")
+        event(db, 7, "assistant", "toolUse done", stopReason="stop")
+        db.commit()
+    async with application(make_app, "openclaw") as app:
+        await poll(app, "openclaw")
+        assert not (await poll(app, "openclaw"))["files"]
+        (turn,) = await ready(app)
+        assert turn["ranges"] == [[1, 5]]
+        path = tmp_path / "workspace/resource/openclaw/main.s1/messages.jsonl"
+        rows = map(json.loads, path.read_text().splitlines())
+        assert [r["content"][0]["text"] for r in rows if r.get("phase") == "final_answer"] == ["toolUse done"]
+
+
+async def test_hermes_large_bodies_are_limited_only_for_visible_rows(make_app, tmp_path):
+    large = "x" * (21 << 20)
+    with hermes(tmp_path) as db:
+        write(db, "user", large, display_kind="hidden")
+        write(db, "assistant", large, active=0)
+        write(db, "user", large, display_metadata='{"model_only":true}')
+        write(db, "assistant", large, _compressed_summary=1)
+        write(db, "tool", large)
+        db.commit()
+        async with application(make_app, "hermes", start="end") as app:
+            assert not (await poll(app))["files"]
+            write(db, "user", "fresh", message_uid="fresh")
+            write(db, "assistant", "done")
+            db.commit()
+            await poll(app)
+            assert not (await poll(app))["files"]
+            write(db, "user", large)
+            write(db, "user", "healthy", "other", message_uid="other")
+            write(db, "assistant", "reply", "other")
+            db.commit()
+            for _ in range(2):
+                assert (await app.run_job("watch_hermes")).answer["failed_files"] == 1
+            assert [t["turn_id"] for t in await ready(app)] == ["fresh", "other"]
+
+
+@pytest.mark.parametrize("start", ["end", "beginning"])
+@pytest.mark.parametrize("same_time", [True, False])
+@pytest.mark.parametrize("append_more", [False, True])
+async def test_openclaw_reused_tail_keeps_only_the_unchanged_prefix(make_app, tmp_path, start, same_time, append_more):
+    with openclaw(tmp_path) as db:
+        for n in (1, 3):
+            event(db, n, "user", "old")
+            event(db, n + 1, "assistant", "past", stopReason="stop")
+        db.commit()
+        initial = [] if start == "end" else ["e1", "e3"]
+        async with application(make_app, "openclaw", start=start) as app:
+            await poll(app, "openclaw")
+            assert [t["turn_id"] for t in await ready(app)] == initial
+            # Truncate and refill in one transaction, between two observations.
+            db.execute("DELETE FROM transcript_events WHERE seq >= 3")
+            event(db, 3, "user", "new", uid="new")
+            event(db, 4, "assistant", "reply", uid="reply", stopReason="stop", compressed=True)
+            if not same_time:
+                db.execute("UPDATE transcript_events SET created_at = created_at + 100 WHERE seq >= 3")
+            if append_more:
+                event(db, 5, "user", "later")
+                event(db, 6, "assistant", "latest", stopReason="stop")
+            db.commit()
+            expected = [*initial, "new"] + (["e5"] if append_more else [])
+            await poll(app, "openclaw")
+            assert [t["turn_id"] for t in await ready(app)] == expected
+        async with application(make_app, "openclaw", start=start) as app:
+            assert not (await poll(app, "openclaw"))["files"]
+            assert [t["turn_id"] for t in await ready(app)] == expected
+
+
+async def test_hermes_session_directory_is_not_message_identity(make_app, tmp_path):
+    with hermes(tmp_path) as db:
+        write(db, "user", "before", message_uid="u1")
+        write(db, "assistant", "ok", message_uid="a1")
+        db.commit()
+        async with application(make_app, "hermes") as app:
+            await poll(app)
+        db.execute("UPDATE sessions SET cwd = '/work/next' WHERE id = 'mail'")
+        write(db, "user", "after", message_uid="u2")
+        write(db, "assistant", "ok", message_uid="a2")
+        db.commit()
+        async with application(make_app, "hermes") as app:
+            await poll(app)
+            assert [(t["turn_id"], t["working_directory"]) for t in await ready(app)] == [
+                ("u1", "/work/mail"),
+                ("u2", "/work/next"),
+            ]
+            db.execute("UPDATE messages SET content = 'changed' WHERE message_uid = 'u2'")
+            write(db, "user", "another", message_uid="u3")
+            db.commit()
+            assert (await app.run_job("watch_hermes")).answer["failed_files"] == 1
+            assert [t["turn_id"] for t in await ready(app)] == ["u1", "u2"]
+
+
+@pytest.mark.parametrize("withdraw", ["open", "turn", "previous"])
+async def test_hermes_withdrawn_rows_do_not_own_new_replies(make_app, tmp_path, withdraw):
+    with hermes(tmp_path) as db:
+        for n in (1, 2):
+            write(db, "user", "question", message_uid=f"u{n}")
+            write(db, "assistant", "answer", message_uid=f"a{n}", finish_reason="stop")
+        db.commit()
+        async with application(make_app, "hermes", start="end") as app:
+            await poll(app)
+            if withdraw == "open":
+                write(db, "user", "retracted", message_uid="retracted")
+                db.commit()
+                await poll(app)
+            first = {"open": 5, "turn": 3, "previous": 1}[withdraw]
+            db.execute("UPDATE messages SET active=0 WHERE id >= ?", (first,))
+            if withdraw == "previous":
+                db.execute("""
+                    INSERT INTO messages(session_id, role, content, timestamp, message_uid, finish_reason)
+                    SELECT session_id, role, content, timestamp, message_uid, finish_reason
+                    FROM messages WHERE id >= 3 ORDER BY id
+                """)
+            write(db, "user", "next", message_uid="next")
+            write(db, "assistant", "ok", message_uid="ok")
+            db.commit()
+            await poll(app)
+            assert [t["turn_id"] for t in await ready(app)] == ["next"]
+
+
+async def test_openclaw_oversized_tail_does_not_block_another_session(make_app, tmp_path):
+    with openclaw(tmp_path) as db:
+        event(db, 1, "user", "question")
+        event(db, 2, "assistant", "answer", stopReason="stop")
+        db.execute("INSERT INTO session_windows VALUES ('s2', 'agent:main:other', NULL)")
+        db.execute("INSERT INTO transcript_events VALUES ('s2', 1, 1, ?, NULL, 0, 'user')", ("x" * (21 << 20),))
+        db.commit()
+        async with application(make_app, "openclaw") as app:
+            result = await app.run_job("watch_openclaw")
+            assert result.answer["failed_files"] == 1
+            assert [t["turn_id"] for t in await ready(app)] == ["e1"]
+
+
+@pytest.mark.parametrize("removed", [3, 10])
+async def test_openclaw_multi_turn_rewrite_cannot_import_an_excluded_prefix(make_app, tmp_path, removed):
+    with openclaw(tmp_path) as db:
+
+        def pair(n, prefix):
+            event(db, n, "user", "q", uid=f"{prefix}{n}")
+            event(db, n + 1, "assistant", "a", uid=f"{prefix}{n + 1}", stopReason="stop")
+
+        for n in range(1, 25, 2):
+            pair(n, "old")
+        db.commit()
+        async with application(make_app, "openclaw", start="end") as app:
+            await poll(app, "openclaw")
+            cutoff = 24 - 2 * removed
+            db.execute("DELETE FROM transcript_events WHERE seq > ?", (cutoff,))
+            for n in range(cutoff + 1, 25, 2):
+                pair(n, "new")
+            db.commit()
+            app.context.components["connector"]["local_openclaw"].max_records = 1
+            first = await app.run_job("watch_openclaw")
+            if removed == 10:
+                assert first.answer["failed_files"] == 1
+                assert not await ready(app)
+                return
+            assert first.answer["has_more"]
+        async with application(make_app, "openclaw", start="end") as app:
+            await poll(app, "openclaw")
+            assert [t["turn_id"] for t in await ready(app)] == ["new19", "new21", "new23"]

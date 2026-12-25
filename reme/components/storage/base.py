@@ -4,14 +4,15 @@ import asyncio
 from abc import abstractmethod
 from collections.abc import AsyncIterator
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
+from ...constants import WORKSPACE_LOCK_FILE
 from ...core.component import BaseComponent
 from ...enumeration import ComponentEnum
-from ...schema.file_path import BackendPath
+from ...schema.file_path import BackendPath, portable_filename_key
 from ...schema.file_system_error import FileSystemError
 from ...schema.storage import (
     MUTATION_KINDS,
@@ -19,10 +20,31 @@ from ...schema.storage import (
     BackendMutationReceipt,
     ByteSource,
     StorageOperations,
+    UnsupportedEntry,
     WriteCondition,
 )
 from ...schema.storage_config import StorageConfig
 from ...utils.concurrency import finish_cleanup
+
+
+@dataclass(frozen=True, kw_only=True)
+class PosixFileInfo(BackendFileInfo):
+    """Keep ownership details inside storage when replacing a regular file."""
+
+    mode: int | None
+    uid: int | None
+    gid: int | None
+
+    @property
+    def needs_mode_restore(self):
+        return self.uid is not None and self.mode is not None and self.mode & 0o777 != 0o600
+
+    def replacement_mode(self, uid, gid):
+        if self.mode is None or self.uid is None or self.uid != uid:
+            return None
+        # Never transfer special bits or grant access to a different group.
+        mask = 0o777 if self.gid is not None and self.gid == gid else 0o700
+        return self.mode & mask
 
 
 class BaseStorage(BaseComponent):
@@ -42,6 +64,14 @@ class BaseStorage(BaseComponent):
         self.update_locks = WeakValueDictionary()
         self.subscriptions = set()
         self._staging: set[str] = set()
+        dirs = self.workspace_dirs
+        private = (WORKSPACE_LOCK_FILE, dirs.agent_dir, dirs.storage_dir)
+        self._reserved = tuple(tuple(portable_filename_key(name).split("/")) for name in private)
+
+    def _reserved_path(self, parts, *, ancestors: bool) -> bool:
+        """Hide private workspace trees and prevent moving or removing their parents."""
+        path = tuple(map(portable_filename_key, parts))
+        return any(path[: len(root)] == root or (ancestors and root[: len(path)] == path) for root in self._reserved)
 
     @contextmanager
     def _staging_name(self):
@@ -67,26 +97,32 @@ class BaseStorage(BaseComponent):
                 if self._executor is None
                 else asyncio.get_running_loop().run_in_executor(self._executor, partial(function, *args))
             )
-            task = asyncio.ensure_future(work)
-            try:
-                return await finish_cleanup(task)
-            except asyncio.CancelledError:
-                if task.done() and not task.cancelled() and task.exception() is None:
-                    receipt = task.result()
-                    if isinstance(receipt, BackendMutationReceipt):
-                        raise FileSystemError(
-                            "cancelled",
-                            "mutation completed during cancellation",
-                            changed_paths=list(receipt.changed_paths),
-                        ) from None
+            return await self._finish_io(work)
+
+    @staticmethod
+    async def _finish_io(work):
+        """Keep confirmed writes when cancellation overlaps the receipt or a post-write error."""
+        task = asyncio.ensure_future(work)
+        try:
+            return await finish_cleanup(task)
+        except asyncio.CancelledError:
+            if task.cancelled():
                 raise
+            error = task.exception()
+            if isinstance(error, FileSystemError) and error.details.get("changed_paths"):
+                raise error
+            if error is None and isinstance(receipt := task.result(), BackendMutationReceipt):
+                raise FileSystemError(
+                    "cancelled", "mutation completed during cancellation", changed_paths=list(receipt.changed_paths)
+                ) from None
+            raise
 
     @abstractmethod
     async def stat(self, path: BackendPath) -> BackendFileInfo:
         raise NotImplementedError
 
     @abstractmethod
-    def iterdir(self, path: BackendPath) -> AsyncIterator[BackendFileInfo]:
+    def iterdir(self, path: BackendPath) -> AsyncIterator[BackendFileInfo | UnsupportedEntry]:
         raise NotImplementedError
 
     @abstractmethod
@@ -124,13 +160,18 @@ class BaseStorage(BaseComponent):
         raise FileSystemError("unsupported_operation", "storage does not support this operation")
 
     @staticmethod
-    def _check_rename_target(source_kind, target_kind, *, overwrite):
+    def _check_distinct_files(source_id, target_id):
+        if source_id is not None and source_id == target_id:
+            raise FileSystemError("same_file", "source and destination are the same file")
+
+    def _check_rename_target(self, source, target, *, overwrite):
         """Check an existing destination while holding the backend's mutation lock or transaction."""
-        if overwrite and source_kind != target_kind:
-            code = "is_directory" if target_kind == "directory" else "not_directory"
+        if overwrite and source.kind != target.kind:
+            code = "is_directory" if target.kind == "directory" else "not_directory"
             raise FileSystemError(code, "cannot replace a file with a directory or vice versa")
-        if not overwrite or target_kind == "directory":
+        if not overwrite or target.kind == "directory":
             raise FileSystemError("already_exists", "target already exists")
+        self._check_distinct_files(source.file_id, target.file_id)
 
     async def rename(self, src: BackendPath, dst: BackendPath, *, overwrite=False) -> BackendMutationReceipt:
         raise FileSystemError("unsupported_operation", "storage does not support this operation")

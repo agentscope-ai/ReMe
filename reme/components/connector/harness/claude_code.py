@@ -3,6 +3,7 @@
 from ....core.registry import R
 from .base import blocks, content, message
 from .base_jsonl import BaseJsonlWatcher
+from .jsonl_replay import defer_parts
 
 
 def related_turn(turns, parent, reply_id):
@@ -20,22 +21,24 @@ def related_turn(turns, parent, reply_id):
     return None
 
 
-def generated_prompt(record, raw):
+def generated_prompt(record):
     """Local commands and task notifications can be logged with the user role."""
     origin = record.get("origin")
-    if isinstance(origin, dict) and origin.get("kind") == "human":
-        return False
-    if record.get("rowSource") == "local" or record.get("turnOrigin") == "task_notification":
-        return True
-    if isinstance(origin, dict) and origin.get("kind") == "task-notification":
-        return True
-    # Older logs omit the origin on the local command envelope.
-    return isinstance(raw, str) and raw.startswith("<command-name>") and "<command-message>" in raw
+    kind = origin.get("kind") if isinstance(origin, dict) else None
+    return kind != "human" and (
+        record.get("rowSource") == "local"
+        or record.get("turnOrigin") == "task_notification"
+        or kind == "task-notification"
+    )
 
 
 @R.register("claude_code")
 class ClaudeCodeWatcher(BaseJsonlWatcher):
     pattern = "*/*.jsonl"
+
+    @staticmethod
+    def record_content(record, role):
+        return content((record.get("message") or {}).get("content", []))
 
     def parse(self, record, state):
         if record.get("isSidechain"):
@@ -47,8 +50,8 @@ class ClaudeCodeWatcher(BaseJsonlWatcher):
         parent = record.get("parentUuid")
         kind = record.get("type")
         reply_id = data.get("id")
-        hidden = record.get("isMeta") or kind == "user" and generated_prompt(record, raw)
-        parts = content(raw) if not hidden and kind in ("user", "assistant") else []
+        hidden = record.get("isMeta") or kind == "user" and generated_prompt(record)
+        parts = defer_parts(record, content(raw)) if not hidden and kind in ("user", "assistant") else []
         when = record.get("timestamp")
         if kind == "user" and parts:
             if not uuid or uuid in turns:

@@ -12,10 +12,10 @@ from .patterns import FileGlobs
 from .text import text_files
 
 
-def version_condition(version):
+def version_condition(version, *, require_writable=False):
     if version is None:
         raise FileSystemError("unsupported_operation", "this backend cannot safely update an existing file")
-    return WriteCondition("version", version)
+    return WriteCondition("version", version, require_writable=require_writable)
 
 
 def patch_path(uri: str) -> RemePath:
@@ -34,10 +34,12 @@ class Operations:
             raise FileSystemError("invalid_arguments", "Invalid write mode or version")
         files = ScopedFileOps(call)
         path = call.scope.require(path, write=True)
-        async with self.fs.storage.update_locks.setdefault(path, asyncio.Lock()):
+        async with self.fs.mutation_guard(call, path), self.fs.storage.update_locks.setdefault(path, asyncio.Lock()):
             if mode == "replace":
                 condition = (
-                    WriteCondition("version", expected_version) if expected_version is not None else WriteCondition()
+                    version_condition(expected_version, require_writable=True)
+                    if expected_version is not None
+                    else WriteCondition(require_writable=True)
                 )
                 return await files.write_bytes(path, data, condition=condition)
             if mode == "create":
@@ -48,7 +50,7 @@ class Operations:
             if previous is None:
                 condition = WriteCondition("missing")
             else:
-                condition = version_condition(previous.version)
+                condition = version_condition(previous.version, require_writable=True)
                 if (previous.size or 0) + len(data) > call.limits.max_file_bytes:
                     raise FileSystemError("limit_exceeded", "max_file_bytes exceeded")
                 if self.fs.storage.capabilities.native_append and previous.size is not None:
@@ -142,10 +144,10 @@ class Operations:
     async def view_image(self, request, call):
         from reme_engine import view_image_bytes
 
-        data = await ScopedFileOps(call).collect(request.path)
+        data = await ScopedFileOps(call).read_image(request.path, call.scope.image_digest)
         try:
             preview = await self.fs.engine.step(partial(view_image_bytes, detail=request.detail), data)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             raise FileSystemError("invalid_image", str(exc)) from exc
         call.check()
         return ViewImageResult(image_url=preview.image_url, width=preview.width, height=preview.height)
@@ -170,7 +172,8 @@ async def copy(files, info, target, *, recursive, depth=0):
         async for child in files.iterdir(source):
             await copy(files, child, target.child(child.path.name), recursive=True, depth=depth + 1)
     else:
-        await files.write_bytes(target, files.read_bytes(source), condition=WriteCondition("writable"))
+        condition = WriteCondition(require_writable=True, source_file_id=info.file_id)
+        await files.write_bytes(target, files.read_bytes(source), condition=condition)
 
 
 async def remove(files, info, recursive, *, depth=0):

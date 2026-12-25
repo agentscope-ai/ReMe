@@ -37,7 +37,7 @@ reme search 'query=mail accepted' path=remefs://project/mailer limit=2 context_l
 
 1. **Filter candidates.** The [search step](../../../reme/steps/index/search.py) restricts readable paths and checks [tags](./tags.md) and file versions when filtering by tag. The [full-text index](../../../reme/components/index/keyword/bm25.py) looks up candidates by term.
 2. **Rank matches.** [Rust](../../../rust/src/fulltext/search.rs) scores term coverage over eight consecutive lines by default. Each term counts once per window, with higher weights for rarer terms. The best window in each file determines rank. Whole-file BM25 breaks ties using frequency, rarity and document length.
-3. **Verify versions.** Rust keeps the top results. Python skips stale entries, schedules a refresh and fetches more candidates if needed.
+3. **Verify versions.** Python checks each candidate’s file type and version before reading it, then verifies the bytes it read. If a file was replaced, even by one over the file size limit (8 MiB by default), search skips the stale hit, queues a refresh and looks for another match. Permission errors and exhausted read budgets still fail the search.
 
 ## Why read the file again?
 

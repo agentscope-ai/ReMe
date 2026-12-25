@@ -79,6 +79,8 @@ Suppose both a release and a retry failed on the same database timeout. The user
 
 Pending items default to `remefs://agents/remy/inbox.json`. Read and cancelled items move to the adjacent [`archive/`](../../reme/components/inbox/reminder_archive.py). ReMe can rebuild `recent.json` from the archive. Prefer a `notice_id` lookup to loading all history.
 
+If the empty inbox is missing, adding a reminder still preserves recent reads from the archive. A retry in the same batch keeps its ID. Across batches, the same sender and text reuse a read reminder for 24 hours after processing, or a cancelled one for 24 hours after receipt, even across archive pages.
+
 ## When does a change merit a reminder?
 
 Keep repeated timeout logs in notes. If duplicate delivery jeopardizes a release and someone must decide whether to pause it, [send a reminder](https://reme.agentscope.io/en/prompts#tool/manage_reminder) with the impact and next step.

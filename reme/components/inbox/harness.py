@@ -1,8 +1,10 @@
 """Queue and group complete turns in readiness order."""
 
+from dataclasses import replace
+
 from ...core.registry import R
 from ...schema.context import Reference, Session
-from ...schema.file_path import RemePath
+from ...schema.file_system import FileSystemError
 from ..connector.harness.sessions import ExpiredSession, PendingAppend, intervals, transcript
 from ..file_system import CallScope
 from .batch import BatchInbox, Delivery
@@ -12,13 +14,11 @@ from .batch import BatchInbox, Delivery
 class HarnessInbox(BatchInbox):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.resource = RemePath.from_relative(
-            self.app_context.app_config.resource_dir if self.app_context else "resource"
-        )
+        self.resource = self.workspace_dirs.workspace_path("resource_dir")
 
-    def sources(self, sessions):
+    def sources(self, sessions, *, call=None):
         paths = [s.path(self.resource, name) for s in sessions for name in ("messages.jsonl", "meta.json", "images")]
-        return self.file_system.files(scope=CallScope(paths))
+        return self.file_system.files(scope=CallScope(paths), parent=call)
 
     async def put(self, message, *, generation, source=None):
         if not self.control.enabled:
@@ -35,10 +35,10 @@ class HarnessInbox(BatchInbox):
             raise ValueError("Expected exactly one complete turn")
 
         def receive(state):
-            done = state.get("acked", {}).get(self._key(turn), [])
-            if intervals([*done, *turn["ranges"]]) == done or any(r["item"] == turn for r in state.get("ready", [])):
+            if self.already_acked(state, turn) or any(r["item"] == turn for r in state.get("ready", [])):
                 return False
             self.enqueue(state, turn)
+            self.check_capacity(state)
             return True
 
         async with self.control.lock:
@@ -49,75 +49,131 @@ class HarnessInbox(BatchInbox):
     def _key(turn):
         return turn["session_key"] + "/" + turn["generation"]
 
+    def already_acked(self, state, item):
+        done = state.get("acked", {}).get(self._key(item), [])
+        return intervals([*done, *item["ranges"]]) == done
+
     def record_ack(self, state, item):
         done = state.setdefault("acked", {})
         key = self._key(item)
         done[key] = intervals([*done.get(key, []), *item["ranges"]])
 
     async def deliveries(self, refs):
-        for start in range(0, len(refs), self.batch_size):
+        blocked = set()
+        start = 0
+        while start < len(refs):
             chunk = refs[start : start + self.batch_size]
             # Do not hold the watcher lock while a model is running.
-            async with self.app_context.job_guard("context.resources"):
+            async with self.file_system.guard_resources():
                 expired = {}
-                rows = await self._expand(chunk, expired=expired)
+                rows, count = await self._expand(chunk, expired=expired, blocked=blocked)
+                start += count
                 if expired:
 
                     def discard(state):
-                        state["ready"] = [r for r in state["ready"] if r["id"] not in expired]
+                        stale = [ref for ref in chunk if ref["id"] in expired]
+                        self.remove(state, stale, acknowledge=False)
 
                     await self.update_state(discard)
                     for ref in chunk:
                         if reason := expired.get(ref["id"]):
                             turn = ref["item"]
                             self.logger.warning(f"Discarding {turn['session_key']} turn {turn['turn_id']}: {reason}")
-            for delivery in rows:
-                yield delivery
+            if rows:
+                # The next group gets a new read budget. Never pack it back into this one.
+                rows[-1] = replace(rows[-1], end_batch=True)
+                for delivery in rows:
+                    yield delivery
 
-    async def read(self, refs, *, versions=None):
-        rows = await self._expand(refs, versions=versions)
-        return [item for row in rows for item in row.items]
+    async def read(self, refs, *, versions=None, image_digests=None, call=None):
+        items = []
+        start = 0
+        while start < len(refs):
+            rows, count = await self._expand(
+                refs[start : start + self.batch_size], versions=versions, image_digests=image_digests, call=call
+            )
+            items.extend(item for row in rows for item in row.items)
+            start += count
+        return items
 
-    async def _expand(self, refs, *, versions=None, expired=None):
+    async def unchanged(self, versions, call):
+        """Check both halves of each verified session while publication is serialized."""
+        async with self.file_system.files(scope=CallScope(list(versions)), parent=call) as files:
+            for path, version in versions.items():
+                if not version or files.capabilities(path).coarse_file_versions:
+                    return False
+                info = await files.exists(path)
+                if not info or info.version != version:
+                    return False
+        return True
+
+    async def _expand(self, refs, *, versions=None, image_digests=None, expired=None, blocked=None, call=None):
         # Leave headroom for the agent's tool result limit even with a larger Shell budget.
         max_bytes = min(self.file_system.limits.display_bytes, 32 * 1024)
-        sources = {}
-        for ref in refs:
-            key = ref["item"]["session_key"]
-            sources[key] = Session(*key.split("/"))
-        async with self.sources(sources.values()) as files:
+        sources = {r["item"]["session_key"]: Session(*r["item"]["session_key"].split("/")) for r in refs}
+        async with self.sources(sources.values(), call=call) as files:
             records, errors = {}, {}
-            for key, session in sources.items():
-                try:
-                    records[key] = await transcript(files, self.resource, session)
-                except PendingAppend:
-                    # Keep the reference queued. Only journal replay may accept the tail.
-                    if expired is None:
-                        raise
-                except ExpiredSession as exc:
-                    if expired is None:
-                        raise
-                    errors[key] = str(exc)
-            if versions is not None:
-                versions.update((str(source.path), source.meta["version"]) for source in records.values())
             result = []
-            for ref in refs:
+            for index, ref in enumerate(refs):
                 turn = ref["item"]
                 key = turn["session_key"]
+                if blocked and key in blocked:
+                    continue
+                if key not in records:
+                    session = sources[key]
+                    if index and call is None and not await self._fits(files, session):
+                        return result, index
+                    try:
+                        records[key] = await transcript(files, self.resource, session, versions=versions)
+                    except PendingAppend:
+                        # Keep the reference queued. Only journal replay may accept the tail.
+                        if expired is None:
+                            raise
+                        records[key] = None
+                    except ExpiredSession as exc:
+                        if expired is None:
+                            raise
+                        errors[key] = str(exc)
+                        records[key] = None
+                    except FileSystemError as exc:
+                        # Growth between stat and read may exhaust this group. Retry that
+                        # source first on the next call, never split a single source.
+                        if call is not None or exc.code != "limit_exceeded":
+                            raise
+                        if index:
+                            return result, index
+                        if blocked is None:
+                            raise
+                        self.logger.warning(f"Deferring {key} during source read: {exc}")
+                        blocked.add(key)
+                        return result, 1
                 if key in errors:
                     expired[ref["id"]] = errors[key]
                     continue
-                if key not in records:
-                    continue
                 source = records[key]
+                if source is None:
+                    continue
                 if source.turns_by_start.get(turn["ranges"][0][0]) != turn:
                     if expired is None:
                         raise PermissionError("Source turn changed")
                     expired[ref["id"]] = "Source turn changed"
                     continue
-                items = [await source.hint(files, turn, ranges) for ranges in source.read_ranges(turn, max_bytes)]
-                result.append(Delivery(ref, items))
-            return result
+                items, long_lines = [], {}
+                for ranges, line in source.read_ranges(turn, max_bytes):
+                    item = await source.hint(files, turn, ranges, image_digests)
+                    items.append(item)
+                    if line and len(line) > self.file_system.limits.display_bytes:
+                        long_lines[item["reme_shell"]["cmd"]] = line
+                result.append(Delivery(ref, items, long_lines=long_lines))
+            return result, len(refs)
+
+    async def _fits(self, files, session):
+        remaining = files.call.limits.max_total_read_bytes - files.call.counts["max_total_read_bytes"]
+        for name in ("meta.json", "messages.jsonl"):
+            info = await files.exists(session.path(self.resource, name))
+            if info and info.size:
+                remaining -= info.size
+        return remaining >= 0
 
     async def forget_retired(self, retired):
         """Drop deduplication ranges only for transcripts that have been removed."""

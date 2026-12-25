@@ -33,6 +33,10 @@ components:
     default:
       read_only: true
 jobs:
+  refresh_indexes:
+    enabled: false
+  reconcile_indexes:
+    enabled: false
   python:
     enabled: false
   shell:
@@ -43,6 +47,8 @@ jobs:
 ```
 
 The two job settings have different effects. `service.jobs` limits direct client calls. **Hiding the Python job alone still allows Python in Shell.** In this preset, `jobs.python.enabled: false` disables the standalone job and both [`python` and `python3` inside Shell](../../reme/steps/file_system/execution.py).
+
+The Shell commands in this example read files directly. The two index jobs inherited from `file_system` run in the background even when omitted from `service.jobs`. Disable both to prevent them from trying to save snapshots in the read-only workspace.
 
 The [file step](../../reme/steps/file_system/_base.py) resolves `project_dir` to the entire project root, including **every project** in it. To share a single project, use an isolated workspace containing only the approved files. If you later expose other jobs such as `search`, review their read permissions separately.
 
@@ -84,6 +90,7 @@ Check [job scope](../../reme/core/job_scope.py) in this order. Mentioning a comm
 | `exposure` | `internal` keeps a job private, `http` allows HTTP access, and `tool` also supports tools. Background jobs stay internal. Cron jobs default to internal. MCP skips streaming jobs. |
 | [`commands`](./configuration.md#commands) | Shell and Python share a file system allowlist. Each Step and the current task can only narrow it. |
 | `service.jobs` | Select enabled, publishable jobs by their raw names. An empty list publishes none. Nested calls can only narrow the scope. |
+| `service.injected_job_kwargs` | MCP applies fixed values to the tool's input rules. For example, fixing `list_context` to `type: project` lets the caller pass just `project_name`. HTTP and MCP reject overrides. |
 | Transport | Network MCP cannot select local paths on the client. For uploads and downloads, see [local transfers](./integration.md#file-transfers). |
 | Batch and paths | A [Context Agent](./context_agent.md) has a private `read_inbox` for the current batch. Shell and Python can write within the authorized target directory only after reading all required batch inputs. Editing a description never grants access. |
 
@@ -91,4 +98,10 @@ Check [job scope](../../reme/core/job_scope.py) in this order. Mentioning a comm
 
 The service owns the application lifecycle. Embedded callers use `async with Application(**config)`. To host a service, select it with `create_service(app)`. Components declare dependencies with `bind()`, and steps resolve components with `Ref`. Dependencies start first and close in reverse order.
 
+After `replace_component()`, consumers use the new dependency even if you replaced it while stopped. If startup fails, rollback waits for the file engine workers to exit. ReMe closes model clients it creates. Callers close any models or HTTP clients they supply.
+
+When a valid cron schedule runs out of dates, the job waits for `wake_on` or shutdown. An event runs the scheduled steps without repeating `init_steps`.
+
 Only supervised workers load private management jobs. A restart reserves the request and waits for HTTP acknowledgement before handing off. See [deployment](./deployment.md) for running the service and the [Job API](./reference/jobs.md) for parameters.
+
+If the replacement fails to start, the supervisor retries the last healthy configuration once. It keeps the resolved settings in memory, so editing the YAML cannot redirect recovery to another workspace. Check the new run ID before making further requests.

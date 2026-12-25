@@ -13,7 +13,8 @@ from yaml import YAMLError
 from ..config import resolve_app_config
 from ..config.prepare import prepare_context
 from ..constants import REME_API_TOKEN
-from ..core.application import Application
+from ..core.application import Application, WorkspaceInUse
+from ..core.graph import topological_order
 from ..schema import ApplicationConfig, Response
 from ..schema.launch import LAUNCH_ENV_FIELDS, LaunchArgs, LaunchRejected, is_public_url
 from ..services.http import HttpService
@@ -69,13 +70,13 @@ def _check_bind_address(host: str, port: int) -> None:
 class LaunchManagement:
     """Hold one child's immutable inputs, environment provenance and restart handoff."""
 
-    def __init__(self, launch, baseline, sources, dotenv, run_id=None, *, authenticated=False):
+    def __init__(self, launch, baseline, sources, dotenv, run_id=None, *, authenticated=False, config=None):
         self.launch = LaunchArgs.model_validate(launch).model_dump()
         self.baseline = baseline
         self.sources = sources
         self.dotenv = dotenv
         self.authenticated = authenticated
-        self.app, self.listener = self.resolve(self.launch)
+        self.app, self.listener, _ = self.resolve(self.launch, config)
         self.run_id = run_id or uuid4().hex
         self.pending = None
         self._reservation = asyncio.Lock()
@@ -90,13 +91,16 @@ class LaunchManagement:
             inputs["dotenv"],
             inputs["run_id"],
             authenticated=bool(inputs["token"].strip()),
+            config=inputs["config"],
         )
 
-    def resolve(self, launch):
+    def resolve(self, launch, resolved=None):
         """Resolve a launch without modifying the running environment."""
         environment = {**self.baseline, **launch["env"]}
         forwarded = {key: environment[key] for key in (*self.dotenv, *LAUNCH_ENV_FIELDS) if key in environment}
-        config = resolve_app_config(log_config=False, _environment=environment, **launch["cli_args"])
+        if resolved is None:
+            resolved = resolve_app_config(log_config=False, _environment=environment, **launch["cli_args"])
+        config = dict(resolved)
         config["environment"] = {**forwarded, **config.get("environment", {}), **launch["env"]}
         config["environment"].pop(REME_API_TOKEN, None)
         app = Application(_context=prepare_context(config, environment=environment, managed=True))
@@ -116,7 +120,7 @@ class LaunchManagement:
         if not service.host.strip() or not 1 <= service.port <= 65535:
             raise ValueError("Invalid HTTP listener")
         HttpService.validate_launch(typed, authenticated=self.authenticated)
-        return app, {"host": service.host, "port": service.port}
+        return app, {"host": service.host, "port": service.port}, resolved
 
     def describe(self):
         """Return the current launch arguments and public environment metadata."""
@@ -154,11 +158,15 @@ class LaunchManagement:
     def prepare(self, args: LaunchArgs):
         try:
             launch = {"cli_args": args.cli_args, "env": args.resolve_env(self.launch["env"])}
-            app, listener = self.resolve(launch)
+            app, listener, config = self.resolve(launch)
+            topological_order(app.context.components)
+            self.app.check_workspace_available(Path(app.config.workspace_dir))
             if listener != self.listener:
                 # The current worker can still own this port when only the host changes.
                 port = listener["port"] if listener["port"] != self.listener["port"] else 0
                 _check_bind_address(listener["host"], port)
+        except WorkspaceInUse:
+            raise LaunchRejected(409, "Workspace already in use") from None
         except _LaunchInputError as error:
             raise LaunchRejected(400, str(error)) from None
         except ValidationError:
@@ -168,7 +176,7 @@ class LaunchManagement:
             raise LaunchRejected(400, "Invalid launch configuration or listener") from None
         next_run = uuid4().hex
         service = {**listener, "mcp_path": app.config.service.mcp_path}
-        return launch, {"service": service, "plugins": app.config.plugins}, next_run
+        return launch, {"service": service, "plugins": app.config.plugins, "config": config}, next_run
 
     async def reserve(self, args, expected):
         """Validate and reserve a single replacement for this worker."""

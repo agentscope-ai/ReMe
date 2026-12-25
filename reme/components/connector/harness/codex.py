@@ -1,13 +1,77 @@
 """Unify Codex response and event representations without retaining tool output."""
 
+import re
 from hashlib import sha256
 
 from ....core.registry import R
-from .base import content, message
+from .base import blocks, content, message
 from .base_jsonl import BaseJsonlWatcher
+from .jsonl_replay import defer_parts
 from .sessions import encode
 
 _AUTOMATIC_CONTEXT = ("agents_md.instructions", "environments.environment_context")
+
+
+def _user_parts(item):
+    raw = item.get("content", [])
+    metadata = item.get("internal_chat_message_metadata_passthrough") or {}
+    kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
+    if not isinstance(kinds, list) or not isinstance(raw, list) or len(kinds) != len(raw):
+        return raw, {}
+    visible = []
+    paths = {}
+    for i, (block, origin) in enumerate(zip(raw, kinds)):
+        if origin in _AUTOMATIC_CONTEXT or origin == "images.wrapper":
+            continue
+        if (
+            origin in ("user.image", "images.image")
+            and 0 < i < len(raw) - 1
+            and kinds[i - 1] == kinds[i + 1] == "images.wrapper"
+            and isinstance(block, dict)
+            and block.get("type") == "input_image"
+            and isinstance(raw[i - 1], dict)
+            and isinstance(raw[i + 1], dict)
+            and raw[i + 1].get("text") == "</image>"
+        ):
+            match = re.fullmatch(r'<image(?: name=\[Image #\d+\])? path="(.+)">', raw[i - 1].get("text", ""))
+            if match:
+                paths[len(visible)] = match[1]
+        visible.append(block)
+    return visible, paths
+
+
+def _project(item, role):
+    raw, paths = _user_parts(item) if role == "user" else (item.get("content", []), {})
+    if role != "user":
+        parts = content(raw)
+        return parts, parts
+    # Match the inline image to the local-image event using the path only
+    # inside the projection digest. Never open it or add it to the transcript.
+    parts, projection = [], []
+    for index, block in enumerate(blocks(raw)):
+        group = content([block])
+        parts.extend(group)
+        path = block.get("path") if block.get("type") == "local_image" else paths.get(index)
+        if path and group:
+            projection.append({"type": "local_image", "path": path})
+        else:
+            projection.extend(group)
+    return parts, projection
+
+
+def _event_item(data):
+    if data["type"] == "item_completed":
+        return data["item"]
+    if data["type"] == "user_message":
+        return {
+            "id": data.get("id") or data.get("message_id"),
+            "content": [
+                {"type": "text", "text": data.get("message")},
+                *({"type": "image", "image_url": url} for url in data.get("images") or []),
+                *({"type": "local_image", "path": path} for path in data.get("local_images") or []),
+            ],
+        }
+    return data
 
 
 def duplicate(state, channel, identity, role, phase, parts):
@@ -57,6 +121,10 @@ class CodexWatcher(BaseJsonlWatcher):
             return first["payload"]["id"]
         return fallback
 
+    @staticmethod
+    def record_content(record, role):
+        return _project(_event_item(record["payload"]), role)[0]
+
     def parse(self, record, state):
         kind = record.get("type")
         data = record.get("payload", {})
@@ -69,12 +137,16 @@ class CodexWatcher(BaseJsonlWatcher):
             return None
         event = data.get("type")
         turn = data.get("turn_id")
-        if turn and state.get("turn_id") != turn:
-            # Delayed events (including aborts) belong to their own task.
+        if turn:
+            changed = state.get("turn_id") != turn
             user_item = event == "item_completed" and data["item"].get("type") == "UserMessage"
-            if kind != "turn_context" and event not in ("task_started", "user_message") and not user_item:
+            starts = event in ("task_started", "user_message") or user_item
+            # Delayed events (including aborts) belong to their own task.
+            if changed and kind != "turn_context" and not starts:
                 return None
-            state.update(turn_id=turn, sequence=0, active=False, projections={}, message_ids={})
+            # Replaying a closed turn must generate the same sequence IDs.
+            if changed or (starts and not state.get("active")):
+                state.update(turn_id=turn, sequence=0, active=False, projections={}, message_ids={})
         if kind == "turn_context":
             state["cwd"] = data.get("cwd", state.get("cwd"))
         when = record.get("timestamp")
@@ -83,19 +155,13 @@ class CodexWatcher(BaseJsonlWatcher):
         if kind == "response_item" and event == "message":
             item = data
             role = item.get("role")
-        elif kind == "event_msg" and event == "item_completed":
-            item = data["item"]
-            role = {"UserMessage": "user", "AgentMessage": "assistant"}.get(item.get("type"))
-        elif kind == "event_msg" and event == "user_message":
-            role = "user"
-            item = {
-                "id": data.get("id") or data.get("message_id"),
-                "content": [
-                    {"type": "text", "text": data.get("message")},
-                    *({"type": "image", "image_url": url} for url in data.get("images") or []),
-                    *({"type": "local_image"} for _ in data.get("local_images") or []),
-                ],
-            }
+        elif kind == "event_msg" and event in ("item_completed", "user_message"):
+            item = _event_item(data)
+            role = (
+                "user"
+                if event == "user_message"
+                else {"UserMessage": "user", "AgentMessage": "assistant"}.get(item.get("type"))
+            )
         elif kind == "event_msg" and event == "task_complete":
             return message(
                 state, "assistant", content(data.get("last_agent_message") or ""), when, phase="final_answer"
@@ -110,18 +176,10 @@ class CodexWatcher(BaseJsonlWatcher):
             phase = "commentary"
         if role == "assistant" and phase not in ("commentary", "final_answer"):
             return None
-        raw = item.get("content", [])
-        if role == "user" and kind == "response_item":
-            # Codex uses the user role for automatic context too. Only drop
-            # explicitly marked parts, never infer their source from the text.
-            metadata = item.get("internal_chat_message_metadata_passthrough") or {}
-            kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
-            if isinstance(kinds, list) and isinstance(raw, list) and len(kinds) == len(raw):
-                raw = [part for part, origin in zip(raw, kinds) if origin not in _AUTOMATIC_CONTEXT]
-        parts = content(raw)
+        parts, projection = _project(item, role)
         if not parts or not state.get("turn_id"):
             return None
         identity = item.get("id") or item.get("message_id")
-        if duplicate(state, event, identity, role, phase, parts):
+        if duplicate(state, event, identity, role, phase, projection):
             return None
-        return message(state, role, parts, when, phase=phase, identity=identity)
+        return message(state, role, defer_parts(record, parts), when, phase=phase, identity=identity)

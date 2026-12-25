@@ -1,0 +1,187 @@
+"""Reconcile visible events across native JSONL resets without storing skipped text."""
+
+import json
+from dataclasses import dataclass, field
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+
+from .journal import SessionBatch
+from .sessions import encode
+
+
+class _HistoryRecord(dict):
+    """Only the reader can attach a checkpoint. Log keys cannot supply one."""
+
+    def __init__(self, data, chunk, end):
+        super().__init__(json.loads(data))
+        self.raw = data
+        self.chunk = chunk
+        self.end = end
+
+
+def records(data, chunk, defer):
+    position = chunk.start
+    for line in BytesIO(data):
+        position += len(line)
+        yield position, _HistoryRecord(line, chunk, position) if defer else json.loads(line)
+
+
+def _digests(parts):
+    for part in parts:
+        if "record" in part:
+            yield from part["digests"]
+        else:
+            yield sha256(encode(part)).hexdigest()
+
+
+def defer_parts(record, parts):
+    if not parts or not isinstance(record, _HistoryRecord):
+        return parts
+    # Retain the native line boundary and a digest of the entire record. No
+    # text or inline image data is copied into the pending parser state.
+    cursor = json.loads(record.chunk.cursor_at(record.end))
+    return [
+        {
+            "record": record.end,
+            "signature": bytes(cursor["signature"]).hex(),
+            "sha256": sha256(record.raw).hexdigest(),
+            "digests": list(_digests(parts)),
+        }
+    ]
+
+
+def _identity(row):
+    return sha256(encode([row["turn_id"], row["message_id"]])).hexdigest()
+
+
+def _fingerprint(row):
+    return sha256(encode([row["role"], row.get("phase"), list(_digests(row["content"]))])).hexdigest()
+
+
+# Keep the latest identities individually so a replaced tail can be reconciled.
+# Older closed history needs only a count and an ordered digest.
+_RECENT_MESSAGES = 64
+_MAX_CACHED_MESSAGES = 65536
+
+
+def _extend(prefix, key, fingerprint):
+    prefix["digest"] = sha256(encode([prefix.get("digest"), key, fingerprint])).hexdigest()
+    prefix["count"] = prefix.get("count", 0) + 1
+
+
+def _matches_prefix(replay, prefix, key, digest):
+    _extend(replay, key, digest)
+    if replay["count"] < prefix["count"]:
+        return False
+    if replay != prefix:
+        raise ValueError("Historical JSONL messages changed")
+    return True
+
+
+@dataclass(frozen=True)
+class JsonlBatch(SessionBatch):
+    live: dict[str, str] = field(default_factory=dict, init=False)
+
+    def reset_state(self, progress):
+        # Native resets replay from zero, possibly across several pages.
+        pending = {_identity(row) for row in progress.get("pending", [])}
+        recent = [entry for entry in progress.get("recent", []) if entry[0] not in pending]
+        prefix = progress.get("prefix")
+        progress.clear()
+        if prefix:
+            progress.update(prefix=prefix, replay={})
+        if recent:
+            progress["recent"] = recent
+
+    def accept(self, progress, row, historical):
+        if "replay" in progress:
+            if _matches_prefix(progress["replay"], progress["prefix"], _identity(row), _fingerprint(row)):
+                del progress["replay"]
+            # During the initial scan, the parser still needs open questions.
+            # Journal only retains turns that remain open at the cutoff.
+            return historical
+
+        recent = progress.setdefault("recent", []) if historical else progress.get("recent", [])
+        if not historical and not recent and "prefix" not in progress:
+            return True
+        key = _identity(row)
+        duplicate = next((digest for previous, digest in recent if previous == key), None)
+        if duplicate and duplicate != _fingerprint(row):
+            raise ValueError("Conflicting JSONL message identity")
+        if historical:
+            # Count every occurrence so replay sees the same ordered sequence.
+            recent.append([key, _fingerprint(row)])
+            if len(recent) > _RECENT_MESSAGES:
+                _extend(progress.setdefault("prefix", {}), *recent.pop(0))
+        elif not duplicate and "prefix" in progress:
+            digest = _fingerprint(row)
+            if self.live.setdefault(key, digest) != digest:
+                raise ValueError("Conflicting JSONL message identity")
+        return not duplicate
+
+    async def _earlier(self, watcher, prefix):
+        # A later append can repeat even the first skipped ID. Rebuild the
+        # lookup from the approved log, never from a second copy of its text.
+        cached = watcher._history_cache
+        if cached and cached[0] == prefix:
+            return cached[1]
+        # Cache at most one bounded lookup per watcher. For larger histories
+        # only keep matches for this batch.
+        cacheable = prefix["count"] <= _MAX_CACHED_MESSAGES
+        state = {"session_id": self.session_id}
+        found, verified = {}, {}
+        with watcher._reader_for(self.path) as reader:
+            while True:
+                batch = await watcher._read_native(reader.poll)
+                if batch.errors:
+                    raise ValueError(batch.errors[0].message)
+                if len(batch.chunks) != 1 or batch.chunks[0].path.as_posix() != self.path:
+                    raise ValueError("Expected one JSONL history source")
+                chunk = batch.chunks[0]
+                for _, record in records(chunk.data, chunk, False):
+                    row = watcher.parse(record, state)
+                    if not row:
+                        continue
+                    key, digest = _identity(row), _fingerprint(row)
+                    if cacheable or key in self.live:
+                        if found.setdefault(key, digest) != digest:
+                            raise ValueError("Conflicting JSONL message identity")
+                    if _matches_prefix(verified, prefix, key, digest):
+                        if cacheable:
+                            watcher._history_cache = prefix, found
+                        return found
+                if not chunk.data or not batch.has_more:
+                    raise ValueError("Incomplete JSONL history replay")
+                reader.ack(batch, {chunk.path: chunk.end})
+
+    async def prepare(self, watcher, messages, *, progress=None):
+        if progress and "replay" in progress and self.cursor["offset"] == self.cursor["stamp"]["size"]:
+            raise ValueError("Incomplete JSONL history replay")
+        if self.live:
+            earlier = await self._earlier(watcher, progress["prefix"])
+            if duplicates := self.live.keys() & earlier.keys():
+                if any(earlier[key] != self.live[key] for key in duplicates):
+                    raise ValueError("Conflicting JSONL message identity")
+                messages[:] = [row for row in messages if _identity(row) not in duplicates]
+        for row in messages:
+            parts = []
+            for part in row["content"]:
+                if "record" not in part:
+                    parts.append(part)
+                    continue
+                cursor = encode(
+                    {
+                        "stamp": self.cursor["stamp"],
+                        "offset": part["record"],
+                        "signature": list(bytes.fromhex(part["signature"])),
+                    }
+                )
+                raw = await watcher._read_native(lambda: watcher._reader.previous_record(Path(self.path), cursor))
+                if not raw or sha256(raw).hexdigest() != part["sha256"]:
+                    raise ValueError("Historical JSONL record changed")
+                restored = watcher.record_content(json.loads(raw), row["role"])
+                if list(_digests(restored)) != part["digests"]:
+                    raise ValueError("Historical JSONL content changed")
+                parts.extend(restored)
+            row["content"] = parts

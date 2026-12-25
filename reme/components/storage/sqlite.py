@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from ...core.registry import R
 from ...schema.file_path import BackendPath, validate_portable_filename
 from ...schema.file_system_error import FileSystemError
-from ...schema.storage import BackendFileInfo, BackendMutationReceipt, StorageOperations
+from ...schema.storage import BackendFileInfo, BackendMutationReceipt, StorageOperations, UnsupportedEntry, listed_child
 from ...utils.concurrency import finish_cleanup
 from .base import BaseStorage
 
@@ -32,7 +32,7 @@ class SQLiteStorage(BaseStorage):
 
     def __init__(self, *, name="sqlite_default", backend="sqlite", **kwargs):
         super().__init__(name=name, backend=backend, **kwargs)
-        directory = self.app_context.app_config.storage_dir if self.app_context else "storage"
+        directory = self.workspace_dirs.storage_dir
         validate_portable_filename(self.name, suffix=".db-journal")
         self.database = BackendPath((*directory.split("/"), "sqlite", f"{self.name}.db"))
         self._connection = None
@@ -187,7 +187,8 @@ class SQLiteStorage(BaseStorage):
             if not rows:
                 return
             for row in rows:
-                yield self._info(path.child(row["name"]), row)
+                child = listed_child(path, row["name"])
+                yield child if isinstance(child, UnsupportedEntry) else self._info(child, row)
             last = rows[-1]["name"]
 
     def _read_group(self, paths, file_limit, remaining):
@@ -245,6 +246,8 @@ class SQLiteStorage(BaseStorage):
                 previous = self._child(parent["id"], path.parts[-1])
                 if previous is not None and previous["kind"] != "file":
                     raise FileSystemError("is_directory", "not a regular file")
+                if previous is not None and condition.source_file_id is not None:
+                    self._check_distinct_files(condition.source_file_id, str(previous["id"]))
                 if condition.kind == "missing" and previous is not None:
                     raise FileSystemError("already_exists", "file already exists")
                 if condition.kind == "version" and (previous is None or self._version(previous) != condition.version):
@@ -312,7 +315,7 @@ class SQLiteStorage(BaseStorage):
                     raise FileSystemError("invalid_path", "invalid move target")
                 target = self._child(parent["id"], dst.parts[-1])
                 if target is not None:
-                    self._check_rename_target(entry["kind"], target["kind"], overwrite=overwrite)
+                    self._check_rename_target(self._info(src, entry), self._info(dst, target), overwrite=overwrite)
                     self._connection.execute("DELETE FROM entries WHERE id=?", (target["id"],))
                 self._connection.execute(
                     "UPDATE entries SET parent=?,name=?,mtime=?,revision=revision+1 WHERE id=?",

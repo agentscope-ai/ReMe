@@ -17,6 +17,8 @@ Removing `retry` from Tuesday drops just that association. A body-only edit upda
 
 [Defaults](../../../reme/components/index/tag/base.py) allow 64 characters per tag and 20 tags per note. For direct file edits the index takes the first 20 valid distinct tags. `update_frontmatter` rejects a list still over the limit after normalization and deduplication.
 
+The length limit applies after joining whitespace with underscores and again after case folding. For example, with a six-character limit, `Straße` expands to `strasse` and is excluded. Every tag returned by `list_tags` can be used as a search term.
+
 ## Compare any and all
 
 Complete the [tag exercise](../memory_search.md#tags), then compare the two filters on the `mail-tags` copies.

@@ -153,13 +153,31 @@ async def test_claude_notifications_preserve_only_explicit_links_across_restart(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("source", [{}, {"rowSource": "local", "origin": {"kind": "human"}}])
+async def test_claude_keeps_user_text_that_looks_like_a_command(make_app, tmp_path, source):
+    path = tmp_path / "claude/project/abc.jsonl"
+    options = {"connector": {"local_claude": {"start_at": "beginning"}}}
+    literal = "<command-name>/x</command-name><command-message>x</command-message>"
+    append(
+        path,
+        claude("user", "cmd", None, literal, rowSource="local"),
+        claude("user", "u1", None, literal, **source),
+        claude("assistant", "a1", "u1", "explained", reason="end_turn"),
+    )
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_claude") == [("u1", [[1, 2]])]
+        transcript = tmp_path / "workspace/resource/claude_code/abc/messages.jsonl"
+        rows = [json.loads(line) for line in transcript.read_text(encoding="utf-8").splitlines()]
+        assert [row["content"][0]["text"] for row in rows] == [literal, "explained"]
+
+
+@pytest.mark.asyncio
 async def test_claude_queued_followup_stays_with_its_parent_across_restart(make_app, tmp_path):
     path = tmp_path / "claude/project/abc.jsonl"
     options = {"connector": {"local_claude": {"start_at": "beginning"}}}
     queued = claude("user", "u3", "result", "again", promptSource="queued")
     append(
         path,
-        claude("user", "cmd", None, "<command-name>/x</command-name><command-message>x</command-message>"),
         claude("user", "local", None, "local", rowSource="local"),
         claude("user", "task", None, "notification", origin={"kind": "task-notification"}),
         claude("assistant", "reply", "task", "task finished", reason="end_turn"),
@@ -422,24 +440,126 @@ async def test_jsonl_limit_preserves_history_and_recovers_open_turn(make_app, tm
         assert not failures and sorted(turns) == ["later", "live", "open"]
 
 
+def codex_turn(folder, key, turn_id):
+    path = folder / f"2026/01/02/rollout-{key}.jsonl"
+    if not path.exists():
+        append(path, {"type": "session_meta", "payload": {"id": key}})
+    for event in (codex_event("user_message", message="go"), codex_event("task_complete", last_agent_message="ok")):
+        event["payload"]["turn_id"] = turn_id
+        append(path, event)
+
+
+def move_log_root(root, target):
+    try:
+        root.rename(target)
+    except PermissionError:
+        if os.name == "nt":
+            pytest.skip("Windows prevents moving the open log directory")
+        raise
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("gap", [False, True])
+async def test_recreated_log_root_ignores_moved_directory(make_app, tmp_path, gap):
+    root, moved = tmp_path / "codex", tmp_path / "moved"
+    codex_turn(root, "initial", "history")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+        move_log_root(root, moved)
+        if gap:
+            assert not (await app.run_job("watch_codex")).answer["source_ready"]
+        codex_turn(moved, "old", "oldfeed")
+        codex_turn(root, "new", "fresh")
+        assert await watch(app, "watch_codex") == [("fresh", [[1, 2]])]
+        assert not (tmp_path / "workspace/resource/codex/old").exists()
+        assert (await app.run_job("watch_codex")).answer["files"] == 0
+
+
+@pytest.mark.asyncio
+async def test_log_root_replacement_during_initial_scan_preserves_start(make_app, tmp_path, monkeypatch):
+    root = tmp_path / "codex"
+    codex_turn(root, "initial", "history")
+    async with make_app("default") as app:
+        watcher = app.context.components["connector"]["local_codex"]
+        read = watcher._read_native
+
+        async def replace_after_baseline(operation):
+            result = await read(operation)
+            monkeypatch.setattr(watcher, "_read_native", read)
+            move_log_root(root, tmp_path / "moved")
+            codex_turn(root, "new", "fresh")
+            return result
+
+        monkeypatch.setattr(watcher, "_read_native", replace_after_baseline)
+        assert await watch(app, "watch_codex") == [("fresh", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+async def test_log_root_swap_before_commit_discards_unpublished_data(make_app, tmp_path, monkeypatch):
+    root = tmp_path / "codex"
+    codex_turn(root, "original", "history")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+        journal = app.context.components["connector"]["local_codex"].journal
+        folder = tmp_path / "workspace/resource/codex/original"
+        before = (folder / "cursor.json").read_bytes()
+        commit = journal.commit
+
+        async def swap(scope, batch):
+            monkeypatch.setattr(journal, "commit", commit)
+            move_log_root(root, tmp_path / "moved")
+            codex_turn(root, "new", "fresh")
+            await commit(scope, batch)
+
+        monkeypatch.setattr(journal, "commit", swap)
+        codex_turn(root, "original", "oldfeed")
+        assert await watch(app, "watch_codex") == [("fresh", [[1, 2]])]
+        assert (folder / "cursor.json").read_bytes() == before
+        assert not (folder / "messages.jsonl").exists()
+
+
+@pytest.mark.asyncio
+async def test_log_root_link_is_not_followed_and_original_can_resume(make_app, tmp_path):
+    root, moved = tmp_path / "codex", tmp_path / "moved"
+    codex_turn(root, "original", "history")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+        move_log_root(root, moved)
+        codex_turn(moved, "original", "live")
+        root.symlink_to(moved, target_is_directory=True)
+        assert not (await app.run_job("watch_codex")).answer["source_ready"]
+        assert not (tmp_path / "workspace/resource/codex/original/messages.jsonl").exists()
+        root.unlink()
+        moved.rename(root)
+        assert await watch(app, "watch_codex") == [("live", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+async def test_log_root_link_cannot_redirect_a_restarted_watcher(make_app, tmp_path):
+    root, target = tmp_path / "codex", tmp_path / "other"
+    codex_turn(root, "initial", "history")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+    root.rename(target)
+    codex_turn(target, "other", "oldfeed")
+    root.symlink_to(target, target_is_directory=True)
+    async with make_app("default") as app:
+        result = await app.run_job("watch_codex")
+        assert result.success and not result.answer["source_ready"]
+        root.unlink()
+        codex_turn(root, "new", "fresh")
+        assert await watch(app, "watch_codex") == [("fresh", [[1, 2]])]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("restart", [False, True])
 async def test_missing_source_separates_fresh_logs_from_late_history(make_app, tmp_path, restart):
     root = tmp_path / "codex"
     offline = tmp_path / "offline"
-
-    def turn(folder, key, turn_id):
-        path = folder / f"2026/01/02/rollout-{key}.jsonl"
-        if not path.exists():
-            append(path, {"type": "session_meta", "payload": {"id": key}})
-        for event in (codex_event("user_message", message="go"), codex_event("task_complete", last_agent_message="ok")):
-            event["payload"]["turn_id"] = turn_id
-            append(path, event)
-
-    turn(offline, "existing", "old")
+    codex_turn(offline, "existing", "old")
 
     async def mount(app):
-        turn(root, "fresh", "first")
+        codex_turn(root, "fresh", "first")
         (offline / "2026/01/02/rollout-existing.jsonl").rename(root / "2026/01/02/rollout-existing.jsonl")
         assert await watch(app, "watch_codex") == [("first", [[1, 2]])]
 
@@ -457,7 +577,7 @@ async def test_missing_source_separates_fresh_logs_from_late_history(make_app, t
     async with make_app("default") as app:
         assert not (await app.run_job("watch_codex")).answer["source_ready"]
         (tmp_path / "disconnected").rename(root)
-        turn(root, "existing", "next")
+        codex_turn(root, "existing", "next")
         assert await watch(app, "watch_codex") == [("first", [[1, 2]]), ("next", [[1, 2]])]
 
 
@@ -552,3 +672,290 @@ async def test_codex_flat_event_does_not_duplicate_interleaved_input(make_app, t
         first, again, _ = map(json.loads, transcript.read_text().splitlines())
         assert [p.get("text") for p in first["content"]] == ["go", None, " here"]
         assert first["content"][1]["path"] == again["content"][1]["path"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("damage", ["missing", "signature", "stamp", "offset"])
+async def test_broken_last_cursor_does_not_restart_history(make_app, tmp_path, damage):
+    root = tmp_path / "codex"
+    codex_turn(root, "a", "old")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+    cursor = tmp_path / "workspace/resource/codex/a/cursor.json"
+    original = cursor.read_bytes()
+    broken = json.loads(original)
+    if damage == "missing":
+        cursor.unlink()
+    else:
+        del broken["cursor"][damage]
+        cursor.write_text(json.dumps(broken))
+    codex_turn(root, "b", "fresh")
+    async with make_app("default") as app:
+        for _ in range(2):
+            result = await app.run_job("watch_codex")
+            assert result.answer["failed_files"] == 1
+            state = await app.context.components["inbox"]["auto_memory"].state()
+            assert [row["item"]["turn_id"] for row in state["ready"]] == ["fresh"]
+    assert not cursor.with_name("messages.jsonl").exists()
+    assert not cursor.exists() if damage == "missing" else json.loads(cursor.read_bytes()) == broken
+    cursor.write_bytes(original)
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == [("fresh", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+async def test_unfinished_tail_cannot_delay_another_files_cutoff(make_app, tmp_path):
+    root = tmp_path / "codex"
+    codex_turn(root, "a", "old")
+    blocked = root / "2026/01/02/rollout-b.jsonl"
+    append(blocked, {"type": "session_meta", "payload": {"id": "b"}})
+    tail = json.dumps({"type": "progress", "data": "x" * 512}).encode()
+    with blocked.open("ab") as stream:
+        stream.write(tail)
+    options = {"connector": {"local_codex": {"max_record_bytes": len(tail)}}}
+    async with make_app("default", components=options) as app:
+        assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+        codex_turn(root, "a", "live")
+        assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+        with blocked.open("ab") as stream:
+            stream.write(b"\n")
+        # The complete header can advance before the too-large line is retried.
+        assert (await app.run_job("watch_codex")).answer["has_more"]
+        assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+    options["connector"]["local_codex"]["max_record_bytes"] += 1
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == [("live", [[1, 2]])]
+        codex_turn(root, "b", "later")
+        assert await watch(app, "watch_codex") == [("live", [[1, 2]]), ("later", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("start", ["beginning", "end"])
+@pytest.mark.parametrize("change", ["new", "format", "copy"])
+async def test_reconcile_replaced_history_by_turn(make_app, tmp_path, start, change):
+    root = tmp_path / "codex"
+    codex_turn(root, "a", "old")
+    path = root / "2026/01/02/rollout-a.jsonl"
+    append(path, {"type": "progress", "text": "x" * 7168})
+    options = {"connector": {"local_codex": {"start_at": start}}}
+    expected = [("old", [[1, 2]])] if start == "beginning" else []
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == expected
+    replacement = path.with_suffix(".tmp")
+    data = path.read_bytes()
+    if change == "new":
+        data = data.replace(b'"old"', b'"new"')
+        expected.append(("new", [[len(expected) * 2 + 1, len(expected) * 2 + 2]]))
+    elif change == "format":
+        data = data.rstrip() + b"  \n"
+    replacement.write_bytes(data)
+    replacement.replace(path)
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == expected
+        codex_turn(root, "a", "live")
+        assert [key for key, _ in await watch(app, "watch_codex")] == [*(key for key, _ in expected), "live"]
+
+
+@pytest.mark.asyncio
+async def test_native_image_wrapper_matches_local_event_across_restart(make_app, tmp_path):
+    path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+    row = codex_user("response")
+    literal = 'ask <image path="/typed.png">'
+    row["payload"].update(
+        content=[
+            dict(type="input_text", text='<image name=[Image #1] path="/private/native.png">'),
+            dict(type="input_image", image_url="data:image/png;base64," + PNG),
+            dict(type="input_text", text="</image>"),
+            dict(type="input_text", text=literal),
+        ],
+        internal_chat_message_metadata_passthrough={
+            "content_item_kinds": ["images.wrapper", "user.image", "images.wrapper", "user.text"]
+        },
+    )
+    append(path, {"type": "session_meta", "payload": {"id": "abc"}}, codex_event("task_started"), row)
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+    item = codex_item("UserMessage", "event", literal)
+    item["payload"]["item"]["content"].insert(0, dict(type="local_image", path="/private/native.png"))
+    append(path, item, codex_event("task_complete", last_agent_message="answer"))
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
+    folder = tmp_path / "workspace/resource/codex/abc"
+    data = (folder / "messages.jsonl").read_bytes()
+    assert b"/private/native.png" not in data + (folder / "cursor.json").read_bytes()
+    image, text = json.loads(data.splitlines()[0])["content"]
+    assert image["path"].endswith(".png") and text["text"] == literal
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finish", ["empty", "visible", "changed", "replaced"])
+async def test_paged_history_keeps_only_verified_open_turns(make_app, tmp_path, monkeypatch, finish):
+    from reme_engine import RemeJsonlWatcher
+
+    from reme.components.connector import BaseJsonlWatcher
+
+    def small_reader(self):
+        return RemeJsonlWatcher(
+            self.root, pattern=self.pattern, limits={"max_scan_bytes": 16384, "max_record_bytes": 16384}
+        )
+
+    monkeypatch.setattr(BaseJsonlWatcher, "open_reader", small_reader)
+    path = tmp_path / "claude/project/abc.jsonl"
+    folder = tmp_path / "workspace/resource/claude_code/abc"
+    question = "original" + "q" * 9000
+    append(
+        path,
+        claude("user", "u1", None, [dict(type="text", text="past"), dict(type="image", data=PNG)]),
+        claude("user", "u2", None, question),
+        dict(type="progress", data="x" * 5000),
+        dict(type="progress", data="x" * 8000),
+        claude("assistant", "a1", "u1", "done" if finish == "visible" else [], reason="end_turn"),
+    )
+    async with make_app("default") as app:
+        assert (await app.run_job("watch_claude")).answer["has_more"]
+    cursor = folder / "cursor.json"
+    saved = cursor.read_bytes()
+    assert len(saved) < 4096 and b"original" not in saved and b"past" not in saved
+    if finish == "replaced":
+        copy = path.with_suffix(".tmp")
+        copy.write_bytes(path.read_bytes())
+        copy.replace(path)
+    if finish in ("changed", "replaced"):
+        with path.open("r+b") as stream:
+            stream.seek(path.read_bytes().index(b"original"))
+            stream.write(b"modified")
+    append(path, claude("assistant", "a2", "u2", "answer", reason="end_turn"))
+    async with make_app("default") as app:
+        if finish in ("changed", "replaced"):
+            assert (await app.run_job("watch_claude")).answer["failed_files"] == 1
+            assert cursor.read_bytes() == saved and not (folder / "messages.jsonl").exists()
+            return
+        assert await watch(app, "watch_claude") == [("u2", [[1, 2]])]
+        assert await watch(app, "watch_claude") == [("u2", [[1, 2]])]
+    rows = (folder / "messages.jsonl").read_bytes().splitlines()
+    assert json.loads(rows[0])["content"][0]["text"].startswith("original")
+    assert not (folder / "images").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["same", "format", "new-tail", "edited", "short"])
+async def test_closed_jsonl_history_has_bounded_cursor_and_verified_replay(make_app, tmp_path, change):
+    path = tmp_path / "codex/2026/01/02/rollout-long.jsonl"
+    events = [{"type": "session_meta", "payload": {"id": "long"}}]
+    for i in range(200):
+        for row in (codex_event("user_message", message="old"), codex_event("task_complete", last_agent_message="ok")):
+            row["payload"]["turn_id"] = f"turn-{i}"
+            events.append(row)
+    append(path, *events)
+    options = {"file_system": {"default": {"limits": {"max_file_bytes": 16384}}}}
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == []
+        cursor = tmp_path / "workspace/resource/codex/long/cursor.json"
+        assert cursor.stat().st_size < 16384
+
+    # Replace the file, so that reusing the native offset would be unsafe.
+    data = path.read_bytes()
+    if change == "format":
+        data = data.replace(b'": ', b'":')
+    elif change == "new-tail":
+        data = data.replace(b'"turn-199"', b'"turn-new"')
+    elif change == "edited":
+        data = data.replace(b'"old"', b'"bad"', 1)
+    elif change == "short":
+        data = b"\n".join(data.splitlines()[:5]) + b"\n"
+    copy = path.with_suffix(".tmp")
+    copy.write_bytes(data)
+    copy.replace(path)
+    codex_turn(tmp_path / "codex", "long", "live")
+    async with make_app("default", components=options) as app:
+        if change in ("edited", "short"):
+            assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+            assert not await app.context.components["inbox"]["auto_memory"].has_pending()
+            return
+        expected = ["turn-new", "live"] if change == "new-tail" else ["live"]
+        for _ in range(2):
+            assert [key for key, _ in await watch(app, "watch_codex")] == expected
+
+
+@pytest.mark.asyncio
+async def test_long_history_replay_can_restart_between_pages(make_app, tmp_path, monkeypatch):
+    from reme_engine import RemeJsonlWatcher
+
+    from reme.components.connector import BaseJsonlWatcher
+
+    def small_reader(self):
+        return RemeJsonlWatcher(
+            self.root, pattern=self.pattern, limits={"max_scan_bytes": 8192, "max_record_bytes": 8192}
+        )
+
+    path = tmp_path / "claude/project/abc.jsonl"
+    append(path, claude("user", "open", None, "in flight"))
+    for i in range(80):
+        append(
+            path,
+            claude("user", f"u{i}", None, "history"),
+            claude("assistant", f"a{i}", f"u{i}", "done", reason="end_turn"),
+        )
+    async with make_app("default") as app:
+        assert await watch(app, "watch_claude") == []
+
+    # The first page after replacement contains only part of the skipped prefix.
+    copy = path.with_suffix(".tmp")
+    copy.write_bytes(path.read_bytes())
+    copy.replace(path)
+    append(path, claude("assistant", "late", "open", "answer", reason="end_turn"))
+    monkeypatch.setattr(BaseJsonlWatcher, "open_reader", small_reader)
+    for _ in range(10):
+        async with make_app("default") as app:
+            turns = await watch(app, "watch_claude")
+            if turns:
+                break
+    assert turns == [("open", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("edit", [False, True])
+async def test_long_skipped_history_rejects_a_repeated_id_after_restart(make_app, tmp_path, edit, monkeypatch):
+    from reme_engine import RemeJsonlWatcher
+
+    from reme.components.connector import BaseJsonlWatcher
+
+    def small_reader(self, pattern):
+        return RemeJsonlWatcher(self.root, pattern=pattern, limits={"max_scan_bytes": 4096, "max_record_bytes": 4096})
+
+    path = tmp_path / "claude/project/abc.jsonl"
+
+    def pair(n, question):
+        append(
+            path,
+            claude("user", f"u{n}", None, question),
+            claude("assistant", f"a{n}", f"u{n}", "answer", reason="end_turn"),
+        )
+
+    for i in range(100):
+        pair(i, "question")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_claude") == []
+
+    # Checking the earlier identities takes several pages. The ordinary read
+    # starts at the cursor and contains only the two newly appended turns.
+    monkeypatch.setattr(BaseJsonlWatcher, "_reader_for", small_reader)
+    pair(0, "changed" if edit else "question")
+    pair(100, "live")
+    async with make_app("default") as app:
+        if edit:
+            assert (await app.run_job("watch_claude")).answer["failed_files"] == 1
+            assert not await app.context.components["inbox"]["auto_memory"].has_pending()
+        else:
+            assert await watch(app, "watch_claude") == [("u100", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+async def test_codex_repeated_closed_turn_keeps_its_generated_message_ids(make_app, tmp_path):
+    root = tmp_path / "codex"
+    codex_turn(root, "abc", "past")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+        codex_turn(root, "abc", "past")
+        codex_turn(root, "abc", "live")
+        assert await watch(app, "watch_codex") == [("live", [[1, 2]])]

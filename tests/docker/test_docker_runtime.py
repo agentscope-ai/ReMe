@@ -119,11 +119,12 @@ def test_container_preserves_file_config_port_and_quoted_paths(tmp_path):
 @pytest.mark.parametrize(
     "payload,expected",
     [
-        ({"success": True, "metadata": {"health": {"healthy": True}}}, 0),
-        ({"success": True, "metadata": {"health": {"healthy": False}}}, 1),
-        ({"success": False, "metadata": {"health": {"healthy": True}}}, 1),
-        ({"success": True, "metadata": {}}, 1),
-        ({"success": True, "metadata": None}, 1),
+        ({"answer": "healthy", "success": True, "metadata": {"health": {"healthy": True}}}, 0),
+        ({"success": True, "metadata": {"health": {"healthy": True}}}, 1),
+        ({"answer": "unhealthy", "success": True, "metadata": {"health": {"healthy": False}}}, 1),
+        ({"answer": "failed", "success": False, "metadata": {"health": {"healthy": True}}}, 1),
+        ({"answer": "healthy", "success": True, "metadata": {}}, 1),
+        ({"answer": "healthy", "success": True, "metadata": None}, 1),
         (["not a Job response"], 1),
     ],
 )

@@ -90,6 +90,6 @@ reme manage_agent action=replace project_name=mailer paths='["/new/mailer","/wor
 reme manage_agent action=unbind project_name=mailer paths='["/work/mailer-ui"]'
 ```
 
-New bindings apply from the next batch. Removing the last directory keeps project notes and [custom task instructions](./manage_agent.md#task). After detaching a child, check whether a parent binding now picks up its conversations.
+A batch in progress keeps its original project. ReMe checks bindings before starting each subsequent batch. Moved or detached inputs wait for the next selection without being written to or acknowledged by the old project. Removing the last directory keeps project notes and [custom task instructions](./manage_agent.md#task). After detaching a child, check whether a parent binding now picks up its conversations.
 
 With restricted access, use `list_projects` to see visible bindings. Changes require full workspace access. See the [command schema](../../reme/steps/context_agent/manage.yaml) and [project agent](../../reme/components/context_agent/project.py).

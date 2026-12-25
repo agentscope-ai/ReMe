@@ -13,7 +13,7 @@ from ....constants import FILE_TRANSFER_JOBS
 from ....core.component import BaseComponent
 from ....core.job_scope import agent_tools, configured_job_arguments, private_job, visible_jobs
 from ....enumeration import ChunkEnum, ComponentEnum
-from ....schema import AgentReply, StreamChunk, TokenUsage
+from ....schema import AgentOutcome, AgentReply, StreamChunk, TokenUsage
 from ....schema.agent_reply import AgentReplyStatus, collect_reply
 from ....schema.file_path import PathRestrictions
 from ....utils.prompt import PromptHandler
@@ -43,7 +43,6 @@ class BaseAgentWrapper(BaseComponent):
     def __init__(
         self,
         cwd: str | Path | None = None,
-        project_path: str | Path | None = None,
         base_system_prompt: str | None = None,
         native_tools: bool = False,
         transfer_dir: str | Path | None = None,
@@ -66,8 +65,7 @@ class BaseAgentWrapper(BaseComponent):
             self.kwargs["injected_job_kwargs"] = configured_job_arguments(kwargs["injected_job_kwargs"])
         self.native_tools = native_tools
         self.transfer_dir = transfer_directory(transfer_dir) if transfer_dir else None
-        self._cwd = cwd
-        self._project_path = project_path
+        self.cwd = self.workspace_path / (cwd or ".")
         language = self.app_context.app_config.language if self.app_context else ""
         self.prompt = PromptHandler.for_class(type(self), language)
         self.base_system_prompt = (
@@ -82,18 +80,6 @@ class BaseAgentWrapper(BaseComponent):
             except metadata.PackageNotFoundError:
                 sdk_version = "unknown"
             self.logger.info(f"Agent SDK name={self.name} package={self.SDK_PACKAGE} version={sdk_version}")
-
-    @property
-    def cwd(self) -> Path:
-        """Working directory shared by the agent's shell and file tools.
-
-        Defaults to the project root. Override via the ``cwd`` init argument;
-        a relative value resolves against the workspace root.
-        """
-        if not self._cwd:
-            return self.project_path
-        cwd = Path(self._cwd)
-        return cwd if cwd.is_absolute() else (self.workspace_path / cwd)
 
     @property
     def system_prompt(self) -> str:
@@ -111,24 +97,9 @@ class BaseAgentWrapper(BaseComponent):
         return "\n\n".join(filter(None, (scope.system_prompt, intro, *entries)))
 
     @property
-    def project_path(self) -> Path:
-        """Default working directory, resolved relative to the ReMe workspace."""
-        if not self._project_path:
-            return self.workspace_path
-        project_path = Path(self._project_path).expanduser()
-        if not project_path.is_absolute():
-            project_path = self.workspace_path / project_path
-        return project_path.resolve(strict=False)
-
-    @property
     def subprocess_environment(self) -> dict[str, str]:
         """Configured environment variables for child agent processes."""
         return agent_environment(self.app_context)
-
-    def set_output_schema(self, schema: dict | type[BaseModel]) -> "BaseAgentWrapper":
-        """Set a JSON schema for structured output. Accepts dict or BaseModel class. Returns self for chaining."""
-        self.kwargs["output_schema"] = self._normalize_output_schema(schema)
-        return self
 
     @staticmethod
     def _normalize_output_schema(schema: Any) -> dict | None:
@@ -182,9 +153,7 @@ class BaseAgentWrapper(BaseComponent):
         """Add one completed invocation to the application token tree."""
         if self.app_context is None:
             return
-        counters = getattr(self.app_context, "metadata", None)
-        if not isinstance(counters, dict):
-            return
+        counters = self.app_context.metadata
         with counters.setdefault("agent.usage.lock", Lock()):
             total = counters.setdefault("agent.usage", {}).setdefault(self.name, {})
             for key in ("input_tokens", "output_tokens", "total_tokens"):
@@ -207,9 +176,9 @@ class BaseAgentWrapper(BaseComponent):
         error: str | None = None,
         structured_output: Any = None,
         usage: TokenUsage | None = None,
-    ) -> AgentReply:
+    ) -> AgentOutcome:
         """Build the same portable fields for every backend."""
-        return AgentReply(
+        return AgentOutcome(
             session_id=session_id,
             result=result or "",
             structured_output=structured_output,
@@ -217,7 +186,19 @@ class BaseAgentWrapper(BaseComponent):
             status=status,
             error=error,
             raw=raw,
-            events=[],
+        )
+
+    @staticmethod
+    def _reply_end(outcome: AgentOutcome, turn_id: str, **kwargs: Any) -> StreamChunk:
+        """Build the terminal event from the final outcome after session cleanup."""
+        return StreamChunk(
+            chunk_type=ChunkEnum.REPLY_END,
+            event="end",
+            session_id=outcome["session_id"],
+            turn_id=turn_id,
+            status=outcome["status"],
+            chunk=outcome,
+            **kwargs,
         )
 
     async def reply(self, inputs: Any, **kwargs) -> AgentReply:
@@ -226,7 +207,7 @@ class BaseAgentWrapper(BaseComponent):
 
     async def create_session(self, **kwargs) -> str:
         """Create an empty native session using the current wrapper and call options."""
-        options = await self._session_options(kwargs)
+        options = self._session_options(kwargs)
         return await self._create_session(**options)
 
     async def _create_session(self, **kwargs) -> str:
@@ -239,7 +220,7 @@ class BaseAgentWrapper(BaseComponent):
         """
         raise NotImplementedError(f"{type(self).__name__} does not support session path lookup")
 
-    async def _session_options(self, kwargs):
+    def _session_options(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Keep prompt and tool configuration out of per-turn overrides."""
         if invalid := kwargs.keys() - self._CALL_OPTIONS:
             raise TypeError(f"Configure on agent_wrapper, not per call: {', '.join(sorted(invalid))}")
@@ -263,7 +244,7 @@ class BaseAgentWrapper(BaseComponent):
 
     async def reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Stream one invocation with its current tools."""
-        options = await self._session_options(kwargs)
+        options = self._session_options(kwargs)
         async with aclosing(self._reply_stream(inputs, **options)) as stream:
             async for chunk in stream:
                 yield chunk

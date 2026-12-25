@@ -10,10 +10,22 @@ from ...constants import REME_SSE_DONE_MARKER, SSE_MEDIA_TYPE
 from ...core.job_scope import service_tool_scope, tool_arguments
 from ...enumeration import ChunkEnum
 from ...jobs import BaseJob, StreamJob
+from ...jobs.stream import finish_stream_cleanup
 from ...schema import Request, Response
-from ...utils.concurrency import finish_cleanup
 
 _SSE_HEARTBEAT_INTERVAL = 15
+
+
+class _SSEResponse(StreamingResponse):
+    """Close the Job stream even when sending a yielded frame fails."""
+
+    body_iterator: AsyncGenerator[bytes, None]
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await finish_stream_cleanup(self.body_iterator.aclose())
 
 
 def http_arguments(arguments: dict, injected: dict) -> dict:
@@ -47,28 +59,28 @@ def register_stream(api: FastAPI, job: StreamJob, registered_names: set[str], in
 
         async def body() -> AsyncGenerator[bytes, None]:
             async with job.stream(_visible_jobs=registered_names, **arguments) as chunks:
-                pending = None
-                try:
-                    yield b": keep-alive\n\n"
-                    while True:
-                        pending = asyncio.create_task(anext(chunks))
+                yield b": keep-alive\n\n"
+                while True:
+                    pending = asyncio.create_task(anext(chunks))
+                    try:
                         while not (await asyncio.wait({pending}, timeout=_SSE_HEARTBEAT_INTERVAL))[0]:
                             yield b": keep-alive\n\n"
-                        try:
-                            chunk = pending.result()
-                        except StopAsyncIteration:
-                            return
-                        # Unicode line separators also split lines in HTTP clients such as httpx.
-                        if chunk.chunk_type == ChunkEnum.DONE:
-                            yield f"data:{REME_SSE_DONE_MARKER}\n\n".encode()
-                            return
-                        yield f"data:{chunk.model_dump_json(ensure_ascii=True)}\n\n".encode()
-                finally:
-                    if pending is not None and not pending.done():
+                    except BaseException:
+                        # A read can finish while the heartbeat is in flight.
                         pending.cancel()
-                        await finish_cleanup(asyncio.gather(pending, return_exceptions=True))
+                        await finish_stream_cleanup(asyncio.gather(pending, return_exceptions=True))
+                        raise
+                    try:
+                        chunk = pending.result()
+                    except StopAsyncIteration:
+                        return
+                    # Unicode line separators also split lines in HTTP clients such as httpx.
+                    if chunk.chunk_type == ChunkEnum.DONE:
+                        yield f"data:{REME_SSE_DONE_MARKER}\n\n".encode()
+                        return
+                    yield f"data:{chunk.model_dump_json(ensure_ascii=True)}\n\n".encode()
 
-        return StreamingResponse(
+        return _SSEResponse(
             body(),
             media_type=SSE_MEDIA_TYPE,
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},

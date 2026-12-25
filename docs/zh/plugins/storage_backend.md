@@ -77,6 +77,8 @@ class CatalogStorage(BaseStorage):
 
 固定版本 `v1` 只适合不可变数据。实际内容改变时也要更新版本。后端收到的 `BackendPath` 相对于存储根目录。限制符号链接和对象键映射的范围，取消读取时释放连接和游标。
 
+在 `iterdir` 中处理外部存储的名称时，可使用 `reme.schema.storage` 的 `listed_child(parent, name)`。如果返回 `UnsupportedEntry`，用 `yield` 交出该项后继续枚举。这样索引扫描可以跳过单个名称，普通目录访问仍会报告路径错误。读取目录本身的错误应向上报告。
+
 ## 注册并验证 {#verify}
 
 在包内创建 `catalog_demo/plugin.yaml`。实现类只注册到启用插件的应用。

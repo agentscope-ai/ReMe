@@ -4,11 +4,12 @@ import asyncio
 import errno
 import os
 from collections.abc import Mapping
-from contextlib import AsyncExitStack, ExitStack
+from contextlib import AsyncExitStack, ExitStack, suppress
 from pathlib import Path
 from typing import Any, AsyncGenerator, TypeVar
 
 from .._version import __version__
+from ..constants import WORKSPACE_LOCK_FILE
 from ..enumeration import ComponentEnum, ComponentType, component_type_name
 from ..jobs import BackgroundJob, BaseJob, CronJob, StreamJob
 from ..config.prepare import prepare_context
@@ -19,6 +20,10 @@ from .component import BaseComponent
 from .graph import topological_order
 
 T = TypeVar("T", bound=BaseComponent)
+
+
+class WorkspaceInUse(RuntimeError):
+    """Another application holds the workspace lock."""
 
 
 class Application(BaseComponent):
@@ -41,11 +46,22 @@ class Application(BaseComponent):
 
     # ----- Wiring (called once during __init__) --------------------------
 
-    def _acquire_workspace(self, root: Path) -> None:
+    def check_workspace_available(self, root: Path) -> None:
+        """Probe another workspace without creating files or retaining ownership."""
+        if self.is_started and root.exists() and root.samefile(self.config.workspace_dir):
+            return
+        with ExitStack() as probe, suppress(FileNotFoundError):
+            self._acquire_workspace(root, probe, create=False)
+
+    @staticmethod
+    def _acquire_workspace(root: Path, locks: ExitStack, *, create: bool) -> None:
         """Let the OS release ownership even if a worker exits abruptly."""
-        root.mkdir(parents=True, exist_ok=True)
-        fd = os.open(root / ".reme.lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
-        self._workspace_locks.callback(os.close, fd)
+        flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        if create:
+            root.mkdir(parents=True, exist_ok=True)
+            flags |= os.O_CREAT
+        fd = os.open(root / WORKSPACE_LOCK_FILE, flags, 0o600)
+        locks.callback(os.close, fd)
         try:
             if os.name == "nt":
                 import msvcrt
@@ -57,7 +73,7 @@ class Application(BaseComponent):
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             if exc.errno in (errno.EACCES, errno.EAGAIN):
-                raise RuntimeError(f"Workspace already in use: {root}") from exc
+                raise WorkspaceInUse(f"Workspace already in use: {root}") from exc
             raise
 
     def _init_components(self) -> None:
@@ -120,7 +136,7 @@ class Application(BaseComponent):
                 log_to_console=self.config.log_to_console, log_to_file=self.config.log_to_file, force_init=True
             )
             logger.info(f"Starting {self.config.app_name} Application v{__version__}")
-            self._acquire_workspace(Path(self.config.workspace_dir))
+            self._acquire_workspace(Path(self.config.workspace_dir), self._workspace_locks, create=True)
             components = topological_order(self.context.components)
             jobs = list(self.context.jobs.values())
             base_jobs = [j for j in jobs if not isinstance(j, (StreamJob, BackgroundJob, CronJob))]
@@ -234,10 +250,7 @@ class Application(BaseComponent):
             replacement.update_runtime(dict(runtime_updates or {}))
             key = component_type, name
             order = topological_order(self.context.components, (key, replacement))
-            if not old_component.is_started:
-                group[name] = replacement
-                config_group[name] = replacement_config
-                return replacement
+            running = old_component.is_started
 
             # Prepare in dependency order. Consumers with active resources need
             # new subscriptions and snapshots. Simple bindings can switch in place.
@@ -260,10 +273,11 @@ class Application(BaseComponent):
                             name=candidate.name,
                         )
                     candidate.bind_prepared(prepared)
-                    await guards.enter_async_context(self.context.component_guard(kind, candidate.name))
-                    await current[kind][candidate.name].dump()
-                    await candidate.start()
-                    started.append(candidate)
+                    if running:
+                        await guards.enter_async_context(self.context.component_guard(kind, candidate.name))
+                        await current[kind][candidate.name].dump()
+                        await candidate.start()
+                        started.append(candidate)
                     prepared[kind, candidate.name] = candidate
             except BaseException:
                 await finish_cleanup(self._retire(started))
@@ -276,10 +290,12 @@ class Application(BaseComponent):
             for (kind, instance_name), new in prepared.items():
                 current[kind][instance_name] = new
             config_group[name] = replacement_config
-            self._started_components = [current[c.component_type][c.name] for c in order] + jobs
-            for consumer in self._started_components:
+            components = [current[c.component_type][c.name] for c in order]
+            for consumer in components + list(self.context.jobs.values()):
                 consumer.bind_prepared(prepared)
-            await finish_cleanup(self._retire(retired))
+            if running:
+                self._started_components = components + jobs
+                await finish_cleanup(self._retire(retired))
             return replacement
 
     # ----- Job execution -------------------------------------------------

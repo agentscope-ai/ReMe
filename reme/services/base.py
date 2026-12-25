@@ -77,5 +77,5 @@ def create_service(app: "Application", *, api_token: str | None = None) -> BaseS
         raise TypeError(f"Expected a BaseService implementation for {config.backend!r}")
     service = cls(app_context=app.context, api_token=api_token, **config.backend_options)
     if app.config.enable_logo and getattr(service, "transport", None) != "stdio":
-        print_logo(app.config, service)
+        print_logo(app.config.app_name, service)
     return service

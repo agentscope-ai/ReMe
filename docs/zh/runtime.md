@@ -33,6 +33,10 @@ components:
     default:
       read_only: true
 jobs:
+  refresh_indexes:
+    enabled: false
+  reconcile_indexes:
+    enabled: false
   python:
     enabled: false
   shell:
@@ -43,6 +47,8 @@ jobs:
 ```
 
 这里有两个容易混淆的设置。`service.jobs` 决定客户端能直接调用哪些 Job。**只隐藏 `python` 仍然能在 Shell 里运行 Python。** 在这个预设里，`jobs.python.enabled: false` 会同时关闭独立的 Python Job 和 [Shell 里的 `python`、`python3`](../../reme/steps/file_system/execution.py)。
+
+这里的 Shell 命令直接读取文件。从 `file_system` 继承的两个索引任务即使没有列在 `service.jobs` 中，也会在后台运行。示例关闭了这两个任务，避免它们反复尝试把索引快照写入只读工作区。
 
 [文件步骤](../../reme/steps/file_system/_base.py)把 `project_dir` 解析为整个项目根目录，包括里面的**所有项目**。如果只想共享一个项目，请用只包含获准资料的独立工作区。以后开放 `search` 等其他 Job 时，也要分别检查它们能读哪些路径。
 
@@ -84,6 +90,7 @@ reme shell port=2444 cmd="python -c 'print(42)'"
 | `exposure` | `internal` 仅内部使用，`http` 可走 HTTP，`tool` 还可作为工具。后台 Job 仅内部，定时 Job 默认内部，流式 Job 不作为 MCP 工具 |
 | [`commands`](./configuration.md#commands) | 文件系统为 Shell 和 Python 设置同一份命令白名单。各自的 Step 和当前任务只能进一步收窄范围 |
 | `service.jobs` | 只选择已启用且可发布的原始 Job 名。空列表不发布 Job。嵌套调用只能进一步收窄范围 |
+| `service.injected_job_kwargs` | MCP 按固定值计算工具参数。例如给 `list_context` 固定 `type: project` 后，调用方只需传 `project_name`。HTTP 和 MCP 都拒绝覆盖固定值。 |
 | 传输方式 | 网络 MCP 不直接操作客户端的本机路径。上传和下载见[本机传输目录](./integration.md#file-transfers) |
 | 批次和路径 | [Context Agent](./context_agent.md) 的 `read_inbox` 属于当前批次。读完清单里所有必需材料后，Shell 和 Python 才能在授权的目标目录内写入。更改工具描述不会扩大授权 |
 
@@ -91,4 +98,10 @@ reme shell port=2444 cmd="python -c 'print(42)'"
 
 如果只用命令行，启动和关闭应用都由服务负责。自己写 Python 程序嵌入 ReMe 时，用 `async with Application(**config)` 管理启动和关闭。要在程序里提供服务，用 `create_service(app)` 选择服务。组件用 `bind()` 声明自己需要什么，步骤用 `Ref` 找到组件。比如先打开存储，再启动文件系统，关闭时顺序相反。
 
+停机期间用 `replace_component()` 换掉的组件，下次启动时也会绑定到使用它的组件。启动失败时，回滚会等文件引擎的工作线程退出。ReMe 负责关闭自己创建的模型客户端，调用方负责关闭自己传入的模型或 HTTP 客户端。
+
+合法的定时计划没有后续日期时，Job 会等待 `wake_on` 事件或停机。事件只触发常规步骤，不重复执行 `init_steps`。
+
 只有受监督的 worker 加载私有管理 Job。重启时先保留重启请求，等 HTTP 确认后再交接。要长期运行服务，见[部署服务](./deployment.md)。命令参数见 [Job API](./reference/jobs.md)。
+
+如果候选进程启动失败，监督进程会用上一次健康运行时保存在内存里的配置尝试恢复一次。即使 YAML 已经改过，恢复时也不会因此切到其他工作区。恢复后请重新核对运行编号。

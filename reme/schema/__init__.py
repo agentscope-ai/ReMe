@@ -18,7 +18,7 @@ from .shell import (
     ShellResult,
 )
 from .python_execution import PythonRequest
-from .agent_reply import AgentReply, collect_reply, replay_reply
+from .agent_reply import AgentOutcome, AgentReply, collect_reply, replay_reply
 from .file_front_matter import FileFrontMatter
 from .job_execution import JobExecution, JobExecutionStatus
 from .file_link import FileLink
@@ -30,6 +30,7 @@ from .token_usage import TokenUsage
 from .traverse_graph import TraverseGraph, TraverseGraphEdge, TraverseGraphNode
 
 __all__ = [
+    "AgentOutcome",
     "AgentReply",
     "ApplicationConfig",
     "BackendFileInfo",

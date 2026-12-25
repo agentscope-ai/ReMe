@@ -8,6 +8,7 @@ import pytest
 
 from reme.components.connector.snapshot import SnapshotStore as CaptureStore
 from reme.components.context_agent import PluginContextAgent
+from reme.components.file_system import FileSystem
 from reme.components.file_system.runtime.files import ScopedFileOps
 from reme.components.file_system.transfer import entries
 from reme.components.index.snapshot import SnapshotStore
@@ -67,6 +68,25 @@ def test_filename_byte_limit_includes_generated_suffixes():
         Session("codex", "Baseline.JSON")
     with pytest.raises(ValueError, match="255"):
         SQLiteStorage(name="d" * 245)
+
+
+@pytest.mark.parametrize("standalone", [True, False])
+def test_component_directories_match_application_defaults_or_overrides(make_app, standalone):
+    overrides = (
+        {}
+        if standalone
+        else dict(agent_dir="state/sdk", storage_dir="state/db", index_dir="idx", resource_dir="assets")
+    )
+    app = make_app(**overrides)
+    context = None if standalone else app.context
+    storage = SQLiteStorage(name="main", app_context=context)
+    fs = FileSystem(storage=storage, app_context=context)
+    inbox = HarnessInbox(app_context=context)
+
+    assert fs.agent_root == fs.workspace_path / app.config.agent_dir
+    assert str(storage.database) == f"{app.config.storage_dir}/sqlite/main.db"
+    assert fs.index_dir.relative == app.config.index_dir
+    assert inbox.resource.relative == app.config.resource_dir
 
 
 def test_managed_components_validate_paths(make_app):

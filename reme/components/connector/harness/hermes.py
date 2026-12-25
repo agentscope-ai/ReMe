@@ -12,28 +12,65 @@ from .base_sqlite import BaseSQLiteWatcher
 class HermesWatcher(BaseSQLiteWatcher):
     pattern = "state.db"
     sessions_sql = """
-        SELECT s.id, m.id, m.timestamp FROM sessions s
+        SELECT s.id, m.id, m.timestamp, m.message_uid FROM sessions s
         JOIN messages m ON m.id = (SELECT MAX(id) FROM messages WHERE session_id = s.id)
         WHERE NOT s.hidden AND s.source NOT IN ('cron', 'subagent')
             AND CASE WHEN json_valid(s.model_config) THEN json_extract(s.model_config, '$._delegate_from') END IS NULL
     """
+    message_key = "message_uid"
+    positions_sql = """
+        SELECT id, role FROM messages
+        WHERE session_id = ?1 AND id <= ?2 AND role IN ('user', 'assistant')
+        ORDER BY id DESC LIMIT ?3
+    """
+    # Compaction leaves the original in place. Read a carried message once at its
+    # original position so the existing cutoff and open-turn parser still apply.
     records_sql = """
-        SELECT m.id AS position, m.timestamp AS stamp, m.message_uid,
-               CASE WHEN (m.active OR m.compacted)
-                    AND NOT m._compressed_summary AND coalesce(m.display_kind, '') IN ('', 'steer')
-                    AND NOT CASE WHEN json_valid(m.display_metadata)
-                        THEN coalesce(json_extract(m.display_metadata, '$.model_only'), 0) ELSE 0 END
-                    THEN m.role END AS visible_role,
-               CASE WHEN m.role IN ('user', 'assistant') THEN m.content END AS content,
-               m.tool_calls NOT IN ('', '[]', 'null') AS uses_tools, m.finish_reason, s.cwd
-        FROM messages m JOIN sessions s ON s.id = m.session_id
-        WHERE m.session_id = ?1 AND m.id >= ?2
-        ORDER BY m.id LIMIT ?3
+        WITH carried AS (
+            SELECT message_uid, min(id) AS original, max(id) AS copy
+            FROM messages
+            WHERE session_id = ?1 AND message_uid <> ''
+            GROUP BY message_uid
+            HAVING min(id) = min(CASE WHEN NOT active THEN id END)
+               AND max(id) = max(CASE WHEN active THEN id END)
+        )
+        SELECT position, stamp, message_uid, withdrawn,
+               CASE WHEN position IS NOT copy THEN visible_role END AS visible_role,
+               CASE WHEN position IS NOT copy AND visible_role IN ('user', 'assistant') THEN content END AS content,
+               CASE WHEN visible_role IN ('user', 'assistant') AND position IN (original, copy)
+                    THEN old_role IS NOT visible_role OR old_stamp IS NOT stamp OR old_content IS NOT content
+                    ELSE 0 END AS conflict,
+               tool_calls NOT IN ('', '[]', 'null') AS uses_tools, finish_reason, cwd
+        FROM (
+            SELECT p.id AS position, m.timestamp AS stamp, m.message_uid, m.content,
+                   m.tool_calls, m.finish_reason, s.cwd, c.original, c.copy,
+                   NOT m.active AND NOT m.compacted AS withdrawn,
+                   old.role AS old_role, old.timestamp AS old_stamp, old.content AS old_content,
+                   CASE WHEN (m.active OR m.compacted)
+                        AND NOT m._compressed_summary AND coalesce(m.display_kind, '') IN ('', 'steer')
+                        AND NOT CASE WHEN json_valid(m.display_metadata)
+                            THEN coalesce(json_extract(m.display_metadata, '$.model_only'), 0) ELSE 0 END
+                        THEN m.role END AS visible_role
+            FROM messages p JOIN sessions s ON s.id = p.session_id
+            LEFT JOIN carried c ON c.message_uid = p.message_uid
+            LEFT JOIN messages old ON old.id = c.original
+            JOIN messages m ON m.id = CASE WHEN p.id = c.original THEN c.copy ELSE p.id END
+            WHERE p.session_id = ?1 AND p.id >= ?2
+        )
+        ORDER BY position LIMIT ?3
     """
 
     def decode(self, row):
+        if row["conflict"]:
+            raise ValueError("Conflicting message identity")
         raw = row["content"]
         return row, len(raw.encode()) if isinstance(raw, str) else 0
+
+    def message_fields(self, record):
+        if record["withdrawn"]:
+            return None
+        # cwd is joined from the mutable session, not part of the original message.
+        return {key: record[key] for key in record.keys() if key not in ("cwd", "withdrawn")}
 
     def parse(self, record, state):
         role = record["visible_role"]

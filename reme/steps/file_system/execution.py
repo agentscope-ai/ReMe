@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from ...components.connector.harness.sessions import check_generation
 from ...components.context_agent import ContextRun
+from ...components.file_system import CallScope, ReadOnlyTree
 from ...schema.file_path import PathGrant, RemePath
 from ...schema.file_system import FileSystemError
 
@@ -56,10 +57,17 @@ class ShellStep(FileSystemStep):
             result = await super().invoke(payload, scope)
             run.record_read(cmd, result)
             return result
+        turns = []
         if run and cmd in run.commands:
             item = run.commands[cmd]
-            path = scope.require(item["resource_path"])
+            if cmd in run.parts.sources:
+                scope.require(run.parts.sources[cmd])
+                path = RemePath.parse(item["resource_path"])
+            else:
+                path = scope.require(item["resource_path"])
             generation = item["generation"]
+            key = f"{item['harness']}/{item['session_id']}"
+            turns = [ref["item"] for ref in run.refs if ref["item"]["session_key"] == key]
         elif "expected_generation" in payload:
             path = scope.require(self.citation_path(cmd))
             payload = dict(payload)
@@ -67,17 +75,16 @@ class ShellStep(FileSystemStep):
         else:
             return await super().invoke(payload, scope)
 
-        async with self.app_context.job_guard("context.resources"):
-            version = await check_generation(self.file_system, path, generation)
-            if run:
-                # Appends keep the generation but change the file version. Recheck the selected turns.
-                if run.versions.get(str(path)) != version:
-                    await run.read()
-                run.validate()
-            result = await super().invoke(payload, scope)
-            if run:
-                run.record_read(cmd, result)
-            return result
+        blob = await check_generation(self.file_system, path, generation, turns=turns)
+        if run:
+            run.validate()
+        if not run or cmd not in run.parts.sources:
+            snapshot = ReadOnlyTree(self.file_system.storage, path.parent, {path: blob})
+            scope = scope.intersect(CallScope([PathGrant(path, recursive=False)], snapshot=snapshot))
+        result = await super().invoke(payload, scope)
+        if run:
+            run.record_read(cmd, result)
+        return result
 
     async def file_scope(self, allowed_paths):
         run = ContextRun.current(self) if self.app_context else None

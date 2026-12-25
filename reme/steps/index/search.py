@@ -6,13 +6,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...components.index.keyword import BaseKeywordIndex
-from ...components.index.source import STALE_SOURCE_ERRORS, matches_source
 from ...components.index.tag import BaseTagIndex
 from ...core.dependencies import Ref
 from ...core.registry import R
 from ...enumeration import ComponentEnum
 from ...schema.file_path import RemePath, RemeUri
-from ...schema.file_system_error import FileSystemError
 from ..file_system._base import ScopedStep
 
 
@@ -65,20 +63,8 @@ async def live_paths(index, scope, paths):
     visible = []
     async with index.file_system.files(scope=scope) as files:
         for path, source in selected:
-            try:
-                if source.pending_checksum:
-                    current = matches_source(source, await files.read_blob(path))
-                else:
-                    info = await files.stat(path)
-                    current = info.kind == "file" and info.version == source.version
-            except FileSystemError as exc:
-                if exc.code not in STALE_SOURCE_ERRORS:
-                    raise
-                current = False
-            if current:
+            if await index.source_is_current(files, path, source):
                 visible.append((path, source))
-            else:
-                index.enqueue_path(path)
     return [path for path, source in visible if index.sources.get(str(path)) is source]
 
 

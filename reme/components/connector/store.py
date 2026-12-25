@@ -7,6 +7,7 @@ from time import time
 
 from ...core.component import BaseComponent
 from ...enumeration import ComponentEnum
+from ...schema.file_system import FileSystemError
 from ..file_system import CallScope, FileSystem
 from ..file_system.records import existing, save
 
@@ -22,12 +23,15 @@ def cutoff_time(days):
 
 
 async def save_image(files, path, data):
-    """A content-addressed image can be reused, never overwritten."""
-    previous = await existing(files, path)
-    if previous is None:
+    """Create exclusively, or verify the bytes of a concurrent winner."""
+    try:
         await save(files, path, data, None)
-    elif previous.data != data:
-        raise ValueError("Image contents changed")
+        return True
+    except FileSystemError as exc:
+        if exc.code not in ("already_exists", "file_conflict"):
+            raise
+    await files.read_image(path, sha256(data).hexdigest())
+    return False
 
 
 class BaseResourceStore(BaseComponent, ABC):

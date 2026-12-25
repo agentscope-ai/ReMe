@@ -73,9 +73,29 @@ Stop the current service and choose a [storage example](./installation.md#storag
 
 Each backend uses its configured location. Use [download and upload](./integration.md#file-transfers) to transfer individual files.
 
+## Permissions when saving files {#permissions}
+
+On Local, SSH and SFTP backends that support POSIX permissions, ReMe preserves ordinary read, write and execute permissions when editing an existing file. For example, group members can still read a shared report after you edit its title. New files and temporary files default to owner-only access. SQLite notes have no individual operating system permissions.
+
+ReMe replaces the original file when saving. It restores owner permissions only when the replacement has the same owner. Restoring group and other permissions also requires the same group. ReMe omits special permission bits. If permission restoration fails after the content has been written, check the file in `changed_paths` before retrying an append.
+
 ## Protect concurrent edits
 
 For new files, `tee --create-only` prevents overwrites. For edits, read the version first and send it with the write. See [version checks in Python](./python.md#version).
+
+On Local, if someone moves the folder containing your note during a save, ReMe stops the pending write with `file_conflict`, even if someone creates another folder at the old path. Locate the note and read its current contents and version before deciding whether to save again.
+
+On SFTP, moving a folder through the same ReMe instance invalidates previous file versions under both the old and new locations. Reread the note and its version before saving. Versions in unrelated folders stay valid. SFTP may miss same-size changes made directly by other programs within the same second.
+
+During an SSH or SFTP upload, the same instance returns `file_conflict` if you try to move the destination folder or one of its parents. Retry the move once the upload finishes or cancellation cleanup completes. Unrelated folders remain available.
+
+If the error details contain `cleanup_failed=true`, an unfinished temporary file may remain on the server. The current instance keeps it hidden. Have an administrator check the remote folder before restarting. User files can share the same prefix.
+
+## Check what changed after an error
+
+Check `changed_paths` first. If an append succeeds but ReMe cannot read the new version, the receipt still lists the note. A completed move lists both the old and new paths. Read the file before retrying to avoid appending the same text twice.
+
+After an upload timeout, check `files_copied` and `bytes_copied`. For a 9-byte file, a timeout before the write reports 0 files and 0 bytes. A timeout after a confirmed write reports 1 file and 9 bytes. Directory uploads count each committed file once and track skipped files separately. If the client received no server receipt and reports `outcome=unknown`, check the destination first.
 
 ## Where to go next
 

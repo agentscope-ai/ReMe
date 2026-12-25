@@ -11,9 +11,10 @@ from ....core.registry import R
 from ....enumeration import ComponentEnum
 from ....schema.context import Session
 from ....schema.file_path import validate_portable_filename
+from ....schema.file_system import FileBlob, FileSystemError
 from ...file_system import CallScope
 from ...file_system.records import existing, save
-from ..store import BaseResourceStore, retention_days, save_image
+from ..store import BaseResourceStore, retention_days
 from .cleanup import HarnessCleanup
 from .sessions import Transcript, decode_cursor, encode, matches_content
 
@@ -68,8 +69,9 @@ async def prepare_image(files, folder, part):
     except (AttributeError, TypeError, ValueError, OSError):
         part.update(missing=True)
         return
-    path = folder.child(sha256(raw).hexdigest() + "." + ext)
-    part.update(media_type=media, path=str(path))
+    digest = sha256(raw).hexdigest()
+    path = folder.child(digest + "." + ext)
+    part.update(media_type=media, path=str(path), sha256=digest)
     return path, raw
 
 
@@ -96,6 +98,15 @@ async def new_messages(files, folder, rows, messages, max_message_chars):
         known[key] = row
         added.append(row)
     return added, images
+
+
+def check_writes(files, *sizes):
+    """Reject known limits before publishing any part of the batch."""
+    call = files.call
+    if any(size > call.limits.max_file_bytes for size in sizes):
+        raise FileSystemError("limit_exceeded", "max_file_bytes exceeded")
+    if sum(sizes) + call.counts["max_total_write_bytes"] > call.limits.max_total_write_bytes:
+        raise FileSystemError("limit_exceeded", "max_total_write_bytes exceeded")
 
 
 @R.register("harness")
@@ -129,8 +140,8 @@ class HarnessStore(BaseResourceStore):
     def scope(self):
         return self.scope_for(self.sources, self.inboxes)
 
-    async def checkpoints(self, scope, harness):
-        """Scan committed sessions for recovery and cleanup without holding a file view across yields."""
+    async def checkpoints(self, scope, harness, *, include_uncommitted=False):
+        """Only cleanup needs sessions that have not yet committed their first cursor."""
         root = self.resource.child(harness)
         async with self.file_system.files(scope=scope) as files:
             if not await files.exists(root):
@@ -139,11 +150,11 @@ class HarnessStore(BaseResourceStore):
         for folder in folders:
             async with self.file_system.files(scope=scope) as files:
                 blob = await existing(files, folder.child("cursor.json"))
-            if not blob:
+            if not blob and not include_uncommitted:
                 continue
             try:
                 session = Session(harness, folder.name)
-                progress = decode_cursor(blob, session)
+                progress = decode_cursor(blob, session) if blob else None
             except (ValueError, KeyError, TypeError):
                 # A subsequent commit checks the cursor again and cannot overwrite a damaged record.
                 self.logger.warning(f"Skipping invalid session cursor in {folder}")
@@ -151,18 +162,13 @@ class HarnessStore(BaseResourceStore):
             yield session, progress
 
     async def cleanup(self, scope):
-        async with self.app_context.job_guard("context.resources"):
+        async with self.file_system.guard_resources():
             return await HarnessCleanup(self, scope).run()
 
-    async def append(self, files, session, meta, messages, max_message_chars):
+    async def append(self, files, session, meta, messages, max_message_chars, *, old):
         path = session.path(self.resource)
         raw = await existing(files, path)
-        # An interrupted cleanup can leave the expired copy in place. Replace only
-        # that exact file with the new generation, using its version for the write.
-        retired = meta.pop("retired_version", None)
         data = raw.data if raw else b""
-        if retired and raw and raw.version == retired and matches_content(meta, data):
-            data = b""
         # A crash may leave the latest append on disk without its metadata.
         # Only replay an uncommitted tail over the exact previous prefix.
         if meta.get("version"):
@@ -171,8 +177,16 @@ class HarnessStore(BaseResourceStore):
                 raise ValueError("Original transcript changed or disappeared")
         else:
             prefix = b""
-            meta.pop("images", None)
-            meta["generation"] = uuid4().hex
+            if meta.get("creation"):
+                if meta["creation"] != f"{session.key}/{meta['generation']}":
+                    raise ValueError("Conflicting session creation")
+                if raw and not matches_content(meta, data):
+                    raise ValueError("Uncommitted transcript changed")
+            else:
+                if raw:
+                    raise ValueError("Refusing to adopt an existing transcript")
+                meta.pop("images", None)
+                meta["generation"] = uuid4().hex
         rows = [json.loads(line) for line in prefix.splitlines()]
         folder = path.parent.child("images")
         added, images = await new_messages(files, folder, rows, messages, max_message_chars)
@@ -181,18 +195,42 @@ class HarnessStore(BaseResourceStore):
         replay = prefix + b"".join(encode(row) + b"\n" for row in added)
         if len(data) > len(prefix) and (not data.endswith(b"\n") or not replay.startswith(data)):
             raise ValueError("Unexpected transcript tail")
-        # Only new, verified messages may create or refresh attachments.
+        if meta.get("creation") and not meta.get("version") and not matches_content(meta, replay[: meta["size"]]):
+            raise ValueError("First collection no longer matches the original input")
+        check_writes(files, len(replay))
+        missing = {}
         if images:
-            await files.mkdir(folder, parents=True)
             seen = meta.setdefault("images", {})
             for image_path, image_bytes in images.items():
-                await save_image(files, image_path, image_bytes)
+                previous = await existing(files, image_path)
+                if not previous:
+                    missing[image_path] = image_bytes
+                elif previous.data != image_bytes:
+                    raise ValueError("Image contents changed")
+                elif image_path.name not in seen:
+                    # A matching file that predates collection may be read, never retired.
+                    continue
                 seen[image_path.name] = time()
-        if added:
-            data = replay
-            meta["version"] = await save(files, path, data, raw)
-            rows.extend(added)
-        elif raw:
-            meta["version"] = raw.version
-        meta.update(size=len(data), digest=sha256(data).hexdigest())
-        return Transcript(session, path, meta, rows)
+        meta.update(size=len(replay), digest=sha256(replay).hexdigest())
+        # Reserve only a new transcript. Existing generations keep their valid
+        # metadata until publication. A reservation cannot authorize a citation.
+        reservation = None
+        if not meta.get("version"):
+            meta["creation"] = f"{session.key}/{meta['generation']}"
+            reservation = encode(meta)
+        check_writes(
+            files,
+            len(reservation) if reservation and (not old or reservation != old.data) else 0,
+            len(encode({**meta, "version": ""})),  # the storage token is not known yet
+            len(replay) if not raw or raw.data != replay else 0,
+            *(len(data) for data in missing.values()),
+        )
+        if reservation:
+            version = await save(files, path.parent.child("meta.json"), reservation, old)
+            old = FileBlob(reservation, version, None)
+        if missing:
+            await files.mkdir(folder, parents=True)
+            for image_path, image_bytes in missing.items():
+                await save(files, image_path, image_bytes, None)
+        meta["version"] = await save(files, path, replay, raw)
+        return Transcript(session, path, meta, rows + added), old

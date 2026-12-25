@@ -27,6 +27,6 @@ class ReadInboxStep(BaseStep):
         if not run or self.context.arguments:
             raise PermissionError("No batch is bound to this call")
         self.context.response.answer = await run.read()
-        # Only a successful tool call counts. Internal evidence checks also call run.read().
+        # Only a successful tool call counts as opening the batch.
         run.inbox_read = True
         return self.context.response

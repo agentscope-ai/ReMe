@@ -23,9 +23,9 @@ def transfer_error(exc: Exception) -> str:
 
 def write_response(response: dict, *, show_metadata=False, as_json=False):
     """Keep pipeline data clean. Only the CLI translates status into process exit."""
-    metadata = response.get("metadata") or {}
+    metadata = response["metadata"]
     data = execution_data(metadata)
-    success = response.get("success", True)
+    success = response["success"]
     status = 0 if success else 1
     if data and "exit_code" in data:
         status = data["exit_code"] or status
@@ -44,7 +44,7 @@ def write_response(response: dict, *, show_metadata=False, as_json=False):
         if show_metadata:
             print(json.dumps(metadata, ensure_ascii=False), file=sys.stderr)
     else:
-        answer = response.get("answer", "")
+        answer = response["answer"]
         output = sys.stdout if success else sys.stderr
         print(answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False, indent=2), file=output)
         if show_metadata and metadata:

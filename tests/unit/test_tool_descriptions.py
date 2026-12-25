@@ -57,6 +57,11 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
         assert set(re.findall(r"\{\w+\}", text)) == expected
         assert "description_zh" not in json.dumps(job.parameters)
         examples = argument_examples(text)
+        if name in ("shell", "python"):
+            # Run each example once per access mode below. Both translations must supply the same commands.
+            original = app.config.jobs[name].description
+            assert examples == argument_examples(original)
+            assert text.split("```")[1::2] == original.split("```")[1::2]
         if name == "list_frontmatter":
             assert all(f"`{field}`" in text for field in ("filename", "path", "frontmatter"))
             assert [example["path"] for example in examples] == [
@@ -117,8 +122,7 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", ["zh", "en"])
-@pytest.mark.parametrize("read_only", [True, False])
+@pytest.mark.parametrize("language,read_only", [("zh", True), ("en", False)])
 async def test_shell_prompt_example(make_app, tmp_path, language, read_only):
     directory = tmp_path / "workspace/project/mailer"
     directory.mkdir(parents=True)
@@ -148,8 +152,7 @@ async def test_shell_prompt_example(make_app, tmp_path, language, read_only):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", ["zh", "en"])
-@pytest.mark.parametrize("read_only", [True, False])
+@pytest.mark.parametrize("language,read_only", [("zh", True), ("en", False)])
 async def test_python_prompt_example(make_app, tmp_path, language, read_only):
     directory = tmp_path / "workspace/project/mailer"
     directory.mkdir(parents=True)
@@ -426,6 +429,35 @@ def test_nested_schema_translation(language, expected):
 def test_invalid_job_translation(make_app):
     with pytest.raises(ValueError, match="description_xx must be a string"):
         make_app(jobs={"version": {"description_xx": 123}})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("enabled", False),
+        ("exposure", "http"),
+        ("exposure", "internal"),
+        ("backend", "stream"),
+        ("backend", "background"),
+    ],
+)
+async def test_local_transfer_keeps_the_job_visibility_rules(make_app, tmp_path, field, value):
+    from reme.components.agent.codex_app_server import BaseCodexAppServer
+    from reme.services.mcp.tools import make_mcp_job_tool
+
+    job = make_app().context.jobs["download"]
+    tool = TransferTool(job.name, tmp_path, job=job)
+    BaseCodexAppServer.validate_job_tools([tool])
+    setattr(job, field, value)
+
+    with pytest.raises((TypeError, ValueError), match="job_tools"):
+        BaseCodexAppServer.validate_job_tools([tool])
+    assert make_mcp_job_tool(tool, registered_names=set(), injected_job_kwargs={}, tool_error_on_failure=True) is None
+    with patch("reme.components.client.transfer.transfer") as dispatch:
+        result = await tool(local_path=str(tmp_path / "file"), remefs_path="remefs://global/file")
+        assert not result.success and "unavailable" in result.answer
+        dispatch.assert_not_called()
 
 
 @pytest.mark.asyncio

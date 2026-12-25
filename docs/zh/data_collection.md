@@ -12,6 +12,12 @@
 
 [SQLite 采集器](../../reme/components/connector/harness/base_sqlite.py)按会话读取已提交的记录。OpenClaw 使用 `transcript_events.seq`，Hermes 使用 `messages.id`。首次从末尾开始时，采集器记下已有会话的边界。如果用户已经提问、助手稍后才回答，采集器会把提问和回答一起交给收件箱。
 
+换库或截尾后，ReMe 会核对最近八条用户和助手消息的身份。即使新消息复用旧序号和时间戳，仍可通过消息 ID 区分。如果无法确认共同历史的边界，采集器会暂停该会话，避免把旧轮次投进收件箱。
+
+修改 Hermes 会话的工作目录只影响新轮次，已采集消息的身份保持不变。在 Hermes 撤回尚未回答的问题后，采集器不会把下一条回复归到已撤回的问题下。
+
+Hermes 压缩会话后，如果保留的原行和副本具有相同的 UID、角色、时间和正文，采集器按原位置读取该消息。已结束的历史仍被排除，尚未回答的问题可以接续。
+
 ## 一行日志不等于一轮对话
 
 原始日志可能包含用户输入、中间进度、工具事件和最终回复。各个 Connector 分别解释客户端事件，再交给各自的[采集日志](../../reme/components/connector/harness/journal.py)。
@@ -20,8 +26,10 @@
 | --- | --- | --- |
 | [Codex](../../reme/components/connector/harness/codex.py) | 识别最终回复及任务完成事件 | 异步送达的提问即使标为 `final_answer`，也按中间消息处理 |
 | [Claude Code](../../reme/components/connector/harness/claude_code.py) | 助手的结束原因为 `end_turn` 时产生最终回复 | 其他中间回复保留为进度 |
-| [OpenClaw](../../reme/components/connector/harness/openclaw.py) | 助手的 `stopReason` 为 `stop` 且没有工具调用 | 跳过旁支和内部输入，工具调用中的文字只记为进度 |
-| [Hermes](../../reme/components/connector/harness/hermes.py) | 助手正常结束或未标注结束原因，且没有工具调用 | 排除隐藏消息、模型专用消息、子 Agent 和定时任务 |
+| [OpenClaw](../../reme/components/connector/harness/openclaw.py) | 助手的 `stopReason` 为 `stop` 且没有工具调用 | 跳过旁支和内部输入，与 `toolCall`、`toolUse` 或 `functionCall` 一起出现的文字只记为进度 |
+| [Hermes](../../reme/components/connector/harness/hermes.py) | 助手正常结束或未标注结束原因，且没有工具调用 | 只读取可见的用户和助手消息正文，跳过子 Agent 和定时任务 |
+
+Claude Code 会在日志中标记本地命令和任务通知。采集器按这些标记过滤消息，用户粘贴的命令示例仍会保留。
 
 用户先发一张图，助手说“正在检查”并调用工具，用户又补充一句“只看右边”。等最终回复出现，收件箱才会收到这一轮的引用，包含最初的图片、中间进度、用户补充和最终回复。工具结果和隐藏推理不会写入副本。
 
@@ -49,6 +57,8 @@
 ## 截图的保存和去重 {#screen-capture}
 
 屏幕采集默认关闭。[手动开启](./configuration.md#screen-capture)后，[采集器](../../reme/components/connector/snapshot.py)每 5 分钟比较每个显示器的画面。首次采集保存所有显示器的截图，之后只保存有变化的画面。例如，双屏中只有左屏变化时，右屏不会新增文件。
+
+复用截图前会核对实际内容。缺失的截图会重新创建。如果同一路径已经变成目录或内容不同，采集会报错并保留现有文件。
 
 截图保存在 `remefs://resource/screenshots/`。文件名是 PNG 内容的 SHA-256 值，相同内容共用一个文件。`cursor.json` 记录各显示器上次采集的哈希值，重启后可继续比较。
 

@@ -42,6 +42,13 @@ class BaseHarnessWatcher(BaseConnector):
     def recipients(self):
         return [getattr(self, key) for key in self._recipients]
 
+    @property
+    def journal_root(self):
+        return self.root.resolve()
+
+    def check_source(self):
+        """Revalidate a reader bound to a live source before publishing a page."""
+
     async def _close(self):
         self.journal = None
 
@@ -64,7 +71,7 @@ class BaseHarnessWatcher(BaseConnector):
 
         for grant in self.scope.write_paths:
             scope.require(grant.path, write=True)
-        async with self.app_context.job_guard("context.resources"):
+        async with self.store.file_system.guard_resources():
             try:
                 if self.journal is None:
                     self.journal = Journal(self)
