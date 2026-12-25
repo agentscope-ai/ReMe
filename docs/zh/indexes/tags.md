@@ -84,7 +84,7 @@ reme search query=mail 'tags=["retry"]' path=remefs://project/mail-tags limit=1 
 
 [组合检索](../../../reme/steps/index/search.py)要求标签与全文索引使用同一存储。它先按标签把候选集合缩小到 `tue.md`，再交给[全文索引](./full_text.md)排名。若标签已经更新、全文索引仍持有旧版本，组合查询会暂时跳过版本不一致的文件。稍后重查即可。添加文件头后，请以返回的实际行号为准。
 
-[标签统计](../../../reme/steps/index/list_tags.py)也先过滤路径、读取权限和文件版本，再统计文件数。两名权限不同的调用者即使查询同一个目录，看到的标签数也可能不同。
+[标签索引](../../../reme/components/index/tag/local.py)只统计指定路径下、调用者可读且内容仍与索引一致的文件。两名权限不同的调用者即使查询同一个目录，看到的标签数也可能不同。
 
 ## 两个人同时改标签怎么办
 

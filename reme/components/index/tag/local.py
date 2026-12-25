@@ -1,13 +1,14 @@
-"""In-memory tag index derived from ``FileNode.front_matter``."""
+"""In-memory tag index derived from workspace frontmatter."""
 
 from .base import BaseTagIndex, TagListItem, TagListResult, TagOrder, TagOrderBy
+from ...file_system import CallScope
 from ....core.registry import R
 from ....schema import FileFrontMatter
 
 
 @R.register("local")
 class LocalTagIndex(BaseTagIndex):
-    """Maintain bidirectional path/tag relationships without separate source I/O."""
+    """Maintain bidirectional path/tag relationships."""
 
     reserved_tag_keys = frozenset(FileFrontMatter.model_fields)
 
@@ -119,11 +120,11 @@ class LocalTagIndex(BaseTagIndex):
     async def list_tags(
         self,
         *,
+        scope: CallScope,
         page: int = 1,
         order_by: TagOrderBy = "tag",
         order: TagOrder | None = None,
         page_size: int = 100,
-        visible=None,
     ) -> TagListResult:
         """Return a deterministic page of active tags, counts, and its 1-based range."""
         page = self._positive_int("page", page)
@@ -144,10 +145,9 @@ class LocalTagIndex(BaseTagIndex):
         if order not in {"asc", "desc"}:
             raise ValueError("order must be one of ['asc', 'desc']")
 
+        visible = {p.relative for p in await self.live_paths(self.path_to_tags, scope=scope)}
         items: list[TagListItem] = [
-            (tag, count)
-            for tag, paths in self.tag_to_paths.items()
-            if (count := len(paths if visible is None else paths & visible))
+            (tag, count) for tag, paths in self.tag_to_paths.items() if (count := len(paths & visible))
         ]
 
         if order_by == "tag":

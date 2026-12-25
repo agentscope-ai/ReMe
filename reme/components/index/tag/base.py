@@ -1,11 +1,13 @@
-"""Abstract interface for file-level tag indexes derived from graph nodes."""
+"""File-level tag indexes built from workspace frontmatter."""
 
 from abc import abstractmethod
 from typing import ClassVar, Literal, TypedDict
 
 from ..base import RecordIndex
+from ...file_system import CallScope
 from ....constants import DEFAULT_MEMORY_TAG_KEY
 from ....enumeration import ComponentEnum
+from ....schema.file_path import RemePath
 
 TagOrderBy = Literal["tag", "file_count"]
 TagOrder = Literal["asc", "desc"]
@@ -23,7 +25,7 @@ class TagListResult(TypedDict):
 
 
 class BaseTagIndex(RecordIndex):
-    """A rebuildable index of normalized ``FileNode`` frontmatter tags."""
+    """A rebuildable index of normalized frontmatter tags."""
 
     component_type = ComponentEnum.TAG_INDEX
     snapshot_kind = "tag"
@@ -82,13 +84,31 @@ class BaseTagIndex(RecordIndex):
     async def tags_for_path(self, path: str) -> list[str]:
         """Return normalized tags for one workspace-relative path."""
 
+    def scoped_sources(self, names, *, scope):
+        """Resolve authorized tag matches to their indexed source versions."""
+        for name in names:
+            path = RemePath.from_relative(name)
+            if scope.allows(path) and (source := self.sources.get(str(path))):
+                yield path, source
+
+    async def live_paths(self, names, *, scope):
+        # Capture one generation before I/O and drop records replaced during the checks.
+        selected = list(self.scoped_sources(names, scope=scope))
+        visible = []
+        async with self.file_system.files(scope=scope) as files:
+            for path, source in selected:
+                if await self.source_is_current(files, path, source):
+                    visible.append((path, source))
+        return [path for path, source in visible if self.sources.get(str(path)) is source]
+
     @abstractmethod
     async def list_tags(
         self,
         *,
+        scope: CallScope,
         page: int = 1,
         order_by: TagOrderBy = "tag",
         order: TagOrder | None = None,
         page_size: int = 100,
     ) -> TagListResult:
-        """Return a page of active tags with counts and a 1-based result range."""
+        """Count tags in current files readable within the supplied scope."""

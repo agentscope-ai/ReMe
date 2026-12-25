@@ -876,6 +876,10 @@ async def test_search_tag_limits_and_read_scope(make_app, tmp_path):
         service={"injected_job_kwargs": scope},
     ) as app:
         async with Client(http_service(app).mcp_server) as mcp:
+            counts = await mcp.call_tool("reme_list_tags", {})
+            assert counts.structured_content["items"] == [["mail", 1], ["retry", 1]]
+            hidden = await mcp.call_tool("reme_list_tags", {"path": "remefs://project/other"})
+            assert hidden.structured_content["total_tags"] == 0
             for mode, tags, expected in cases:
                 filters = {"tags": tags, "tag_match": mode}
                 listed = await mcp.call_tool("reme_search", filters)

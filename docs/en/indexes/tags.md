@@ -84,7 +84,7 @@ reme search query=mail 'tags=["retry"]' path=remefs://project/mail-tags limit=1 
 
 [Combined search](../../../reme/steps/index/search.py) requires both indexes to use the same storage. Only `tue.md` qualifies for [full-text ranking](./full_text.md) after tag filtering. If its tags have refreshed while the full-text index still holds the previous version, the combined query temporarily skips that file. Retry after refresh. Adding frontmatter also shifts the reported line numbers.
 
-[Tag counts](../../../reme/steps/index/list_tags.py) apply path, access and file version checks before counting. Two callers with different permissions may see different counts in the same directory.
+The [tag index](../../../reme/components/index/tag/local.py) counts only files within the requested path that the caller can read and whose contents still match the index. Two callers with different permissions may see different counts in the same directory.
 
 ## What if another writer changes a note?
 
