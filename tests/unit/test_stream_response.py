@@ -102,6 +102,22 @@ def test_claude_block_identity_is_preserved():
     assert first.block_id == second.block_id and second.chunk == "B"
     assert "native" not in first.metadata and "native" not in second.metadata
 
+    end = raw_event_to_chunk({"type": "content_block_stop", "index": 1}, block_states=blocks, message_id="message")
+    assert end.block_id == first.block_id and end.event == "end"
+    assert not blocks
+    late = raw_event_to_chunk(delta, block_states=blocks, message_id="message")
+    assert late.chunk == delta and late.metadata["visibility"] == "diagnostic"
+
+    raw_event_to_chunk(start, block_states=blocks, message_id="message")
+    raw_event_to_chunk({"type": "message_start"}, block_states=blocks, message_id="next")
+    assert not blocks
+
+
+def test_claude_unknown_event_preserves_non_block_index():
+    raw = {"type": "unknown", "index": {"nested": 1}}
+    chunk = raw_event_to_chunk(raw, block_states={})
+    assert chunk.chunk == raw and chunk.metadata["visibility"] == "diagnostic"
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("partial", ["", "progress", "error"])

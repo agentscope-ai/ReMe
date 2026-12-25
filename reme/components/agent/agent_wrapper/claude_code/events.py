@@ -32,14 +32,14 @@ def usage_from_message(usage: dict[str, Any] | None) -> TokenUsage | None:
 def raw_event_to_chunk(
     raw: dict,
     *,
-    block_states: dict[int, BlockState] | None = None,
+    block_states: dict[int, BlockState],
     message_id: str | None = None,
 ) -> StreamChunk:
     """Normalize model-message and block events, retaining unknown payloads."""
     event_type = raw.get("type", "")
     common = {"message_id": message_id, "chunk": None}
     if event_type in {"message_start", "message_stop"}:
-        if event_type == "message_start" and block_states is not None:
+        if event_type == "message_start":
             block_states.clear()
         return BaseAgentWrapper._chunk(
             ChunkEnum.DATA,
@@ -60,24 +60,26 @@ def raw_event_to_chunk(
     index = raw.get("index", 0)
     block = raw.get("content_block", {})
     if event_type == "content_block_start":
+        operation = "start"
         state = BlockState(
             block.get("id") or f"{message_id or 'message'}:{index}",
             block.get("type", ""),
             block.get("name"),
         )
-        if block_states is not None:
-            block_states[index] = state
+        block_states[index] = state
+    elif event_type == "content_block_delta":
+        operation = "delta"
+        state = block_states.get(index)
+    elif event_type == "content_block_stop":
+        operation = "end"
+        state = block_states.pop(index, None)
     else:
-        state = block_states.get(index) if block_states is not None else None
-    if event_type == "content_block_stop" and block_states is not None:
-        block_states.pop(index, None)
-    operation = {"content_block_start": "start", "content_block_delta": "delta", "content_block_stop": "end"}.get(
-        event_type,
-    )
-    if state is not None and operation:
+        operation = state = None
+
+    if state is not None:
         common.update(event=operation, block_id=state.block_id)
         delta = raw.get("delta", {})
-        if event_type == "content_block_delta" and delta.get("type") not in {
+        if operation == "delta" and delta.get("type") not in {
             "text_delta",
             "thinking_delta",
             "input_json_delta",
