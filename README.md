@@ -36,13 +36,13 @@ Today’s AI models are rarely short on intelligence—what’s missing in every
 
 ## ✨ Why ReMe?
 
-| Dimension | Conventional Memory Frameworks | ReMe |
+| Feature | Traditional frameworks | ReMe |
 | :--- | :--- | :--- |
-| **Interface** | Rigid CRUD APIs | **Shell commands & Python code** over `remefs://` |
-| **Source of Truth** | Opaque vector or graph databases | **Plain Markdown files**; all indexes are rebuildable |
-| **Context Scope** | Single-agent chat history | **Cross-agent sessions + external feeds** (Connectors) |
-| **Evolution** | Passive recall on query | **Active compilation**, source-cited updates & reminders |
-| **Storage** | Locked to one cloud or DB backend | **Local-first VFS**: Local, SQLite, SSH/SFTP, or custom |
+| **Interface** | Fixed CRUD APIs | **Shell and Python** over `remefs://` |
+| **Source of truth** | Vector or graph DBs | **Markdown files** with rebuildable indexes |
+| **Context** | Single-agent chats | **Cross-agent sessions** and external feeds |
+| **Updates** | Recall on demand | **Proactive updates** with citations and reminders |
+| **Storage** | Tied to one backend | **Local-first** (files, SQLite, SSH/SFTP, custom) |
 
 - **Memory as File, File as Memory.** Edit, back up, or move your agents’ [Markdown notes](https://reme.agentscope.io/en/guide/memory_files) directly. Drop your own notes into the workspace so agents can retrieve them by [text, tag, or link](https://reme.agentscope.io/en/guide/memory_search)—all indexes remain rebuildable.
 - **Operate on context like a codebase.** Use [Shell](https://reme.agentscope.io/en/guide/shell) to pinpoint source lines and [Python CodeAct](https://reme.agentscope.io/en/guide/python) to deduplicate or aggregate across notes. The same `remefs://` paths work seamlessly [across storage backends](https://reme.agentscope.io/en/developers/plugins/storage_backend).
@@ -184,18 +184,18 @@ We welcome plugins, core features, performance improvements, tests and documenta
 
 ## 📊 Benchmark Results
 
-These historical results apply to the code revisions and evaluation setups shown below. See the [research overview](https://reme.agentscope.io/en/research) for details.
+These historical results apply to the listed revisions and [benchmark settings](https://reme.agentscope.io/en/research).
 
-| Benchmark | Result | Reference code |
+| Benchmark | Result | Code |
 | --- | --- | --- |
-| [LongMemEval](https://reme.agentscope.io/en/research/benchmarks/longmemeval) | On 250 held-out questions from `cleaned-s`, HoMe raised ReMe’s accuracy from 88.8% to **91.6%**. | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/longmemeval) |
-| [BEAM](https://reme.agentscope.io/en/research/benchmarks/beam) | The group with 100K tokens of history (400 questions) had a binary pass rate of **62.0%**, and the 1M-token group (700 questions) had a rate of **60.9%**. | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam) |
-| [MemLens](https://reme.agentscope.io/en/research/benchmarks/memlens) | On 189 questions with 256K tokens of history, Qwen3.8-Max achieved **72.49%** accuracy with ReMe Image and 65.61% with full multimodal history. | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/memlens) |
-| [MobileMem-Omni](https://reme.agentscope.io/en/research/benchmarks/mobilemem) | On 1,333 visual reasoning questions, Qwen3.8-Max achieved **60.69%** accuracy with ReMe Image and 46.81% with full multimodal history. | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/mobilemem) |
-| [π-Bench](https://reme.agentscope.io/en/research/benchmarks/pibench) | Across 5 simulated user profiles, ReMe earned a proactivity score (PROC) of **0.580** for anticipating implicit needs. | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench) |
-| [Shell](https://reme.agentscope.io/en/research/performance) | Searching 16 notes of 1 KiB each with `rg` on Linux took a median of **3.78 ms** in Bash, **3.74 ms** with Local and **3.34 ms** with SQLite. | [`402a032a`](https://github.com/agentscope-ai/ReMe/tree/402a032ae85ff3cb10d363b9488e7f17b1ceee13/reme) |
+| [LongMemEval](https://reme.agentscope.io/en/research/benchmarks/longmemeval) | On 250 held-out `cleaned-s` questions, HoMe raised accuracy from 88.8% to **91.6%**. | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/longmemeval) |
+| [BEAM](https://reme.agentscope.io/en/research/benchmarks/beam) | Binary pass rates were **62.0%** at 100K tokens (400 questions) and **60.9%** at 1M (700 questions). | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam) |
+| [MemLens](https://reme.agentscope.io/en/research/benchmarks/memlens) | Qwen3.8-Max accuracy was **72.49%** with ReMe Image vs. 65.61% with full history (256K, 189 questions). | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/memlens) |
+| [MobileMem-Omni](https://reme.agentscope.io/en/research/benchmarks/mobilemem) | Qwen3.8-Max accuracy was **60.69%** with ReMe Image vs. 46.81% with full history (1,333 visual questions). | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/mobilemem) |
+| [π-Bench](https://reme.agentscope.io/en/research/benchmarks/pibench) | ReMe scored **0.580** on proactivity (PROC) across 5 simulated personas. | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench) |
+| [Shell](https://reme.agentscope.io/en/research/performance) | Median `rg` times on Linux (16 × 1 KiB) were **3.78 ms** for Bash, **3.74 ms** for Local and **3.34 ms** for SQLite. | [`402a032a`](https://github.com/agentscope-ai/ReMe/tree/402a032ae85ff3cb10d363b9488e7f17b1ceee13/reme) |
 
-Bash, ReMe Local and ReMe SQLite matched on exit status, output and file changes in all 22 Shell consistency tests. [Reproduce the Shell benchmarks](https://reme.agentscope.io/en/research/performance#reproduce)
+Bash, Local and SQLite matched in all 22 consistency tests. [Reproduce the Shell benchmarks](https://reme.agentscope.io/en/research/performance#reproduce)
 
 ## 📚 Documentation
 

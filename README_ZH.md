@@ -38,11 +38,11 @@
 
 | 维度 | 传统记忆框架 | ReMe |
 | :--- | :--- | :--- |
-| **操作接口** | 固定的增删改查接口 | 通过 **Shell 命令和 Python 代码**操作 `remefs://` 下的文件 |
-| **记忆以什么为准** | 内部数据不透明的向量数据库或图数据库 | **Markdown 纯文本文件**，所有索引均可重建 |
-| **上下文范围** | 单个 Agent 的聊天记录 | 通过数据连接器汇集**多个 Agent 的会话和外部数据** |
-| **记忆如何更新** | 查询时才检索已有记忆 | **主动整理上下文**，更新时注明来源，并按需发送提醒 |
-| **存储方式** | 绑定特定云服务或数据库 | **本地优先的虚拟文件系统**，支持本地文件、SQLite、SSH/SFTP 和自定义后端 |
+| **操作接口** | 固定的增删改查接口 | 用 **Shell 和 Python** 操作 `remefs://` 下的文件 |
+| **记忆载体** | 向量数据库或图数据库 | **Markdown 文件**，所有索引均可重建 |
+| **上下文范围** | 单个 Agent 的对话 | **跨 Agent 会话**和外部数据 |
+| **记忆更新** | 查询时才检索记忆 | **主动整理记忆**，注明来源并按需提醒 |
+| **存储方式** | 绑定单一后端 | **本地优先**（文件、SQLite、SSH/SFTP、自定义后端） |
 
 - **记忆即文件，文件即记忆。** 你可以直接编辑、备份或迁移 Agent 写的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把自己的笔记放进工作区，Agent 就能按[正文、标签或链接](https://reme.agentscope.io/zh/guide/memory_search)查找。所有索引都可以从文件重建。
 - **像管理代码库一样管理上下文。** 用 [Shell](https://reme.agentscope.io/zh/guide/shell) 精确定位到原文的某一行，用 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 对多份笔记的内容去重或汇总。切换[存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)时，仍可使用相同的 `remefs://` 路径。
@@ -184,18 +184,18 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 
 ## 📊 评测结果
 
-以下历史结果仅适用于表中列出的代码版本和评测设置，详见[评测与论文总览](https://reme.agentscope.io/zh/research)。
+以下历史结果仅适用于所列代码版本和[评测设置](https://reme.agentscope.io/zh/research)。
 
-| 评测 | 评测结果 | 参考代码 |
+| 评测 | 评测结果 | 代码 |
 | --- | --- | --- |
-| [LongMemEval](https://reme.agentscope.io/zh/research/benchmarks/longmemeval) | 在 `cleaned-s` 的 250 道留出题上，HoMe 将 ReMe 的准确率从 88.8% 提升至 **91.6%**。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/longmemeval) |
-| [BEAM](https://reme.agentscope.io/zh/research/benchmarks/beam) | 100K token 对话历史组（400 题）的二元通过率为 **62.0%**，1M token 组（700 题）为 **60.9%**。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam) |
-| [MemLens](https://reme.agentscope.io/zh/research/benchmarks/memlens) | 在 189 道包含 256K token 历史的题目上，Qwen3.8-Max 使用 ReMe Image 的准确率为 **72.49%**，使用完整图文历史时为 65.61%。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/memlens) |
-| [MobileMem-Omni](https://reme.agentscope.io/zh/research/benchmarks/mobilemem) | 在 1,333 道视觉推理题上，Qwen3.8-Max 使用 ReMe Image 的准确率为 **60.69%**，使用完整图文历史时为 46.81%。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/mobilemem) |
-| [π-Bench](https://reme.agentscope.io/zh/research/benchmarks/pibench) | 面对 5 种模拟用户的隐含需求，ReMe 的主动性得分（PROC）为 **0.580**。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench) |
-| [Shell](https://reme.agentscope.io/zh/research/performance) | 在 Linux 上用 `rg` 搜索 16 篇 1 KiB 笔记时，Bash、Local 和 SQLite 的耗时中位数分别为 **3.78 ms**、**3.74 ms** 和 **3.34 ms**。 | [`402a032a`](https://github.com/agentscope-ai/ReMe/tree/402a032ae85ff3cb10d363b9488e7f17b1ceee13/reme) |
+| [LongMemEval](https://reme.agentscope.io/zh/research/benchmarks/longmemeval) | HoMe 将 `cleaned-s` 留出集（250 题）的准确率从 88.8% 提至 **91.6%**。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/longmemeval) |
+| [BEAM](https://reme.agentscope.io/zh/research/benchmarks/beam) | 100K token 组（400 题）的二元通过率为 **62.0%**，1M 组（700 题）为 **60.9%**。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam) |
+| [MemLens](https://reme.agentscope.io/zh/research/benchmarks/memlens) | Qwen3.8-Max 使用 ReMe Image 时准确率为 **72.49%**，使用完整历史时为 65.61%（256K，189 题）。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/memlens) |
+| [MobileMem-Omni](https://reme.agentscope.io/zh/research/benchmarks/mobilemem) | Qwen3.8-Max 使用 ReMe Image 时准确率为 **60.69%**，使用完整历史时为 46.81%（1,333 道视觉题）。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/mobilemem) |
+| [π-Bench](https://reme.agentscope.io/zh/research/benchmarks/pibench) | 在 5 种模拟用户场景下，ReMe 的主动性得分（PROC）为 **0.580**。 | [`02256ff1`](https://github.com/agentscope-ai/ReMe/tree/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench) |
+| [Shell](https://reme.agentscope.io/zh/research/performance) | Linux 上 `rg` 搜索（16 × 1 KiB）的耗时中位数为 Bash **3.78 ms**、Local **3.74 ms**、SQLite **3.34 ms**。 | [`402a032a`](https://github.com/agentscope-ai/ReMe/tree/402a032ae85ff3cb10d363b9488e7f17b1ceee13/reme) |
 
-在 22 个 Shell 一致性测试中，Bash、ReMe Local 和 ReMe SQLite 的退出码、输出和文件变化均一致。[复现 Shell 评测](https://reme.agentscope.io/zh/research/performance#复现实验)
+在 22 个测试用例中，Bash、Local 和 SQLite 的结果均一致。[复现 Shell 评测](https://reme.agentscope.io/zh/research/performance#复现实验)
 
 ## 📚 文档
 
