@@ -15,6 +15,7 @@ from ..constants import (
     REME_DEFAULT_HOST,
     REME_DEFAULT_PORT,
     normalize_connect_host,
+    validate_service_address,
 )
 
 
@@ -119,7 +120,9 @@ def running_http_workers():
         try:
             cmd = proc.info["cmdline"] or []
             if len(cmd) >= 5 and cmd[1:3] == ["-m", "reme.daemon.worker"]:
-                yield proc.info["pid"], proc.info["ppid"], cmd[3], int(cmd[4]), cmd[5:]
+                host, port = cmd[3], int(cmd[4])
+                validate_service_address(host, port)
+                yield proc.info["pid"], proc.info["ppid"], host, port, cmd[5:]
         except (psutil.NoSuchProcess, psutil.AccessDenied, ValueError):
             continue
 
@@ -219,6 +222,8 @@ def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int,
         yield pid, _worker_config(host, port, options)
     from yaml import YAMLError
 
+    from ..schema import ServiceConfig
+
     for proc in _processes(["pid", "cmdline"]):
         try:
             info = proc.info
@@ -245,23 +250,17 @@ def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int,
             if not allow_partial:
                 continue
             service = overrides.get("service")
-            if not isinstance(service, dict) or not service:
+            if not isinstance(service, dict) or service.keys().isdisjoint({"host", "port"}):
                 continue
             config = overrides
         service = config.get("service", {})
-        if isinstance(service, dict) and should_precheck_start(service):
-            yield info["pid"], config
-
-
-def _scan_reme_procs() -> Iterator[tuple[int, str, int]]:
-    """Yield running ReMe PIDs and their configured HTTP probe addresses."""
-    for pid, config in _iter_running_configs(allow_partial=True):
-        service = config.get("service")
-        service = service if isinstance(service, dict) else {}
-        host = service.get("host") or REME_DEFAULT_HOST
-        port_value = str(service.get("port", REME_DEFAULT_PORT))
-        port = int(port_value) if port_value.isdigit() else REME_DEFAULT_PORT
-        yield pid, host, port
+        if not isinstance(service, dict) or not should_precheck_start(service):
+            continue
+        try:
+            endpoint = ServiceConfig.model_validate(service)
+        except ValueError:
+            continue
+        yield info["pid"], {**config, "service": {**service, "host": endpoint.host, "port": endpoint.port}}
 
 
 def running_app_config(*, host: str | None = None, port: int | None = None) -> dict | None:
@@ -272,12 +271,10 @@ def running_app_config(*, host: str | None = None, port: int | None = None) -> d
         if config := _recorded_worker(hint_host, hint_port):
             return config
     for _, config in _iter_running_configs():
-        service = config.get("service", {})
-        if port is not None and str(service.get("port", REME_DEFAULT_PORT)) != str(port):
+        service = config["service"]
+        if port is not None and service["port"] != port:
             continue
-        if host is not None and normalize_connect_host(
-            service.get("host", REME_DEFAULT_HOST)
-        ) != normalize_connect_host(host):
+        if host is not None and normalize_connect_host(service["host"]) != normalize_connect_host(host):
             continue
         return config
     return None
@@ -287,7 +284,9 @@ async def locate_reme() -> tuple[str, int, int | None] | None:
     """Find a running reme: try default port, then scanned processes."""
     if await find_reme(REME_DEFAULT_HOST, REME_DEFAULT_PORT) == "reme":
         return REME_DEFAULT_HOST, REME_DEFAULT_PORT, _pid_on_port(REME_DEFAULT_PORT)
-    for pid, host, port in _scan_reme_procs():
+    for pid, config in _iter_running_configs(allow_partial=True):
+        service = config["service"]
+        host, port = service["host"], service["port"]
         if await find_reme(host, port) == "reme":
             return normalize_connect_host(host), port, pid
     return None

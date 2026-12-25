@@ -141,6 +141,30 @@ def test_cli_without_process_listing(monkeypatch, target):
     assert client_cls(**options).base_url == f"http://{host}:{port}"
 
 
+@pytest.mark.asyncio
+async def test_discovery_skips_invalid_listeners_and_only_probes_explicit_partial_addresses(monkeypatch, tmp_path):
+    missing = f"config={tmp_path / 'missing.yaml'}"
+    processes = [
+        Mock(info={"pid": 1, "ppid": 0, "cmdline": ["python", "-m", "reme.daemon.worker", "localhost", "65536"]}),
+        Mock(info={"pid": 2, "cmdline": ["reme", "start", "service.port=broken"]}),
+        Mock(info={"pid": 3, "cmdline": ["reme", "start", missing, "service.backend=http"]}),
+        Mock(info={"pid": 4, "cmdline": ["reme", "start", missing, "service.port=28990"]}),
+        Mock(info={"pid": 5, "cmdline": ["reme", "start", "service.host=::", 'service.port="34567"']}),
+    ]
+    monkeypatch.setattr(discovery, "_processes", lambda attrs: iter(processes))
+    monkeypatch.setattr(discovery, "_recorded_worker", lambda host, port: None)
+    service = discovery.running_app_config()["service"]
+    assert (service["host"], service["port"]) == ("::", 34567)
+    probe = AsyncMock(side_effect=["free", "free", "reme"])
+    monkeypatch.setattr(discovery, "find_reme", probe)
+    assert await discovery.locate_reme() == ("::1", 34567, 5)
+    assert [call.args for call in probe.await_args_list] == [
+        (discovery.REME_DEFAULT_HOST, discovery.REME_DEFAULT_PORT),
+        (discovery.REME_DEFAULT_HOST, 28990),
+        ("::", 34567),
+    ]
+
+
 def test_find_reme_without_process_listing(monkeypatch, capsys):
     """A successful health probe is enough when the PID is unavailable."""
     monkeypatch.setattr(discovery.psutil, "process_iter", Mock(side_effect=PermissionError("sandbox")))
