@@ -123,4 +123,6 @@ JSONL 每条记录默认最多 **20 MiB（20,971,520 字节），包含换行符
 
 [默认配置](../../reme/builtin/config/default.yaml)每天凌晨 3 点运行[清理任务](../../reme/components/connector/harness/cleanup.py)。进行中的会话和收件箱里还有待处理输入的会话会暂缓清理。图片默认从最近一次被消息引用起保留 7 天。原文默认从最后修改起保留 90 天，到期时连同剩余图片一起清理。保留 `cursor.json` 和 `meta.json`，以便继续采集并识别失效的引用。已有摘要和笔记不受影响。
 
+首次保存会话前，ReMe 会检查已知的写入大小限制，并在 `meta.json` 里登记将要新建的文件。采集中断后可以重试。即使原始日志已被移走，清理任务也会按上述期限删除本次生成、内容仍匹配的副本。预先存在的文件、用户改写的内容和收件箱仍需使用的证据会保留。
+
 想看一轮对话怎么识别，见[数据采集](./data_collection.md)。要接入自己的日志格式，见 [Harness Connector](./plugins/harness_connector.md)。

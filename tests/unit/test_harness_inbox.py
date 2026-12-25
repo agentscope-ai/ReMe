@@ -909,3 +909,140 @@ async def test_missing_turn_requires_matching_receipt(evidence_app):
             with pytest.raises(PermissionError, match="changed"):
                 await inbox.ack([different])
         assert await inbox.state() == committed
+
+
+@pytest.fixture(params=["local", "sqlite"])
+def first_collection(make_app, tmp_path, request):
+    from reme.schema.file_path import RemePath
+
+    write_session(tmp_path, "draft", images=IMAGES)
+    options = immediate_inboxes()
+    options["storage"] = {request.param: {"backend": request.param}}
+    options["file_system"] = {"default": {"storage": request.param}}
+
+    def start(**limits):
+        options["file_system"]["default"]["limits"] = limits
+        return make_app("default", components=options)
+
+    folder = RemePath.parse("remefs://resource/codex/draft")
+    images = [folder.child("images").child(sha256(base64.b64decode(raw)).hexdigest() + ".png") for raw in IMAGES]
+    return start, folder.child("messages.jsonl"), *images
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", ["max_file_bytes", "max_total_write_bytes"])
+async def test_first_collection_checks_limits_before_publication(first_collection, tmp_path, limit):
+    start, path, first, second = first_collection
+    log = next((tmp_path / "codex").rglob("*.jsonl"))
+    log.write_text(log.read_text().replace('"images":', '"message": "' + "字" * 1000 + '", "images":'))
+    async with start(**{limit: 2048}) as app:
+        assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+        store = app.context.components["resource_store"]["harness"]
+        async with store.file_system.files(scope=store.scope) as files:
+            for target in (path, first, second, path.parent.child("meta.json"), path.parent.child("cursor.json")):
+                assert not await files.exists(target)
+        for box in store.inboxes:
+            assert not await box.has_pending()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["reserve", "transcript", "publish", "published", "retry", "edited", "cursor"])
+async def test_first_collection_ownership(first_collection, tmp_path, monkeypatch, failure):
+    from reme.components.connector.harness import cleanup
+
+    start, path, first, second = first_collection
+    meta = path.parent.child("meta.json")
+    cursor = path.parent.child("cursor.json")
+    write = ScopedFileOps.write_bytes
+    interrupted = []
+    boundary = {"transcript": path, "cursor": cursor}.get(failure, meta)
+
+    async def interrupt(files, target, data, **options):
+        stop = target == boundary
+        if stop and target == meta:
+            stop = ("version" in json.loads(data)) == (failure != "reserve")
+        if stop:
+            interrupted.append(target)
+            if failure == "published":
+                await write(files, target, data, **options)
+            raise OSError("Interrupted first collection")
+        return await write(files, target, data, **options)
+
+    async with start() as app:
+        store = app.context.components["resource_store"]["harness"]
+        # Even a byte-identical file in the session's images directory can belong to the user.
+        async with store.file_system.files(scope=store.scope) as files:
+            await files.mkdir(second.parent, parents=True)
+            await files.write_bytes(second, base64.b64decode(IMAGES[1]))
+        with monkeypatch.context() as patch:
+            patch.setattr(ScopedFileOps, "write_bytes", interrupt)
+            assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+        assert interrupted == [boundary]
+        for box in store.inboxes:
+            assert bool(await box.has_pending()) == (failure == "cursor")
+        async with store.file_system.files(scope=store.scope) as files:
+            assert not await files.exists(cursor)
+            assert bool(await files.exists(meta)) == (failure != "reserve")
+            assert bool(await files.exists(first)) == (failure != "reserve")
+            assert bool(await files.exists(path)) == (failure not in ("reserve", "transcript"))
+            if failure == "edited":
+                await files.write_bytes(path, b"user transcript")
+                await files.write_bytes(first, base64.b64decode(IMAGES[1]))
+
+    retry = failure in ("retry", "cursor")
+    if not retry:
+        next((tmp_path / "codex").rglob("*.jsonl")).rename(tmp_path / "rotated.jsonl")
+    async with start() as app:
+        store = app.context.components["resource_store"]["harness"]
+        assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+        if retry:
+            if failure == "cursor":
+                with monkeypatch.context() as expired:
+                    expired.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
+                    assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+            for _ in range(2):
+                assert not (await app.run_job("watch_codex")).answer["failed_files"]
+            for box in store.inboxes:
+                (ref,) = (await box.state())["ready"]
+                (item,) = await box.read([ref])
+                assert item["reme_view_image"] == [{"path": str(first)}, {"path": str(second)}]
+            monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
+            assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+            await acknowledge_turn(app, "draft")
+
+        monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf") if days == 7 else 0)
+        owns_image = retry or failure in ("publish", "published", "transcript")
+        assert (await app.run_job("cleanup_resources")).answer == {"deleted": [str(first)] if owns_image else []}
+        monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
+        owns_text = retry or failure in ("publish", "published")
+        assert (await app.run_job("cleanup_resources")).answer == {"deleted": [str(path)] if owns_text else []}
+        assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+        async with store.file_system.files(scope=store.scope) as files:
+            assert await files.collect(second) == base64.b64decode(IMAGES[1])
+            if failure == "edited":
+                assert await files.collect(path) == b"user transcript"
+                assert await files.collect(first) == base64.b64decode(IMAGES[1])
+            else:
+                assert not await files.exists(first) and not await files.exists(path)
+                assert bool(await files.exists(meta)) == retry
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["messages.jsonl", "meta.json"])
+async def test_first_collection_does_not_adopt_user_files(first_collection, monkeypatch, name):
+    from reme.components.connector.harness import cleanup
+
+    start, path, first, second = first_collection
+    user_file = path.parent.child(name)
+    data = b"{}" if name == "meta.json" else b""
+    async with start() as app:
+        store = app.context.components["resource_store"]["harness"]
+        async with store.file_system.files(scope=store.scope) as files:
+            await files.mkdir(path.parent, parents=True)
+            version = (await files.write_bytes(user_file, data)).version
+        assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+        monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
+        assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+        async with store.file_system.files(scope=store.scope) as files:
+            assert (await files.stat(user_file)).version == version
+            assert not await files.exists(first) and not await files.exists(second)

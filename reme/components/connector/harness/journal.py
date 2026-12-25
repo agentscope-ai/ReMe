@@ -5,9 +5,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from ....schema.context import Session
-from ....schema.file_system import FileSystemError, WriteCondition
+from ....schema.file_system import FileBlob, FileSystemError, WriteCondition
 from ...file_system.records import existing, save
 from .sessions import decode_cursor, encode
+from .store import check_writes
 
 
 @dataclass(frozen=True)
@@ -121,6 +122,8 @@ class Journal:
             previous = await existing(files, cursor_path)
             old = await existing(files, meta_path)
             meta = json.loads(old.data) if old else {}
+            if old and (not isinstance(meta, dict) or not meta.get("cursor")):
+                raise ValueError("Invalid session ownership record")
             progress = decode_cursor(previous, session) if previous else {}
             for record in (meta, progress):
                 if record and (record["root"], record["path"]) != (self.root, batch.path):
@@ -129,13 +132,26 @@ class Journal:
                 raise ValueError("Session cursor moved")
             messages = self._parse(batch, progress)
             progress.update(root=self.root, path=batch.path, cursor=batch.cursor)
+            check_writes(files, len(encode(progress)))
             meta.update(root=self.root, path=batch.path, cursor=batch.cursor)
             if messages:
-                source = await self.store.append(files, session, meta, messages, self.watcher.max_message_chars)
+                plan = await self.store.prepare_append(files, session, meta, messages, self.watcher.max_message_chars)
+                record = plan.preflight(files, old)
+                if record is not None:
+                    # A reservation has no version and cannot authorize a citation.
+                    version = await save(files, meta_path, record, old)
+                    old = FileBlob(record, version, None)
+                await plan.publish(files)
+            elif meta.get("creation") and not meta.get("version"):
+                raise ValueError("Expected the uncommitted session input")
+            # The first cursor is written after delivery. Keep ownership across that gap,
+            # but never classify an active turn as an abandoned publication.
+            if previous or progress["parser"].get("active"):
+                meta.pop("creation", None)
             await save(files, meta_path, meta, old)
 
         if messages:
-            await self._deliver(source, messages)
+            await self._deliver(plan.source, messages)
         async with self.fs.files(scope=scope) as files:
             try:
                 await save(files, cursor_path, progress, previous)

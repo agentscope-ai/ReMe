@@ -20,6 +20,30 @@ class HarnessCleanup:
     def _files(self):
         return self.store.file_system.files(scope=self.scope)
 
+    async def _discard_first(self, session, progress, meta, blob):
+        """An interrupted first publication has no committed transcript to retire."""
+        folder = session.folder(self.store.resource)
+        path = folder.child("messages.jsonl")
+        meta_path = folder.child("meta.json")
+        async with self._files() as files:
+            raw = await files.exists(path)
+            expired = self.sessions is not None and raw and raw.mtime and raw.mtime.timestamp() < self.sessions
+            if expired and await matches_copy(files, raw, meta):
+                await files.unlink(path, version=raw.version)
+                self.deleted.append(str(path))
+
+        images = meta.get("images", {})
+        cutoff = float("inf") if expired else self.images
+        self.deleted.extend(await self.store.expire_images(self.scope, folder.child("images"), images, cutoff))
+        async with self._files() as files:
+            if images or raw and not expired:
+                await save(files, meta_path, meta, blob)
+            elif progress:
+                owner = {key: progress[key] for key in ("root", "path", "cursor")}
+                await save(files, meta_path, owner, blob)
+            else:
+                await files.unlink(meta_path, version=blob.version)
+
     async def _retire(self, session, progress):
         folder = session.folder(self.store.resource)
         path = folder.child("messages.jsonl")
@@ -31,11 +55,20 @@ class HarnessCleanup:
             try:
                 meta = json.loads(blob.data)
                 owner = {key: meta[key] for key in ("root", "path", "cursor")}
-                if not meta.get("generation") or any(progress[key] != value for key, value in owner.items()):
+                if not meta.get("generation"):
+                    return
+                if progress and any(progress[key] != owner[key] for key in ("root", "path")):
                     return
             except (ValueError, KeyError, TypeError):
                 self.store.logger.warning(f"Skipping invalid session records in {folder}")
                 return
+        if not progress or not meta.get("version"):
+            if meta.get("creation") == f"{session.key}/{meta['generation']}":
+                await self._discard_first(session, progress, meta, blob)
+                return
+        if not progress or progress["cursor"] != owner["cursor"]:
+            return
+        async with self._files() as files:
             raw = await files.exists(path)
             retired = meta.get("retired_version")
             if raw and not await matches_copy(files, raw, meta):
@@ -60,6 +93,7 @@ class HarnessCleanup:
                     await save(files, meta_path, meta, blob)
                 return
             # Invalidate citations before removing the transcript.
+            meta.pop("creation", None)
             meta.update(version=None, retired_version=retired)
             version = await save(files, meta_path, meta, blob)
             self.retired.add(f"{session.key}/{meta['generation']}")
@@ -77,8 +111,8 @@ class HarnessCleanup:
             protected.update(await box.pending_sessions())
         try:
             for harness in self.store.sources:
-                async for session, progress in self.store.checkpoints(self.scope, harness):
-                    if session.key not in protected and not progress["parser"].get("active"):
+                async for session, progress in self.store.checkpoints(self.scope, harness, include_uncommitted=True):
+                    if session.key not in protected and not (progress and progress["parser"].get("active")):
                         await self._retire(session, progress)
         finally:
             if self.retired:

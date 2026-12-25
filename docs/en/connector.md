@@ -123,4 +123,6 @@ Client logs stay in place. Each session has its own folder at `remefs://resource
 
 The [default preset](../../reme/builtin/config/default.yaml) runs [cleanup](../../reme/components/connector/harness/cleanup.py) daily at 03:00. Active sessions and sessions with pending inbox entries are protected. Images expire seven days after the last message referencing them. Transcripts expire 90 days after their last modification, together with any remaining attachments. ReMe keeps `cursor.json` and `meta.json` to resume collection and detect expired citations. Summaries and notes remain available.
 
+Before saving the first copy of a session, ReMe checks known write limits and records the files it plans to create in `meta.json`. Collection can resume after an interruption. Even if the source log disappears, cleanup applies the same retention periods to verified copies from the failed attempt. It preserves pre-existing files, user edits and evidence needed by pending inbox entries.
+
 See [Data collection](./data_collection.md) for turn detection or [Harness Connector](./plugins/harness_connector.md) to support another log format.
