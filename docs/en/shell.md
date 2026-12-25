@@ -85,7 +85,9 @@ remefs://project/mailer/tue.md
 
 The outer `<<'SH'` passes the script unchanged to ReMe. When calling the tool directly, pass only the script between the delimiters in `cmd`. ReMe reads each note with `<`, pipes the matches to `head` and stores the result in `hits` using `$(...)`. The inner `<<EOF` expands variables. Put the closing `EOF` on its own line without indentation.
 
-To save the report in a writable directory, replace the final `done` with `done | tee --create-only remefs://project/mailer/todos.txt`. This refuses to overwrite an existing file.
+To save the entire loop’s output in a writable directory, change the last line to `done > "$dir/todos.txt"`. Use `done >> "$dir/todos.txt"` to append. A conditional also accepts `fi > file` and `fi >> file`. ReMe resolves the destination before the loop or condition runs. Ordinary variable assignments in the block remain visible afterward.
+
+If a successful block produces no output, `>` empties an existing file. To create a file only if it is missing, use `done | tee --create-only "$dir/todos.txt"`.
 
 ## Run Python with just the Shell tool
 

@@ -19,7 +19,7 @@ def local_response(host, port, action, arguments, timeout=3600.0):
         body = json.dumps(arguments, ensure_ascii=False, allow_nan=False).encode()
         connection.request("POST", "/" + action, body, headers)
         with connection.getresponse() as response:
-            if response.status != 200:
+            if not 200 <= response.status < 300:
                 raise RuntimeError(
                     f"HTTP {response.status} {response.reason}: {response.read(1024).decode(errors='replace')}"
                 )

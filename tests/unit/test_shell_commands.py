@@ -133,6 +133,99 @@ done""",
 
 
 @pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_block_output_redirection(make_app, storage):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(components=components) as app:
+        await shell(app, f"echo old > {NOTE}")
+        script = f"""out={NOTE}
+last=before
+for n in a b c d; do
+    if [ "$n" = b ]; then continue; elif [ "$n" = d ]; then break; fi
+    echo "$n"
+    last=$n
+    out={ROOT}/other
+done > "$out"
+if false; then echo skip; elif true; then echo "$last"; else echo skip; fi >> {NOTE}
+echo "$last"
+"""
+        result = await app.run_job("shell", cmd=script)
+        data = result.metadata["reme_shell"]
+        assert result.success and data["stdout"] == "c\n" and data["changed_paths"] == [NOTE], data
+        assert await shell(app, f"cat {NOTE}") == "a\nc\nc\n"
+        assert await shell(app, f"if false; then echo skip; else echo start; fi>{NOTE}") == ""
+        assert await shell(app, f'for n in x y; do echo "$n"; done>>{NOTE}') == ""
+        assert await shell(app, f"cat {NOTE}") == "start\nx\ny\n"
+        assert await shell(app, f"if false; then echo skip; fi >> {NOTE}; cat {NOTE}") == "start\nx\ny\n"
+        assert await shell(app, f"for n in; do echo skip; done > {NOTE}; cat {NOTE}") == ""
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_block_output_preserves_files_on_failure(make_app, storage):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(components=components) as app:
+        await shell(app, f"echo original > {NOTE}")
+        for cmd, code in [
+            (f"for n in note.txt missing note.txt; do cat {ROOT}/$n; done > {NOTE}", 2),
+            (f"if true; then echo partial; cat {ROOT}/missing; fi >> {NOTE}", 2),
+            (f"if true; then cat {ROOT}/missing | cat; echo later; fi > {NOTE}", 2),
+            (f'if true; then echo "$(cat {ROOT}/missing)"; echo later; fi > {NOTE}', 2),
+            (f'if true; then v=$(cat {ROOT}/missing; echo partial); echo "$v"; fi >> {NOTE}', 2),
+            (f'for f in $(cat {ROOT}/missing); do echo "$f"; done > {NOTE}', 2),
+            (f'echo "$(cat {ROOT}/missing)" > {NOTE}', 2),
+            (f"echo bad > $(cat {ROOT}/missing; echo {NOTE})", 2),
+            (f"""for n in x; do python -c 'print("partial"); raise SystemExit(7)'; done > {NOTE}""", 7),
+        ]:
+            result = await app.run_job("shell", cmd=cmd)
+            data = result.metadata["reme_shell"]
+            assert data["exit_code"] == code and not data["stdout"] and not data["changed_paths"], data
+            assert await shell(app, f"cat {NOTE}") == "original\n"
+        cmd = f"if true; then cat {ROOT}/missing 2>/dev/null || echo fallback; fi > {NOTE}"
+        assert await shell(app, f"{cmd}; cat {NOTE}") == "fallback\n"
+        cmd = f'if true; then echo "$(cat {ROOT}/missing || echo ok)"; fi > {NOTE}'
+        assert await shell(app, f"{cmd}; cat {NOTE}") == "ok\n"
+        cmd = f'if true; then echo "$(cat {ROOT}/missing)" || echo recovered; fi > {NOTE}'
+        assert await shell(app, f"{cmd}; cat {NOTE}") == "recovered\n"
+        assert await shell(app, f"if true; then echo ok | grep -c missing; fi > {NOTE}", 1) == ""
+        assert await shell(app, f"cat {NOTE}") == "0\n"
+
+
+async def test_block_output_nested_control_and_pipes(make_app):
+    async with make_app() as app:
+        script = f"""for n in a b c; do
+    if [ "$n" = a ]; then echo first; continue; else echo second; break; fi >> {NOTE}
+    echo unreachable
+done > {ROOT}/outer
+cat {ROOT}/outer {NOTE}"""
+        assert await shell(app, script) == "first\nsecond\n"
+        cmd = f'v=old; for n in b a; do v=new; echo "$n"; done | sort > {NOTE}; echo "$v"; cat {NOTE}'
+        assert await shell(app, cmd) == "old\na\nb\n"
+        for control in ("break", "continue"):
+            cmd = f'for n in a b; do if true; then {control}; fi | cat; echo "$n"; done > {NOTE}'
+            assert await shell(app, f"{cmd}; cat {NOTE}") == "a\nb\n"
+        cmd = f'if true; then v=changed; echo "$v"; fi > "{ROOT}/a b"; echo "$v"; cat "{ROOT}/a b"'
+        assert await shell(app, cmd) == "changed\nchanged\n"
+
+
+async def test_block_output_preflight_and_limits(make_app):
+    async with make_app(components={"file_system": {"default": {"limits": {"max_redirect_bytes": 6}}}}) as app:
+        for cmd, error in [
+            (
+                f"echo bad > {NOTE}; if false; then for n in a; do echo x; done > remefs://global/x; fi",
+                "permission_denied",
+            ),
+            (f"for n in a; do echo bad > {NOTE}; done > $(echo remefs://global/x)", "permission_denied"),
+            (f"for n in a b; do echo abc; done > {NOTE}", "limit_exceeded"),
+            (f"if true; then echo x; fi > {ROOT}/{{x,y}}", "shell_syntax"),
+            (f"for n in a; do echo x; done > {NOTE} | cat", "shell_syntax"),
+            (f"if true; then echo x; fi > {NOTE} >> {NOTE}", "shell_syntax"),
+            ("for n in a; do echo x; done >", "shell_syntax"),
+        ]:
+            result = await app.run_job("shell", cmd=cmd, _allowed_paths=["project"])
+            data = result.metadata["reme_shell"]
+            assert data["error"]["code"] == error and not data["changed_paths"], (cmd, data)
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_failed_python_never_publishes_incomplete_output(make_app, storage):
     components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
     async with make_app(components=components) as app:
@@ -176,6 +269,10 @@ async def test_stderr_redirection_order_and_nested_rpc(make_app):
         assert await shell(app, cmd + " 2>&1 | cat") == "out\nerr\n"
         assert await shell(app, cmd + f" > {NOTE} 2>&1; cat {NOTE}") == "out\nerr\n"
         assert await shell(app, cmd + f" 2>&1 > {NOTE}; cat {NOTE}") == "err\nout\n"
+        block = f"if true; then {cmd}; fi"
+        assert await shell(app, f"{block} > {NOTE} 2>&1; cat {NOTE}") == "out\nerr\n"
+        assert await shell(app, f"{block} 2>&1 > {NOTE}; cat {NOTE}") == "err\nout\n"
+        assert await shell(app, f"for i in x; do {cmd}; done 2>/dev/null | cat") == "out\n"
         code = "r=reme.cat('remefs://project/gone'); print(r.exit_code, bool(r.stderr))"
         assert await shell(app, shlex.join(["python", "-c", code]) + " 2>&1") == "2 True\n"
         for bad in ["2>&2", "2>&10", "2>&1 2>/dev/null", "2>remefs://project/x"]:

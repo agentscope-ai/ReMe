@@ -74,6 +74,8 @@ reme manage_agent action=list agent_name=auto-finance
 reme manage_agent action=get_task agent_name=auto-finance
 ```
 
+Once the CLI finds the local service, its built-in HTTP and MCP clients can call the service without installing the agent plugin locally. This also applies to `reme list`, `reme upload` and `reme download`. A custom client backend still needs its own plugin in the CLI environment. Run `reme plugins list` to see plugins installed in that environment.
+
 Expect `healthy` and the following agent state in a new workspace.
 
 ```json

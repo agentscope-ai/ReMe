@@ -19,15 +19,18 @@ _CLIENT_KWARGS = _HTTP_OPTIONS.union(*_MCP_OPTIONS.values())
 
 
 def _client_runtime(kwargs: dict):
-    """Select a matching worker before resolving its plugins and client settings."""
+    """Use the discovered listener directly for built-in clients."""
     if "service" in kwargs:
         raise ValueError("Use host and port to connect to a service")
     preset = kwargs.pop("config", None)
     config = running_app_config(**{key: kwargs[key] for key in ("host", "port") if key in kwargs})
     if config is None:
         config = connection_config({"config": preset} if preset is not None else {})
-    elif config.get("service", {}).get("backend") == "http" and not config.get("plugins"):
-        return config["service"], None
+    else:
+        service = config.get("service") or {}
+        # The worker owns its Job plugins. Only a custom client needs local registration.
+        if (kwargs.get("backend") or service.get("backend") or "http") in ("http", "mcp"):
+            return service, None
     from ...plugin import resolve_plugin_runtime
 
     runtime = resolve_plugin_runtime(config)

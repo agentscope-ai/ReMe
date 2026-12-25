@@ -15,6 +15,7 @@ from ..schema import ComponentConfig, JobExecutionStatus, Response
 from ..schema.file_path import PathRestrictions
 from ..schema.response import JOB_ERROR_METADATA_KEY
 from ..utils.prompt import localized_schema, pop_description_translation, primary_language
+from .validation import validate_arguments
 
 
 def _public_parameters(schema, defaults, validator):
@@ -211,9 +212,7 @@ class BaseJob(BaseComponent):
     async def _run_steps(self, context: RuntimeContext, selection=None) -> Response:
         """Execute fresh steps against a single invocation context."""
         if self._validator is not None:
-            if error := next(self._validator.iter_errors(context.arguments), None):
-                # Report the field, without echoing the caller's script or input data.
-                raise ValueError(f"Invalid {self.name} arguments at {error.json_path} ({error.validator})")
+            validate_arguments(self.name, self._validator, context.arguments, self.defaults)
         for spec in self.steps if selection is None else selection:
             if context.stop_event is not None and context.stop_event.is_set():
                 break

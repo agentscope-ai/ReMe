@@ -74,6 +74,8 @@ reme manage_agent action=list agent_name=auto-finance
 reme manage_agent action=get_task agent_name=auto-finance
 ```
 
+CLI 找到本机服务后，使用内置 HTTP 或 MCP 客户端只需在服务端安装助手插件。`reme list`、`reme upload` 和 `reme download` 也一样。自定义客户端需要在 CLI 环境安装相应的客户端插件。`reme plugins list` 列出的始终是当前环境安装的插件。
+
 健康检查应返回 `healthy`。新工作区的助手状态如下。
 
 ```json

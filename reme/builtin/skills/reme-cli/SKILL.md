@@ -151,7 +151,7 @@ reme shell cmd="sed -n '1,5p' < remefs://project/mailer/tue.md"
 | Extract and count | `awk`, `cut`, `jq`, `wc`, `sort`, `uniq`, and `jq -s` to collect JSON values |
 | Manage writable files | `mkdir`, `cp`, `mv`, `rm` |
 
-Chain with `&&` on success or `||` on failure. End pipelines with `>` to overwrite or `>>` to append. Use `tee --create-only` when creating a file without replacing it. `cp` and `mv` require `--overwrite` to replace a destination. Quoted `<<'SH'` lets ReMe expand variables.
+Chain with `&&` on success or `||` on failure. Use `>` to overwrite or `>>` to append at the end of a pipeline or after `done` or `fi`. Use `tee --create-only` when creating a file without replacing it. `cp` and `mv` require `--overwrite` to replace a destination. Quoted `<<'SH'` lets ReMe expand variables.
 
 ```bash
 reme shell <<'SH'

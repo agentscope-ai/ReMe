@@ -35,6 +35,8 @@ reme shell cmd="echo draft" > check.txt
 - **Inside the quotes**, the service [resolves the redirection](../../reme/components/file_system/shell/executor.py) to one writable path. After pipeline checks pass, the [file layer](../../reme/components/file_system/runtime/files.py) commits buffered output to the workspace. `>` replaces and `>>` appends.
 - **Outside the quotes**, the local terminal writes `check.txt`. The service receives only `echo draft`.
 
+A `>` or `>>` after `done` or `fi` stages the full block’s output under one `max_redirect_bytes` limit. If a file read fails without a `||` fallback, ReMe discards the staged output and preserves the destination. Other writes already completed inside the block still stand. A `grep -c` with no matches still writes its complete count of `0`.
+
 ## How a pipeline stops early
 
 **Inside a command**, Storage supplies authorized content. Rust’s `RemeEngine.open()` creates a [`RemeStream`](../../rust/src/runtime/stream.rs) for one operation. The driver advances by the bytes actually consumed and collects events or output. Search preserves file boundaries. Python formats match events into paths, line numbers and text.

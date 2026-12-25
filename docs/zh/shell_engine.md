@@ -35,6 +35,8 @@ reme shell cmd="echo draft" > check.txt
 - **引号内**由服务[解析重定向](../../reme/components/file_system/shell/executor.py)。目标须唯一且可写。管道通过错误检查后，[文件操作层](../../reme/components/file_system/runtime/files.py)将暂存的输出写入工作区。`>` 替换，`>>` 追加。
 - **引号外**由当前终端写入本地的 `check.txt`。服务只收到 `echo draft`。
 
+在 `done` 或 `fi` 后使用 `>` 或 `>>`，整个块共用一次重定向和一份 `max_redirect_bytes` 额度。块内读文件失败且没有用 `||` 处理时，ReMe 丢弃暂存输出，保留目标文件原有内容。块内其他已完成的写入不会回滚。`grep -c` 没有匹配时仍会写出完整的计数 `0`。
+
 ## 为什么能提前停止
 
 **命令内部**，Storage 提供已授权的内容。Rust 的 `RemeEngine.open()` 为一项计算创建 [`RemeStream`](../../rust/src/runtime/stream.rs)。驱动按实际消耗的字节推进输入，取回事件或输出。文件搜索保留每个文件的边界，Python 把匹配事件格式化为路径、行号和文本。

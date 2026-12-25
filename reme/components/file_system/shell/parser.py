@@ -9,6 +9,7 @@ from ....schema.shell import command_name
 from .words import DYNAMIC, HereDocument, Lexer, Part, Word, syntax
 
 Stderr = Literal["discard", "stdout", "original"] | None
+_OUTPUT_OPERATORS = (">", ">>", "2>", "2>&1")
 
 
 def argument_error(message):
@@ -28,23 +29,27 @@ def integer(value, *, minimum=0):
     return result
 
 
-@dataclass(frozen=True)
-class Command:
-    words: tuple[Word, ...]
-    input: Word | HereDocument | bytes | None = None
+@dataclass(frozen=True, kw_only=True)
+class Redirectable:
     output: tuple[str, Word] | None = None
     stderr: Stderr = None
 
 
 @dataclass(frozen=True)
-class For:
+class Command(Redirectable):
+    words: tuple[Word, ...]
+    input: Word | HereDocument | bytes | None = None
+
+
+@dataclass(frozen=True)
+class For(Redirectable):
     name: str
     values: tuple[Word, ...]
     body: tuple
 
 
 @dataclass(frozen=True)
-class If:
+class If(Redirectable):
     branches: tuple[tuple[tuple, tuple], ...]
     otherwise: tuple
 
@@ -166,8 +171,11 @@ class _Parser:
             first = self.command()
             if isinstance(first, Assignment):
                 return first
-        if self.peek() != "|" and not isinstance(first, Command):
-            return first
+        if not isinstance(first, Command):
+            while self.peek() in _OUTPUT_OPERATORS:
+                first = self.redirect(first, self.pop())
+            if self.peek() != "|" and first.output is None and first.stderr is None:
+                return first
         commands = [first]
         while self.peek() == "|":
             self.pop()
@@ -175,13 +183,28 @@ class _Parser:
             if not isinstance(command, Command) or command.input is not None:
                 raise syntax("expected a command reading the pipeline")
             commands.append(command)
-        if any(isinstance(command, Command) and command.output is not None for command in commands[:-1]):
+        if any(command.output is not None for command in commands[:-1]):
             raise syntax("output redirection is only allowed at the end of a pipeline")
         return Pipeline(tuple(commands))
 
+    def redirect(self, node, token):
+        if token in (">", ">>"):
+            if node.output is not None:
+                raise syntax("duplicate output redirection")
+            return replace(node, output=(token, self.path()))
+        if node.stderr is not None:
+            raise syntax("duplicate stderr redirection")
+        if token == "2>&1":
+            # Duplication captures fd 1 before a possible later >file.
+            return replace(node, stderr="stdout" if node.output else "original")
+        sink = self.path()
+        if sink.dynamic or sink.text != "/dev/null":
+            raise syntax("expected 2>/dev/null or 2>&1")
+        return replace(node, stderr="discard")
+
     def command(self):
-        words, source, target = [], None, None
-        stderr = None
+        words, source = [], None
+        command = Command(())
         while self.peek() is not None and self.peek() not in (";", "&&", "||", "|"):
             token = self.pop()
             if isinstance(token, Word):
@@ -190,28 +213,15 @@ class _Parser:
                 if source is not None:
                     raise syntax("duplicate input redirection")
                 source = token if isinstance(token, HereDocument) else self.path()
-            elif token in (">", ">>"):
-                if target is not None:
-                    raise syntax("duplicate output redirection")
-                target = token, self.path()
-            elif token in ("2>", "2>&1"):
-                if stderr is not None:
-                    raise syntax("duplicate stderr redirection")
-                if token == "2>&1":
-                    # Duplication captures fd 1 at this point, before a possible later >file.
-                    stderr = "stdout" if target else "original"
-                else:
-                    sink = self.path()
-                    if sink.dynamic or sink.text != "/dev/null":
-                        raise syntax("expected 2>/dev/null or 2>&1")
-                    stderr = "discard"
+            elif token in _OUTPUT_OPERATORS:
+                command = self.redirect(command, token)
             else:
                 raise syntax("invalid command token")
         if not words:
             raise syntax("missing command")
         first, *rest = words[0].parts
         if first.glob and (match := re.match(r"([A-Za-z_][A-Za-z_0-9]*)=", first.text)):
-            if len(words) != 1 or source or target or stderr:
+            if len(words) != 1 or source or command.output or command.stderr:
                 raise syntax("expected a standalone variable assignment")
             value = replace(first, text=first.text[match.end() :])
             return Assignment(match[1], Word((value, *rest)))
@@ -225,7 +235,7 @@ class _Parser:
                     raise syntax("Python code must be static. Quote the delimiter, e.g. <<'PY'")
                 words = [words[0], Word((Part("-c"),)), source.body]
                 source = None
-        return Command(tuple(words), source, target, stderr)
+        return replace(command, words=tuple(words), input=source)
 
     def path(self):
         token = self.pop()

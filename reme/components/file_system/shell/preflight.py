@@ -58,9 +58,6 @@ class Preflight:
         elif isinstance(command.input, Word):
             await self.word(command.input, variables, depth)
             self.path(command.input, variables)
-        if command.output is not None:
-            await self.word(command.output[1], variables, depth)
-            self.path(command.output[1], variables, write=True)
 
     async def program(self, program, variables, *, loops=0, depth=0):
         if depth > 32:
@@ -76,8 +73,13 @@ class Preflight:
                 if len(node.commands) > self.call.limits.max_pipeline_stages:
                     raise syntax("too many pipeline stages")
                 for command in node.commands:
+                    if command.output is not None:
+                        _, target = command.output
+                        await self.word(target, variables, depth)
+                        self.path(target, variables, write=True)
                     if isinstance(command, (For, If)):
-                        await self.block(command, variables.copy(), loops, depth)
+                        scope = variables.copy() if len(node.commands) > 1 else variables
+                        await self.block(command, scope, loops, depth)
                     else:
                         await self.command(command, variables, depth)
             else:

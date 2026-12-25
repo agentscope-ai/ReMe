@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError
@@ -15,11 +16,14 @@ from ..runtime.engine import (
 )
 from ..runtime.files import ScopedFileOps
 from . import xargs
-from .parser import Assignment, Command, Control, For, If, Pipeline, Stderr
+from .parser import Assignment, Command, Control, For, If, Parser, Pipeline, Stderr
 from .paths import expand_pattern
 from .preflight import Preflight
-from .registry import help_text
+from .registry import CommandRegistry, help_text
 from .words import DYNAMIC, HereDocument, Part, Word, assign, syntax
+
+if TYPE_CHECKING:
+    from ..service import FileSystem
 
 
 @dataclass(frozen=True)
@@ -28,12 +32,16 @@ class Status:
     error: dict | None = None
     incomplete: bool = False
 
+    @property
+    def failed(self):
+        # A normal negative result (e.g. grep with no matches) still has complete output.
+        return self.error is not None or self.incomplete
+
 
 @dataclass(frozen=True)
 class Stage:
     command: list[str] | For | If
     source: str | bytes | None = None
-    target: tuple[str, str] | None = None
     stderr: Stderr = None
     in_place: bool = False
     drains_stdin: bool = False
@@ -48,9 +56,23 @@ class LoopControl(Exception):
         self.kind = kind
 
 
+class SubstitutionFailure(Exception):
+    """Return an incomplete substitution to the enclosing command's && / || chain."""
+
+    def __init__(self, status: Status):
+        self.status = status
+
+
+@dataclass(frozen=True)
 class Executor:
-    def __init__(self, fs, parser, registry):
-        self.fs, self.parser, self.registry = fs, parser, registry
+    fs: "FileSystem"
+    parser: Parser
+    registry: CommandRegistry
+    require_complete: bool = False
+
+    def for_writer(self):
+        # Propagate the output requirement through nested blocks and substitutions.
+        return self if self.require_complete else replace(self, require_complete=True)
 
     async def validate_argv(self, argv, call, *, depth=0):
         try:
@@ -121,6 +143,8 @@ class Executor:
                 data.extend(chunk)
 
             status = await self.program(part.program, call, capture, variables.copy())
+            if self.require_complete and status.failed:
+                raise SubstitutionFailure(status)
             remaining -= len(data)
             if b"\0" in data:
                 raise syntax("command substitution cannot contain NUL")
@@ -176,28 +200,41 @@ class Executor:
         status = Status()
         for connector, node in program:
             call.check()
+            # Allow an explicit || fallback before abandoning a partial redirect.
+            if self.require_complete and connector == ";" and status.failed:
+                return status
             if connector == "&&" and status.code != 0 or connector == "||" and status.code == 0:
                 continue
-            if isinstance(node, Assignment):
-                call.consume("max_commands")
-                value, status = await self.resolve(node.value, call, variables)
-                limit = call.limits.max_cmd_bytes
-                assign(variables, node.name, value.expand(variables, limit)[0], limit)
-            elif isinstance(node, Control):
-                raise LoopControl(node.kind)
-            elif isinstance(node, Pipeline):
-                status = await self.pipeline(node, call, emit, variables)
-            else:
-                status = await self.block(node, call, emit, variables)
+            try:
+                if isinstance(node, Assignment):
+                    call.consume("max_commands")
+                    value, status = await self.resolve(node.value, call, variables)
+                    limit = call.limits.max_cmd_bytes
+                    assign(variables, node.name, value.expand(variables, limit)[0], limit)
+                elif isinstance(node, Control):
+                    raise LoopControl(node.kind)
+                elif isinstance(node, Pipeline):
+                    executor = self.for_writer() if node.commands[-1].output is not None else self
+                    status = await executor.pipeline(node, call, emit, variables)
+                else:
+                    status = await self.block(node, call, emit, variables)
+            except SubstitutionFailure as failure:
+                status = failure.status
             variables["?"] = str(status.code)
         return status
 
     async def block(self, node, call, emit, variables):
+        async def run(program):
+            return await self.program(program, call, emit, variables)
+
         if isinstance(node, If):
             for condition, body in node.branches:
-                if (await self.program(condition, call, emit, variables)).code == 0:
-                    return await self.program(body, call, emit, variables)
-            return await self.program(node.otherwise, call, emit, variables)
+                status = await run(condition)
+                if self.require_complete and status.failed:
+                    return status
+                if status.code == 0:
+                    return await run(body)
+            return await run(node.otherwise)
 
         words = [(await self.resolve(word, call, variables))[0] for word in node.values]
         values = await self.expand(words, call, variables)
@@ -208,7 +245,9 @@ class Executor:
                 call.consume("max_loop_iterations")
                 variables[node.name] = value
                 try:
-                    status = await self.program(node.body, call, emit, variables)
+                    status = await run(node.body)
+                    if self.require_complete and status.failed:
+                        return status
                 except LoopControl as signal:
                     status = Status()
                     variables["?"] = "0"
@@ -244,7 +283,7 @@ class Executor:
 
     async def stage(self, command, call, variables):
         if not isinstance(command, Command):
-            return Stage(command)
+            return Stage(command, stderr=command.stderr)
         words = []
         raw = []
         remaining = call.limits.max_cmd_bytes
@@ -256,7 +295,7 @@ class Executor:
             raw.append(value)
         parsed, plan = await self.validate_argv(raw, call)
         argv = await self.expand(words, call, variables, parsed.path_positions(plan))
-        source = target = None
+        source = None
         if isinstance(command.input, bytes):
             source = command.input
         elif isinstance(command.input, HereDocument):
@@ -265,10 +304,6 @@ class Executor:
         elif command.input is not None:
             source = await self.redirection(command.input, call, variables)
             call.scope.require(source)
-        if command.output:
-            path = await self.redirection(command.output[1], call, variables)
-            call.scope.require(path, write=True)
-            target = command.output[0], path
         # Only propagate full consumption through filters known to drain stdin.
         drains = (
             plan is not None
@@ -277,10 +312,15 @@ class Executor:
             and not parsed.options.keys() & {"q", "l", "m", "files"}
             and argv == raw
         )
-        return Stage(argv, source, target, command.stderr, parsed.in_place, drains)
+        return Stage(argv, source, command.stderr, parsed.in_place, drains)
 
     async def pipeline(self, node: Pipeline, call, emit, variables):
         commands = [await self.stage(command, call, variables) for command in node.commands]
+        output = node.commands[-1].output
+        if output is not None:
+            operator, word = output
+            target = await self.redirection(word, call, variables)
+            call.scope.require(target, write=True)
         pipes = []
         consume_all = consumes_all(emit)
         for stage in reversed(commands[1:]):
@@ -300,9 +340,11 @@ class Executor:
         call.invocation.stages.extend(stages)
         # Read-only pipelines use the last command's status. Writers require complete input.
         last_writer = max((i for i, stage in enumerate(stages) if stage["op_kind"] != "read"), default=-1)
-        if commands[-1].target:
+        if self.require_complete:
+            # A surrounding block may be staging this pipeline's output.
             last_writer = len(commands)
         failure = None
+        control = None
         staged = bytearray()
         workers = []
 
@@ -312,7 +354,7 @@ class Executor:
             staged.extend(data)
 
         async def execute(index):
-            nonlocal failure
+            nonlocal failure, control
             stage = commands[index]
             source = stage.source
             if index:
@@ -322,7 +364,7 @@ class Executor:
             else:
                 stdin = bytes_source(source or b"")
             original = pipes[index] if index < len(pipes) else emit
-            writer = redirect_output if stage.target else original
+            writer = redirect_output if output is not None and index == len(pipes) else original
             if stage.stderr == "discard":
                 call.redirect_stderr(None)
             elif stage.stderr:
@@ -337,8 +379,19 @@ class Executor:
                     incomplete = bool(code) and stages[index]["op_kind"] == "composite"
                     statuses[index] = Status(code, incomplete=incomplete)
                 else:
-                    statuses[index] = await self.block(stage.command, call, writer, variables.copy())
+                    # Only a pipe isolates assignments. A redirected block stays in the current scope.
+                    scope = variables.copy() if pipes else variables
+                    executor = self.for_writer() if index < last_writer else self
+                    statuses[index] = await executor.block(stage.command, call, writer, scope)
                 stages[index]["exit_code"] = statuses[index].code
+            except SubstitutionFailure as exc:
+                statuses[index] = exc.status
+                stages[index]["exit_code"] = exc.status.code
+            except LoopControl as signal:
+                # Only a standalone redirected block can control the enclosing loop.
+                if not pipes:
+                    control = signal
+                stages[index]["exit_code"] = 0
             except EarlyClose:
                 stages[index].update(exit_code=0, early_closed=True)
                 if index == len(pipes):
@@ -390,8 +443,9 @@ class Executor:
                     await pipe.aclose()
         if failure is not None:
             return failure
-        if commands[-1].target is not None:
-            operator, target = commands[-1].target
+        if output is not None:
             mode = "append" if operator == ">>" else "replace"
             await self.fs.operations.write_bytes(target, bytes(staged), call, mode=mode)
+        if control is not None:
+            raise control
         return statuses[-1]

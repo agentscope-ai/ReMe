@@ -43,6 +43,9 @@ behind the Job. Register built-ins before `R.freeze()`. Plugins extend only thei
 
 ## Delivery
 
+The ReMe 0.5 release defines the public contract. Implement only the current design.
+Do not add compatibility aliases, fallback paths or migrations for versions before 0.5.
+
 Migrate callers, configuration, registration, tests and docs together. Remove obsolete paths. Keep secrets,
 runtime state and build output out of commits. Use isolated workspaces and mock external providers.
 

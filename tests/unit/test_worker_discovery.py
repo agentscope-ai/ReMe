@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+from contextlib import nullcontext
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -119,7 +120,18 @@ def test_loopback_import_and_registration():
             "-c",
             """
 import sys
+from unittest.mock import Mock
 from reme.components.client.loopback import local_response
+from reme.services.cli import remote
+service = {"backend": "http", "host": "127.0.0.1", "port": 2333}
+remote.running_app_config = Mock(return_value={"service": service, "plugins": ["server-only"]})
+remote._local_http = Mock()
+remote.call_server("list_context", type="plugin", cli_json=True)
+remote._local_http.assert_called_once_with(
+    "127.0.0.1", {"host": "127.0.0.1", "port": 2333}, "list_context", {"type": "plugin"}, True
+)
+assert "reme.plugin" not in sys.modules
+assert "reme.core.builtins" not in sys.modules
 assert "reme.components.client.mcp" not in sys.modules
 assert "reme.components.client.http" not in sys.modules
 from reme.core.registry import R
@@ -131,6 +143,85 @@ assert R.get(ComponentEnum.CLIENT, "mcp").__name__ == "MCPClient"
         check=True,
         timeout=60,
     )
+
+
+@pytest.mark.parametrize("job,field", [("shell", "cmd"), ("python", "code")])
+def test_local_http_uses_worker_plugins_and_forwards_stdin(monkeypatch, job, field):
+    import io
+
+    config = discovery._worker_config("0.0.0.0", 34567, ["server-only"])
+    monkeypatch.setattr(remote, "running_app_config", Mock(return_value=config))
+    monkeypatch.setattr(sys, "stdin", io.StringIO("input\n"))
+    send = Mock()
+    monkeypatch.setattr(remote, "_local_http", send)
+
+    remote.call_server(job, port=34567, timeout=3, show_metadata=True)
+
+    options = {"host": "0.0.0.0", "port": 34567, "timeout": 3, "show_metadata": True}
+    send.assert_called_once_with("127.0.0.1", options, job, {field: "input\n"}, False)
+
+
+@pytest.mark.parametrize(
+    "job,options",
+    [
+        ("list", {}),
+        ("upload", {}),
+        ("download", {}),
+        ("version", {"backend": "mcp"}),
+        ("download", {"backend": "mcp"}),
+        ("version", {"host": "example.org"}),
+        ("bad/path", {}),
+    ],
+)
+def test_builtin_clients_do_not_load_worker_plugins(monkeypatch, job, options):
+    from reme.core.registry import R
+    from reme.enumeration import ComponentEnum
+
+    config = discovery._worker_config("127.0.0.1", 2333, ["server-only", "--mcp-path=/tools"])
+    monkeypatch.setattr(remote, "running_app_config", Mock(return_value=config))
+    send = AsyncMock()
+    monkeypatch.setattr(remote, "_send_request", send)
+    remote.call_server(job, **options)
+    client, settings, backend, action, *_ = send.await_args.args
+    expected = "http" if job == "download" else options.get("backend", "http")
+    assert (backend, action) == (expected, job)
+    assert client is R.get(ComponentEnum.CLIENT, expected)
+    assert settings.get("mcp_path") == ("/tools" if backend == "mcp" else None)
+
+
+def test_custom_client_uses_plugin_registry(monkeypatch):
+    config = discovery._worker_config("127.0.0.1", 2333, ["example"])
+    monkeypatch.setattr(remote, "running_app_config", Mock(return_value=config))
+    runtime = Mock(config=config)
+    resolve = Mock(return_value=runtime)
+    monkeypatch.setattr("reme.plugin.resolve_plugin_runtime", resolve)
+    send = AsyncMock()
+    monkeypatch.setattr(remote, "_send_request", send)
+
+    remote.call_server("version", backend="custom")
+
+    resolve.assert_called_once_with(config)
+    client, _, backend, action, *_ = send.await_args.args
+    assert client is runtime.registry.get.return_value
+    assert (backend, action) == ("custom", "version")
+
+
+def test_local_http_accepts_restart_receipt_without_replaying(monkeypatch, capsys):
+    from reme.components.client import loopback
+
+    config = discovery._worker_config("127.0.0.1", 2333, ["server-only"])
+    monkeypatch.setattr(remote, "running_app_config", Mock(return_value=config))
+    connection = Mock()
+    monkeypatch.setattr(loopback, "HTTPConnection", Mock(return_value=connection))
+    response = Mock(status=202)
+    connection.getresponse.return_value = nullcontext(response)
+    response.read.return_value = b'{"success":true,"answer":"accepted"}'
+
+    remote.call_server("restart_service", cli_args={}, env={})
+
+    assert capsys.readouterr().out == "accepted\n"
+    connection.request.assert_called_once()
+    connection.close.assert_called_once()
 
 
 def test_client_does_not_accept_listener_overrides(monkeypatch):

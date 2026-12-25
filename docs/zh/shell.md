@@ -85,7 +85,9 @@ remefs://project/mailer/tue.md
 
 外层 `<<'SH'` 让终端把脚本原样交给 ReMe。直接调用工具时，只把两行分隔符之间的脚本传给 `cmd`。ReMe 用 `<` 读取每份笔记，用管道和 `head` 限制输出，再通过 `$(...)` 把结果存到 `hits`。内层 `<<EOF` 会展开变量，结束标记 `EOF` 必须单独顶格写。
 
-要保存汇总，可在有写权限时将最后的 `done` 改为 `done | tee --create-only remefs://project/mailer/todos.txt`。目标文件已存在时会拒绝覆盖。
+要把整个循环的输出保存到可写目录，把最后一行改为 `done > "$dir/todos.txt"`。用 `done >> "$dir/todos.txt"` 可以追加。条件块也支持 `fi > 文件` 和 `fi >> 文件`。目标路径在执行循环或条件判断前确定，块内的普通变量赋值在块结束后仍然有效。
+
+成功执行但没有输出时，`>` 会清空已有文件。只允许新建时，使用 `done | tee --create-only "$dir/todos.txt"`。
 
 ## 只用 Shell 也能运行 Python
 
