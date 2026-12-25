@@ -156,9 +156,11 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 | 数据连接器 | 采集内容 | 启用方式 |
 | --- | --- | --- |
 | [Harness watcher（JSONL）](https://reme.agentscope.io/zh/guide/connector#start) | Codex 和 Claude Code 的会话 | `default` 预设默认开启 |
-| [Harness watcher（SQLite）](https://reme.agentscope.io/zh/guide/connector) | OpenClaw 和 Hermes 的会话 | 按来源单独开启 |
-| 屏幕采集 | 画面变化时保存 PNG 截图 | 在 `connector` 中手动开启 |
+| [Harness watcher（SQLite）](https://reme.agentscope.io/zh/guide/connector#sqlite) | OpenClaw 和 Hermes 的会话 | 默认关闭，可按来源单独开启 |
+| [屏幕采集](reme/builtin/config/connector.yaml) | 画面变化时保存 PNG 截图 | `connector` 预设默认关闭 |
 | [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) | 财经新闻和经济数据发布日历 | 可选插件 |
+
+获得录屏权限后，运行 `reme start config=connector jobs.capture_screen.enabled=true` 可每五分钟采集一次屏幕。画面发生变化时，ReMe 将截图保存到 `remefs://resource/screenshots/`。这个预设不会将截图发送给 Context Agent。
 
 | 内置 Context Agent | 记忆范围 | 值得留下什么 |
 | --- | --- | --- |

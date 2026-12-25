@@ -156,9 +156,11 @@ On Tuesday, you test email retries with Codex. Retrying the same message ID deli
 | Data Connector | What it collects | Availability |
 | --- | --- | --- |
 | [Harness watcher (JSONL)](https://reme.agentscope.io/en/guide/connector#start) | Codex and Claude Code sessions | Enabled in `default` |
-| [Harness watcher (SQLite)](https://reme.agentscope.io/en/guide/connector) | OpenClaw and Hermes sessions | Opt in per source |
-| Screen capture | PNG snapshots of changed screens | Enable in `connector` |
+| [Harness watcher (SQLite)](https://reme.agentscope.io/en/guide/connector#sqlite) | OpenClaw and Hermes sessions | Off by default. Enable each source separately. |
+| [Screen capture](reme/builtin/config/connector.yaml) | PNG snapshots of changed screens | Off by default in `connector` |
 | [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) | Financial news and release calendars | Optional plugin |
+
+With screen recording permission, run `reme start config=connector jobs.capture_screen.enabled=true` to sample the screen every five minutes. ReMe saves changed screens in `remefs://resource/screenshots/`. This preset does not send screenshots to Context Agents.
 
 | Built-in Context Agent | Scope | Example of what to remember |
 | --- | --- | --- |
