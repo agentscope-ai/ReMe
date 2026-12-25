@@ -1,12 +1,13 @@
 """Session calls respect the agent wrapper configuration."""
 
 import json
+from contextlib import aclosing
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
 from agentscope.message import TextBlock
-from agentscope.model import ChatResponse
+from agentscope.model import ChatResponse, ChatUsage
 
 from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
 from reme.core.job_scope import service_tool_scope
@@ -115,6 +116,33 @@ async def test_file_session_ids_are_validated_before_opening_a_client(make_app, 
             await agent.create_session(resume=source, fork_session=True, session_id=source.upper())
         with pytest.raises(ValueError, match="valid UUID"):
             await agent.create_session(session_id="../outside")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("close_early", [False, True])
+async def test_agentscope_usage_snapshot_matches_recorded_tokens(make_app, close_early):
+    async with make_app("default_as") as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=100))
+        usage = ChatUsage(input_tokens=7, output_tokens=3, cache_input_tokens=2, time=0)
+        model.return_value = ChatResponse(content=[TextBlock(text="ok")], is_last=True, usage=usage)
+        wrapper.as_llm.model = model
+
+        snapshots = []
+        async with aclosing(wrapper.reply_stream("hello")) as stream:
+            async for event in stream:
+                if event.chunk_type == "usage" and event.event == "end":
+                    snapshots.append(event)
+                    if close_early:
+                        break
+
+        (snapshot,) = snapshots
+        expected = {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10}
+        assert snapshot.chunk == app.context.metadata["agent.usage"][wrapper.name] == expected
+        assert (snapshot.input_tokens, snapshot.output_tokens) == (7, 3)
+        assert snapshot.turn_id == snapshot.message_id == snapshot.metadata["native"]["reply_id"]
+        assert snapshot.metadata["native"]["cache_input_tokens"] == 2
+        assert "usage" not in snapshot.metadata
 
 
 @pytest.mark.asyncio

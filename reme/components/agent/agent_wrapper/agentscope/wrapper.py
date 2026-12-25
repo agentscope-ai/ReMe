@@ -168,11 +168,6 @@ class AsAgentWrapper(BaseAgentWrapper):
         "sequential_tool_calls",
     }
 
-    @staticmethod
-    def _agentscope_usage(usage: Any) -> TokenUsage:
-        """Normalize AgentScope's portable input/output usage."""
-        return TokenUsage.from_provider(usage)
-
     def __init__(
         self,
         as_llm: str = "default",
@@ -373,7 +368,7 @@ class AsAgentWrapper(BaseAgentWrapper):
 
     async def _finish_reply(self, agent: Agent, last_msg: Msg, kwargs: dict) -> AgentReply:
         """Preserve the native message and optional structured-model response."""
-        usage = self._agentscope_usage(last_msg.usage) if last_msg.usage is not None else None
+        usage = TokenUsage.from_provider(last_msg.usage) if last_msg.usage is not None else None
 
         message = last_msg.model_dump(mode="json")
         raw = {"message": message}
@@ -412,7 +407,7 @@ class AsAgentWrapper(BaseAgentWrapper):
                         "AgentScope did not return structured-output token usage; token accounting is unavailable.",
                     )
                 elif usage is not None:
-                    usage = TokenUsage.combine([usage, self._agentscope_usage(res.usage)])
+                    usage = TokenUsage.combine([usage, TokenUsage.from_provider(res.usage)])
         finally:
             if usage is not None:
                 self._record_token_usage(usage)
@@ -495,16 +490,6 @@ class AsAgentWrapper(BaseAgentWrapper):
                 )
         if isinstance(event, ModelCallStartEvent):
             return cls._chunk(ChunkEnum.USAGE, **common)
-        if isinstance(event, ModelCallEndEvent):
-            usage = TokenUsage(input_tokens=event.input_tokens, output_tokens=event.output_tokens)
-            common["chunk"] = usage.model_dump()
-            metadata["usage"] = usage.model_dump()
-            return cls._chunk(
-                ChunkEnum.USAGE,
-                **common,
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
-            )
         if isinstance(event, ExceedMaxItersEvent):
             common["chunk"] = "Exceeded max iterations"
             return cls._chunk(ChunkEnum.ERROR, **common)
@@ -564,8 +549,16 @@ class AsAgentWrapper(BaseAgentWrapper):
                             last_msg = event
                             continue
                         if isinstance(event, ModelCallEndEvent):
-                            model_usages.append(self._agentscope_usage(event))
-                        chunk = self._event_to_chunk(event)
+                            usage = TokenUsage.from_provider(event)
+                            model_usages.append(usage)
+                            chunk = StreamChunk.from_usage(
+                                usage,
+                                turn_id=event.reply_id,
+                                message_id=event.reply_id,
+                                metadata={"native": event.model_dump(mode="json")},
+                            )
+                        else:
+                            chunk = self._event_to_chunk(event)
                         chunk.session_id = chunk.session_id or agent.state.session_id
                         turn_id = chunk.turn_id or turn_id
                         if isinstance(event, ReplyEndEvent):
