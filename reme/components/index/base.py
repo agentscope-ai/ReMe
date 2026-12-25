@@ -11,7 +11,7 @@ from ...utils.concurrency import finish_cleanup
 from ..file_system import CallScope, FileSystem
 from .markdown import FRONTMATTER_PARSER
 from .snapshot import InvalidSnapshot, SnapshotStore, bucket_for, encode
-from .source import UNCHANGED, DocumentError, SourceBatch, SourceReader, is_stale_source
+from .source import UNCHANGED, DocumentError, SourceBatch, SourceReader, is_stale_source, matches_source
 
 
 class BaseIndex(BaseComponent):
@@ -276,6 +276,22 @@ class RecordIndex(BaseIndex):
     @abstractmethod
     def project(self, updates, *, replace):
         """Apply prepared entries without yielding to concurrent readers."""
+
+    async def source_is_current(self, files, path, source):
+        """Verify a query result and queue stale sources for the next refresh."""
+        try:
+            if source.pending_checksum is not None:
+                if matches_source(source, await files.read_blob(path)):
+                    return True
+            elif source.version is not None:
+                info = await files.stat(path)
+                if info.kind == "file" and info.version == source.version:
+                    return True
+        except FileSystemError as exc:
+            if not is_stale_source(exc):
+                raise
+        self.enqueue_path(path)
+        return False
 
     def record_path(self, record):
         return record["path"]

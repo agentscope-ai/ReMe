@@ -65,7 +65,7 @@ class SourceDocument:
             getsizeof(body) + len(header_bytes),
             hashlib.sha256(body.encode()).hexdigest(),
             hashlib.sha256(header_bytes).hexdigest(),
-            hashlib.sha256(blob.data).hexdigest() if verify else None,
+            hashlib.sha256(blob.data).hexdigest() if verify or blob.version is None else None,
         )
 
 

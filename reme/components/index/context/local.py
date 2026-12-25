@@ -7,7 +7,6 @@ from ....schema.context import CONTEXT_TYPES, SUMMARY, summary_identity
 from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError
 from ..markdown import starts_frontmatter
-from ..source import is_stale_source, matches_source
 from .base import BaseContextIndex
 
 
@@ -69,20 +68,6 @@ class LocalContextIndex(BaseContextIndex):
                 self.entries[kind][path] = record
         self.revision = object()
 
-    async def _live(self, files, path):
-        source = self.sources[str(path)]
-        try:
-            if source.pending_checksum or source.version is None:
-                if source.version and matches_source(source, await files.read_blob(path)):
-                    return True
-            elif (await files.stat(path)).version == source.version:
-                return True
-        except FileSystemError as exc:
-            if not is_stale_source(exc):
-                raise
-        self.enqueue_path(path)
-        return False
-
     async def query(self, request, scope):
         revision = self.revision
         results = {}
@@ -94,7 +79,7 @@ class LocalContextIndex(BaseContextIndex):
                 for _, path, item in sorted(self.entries[kind].values()):
                     if not scope.allows(path) or any(item.get(k) != v for k, v in filters.items()):
                         continue
-                    if await self._live(files, path):
+                    if await self.source_is_current(files, path, self.sources[str(path)]):
                         rows.append(item)
                     if revision is not self.revision:
                         raise FileSystemError("file_conflict", "Context index changed during query")

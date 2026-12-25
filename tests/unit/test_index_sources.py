@@ -2,6 +2,7 @@
 
 import os
 import time
+from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
@@ -382,6 +383,32 @@ async def test_keyword_hit_preserves_read_errors(make_app, tmp_path, monkeypatch
                     await index.search_passages("blueberry", 1, scope=scope, context_lines=0)
                 assert error.value.code == "limit_exceeded"
         assert not index._pending
+
+
+async def test_record_indexes_verify_files_without_version_tokens(make_app, tmp_path, monkeypatch):
+    note, summary = prepare_notes(tmp_path / "workspace/project")
+    note.write_text("---\nmemory_tags: [old]\n---\nyesterday")
+    info = ScopedFileOps._info
+
+    def unversioned(self, *args, **kwargs):
+        entry = info(self, *args, **kwargs)
+        return replace(entry, version=None) if str(entry.path) in {A, B} else entry
+
+    monkeypatch.setattr(ScopedFileOps, "_info", unversioned)
+    async with make_app() as app:
+        app.context.schedule_cron = True
+        _, tags, _, context = indexes(app)
+        await tags.reconcile()
+        await context.reconcile()
+        assert (await run(app, "search", tags=["old"]))["total_files"] == 1
+        assert (await run(app, "list_context", type="project"))["project"]["total"] == 1
+
+        note.write_text("untagged")
+        summary.write_text("updated")
+        assert not (await run(app, "search", tags=["old"]))["total_files"]
+        assert not (await run(app, "list_context", type="project"))["project"]["total"]
+        await context.refresh()
+        assert (await run(app, "list_context", type="project"))["project"]["items"][0]["summary"] == "updated"
 
 
 async def test_keyword_hit_rechecks_same_version_content_on_sftp(storage_workspace):
