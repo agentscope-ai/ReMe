@@ -71,11 +71,11 @@ reme shell cmd="cat remefs://session/codex/mail-42/retry-checks.md"
 
 要核实会话原文，可按笔记中的 `resource_path` 和 `ranges` 取出对应行，把 `generation` 作为 [Shell](./shell.md) 的 `expected_generation`。原文过期或无权读取时，只能依据留存的笔记判断。
 
-例如，笔记引用了 `mail-42.jsonl` 的第 8 到 10 行，版本标识为 `g1`。把下面的路径、行号和版本一起换成笔记中给出的值。
+例如，笔记引用了 `mail-42/messages.jsonl` 的第 8 到 10 行，版本标识为 `g1`。把下面的路径、行号和版本一起换成笔记中给出的值。
 
 ```bash
 reme shell expected_generation=g1 \
-  cmd="sed -n '8,10p' remefs://resource/codex/mail-42.jsonl"
+  cmd="sed -n '8,10p' remefs://resource/codex/mail-42/messages.jsonl"
 ```
 
 这里数的是 ReMe 采集副本的行号。每次只指定一个会话文件。遇到 `source_expired`，说明原引用已过期或内容变了。不要去掉版本检查，拿现在的第 8 行当作当时的证据。可以回到获准查看的原日志核实，或者明确说明只能看到笔记。

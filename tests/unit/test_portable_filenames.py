@@ -6,7 +6,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from reme.components.connector.snapshot import ScreenCaptureConnector
+from reme.components.connector.snapshot import SnapshotStore as CaptureStore
 from reme.components.context_agent import PluginContextAgent
 from reme.components.file_system.runtime.files import ScopedFileOps
 from reme.components.file_system.transfer import entries
@@ -59,16 +59,22 @@ def test_filename_byte_limit_includes_generated_suffixes():
     validate_portable_filename("名" * 85)
     with pytest.raises(ValueError, match="255"):
         validate_portable_filename("名" * 85 + "x")
+    session = Session("codex", "s" * 255)
+    assert session.path(RemePath()).parent.name == session.session_id
     with pytest.raises(ValueError, match="255"):
-        Session("codex", "s" * 243)
+        Session("codex", "s" * 256)
+    with pytest.raises(ValueError, match="Reserved session"):
+        Session("codex", "Baseline.JSON")
     with pytest.raises(ValueError, match="255"):
         SQLiteStorage(name="d" * 245)
 
 
 def test_managed_components_validate_paths(make_app):
-    for component in (SQLiteStorage, HarnessInbox, ScreenCaptureConnector):
+    for component in (SQLiteStorage, HarnessInbox):
         with pytest.raises(ValueError):
             component(name="NUL.txt")
+    with pytest.raises(ValueError):
+        CaptureStore(name="NUL.txt", app_context=make_app().context)
     with pytest.raises(ValueError):
         SnapshotStore(None, "tag", "bad:name", {})
     with pytest.raises(ValueError):

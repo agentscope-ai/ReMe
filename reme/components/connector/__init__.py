@@ -1,28 +1,34 @@
 """Message sources, opt-in screen capture and native Harness watchers."""
 
-from .base import BaseConnector, FetchRequest, Page
+from .base import BaseConnector, BaseMessageConnector, FetchRequest, Page
 from .harness import (
-    BaseHarnessAgentWatcher,
+    BaseHarnessWatcher,
     BaseJsonlWatcher,
     BaseSQLiteWatcher,
     ClaudeCodeWatcher,
     CodexWatcher,
+    HarnessStore,
     HermesWatcher,
     OpenClawWatcher,
 )
-from .snapshot import ScreenCaptureConnector, SnapshotConnector
+from .snapshot import BaseSnapshotConnector, ScreenCaptureConnector, SnapshotStore
+from .store import BaseResourceStore
 
 __all__ = [
     "BaseConnector",
-    "BaseHarnessAgentWatcher",
+    "BaseHarnessWatcher",
     "BaseJsonlWatcher",
+    "BaseMessageConnector",
+    "BaseResourceStore",
+    "BaseSnapshotConnector",
     "BaseSQLiteWatcher",
     "ClaudeCodeWatcher",
     "CodexWatcher",
     "FetchRequest",
+    "HarnessStore",
     "HermesWatcher",
     "OpenClawWatcher",
     "Page",
     "ScreenCaptureConnector",
-    "SnapshotConnector",
+    "SnapshotStore",
 ]

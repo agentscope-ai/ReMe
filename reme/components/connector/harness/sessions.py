@@ -18,6 +18,19 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False, sort_keys=True).encode()
 
 
+def decode_cursor(blob, session):
+    progress = json.loads(blob.data)
+    if (
+        progress["parser"]["session_id"] != session.session_id
+        or not isinstance(progress["root"], str)
+        or not isinstance(progress["path"], str)
+        or not isinstance(progress["cursor"], dict)
+        or not progress["cursor"]
+    ):
+        raise ValueError("Invalid session cursor")
+    return progress
+
+
 def intervals(ranges):
     merged = []
     for start, end in sorted(ranges):
@@ -88,7 +101,7 @@ class Transcript:
             "working_directory": turn["working_directory"],
             "reme_shell": {"cmd": f"sed -n '{expression}' {shlex.quote(str(self.path))}"},
         }
-        root = self.path.parent.parent.child("images")
+        root = self.path.parent.child("images")
         images = {}
         for a, b in ranges:
             for row in self.rows[a - 1 : b]:
@@ -123,7 +136,7 @@ async def _active_metadata(files, meta_path):
     return meta
 
 
-def _matches_content(meta, data):
+def matches_content(meta, data):
     return len(data) == meta.get("size") and sha256(data).hexdigest() == meta.get("digest")
 
 
@@ -134,13 +147,12 @@ async def matches_copy(files, info, meta):
     if info.version == meta.get("version") and not files.capabilities(info.path).coarse_file_versions:
         return True
     blob = await files.read_blob(info.path)
-    return blob.version == info.version and _matches_content(meta, blob.data)
+    return blob.version == info.version and matches_content(meta, blob.data)
 
 
 async def check_generation(file_system, path, generation):
     """Check the authorized transcript without exposing its private metadata to Shell."""
-    session = Session(path.parent.name, path.name.removesuffix(".jsonl"))
-    meta_path = session.path(path.parent.parent, ".session.json")
+    meta_path = path.parent.child("meta.json")
     scope = CallScope([PathGrant(p, recursive=False) for p in (path, meta_path)])
     async with file_system.files(scope=scope) as files:
         try:
@@ -155,14 +167,14 @@ async def check_generation(file_system, path, generation):
 
 async def transcript(files, root, session: Session):
     path = session.path(root)
-    meta = await _active_metadata(files, session.path(root, ".session.json"))
+    meta = await _active_metadata(files, session.path(root, "meta.json"))
     raw = await existing(files, path)
     if not raw or not raw.version:
         raise ExpiredSession("Missing session transcript")
     size = meta.get("size")
-    if isinstance(size, int) and 0 < size < len(raw.data) and _matches_content(meta, memoryview(raw.data)[:size]):
+    if isinstance(size, int) and 0 < size < len(raw.data) and matches_content(meta, memoryview(raw.data)[:size]):
         raise PendingAppend("Session append awaiting verification")
-    if not _matches_content(meta, raw.data):
+    if not matches_content(meta, raw.data):
         raise ExpiredSession("Session changed or expired")
     # Track the version actually read by this batch without rewriting workspace metadata.
     meta["version"] = raw.version

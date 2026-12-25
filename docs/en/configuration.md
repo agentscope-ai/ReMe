@@ -5,7 +5,8 @@ Keep recurring settings in YAML and pass one-off overrides at startup. This exam
 ## Pick a preset
 
 - [`file_system`](../../reme/builtin/config/file_system.yaml) provides file operations, search and saved summaries without a model.
-- [`default`](../../reme/builtin/config/default.yaml) adds capture, automatic summaries and reminders. Choose a [model backend](./model_config.md) and review [log sources](#roots) before startup.
+- [`default`](../../reme/builtin/config/default.yaml) adds session capture, automatic summaries and reminders. Choose a [model backend](./model_config.md) and review [log sources](#roots) before startup.
+- [`connector`](../../reme/builtin/config/connector.yaml) extends `file_system` with optional [screen capture](#screen-capture), which is off by default. This preset runs no session watchers or Context Agents.
 
 ## Create your own configuration
 
@@ -72,6 +73,28 @@ reme start config=watchers.yaml
 ```
 
 Changing a directory leaves the capture settings unchanged. See [Capture sessions](./connector.md#sqlite) to choose directories, enable capture with startup flags or disable the default sources. Startup flags override environment variables. The workspace stores reading progress.
+
+## Enable screen capture {#screen-capture}
+
+Install [`reme-ai[core]`](./installation.md#start) and obtain screen recording permission before running this command. Selecting `config=connector` alone leaves capture off.
+
+```bash
+reme start config=connector jobs.capture_screen.enabled=true
+```
+
+The service checks each display every five minutes. To stop capture, restart the service without `jobs.capture_screen.enabled=true`. Retention still applies to saved screenshots. See [Screenshot storage and deduplication](./data_collection.md#screen-capture).
+
+## Set retention periods {#retention}
+
+While the service is running, `cleanup_resources` runs daily at 03:00. Override a default at startup, for example with `reme start config=connector components.resource_store.screenshots.ttl_days=1`. Use a positive integer for days or `null` to disable that expiry check.
+
+| Preset | Setting | Default days |
+| --- | --- | --- |
+| `default` | `components.resource_store.harness.session_ttl_days` | 90 |
+| `default` | `components.resource_store.harness.image_ttl_days` | 7 |
+| `connector` | `components.resource_store.screenshots.ttl_days` | 3 |
+
+When separate image expiry is disabled, session images still [expire with their transcript](./connector.md#retention).
 
 ## Configure skills {#skills}
 

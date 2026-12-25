@@ -14,7 +14,9 @@ These locations can be on different machines. Use the full path in the second ro
 
 ## Bind one directory first {#bind}
 
-[Start the context service](./quick_start_context.md#start) and run these commands in another terminal. Replace `/work/mailer` with **the working directory of your Codex or Claude Code conversation**. For remote sessions, use the remote path recorded in the session log. Keep the JSONL log directory separate.
+[Start the context service](./quick_start_context.md#start) and run these commands in another terminal. Replace `/work/mailer` with **the working directory recorded in the session**. For remote sessions, use the absolute path recorded on the remote machine.
+
+Codex, Claude Code and the [opt-in OpenClaw and Hermes watchers](./connector.md#sqlite) all use the working directory to match a project. OpenClaw reads `cwd` from the session header. Hermes reads `sessions.cwd`. The log or database directory is only used for capture. If the session lacks a valid absolute working directory, `auto-project` skips that turn.
 
 ```bash
 reme manage_agent action=bind project_name=mailer paths='["/work/mailer"]'

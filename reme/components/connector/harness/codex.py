@@ -19,12 +19,23 @@ def duplicate(state, channel, identity, role, phase, parts):
         projections[key][index][channel] = True
         return True
 
+    # user_message flattens text and carries images separately. Compare that
+    # projection without changing the recorded block order of the original.
+    layout = None
+    if role == "user":
+        if channel != "user_message":
+            layout = [len(p["text"]) if p["type"] == "text" else None for p in parts]
+        parts = ["".join(p.get("text", "") for p in parts), [p for p in parts if p["type"] != "text"]]
     key = sha256(encode([role, phase, parts])).hexdigest()
     matches = projections.setdefault(key, [])
     for index, entry in enumerate(matches):
         # Codex assigns separate IDs to the response and event copies of a user message.
         if channel in entry or (role != "user" and identity and entry["id"]):
             continue
+        if layout and entry.get("layout") not in (None, layout):
+            continue
+        if layout:
+            entry["layout"] = layout
         entry[channel] = True
         if identity:
             entry["id"] = identity
@@ -33,7 +44,7 @@ def duplicate(state, channel, identity, role, phase, parts):
 
     if identity:
         ids[identity] = [key, len(matches)]
-    matches.append({"id": identity, channel: True})
+    matches.append({"id": identity, channel: True, "layout": layout})
     return False
 
 

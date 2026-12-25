@@ -108,10 +108,10 @@ The Context Agent calls `read_inbox` with `{}` and processes the returned `items
 {
   "items": [
     {
-      "reme_shell": {"cmd": "sed -n '1,2p' remefs://resource/codex/abc.jsonl"},
+      "reme_shell": {"cmd": "sed -n '1,2p' remefs://resource/codex/abc/messages.jsonl"},
       "reme_view_image": [
-        {"path": "remefs://resource/images/before.png"},
-        {"path": "remefs://resource/images/after.png"}
+        {"path": "remefs://resource/codex/abc/images/before.png"},
+        {"path": "remefs://resource/codex/abc/images/after.png"}
       ]
     }
   ]

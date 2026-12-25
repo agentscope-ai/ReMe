@@ -36,10 +36,10 @@ reme_auto_mail = ["*.yaml"]
 保存为 `src/reme_auto_mail/connector.py`。通过 `request.cursor` 续读，每页最多 `request.limit` 条。无变化返回 `None`。只推进游标时，返回空 `items` 和新 `next_cursor`。
 
 ```python
-from reme.components.connector import BaseConnector, FetchRequest, Page
+from reme.components.connector import BaseMessageConnector, FetchRequest, Page
 
 
-class MailConnector(BaseConnector):
+class MailConnector(BaseMessageConnector):
     async def fetch(self, request: FetchRequest) -> Page | None:
         if request.cursor:
             return None
@@ -92,7 +92,7 @@ backends:
 application_defaults:
   components:
     connector:
-      mail_events: {backend: mail_events}
+      mail_events: {backend: mail_events, inbox: auto-mail}
     inbox:
       auto-mail: {backend: message, min_items: 1}
     context_agent:
@@ -106,7 +106,7 @@ application_defaults:
       backend: cron
       cron: "*/5 * * * *"
       steps:
-        - {backend: collect_connector_step, connector: mail_events, inbox: auto-mail}
+        - {backend: collect_connector_step, connector: mail_events}
         - {backend: run_context_agent_step, context_agent: auto-mail}
 ```
 

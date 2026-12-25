@@ -5,6 +5,8 @@ import os
 
 import pytest
 
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
 
 def append(path, *events):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -72,7 +74,7 @@ async def test_codex_user_role_excludes_only_marked_automatic_context(make_app, 
             codex_event("task_complete", last_agent_message="done"),
         )
         assert await watch(app, "watch_codex") == [("turn", [[1, 4]])]
-        transcript = tmp_path / "workspace/resource/codex/abc.jsonl"
+        transcript = tmp_path / "workspace/resource/codex/abc/messages.jsonl"
         rows = [json.loads(line) for line in transcript.read_text().splitlines()]
         assert [row["content"][0]["text"] for row in rows] == [literal, "keep", "go", "done"]
 
@@ -109,7 +111,10 @@ async def test_codex_async_question_keeps_turn_open(make_app, tmp_path, end):
         ready = [] if end == "abort" else [("turn", [[1, len(expected)]])]
         assert await watch(app, "watch_codex") == ready
         assert await watch(app, "watch_codex") == ready
-        rows = [json.loads(line) for line in (tmp_path / "workspace/resource/codex/abc.jsonl").read_text().splitlines()]
+        rows = [
+            json.loads(line)
+            for line in (tmp_path / "workspace/resource/codex/abc/messages.jsonl").read_text().splitlines()
+        ]
         assert [row["content"][0]["text"] for row in rows] == expected
         assert rows[1]["phase"] == "commentary"
 
@@ -141,10 +146,10 @@ async def test_claude_notifications_preserve_only_explicit_links_across_restart(
         append(path, claude("assistant", "answer", "notice", "all passed", reason="end_turn"))
         assert await watch(app, "watch_claude") == [("u1", [[1, 2]])]
         root = tmp_path / "workspace/resource/claude_code"
-        rows = [json.loads(line) for line in (root / "abc.jsonl").read_text().splitlines()]
+        rows = [json.loads(line) for line in (root / "abc/messages.jsonl").read_text().splitlines()]
         assert [row["content"][0]["text"] for row in rows] == ["run tests", "all passed"]
         assert all(row["working_directory"] == "/work/project" for row in rows)
-        assert not json.loads((root / "abc.cursor.json").read_text())["parser"]["open_turns"]
+        assert not json.loads((root / "abc/cursor.json").read_text())["parser"]["open_turns"]
 
 
 @pytest.mark.asyncio
@@ -179,7 +184,7 @@ async def test_claude_queued_followup_stays_with_its_parent_across_restart(make_
         assert sorted(await watch(app, "watch_claude")) == ready
         assert sorted(await watch(app, "watch_claude")) == ready
         root = tmp_path / "workspace/resource/claude_code"
-        rows = [json.loads(line) for line in (root / "abc.jsonl").read_text().splitlines()]
+        rows = [json.loads(line) for line in (root / "abc/messages.jsonl").read_text().splitlines()]
         assert [row["content"][0]["text"] for row in rows] == [
             "again",
             "checking",
@@ -189,7 +194,7 @@ async def test_claude_queued_followup_stays_with_its_parent_across_restart(make_
             "done",
         ]
         assert rows[1]["phase"] == "commentary"
-        assert not json.loads((root / "abc.cursor.json").read_text())["parser"]["open_turns"]
+        assert not json.loads((root / "abc/cursor.json").read_text())["parser"]["open_turns"]
 
 
 @pytest.mark.asyncio
@@ -231,7 +236,7 @@ async def test_jsonl_history_boundary_survives_small_batches_and_restart(make_ap
         if turns:
             break
     assert turns == [("open", [[1, 2]])]
-    path = tmp_path / "workspace/resource/codex/abc.jsonl"
+    path = tmp_path / "workspace/resource/codex/abc/messages.jsonl"
     assert [json.loads(row)["content"][0]["text"] for row in path.read_text().splitlines()] == ["in flight", "new"]
 
 
@@ -261,7 +266,7 @@ async def test_codex_unrelated_events_do_not_steal_the_answer(make_app, tmp_path
     async with make_app("default", components=options) as app:
         assert await watch(app, "watch_codex") == [("turn", [[1, 3]])]
         root = tmp_path / "workspace/resource/codex"
-        raw = (root / "abc.jsonl").read_text()
+        raw = (root / "abc/messages.jsonl").read_text()
         assert "private" not in raw and "wrong" not in raw
         prompt, step, final = (json.loads(line) for line in raw.splitlines())
         assert [part.get("text", part.get("missing")) for part in prompt["content"]] == ["go", True, "second block"]
@@ -296,7 +301,7 @@ async def test_claude_mixed_tool_result_and_fragmented_answer(make_app, tmp_path
     )
     async with make_app("default", components=options) as app:
         assert await watch(app, "watch_claude") == [("u", [[1, 5]])]
-        raw = (tmp_path / "workspace/resource/claude_code/abc.jsonl").read_text()
+        raw = (tmp_path / "workspace/resource/claude_code/abc/messages.jsonl").read_text()
         assert "private" not in raw
         rows = [json.loads(line) for line in raw.splitlines()]
         assert [r.get("phase", r["role"]) for r in rows] == ["user", "commentary", "user", "user", "final_answer"]
@@ -306,12 +311,11 @@ async def test_claude_mixed_tool_result_and_fragmented_answer(make_app, tmp_path
 
 @pytest.mark.asyncio
 async def test_codex_block_order_excerpt_and_image_projection(make_app, tmp_path):
-    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
     path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
     options = {"connector": {"local_codex": {"start_at": "beginning", "max_message_chars": 4}}}
     parts = [
         {"type": "text", "text": "ab"},
-        {"type": "image", "url": "data:image/png;base64," + png},
+        {"type": "image", "url": "data:image/png;base64," + PNG},
         {"type": "text", "text": "middle"},
         {"type": "localImage", "path": "/private/image.png"},
         {"type": "audio", "url": "https://invalid.example/private"},
@@ -326,7 +330,7 @@ async def test_codex_block_order_excerpt_and_image_projection(make_app, tmp_path
     )
     async with make_app("default", components=options) as app:
         assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
-        raw = (tmp_path / "workspace/resource/codex/abc.jsonl").read_text(encoding="utf-8")
+        raw = (tmp_path / "workspace/resource/codex/abc/messages.jsonl").read_text(encoding="utf-8")
         assert "private" not in raw and "middle" not in raw
         row = json.loads(raw.splitlines()[0])
         first, image, omitted, local, audio, last = row["content"]
@@ -343,17 +347,17 @@ async def test_restore_and_cleanup_ignore_only_the_shell_entry_limit(make_app, t
         "storage": {storage: {"backend": storage}},
         "file_system": {"default": {"storage": storage, "limits": {"max_entries": 2}}},
     }
-    path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
-    append(
-        path,
-        {"type": "session_meta", "payload": {"id": "abc"}},
-        codex_event("user_message", message="question"),
-        codex_event("task_complete", last_agent_message="answer"),
-    )
+    for name in ("abc", "def", "ghi"):
+        append(
+            tmp_path / f"codex/2026/01/02/rollout-{name}.jsonl",
+            {"type": "session_meta", "payload": {"id": name}},
+            codex_event("user_message", message="question"),
+            codex_event("task_complete", last_agent_message="answer"),
+        )
     async with make_app("default", components=options) as app:
-        assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
+        assert await watch(app, "watch_codex") == [("turn", [[1, 2]])] * 3
     async with make_app("default", components=options) as app:
-        assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
+        assert await watch(app, "watch_codex") == [("turn", [[1, 2]])] * 3
         assert (await app.run_job("cleanup_resources")).success
         result = await app.run_job("shell", cmd="ls remefs://resource/codex")
         assert result.metadata["reme_shell"]["error"]["code"] == "limit_exceeded"
@@ -379,7 +383,7 @@ async def test_jsonl_limit_preserves_history_and_recovers_open_turn(make_app, tm
             stream.write(progress)
     append(healthy, {**claude("user", "live", None, "healthy"), "sessionId": "other"})
     root = tmp_path / "workspace/resource/claude_code"
-    cursor = root / "abc.cursor.json"
+    cursor = root / "abc/cursor.json"
 
     async def poll(app):
         result = await app.run_job("watch_claude")
@@ -389,7 +393,7 @@ async def test_jsonl_limit_preserves_history_and_recovers_open_turn(make_app, tm
     async with make_app("default", components=options) as app:
         assert await poll(app) == (int(over and not trailing), [])
         if over:
-            assert not (root / "abc.jsonl").exists()
+            assert not (root / "abc/messages.jsonl").exists()
         saved = cursor.read_bytes() if cursor.exists() else None
         append(blocked, claude("assistant", "reply", "open", "new", reason="end_turn"))
         append(healthy, {**claude("assistant", "ok", "live", "fine", reason="end_turn"), "sessionId": "other"})
@@ -409,7 +413,7 @@ async def test_jsonl_limit_preserves_history_and_recovers_open_turn(make_app, tm
             failures, turns = await poll(app)
             assert not failures and sorted(turns) == ["live", "open"]
         assert blocked.read_bytes() == original
-        rows = [json.loads(line) for line in (root / "abc.jsonl").read_bytes().splitlines()]
+        rows = [json.loads(line) for line in (root / "abc/messages.jsonl").read_bytes().splitlines()]
         assert [(r["turn_id"], r["message_id"]) for r in rows] == [("open", "open"), ("open", "reply")]
         append(
             blocked, claude("user", "later", None, "next"), claude("assistant", "a", "later", "ok", reason="end_turn")
@@ -490,7 +494,7 @@ async def test_jsonl_history_survives_source_metadata_changes(make_app, tmp_path
     async with make_app("default", components=options) as app:
         await app.run_job("watch_claude")
         assert not await app.context.components["inbox"]["auto_memory"].has_pending()
-        transcript = tmp_path / "workspace/resource/claude_code/abc.jsonl"
+        transcript = tmp_path / "workspace/resource/claude_code/abc/messages.jsonl"
         if transcript.exists():
             assert b"history" not in transcript.read_bytes()
 
@@ -522,3 +526,29 @@ async def test_replaced_jsonl_with_different_contents_starts_a_new_turn(make_app
     replacement.replace(path)
     async with make_app("default") as app:
         assert await watch(app, "watch_claude") == [("new", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+async def test_codex_flat_event_does_not_duplicate_interleaved_input(make_app, tmp_path):
+    path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+    options = {"connector": {"local_codex": {"start_at": "beginning"}}}
+    image = "data:image/png;base64," + PNG
+    prompt = codex_user("prompt")
+    prompt["payload"]["content"].extend(
+        [{"type": "input_image", "image_url": image}, {"type": "input_text", "text": " here"}]
+    )
+    append(path, {"type": "session_meta", "payload": {"id": "abc"}}, codex_event("task_started"), prompt)
+    async with make_app("default", components=options) as app:
+        assert not await watch(app, "watch_codex")
+    append(
+        path,
+        codex_event("user_message", message="go here", images=[image]),
+        codex_event("user_message", message="go here", images=[image]),
+        codex_event("task_complete", last_agent_message="done"),
+    )
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == [("turn", [[1, 3]])]
+        transcript = tmp_path / "workspace/resource/codex/abc/messages.jsonl"
+        first, again, _ = map(json.loads, transcript.read_text().splitlines())
+        assert [p.get("text") for p in first["content"]] == ["go", None, " here"]
+        assert first["content"][1]["path"] == again["content"][1]["path"]

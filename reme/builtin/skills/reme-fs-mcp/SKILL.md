@@ -29,8 +29,8 @@ Create a topic with `*** Add File`. Prefix each body line with one `+` and omit 
 +
 +## Evidence
 +
-+- Delivery rule `resource_path=remefs://resource/claude_code/c19.jsonl generation=g2 turn_id=t3 ranges=[[1,2]]`
-+- Single-process test `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
++- Delivery rule `resource_path=remefs://resource/claude_code/c19/messages.jsonl generation=g2 turn_id=t3 ranges=[[1,2]]`
++- Single-process test `resource_path=remefs://resource/codex/s42/messages.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
 *** Update File: remefs://project/mailer/SUMMARY.md
 @@
 +Mailer reuses request IDs for automatic retries. An explicit resend gets a new ID. Deduplication works in one process. Keep the retry limit unchanged until we test restarts. See [[./retry-checks.md|test conditions]].
@@ -46,8 +46,8 @@ A new test confirms deduplication across restarts. Replace the pending check in 
 -In one process, reusing the ID delivered once. A new ID caused a second delivery. Restarts remain untested. Missing request IDs leave the production cause unresolved.
 +Reusing the ID delivered once both within one process and across restarts. A new ID caused a second delivery within one process. Missing request IDs leave the production cause unresolved.
 @@
- - Single-process test `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
-+- Restart test `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t8 ranges=[[4,6]]`
+ - Single-process test `resource_path=remefs://resource/codex/s42/messages.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
++- Restart test `resource_path=remefs://resource/codex/s42/messages.jsonl generation=g1 turn_id=t8 ranges=[[4,6]]`
 *** Update File: remefs://project/mailer/SUMMARY.md
 @@
 -Mailer reuses request IDs for automatic retries. An explicit resend gets a new ID. Deduplication works in one process. Keep the retry limit unchanged until we test restarts. See [[./retry-checks.md|test conditions]].

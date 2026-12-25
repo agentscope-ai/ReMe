@@ -59,5 +59,8 @@ class HermesWatcher(BaseSQLiteWatcher):
             or reason in ("tool_calls", "tool_use")
             or any(part.get("type") in ("tool_use", "tool_call", "function_call") for part in blocks(raw))
         )
+        parts = content(raw)
+        if not parts and reason is None:
+            return None
         phase = "commentary" if tools else "final_answer"
-        return message(state, role, content(raw), when, identity=identity, phase=phase)
+        return message(state, role, parts, when, identity=identity, phase=phase)

@@ -1,32 +1,27 @@
 """Lifecycle, dependencies and visible messages shared by all Harness sources."""
 
-import asyncio
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from pathlib import Path
 
-from ....core.component import BaseComponent
-from ....enumeration import ComponentEnum
-from ...file_system import FileSystem
+from ..base import BaseConnector
 from .redaction import redact_text
+from .store import HarnessStore
 
 
-class BaseHarnessAgentWatcher(BaseComponent, ABC):
-    component_type = ComponentEnum.CONNECTOR
-    rebuild_on_dependency_change = True
-
+class BaseHarnessWatcher(BaseConnector):
     def __init__(
         self,
         *,
         root,
         agent_names,
         start_at="end",
-        file_system="default",
+        store="harness",
         max_message_chars=1000,
         **kwargs,
     ):
         from ...inbox import HarnessInbox
 
-        super().__init__(**kwargs)
+        super().__init__(store=store, store_type=HarnessStore, **kwargs)
         self.root = Path(root).expanduser()
         if not self.root.is_absolute() or start_at not in ("beginning", "end"):
             raise ValueError("Configure an absolute root and a valid start_at")
@@ -36,13 +31,11 @@ class BaseHarnessAgentWatcher(BaseComponent, ABC):
             raise ValueError("max_message_chars must be a positive integer")
         self.max_message_chars = max_message_chars
         self.start_at = start_at
-        self.file_system = self.bind(file_system, FileSystem, optional=False)
         self._recipients = []
         for name in dict.fromkeys(agent_names):
             key = f"_recipient_{len(self._recipients)}"
             setattr(self, key, self.bind(name, HarnessInbox, optional=False))
             self._recipients.append(key)
-        self._poll_lock = asyncio.Lock()
         self.journal = None
 
     @property
@@ -52,10 +45,26 @@ class BaseHarnessAgentWatcher(BaseComponent, ABC):
     async def _close(self):
         self.journal = None
 
-    async def watch(self, scope):
+    @property
+    def scope(self):
+        return self.store.scope_for([self.backend], self.recipients)
+
+    async def _start(self):
+        from ...inbox import HarnessInbox
+
+        await super()._start()
+        if any(
+            not isinstance(box, HarnessInbox) or box.file_system is not self.store.file_system
+            for box in self.recipients
+        ):
+            raise ValueError("Watchers and recipients must share the configured file system")
+
+    async def collect(self, scope):
         from .journal import Journal
 
-        async with self._poll_lock:
+        for grant in self.scope.write_paths:
+            scope.require(grant.path, write=True)
+        async with self.app_context.job_guard("context.resources"):
             try:
                 if self.journal is None:
                     self.journal = Journal(self)
@@ -122,12 +131,15 @@ def content(parts):
 
 
 def message(state, role, parts, when, *, phase=None, identity=None):
-    if not parts or not state.get("turn_id"):
+    if not state.get("turn_id") or role == "assistant" and not state.get("active"):
+        return None
+    # An explicit stop closes the turn even when no visible blocks survive.
+    if phase == "final_answer":
+        state["active"] = False
+    if not parts:
         return None
     if role == "user":
         state.update(active=True, working_directory=state.get("cwd"))
-    elif not state.get("active"):
-        return None
     state["sequence"] = state.get("sequence", 0) + 1
     row = {
         "session_id": state["session_id"],
@@ -140,6 +152,4 @@ def message(state, role, parts, when, *, phase=None, identity=None):
     }
     if phase:
         row["phase"] = phase
-    if phase == "final_answer":
-        state["active"] = False
     return row

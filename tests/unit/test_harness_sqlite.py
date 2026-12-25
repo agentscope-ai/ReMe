@@ -9,7 +9,7 @@ import pytest
 import zstandard
 
 from reme.components.connector import (
-    BaseHarnessAgentWatcher,
+    BaseHarnessWatcher,
     BaseJsonlWatcher,
     BaseSQLiteWatcher,
     ClaudeCodeWatcher,
@@ -112,7 +112,7 @@ async def test_source_contracts_and_opt_in(make_app, tmp_path):
             ("hermes", HermesWatcher, BaseSQLiteWatcher),
         ]:
             assert isinstance(sources["local_" + key], cls)
-            assert issubclass(cls, family) and issubclass(family, BaseHarnessAgentWatcher)
+            assert issubclass(cls, family) and issubclass(family, BaseHarnessWatcher)
             assert app.context.jobs["watch_" + key].enabled == (family is BaseJsonlWatcher)
     assert not (tmp_path / "hermes/state.db").exists()
 
@@ -182,7 +182,7 @@ async def test_hermes_visible_content_only_and_scoped_citations(make_app, tmp_pa
             "also this",
             "done",
         ]
-        for path in (tmp_path / "workspace/resource/hermes").iterdir():
+        for path in (tmp_path / "workspace/resource/hermes/mail").iterdir():
             assert b"ignore" not in path.read_bytes() and b"syntheticsecret" not in path.read_bytes()
 
 
@@ -217,7 +217,7 @@ async def test_openclaw_agents_compression_tools_and_images(make_app, tmp_path):
         assert {t["session_key"] for t in turns} == {"openclaw/main.s1", "openclaw/work.s1"}
         for turn in turns:
             assert turn["ranges"] == [[1, 3]] and turn["working_directory"] == "/project"
-            path = tmp_path / f"workspace/resource/{turn['session_key']}.jsonl"
+            path = tmp_path / f"workspace/resource/{turn['session_key']}/messages.jsonl"
             assert "ignore" not in path.read_text()
             rows = [json.loads(line) for line in path.read_text().splitlines()]
             assert rows[0]["content"][1]["path"].endswith(".png")
@@ -304,13 +304,13 @@ async def test_sqlite_rejects_link_outside_root(make_app, tmp_path):
     async with application(make_app, "hermes") as app:
         response = await app.run_job("watch_hermes")
         assert not response.success and response.answer["failed_files"] == 1
-        assert not list((tmp_path / "workspace/resource/hermes").glob("*.jsonl"))
+        assert not list((tmp_path / "workspace/resource/hermes").glob("*/messages.jsonl"))
 
 
 async def test_cleanup_waits_for_ack_and_preserves_sqlite_progress(make_app, tmp_path, monkeypatch):
-    from reme.steps.connector import cleanup_resource
+    from reme.components.connector.harness import cleanup
 
-    monkeypatch.setattr(cleanup_resource, "cutoff_time", lambda days: float("inf"))
+    monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
     with hermes(tmp_path) as db:
         write(db, "user", "first", message_uid="a")
         write(db, "assistant", "done")
@@ -322,7 +322,7 @@ async def test_cleanup_waits_for_ack_and_preserves_sqlite_progress(make_app, tmp
                 box = app.context.components["inbox"][name]
                 await box.ack((await box.state())["ready"])
             cleaned = await app.run_job("cleanup_resources")
-            assert cleaned.answer == {"deleted": ["remefs://resource/hermes/mail.jsonl"]}
+            assert cleaned.answer == {"deleted": ["remefs://resource/hermes/mail/messages.jsonl"]}
         write(db, "user", "second", message_uid="b")
         db.commit()
         async with application(make_app, "hermes") as app:
@@ -451,3 +451,55 @@ async def test_empty_hermes_abort_cannot_pair_a_late_answer(make_app, tmp_path):
     async with application(make_app, "hermes") as app:
         await poll(app)
         assert not await ready(app)
+
+
+@pytest.mark.parametrize("name", ["hermes", "openclaw"])
+async def test_empty_stop_does_not_pair_the_next_question_with_an_unanswered_turn(make_app, tmp_path, name):
+    if name == "hermes":
+        with hermes(tmp_path) as db:
+            write(db, "user", "old", message_uid="first")
+            write(db, "assistant", None, finish_reason="stop")
+            write(db, "user", "new", message_uid="second")
+            write(db, "assistant", "answer", finish_reason="stop")
+            db.commit()
+        expected = "second"
+    else:
+        with openclaw(tmp_path) as db:
+            event(db, 1, "user", "old")
+            event(db, 2, "assistant", [{"type": "thinking", "thinking": "hidden"}], stopReason="stop")
+            event(db, 3, "user", "new")
+            event(db, 4, "assistant", "answer", stopReason="stop")
+            db.commit()
+        expected = "e3"
+    async with application(make_app, name) as app:
+        await poll(app, name)
+        (turn,) = await ready(app)
+        assert turn["turn_id"] == expected and turn["ranges"] == [[2, 3]]
+
+
+async def test_replayed_message_cannot_restore_an_expired_attachment(make_app, tmp_path, monkeypatch):
+    from reme.components.connector.harness import cleanup
+
+    monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf") if days == 7 else None)
+    with hermes(tmp_path) as db:
+
+        def duplicate():
+            image = {"type": "image_url", "image_url": "data:image/png;base64," + PNG}
+            write(db, "user", "\0json:" + json.dumps([image]), message_uid="question")
+            write(db, "assistant", "answer", message_uid="answer")
+            db.commit()
+
+        duplicate()
+        async with application(make_app, "hermes") as app:
+            await poll(app)
+            for name in ("auto_memory", "auto-dream", "auto-project"):
+                box = app.context.components["inbox"][name]
+                await box.ack((await box.state())["ready"])
+            folder = tmp_path / "workspace/resource/hermes/mail"
+            (image,) = (folder / "images").glob("*.png")
+            assert (await app.run_job("cleanup_resources")).success
+            assert not image.exists()
+            duplicate()
+            await poll(app)
+            assert not await ready(app)
+            assert not image.exists()

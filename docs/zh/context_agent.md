@@ -108,10 +108,10 @@ Context Agent 用空参数 `{}` 调用 `read_inbox`。按顺序处理返回的 `
 {
   "items": [
     {
-      "reme_shell": {"cmd": "sed -n '1,2p' remefs://resource/codex/abc.jsonl"},
+      "reme_shell": {"cmd": "sed -n '1,2p' remefs://resource/codex/abc/messages.jsonl"},
       "reme_view_image": [
-        {"path": "remefs://resource/images/before.png"},
-        {"path": "remefs://resource/images/after.png"}
+        {"path": "remefs://resource/codex/abc/images/before.png"},
+        {"path": "remefs://resource/codex/abc/images/after.png"}
       ]
     }
   ]

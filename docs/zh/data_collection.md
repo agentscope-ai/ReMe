@@ -1,6 +1,6 @@
 # 数据采集
 
-采集器记录两个位置。**来源游标**记下客户端日志的字节偏移或数据库里每个会话的记录序号。**工作区副本的行号**让助手回到原话。
+会话采集器记录两个位置。**来源游标**记下客户端日志的字节偏移或数据库里每个会话的记录序号。**工作区副本的行号**让助手回到原话。[屏幕采集](#screen-capture)单独保存截图。
 
 ![采集器记住日志读到哪里，每个 Agent 分别记录自己处理到了哪里](../figure/reme5/pipeline.svg)
 
@@ -14,7 +14,7 @@
 
 ## 一行日志不等于一轮对话
 
-原始日志可能包含用户输入、中间进度、工具事件和最终回复。各个 Connector 分别解释客户端事件，再交给共同的[采集逻辑](../../reme/components/connector/harness/journal.py)。
+原始日志可能包含用户输入、中间进度、工具事件和最终回复。各个 Connector 分别解释客户端事件，再交给各自的[采集日志](../../reme/components/connector/harness/journal.py)。
 
 | 来源 | 怎样识别结束 | 如何避免过早投递 |
 | --- | --- | --- |
@@ -29,13 +29,14 @@
 
 | 相对路径 | 用途 |
 | --- | --- |
-| `resource/codex/s42.jsonl` | 规范化后的消息，每行一条 |
-| `resource/codex/s42.session.json` | 记录来自哪里、是哪一版，用来核对引用是否仍然有效 |
-| `resource/codex/s42.cursor.json` | 已提交的来源读取位置，供下次轮询恢复 |
+| `resource/codex/s42/messages.jsonl` | 规范化后的消息，每行一条 |
+| `resource/codex/s42/images/` | 只存放会话 `s42` 的图片 |
+| `resource/codex/s42/meta.json` | 记录来自哪里、是哪一版，用来核对引用是否仍然有效 |
+| `resource/codex/s42/cursor.json` | 已提交的来源读取位置，供下次轮询恢复 |
 
 `ranges=[[8,10]]` 指副本的第 8 至 10 行，一轮对话可以有多段范围。文件被替换后，相同行号可能指向不同的话，所以[引用](../../reme/schema/context.py)还包含 `generation` 用来核对版本。
 
-副本经过脱敏和长度限制。遇到省略标记，回到获准访问的原始日志核对关键数字。文字和图片按原顺序保留。通过校验的内嵌图片单独保存在 `resource/images/`，重复图片共用一份。外部图片链接、本机图片路径、音频、视频和文档只保留 `missing: true` 占位。采集器不会打开这些链接或路径。如果 Hermes 写入数据库时已把图片转成 `[screenshot]`，ReMe 只能保留这个标记。
+副本经过脱敏和长度限制。遇到省略标记，回到获准访问的原始日志核对关键数字。文字和图片按原顺序保留。通过校验的内嵌图片在同一会话内只保存一份。不同会话各自保留副本，清理时互不影响。外部图片链接、本机图片路径、音频、视频和文档只保留 `missing: true` 占位。采集器不会打开这些链接或路径。如果 Hermes 写入数据库时已把图片转成 `[screenshot]`，ReMe 只能保留这个标记。
 
 ## 中断后从哪里继续
 
@@ -44,3 +45,11 @@
 副本过期后，已生成的记忆仍会保留，原文引用却可能打不开。见[清理任务](../../reme/steps/connector/cleanup_resource.py)和[保留期限](./connector.md#retention)。
 
 下一步看[消息与调度](./inbox_scheduling.md)，了解同一轮对话为什么会在不同时间进入会话记忆和项目记忆。
+
+## 截图的保存和去重 {#screen-capture}
+
+屏幕采集默认关闭。[手动开启](./configuration.md#screen-capture)后，[采集器](../../reme/components/connector/snapshot.py)每 5 分钟比较每个显示器的画面。首次采集保存所有显示器的截图，之后只保存有变化的画面。例如，双屏中只有左屏变化时，右屏不会新增文件。
+
+截图保存在 `remefs://resource/screenshots/`。文件名是 PNG 内容的 SHA-256 值，相同内容共用一个文件。`cursor.json` 记录各显示器上次采集的哈希值，重启后可继续比较。
+
+**截图保留原始画面，可能包含敏感信息。** [采集步骤](../../reme/steps/connector/collection.py)不会把截图投递到 Context Agent 的收件箱。[截图存储](../../reme/components/connector/snapshot.py)会记录每张图最近一次出现的时间。即使画面没有变化，采集也会刷新该时间。默认满 3 天未再出现的截图会在下次[定时清理](./configuration.md#retention)时删除。

@@ -73,8 +73,8 @@ memory_tags: [重试, 去重]
 
 ## 依据
 
-- 投递约定 `resource_path=remefs://resource/claude_code/c19.jsonl generation=g2 turn_id=t3 ranges=[[1,2]]`
-- 同进程测试 `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
+- 投递约定 `resource_path=remefs://resource/claude_code/c19/messages.jsonl generation=g2 turn_id=t3 ranges=[[1,2]]`
+- 同进程测试 `resource_path=remefs://resource/codex/s42/messages.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
 ```
 
 如果后续测试确认重启后也能去重，直接替换各处的“重启后还没测”，保留新结果的出处。是否增加重试次数仍需单独决定。

@@ -6,7 +6,7 @@ from io import BytesIO
 from pathlib import Path
 from time import time_ns
 
-from .base import BaseHarnessAgentWatcher
+from .base import BaseHarnessWatcher
 from .journal import SessionBatch
 from .sessions import encode
 
@@ -17,7 +17,7 @@ def records(data, position):
         yield position, json.loads(line)
 
 
-class BaseJsonlWatcher(BaseHarnessAgentWatcher):
+class BaseJsonlWatcher(BaseHarnessWatcher):
     pattern: str
     _reader = None
 

@@ -119,8 +119,8 @@ If a write stops between saving a session copy and its metadata, the inbox keeps
 
 ## How long are copies kept?
 
-Client logs stay in place. ReMe saves processed `<session_id>.jsonl` files under `remefs://resource/<harness>/`. The adjacent `.session.json` tracks the source version and `.cursor.json` records read progress. By default, messages keep up to 1,000 text characters, preserving both ends of long messages. Redaction can miss sensitive details. Review the selected directories first.
+Client logs stay in place. Each session has its own folder at `remefs://resource/<harness>/<session_id>/`. It contains the processed messages in `messages.jsonl` and the session’s attachments in `images/`. By default, messages keep up to 1,000 text characters, preserving both ends of long messages. Redaction can miss sensitive details. Review the selected directories first.
 
-The [default configuration](../../reme/builtin/config/default.yaml) runs [cleanup](../../reme/steps/connector/cleanup_resource.py) daily at 03:00. Images under `resource/images/` default to seven days and session copies to 90 days. Pending work can defer cleanup. Notes live separately, so cited sources can expire while summaries remain.
+The [default preset](../../reme/builtin/config/default.yaml) runs [cleanup](../../reme/components/connector/harness/cleanup.py) daily at 03:00. Active sessions and sessions with pending inbox entries are protected. Images expire seven days after the last message referencing them. Transcripts expire 90 days after their last modification, together with any remaining attachments. ReMe keeps `cursor.json` and `meta.json` to resume collection and detect expired citations. Summaries and notes remain available.
 
 See [Data collection](./data_collection.md) for turn detection or [Harness Connector](./plugins/harness_connector.md) to support another log format.

@@ -14,7 +14,9 @@
 
 ## 先绑一个目录 {#bind}
 
-按[体验上下文](./quick_start_context.md#start)启动服务，在另一个终端执行下面的命令。把 `/work/mailer` 换成 **Codex 或 Claude Code 对话时的工作目录**。如果你在远程机器上写代码，就用会话日志里记录的远程路径。别填存放 JSONL 日志的目录。
+按[体验上下文](./quick_start_context.md#start)启动服务，在另一个终端执行下面的命令。把 `/work/mailer` 换成**会话记录的工作目录**。如果你在远程机器上写代码，就用会话记录里的远程绝对路径。
+
+Codex、Claude Code 和[单独开启的 OpenClaw、Hermes](./connector.md#sqlite) 都按工作目录匹配项目。OpenClaw 从会话头读取 `cwd`，Hermes 从 `sessions.cwd` 读取。日志或数据库所在的目录只用于采集。如果会话没有记录有效的绝对路径，`auto-project` 会跳过这一轮。
 
 ```bash
 reme manage_agent action=bind project_name=mailer paths='["/work/mailer"]'

@@ -119,8 +119,8 @@ JSONL 每条记录默认最多 **20 MiB（20,971,520 字节），包含换行符
 
 ## 会话副本保留多久？
 
-客户端的日志仍留在原处。ReMe 在 `remefs://resource/<harness>/` 下保存处理过的 `<session_id>.jsonl`。旁边的 `.session.json` 用来核对引用版本，`.cursor.json` 记下读到了哪里。默认每条消息最多保留 1,000 个文本字符，过长时留首尾。脱敏可能漏掉敏感信息，启动前仍要确认目录范围。
+客户端的日志仍留在原处。每个会话在 `remefs://resource/<harness>/<session_id>/` 下独立保存。查看 `messages.jsonl` 可读到处理过的消息，`images/` 存放本会话的图片。默认每条消息最多保留 1,000 个文本字符，过长时留首尾。脱敏可能漏掉敏感信息，启动前仍要确认目录范围。
 
-[默认配置](../../reme/builtin/config/default.yaml)每天凌晨 3 点运行[清理任务](../../reme/steps/connector/cleanup_resource.py)。`resource/images/` 中的图片默认保留 7 天，会话副本默认保留 90 天。仍有待处理输入等情况时会暂缓清理。笔记单独保存，所以能查到摘要时，引用的原文也可能已经过期。
+[默认配置](../../reme/builtin/config/default.yaml)每天凌晨 3 点运行[清理任务](../../reme/components/connector/harness/cleanup.py)。进行中的会话和收件箱里还有待处理输入的会话会暂缓清理。图片默认从最近一次被消息引用起保留 7 天。原文默认从最后修改起保留 90 天，到期时连同剩余图片一起清理。保留 `cursor.json` 和 `meta.json`，以便继续采集并识别失效的引用。已有摘要和笔记不受影响。
 
 想看一轮对话怎么识别，见[数据采集](./data_collection.md)。要接入自己的日志格式，见 [Harness Connector](./plugins/harness_connector.md)。

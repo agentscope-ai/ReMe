@@ -18,7 +18,7 @@ For an existing agent, check the [integration options](#choose). To add a log fo
 | Let Codex or Claude Code find and edit notes | [Connect your agent](./quick_start_agent.md) with the `reme-cli` Skill |
 | Query a project summary from an app | Use [HTTP](./http_api.md) or an [MCP client](./mcp.md) |
 | Record an owner for future incidents | [Edit a project task](./manage_agent.md#task) or write a shared [Skill](./skill_config.md) |
-| Build memory from Codex or Claude Code logs | [Choose approved directories](./connector.md#start) and check a real conversation |
+| Build memory from Codex, Claude Code, OpenClaw or Hermes sessions | [Choose approved directories](./connector.md#start). OpenClaw and Hermes are off by default. [Enable each source](./connector.md#sqlite) as needed. |
 
 ## When to build a plugin {#extensions}
 

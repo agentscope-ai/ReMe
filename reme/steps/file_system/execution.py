@@ -40,9 +40,9 @@ class ShellStep(FileSystemStep):
             paths = (
                 RemePath.parse(arg)
                 for arg in shlex.split(cmd)
-                if arg.startswith("remefs://") and arg.endswith(".jsonl")
+                if arg.startswith("remefs://") and arg.endswith("/messages.jsonl")
             )
-            (path,) = {candidate for candidate in paths if candidate.parent in roots}
+            (path,) = {candidate for candidate in paths if candidate.parent.parent in roots}
         except (ValueError, FileSystemError) as exc:
             raise FileSystemError("invalid_request", "Specify one session JSONL path per citation") from exc
         return path

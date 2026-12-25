@@ -54,7 +54,7 @@ The client timed out after the server accepted email 42. A new ID produced anoth
 
 ## Evidence
 
-- Single-process test `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
+- Single-process test `resource_path=remefs://resource/codex/s42/messages.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
 ```
 
 ## Maintaining notes on each batch

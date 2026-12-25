@@ -1,6 +1,6 @@
 # Data collection
 
-The **source cursor** records a byte offset in a log or a per-session position in SQLite. **Line numbers in the workspace copy** let agents find the original messages.
+For sessions, the **source cursor** records a byte offset in a log or a per-session position in SQLite. **Line numbers in the workspace copy** let agents find the original messages. [Screen capture](#screen-capture) stores screenshots separately.
 
 ![The collector saves a source cursor and each agent acknowledges its own inputs](../figure/reme5/pipeline.svg)
 
@@ -29,13 +29,14 @@ Suppose you send a picture, the assistant says “Checking” and calls a tool, 
 
 | Relative path | Purpose |
 | --- | --- |
-| `resource/codex/s42.jsonl` | Normalized messages, one per line |
-| `resource/codex/s42.session.json` | Source identity, generation and validation data |
-| `resource/codex/s42.cursor.json` | Committed source position for the next poll |
+| `resource/codex/s42/messages.jsonl` | Normalized messages, one per line |
+| `resource/codex/s42/images/` | Images belonging to session `s42` |
+| `resource/codex/s42/meta.json` | Source identity, generation and validation data |
+| `resource/codex/s42/cursor.json` | Committed source position for the next poll |
 
 `ranges=[[8,10]]` identifies lines 8 through 10 in the copy. A turn can span multiple ranges. [References](../../reme/schema/context.py) also carry `generation` because the same lines can mean something else after file replacement.
 
-Copies are redacted and length-limited. For omissions, check key details against the authorized original log. Text and images keep their original order. Validated inline images are stored once in `resource/images/`. External image URLs, local image paths, audio, video and documents leave a `missing: true` placeholder. The watcher never opens these URLs or paths. When Hermes has already replaced an image with `[screenshot]` in its database, ReMe preserves that marker.
+Copies are redacted and length-limited. For omissions, check key details against the authorized original log. Text and images keep their original order. ReMe stores each validated inline image once per session. Different sessions keep independent copies so cleanup in one session leaves others intact. External image URLs, local image paths, audio, video and documents leave a `missing: true` placeholder. The watcher never opens these URLs or paths. When Hermes has already replaced an image with `[screenshot]` in its database, ReMe preserves that marker.
 
 ## Recovery after an interruption
 
@@ -44,3 +45,11 @@ The [collector](../../reme/components/connector/harness/journal.py) saves messag
 When a copy expires, saved notes can outlive the source they cite. See the [cleanup job](../../reme/steps/connector/cleanup_resource.py) and [retention periods](./connector.md#retention).
 
 Next, [Messages and scheduling](./inbox_scheduling.md) explains why the same turn can reach session and project memory at different times.
+
+## Screenshot storage and deduplication {#screen-capture}
+
+Screen capture is off by default. Once [enabled](./configuration.md#screen-capture), the [collector](../../reme/components/connector/snapshot.py) checks each display every five minutes. It saves all displays on the first pass, then only changed screens. For example, if only your left display changes, the right display produces no new file.
+
+ReMe stores screenshots under `remefs://resource/screenshots/`. Each PNG takes its name from the SHA-256 hash of its contents, so identical images share a file. The collector saves the last hash for each display in `cursor.json` to resume comparisons after a restart.
+
+**Screenshots preserve the full display and may contain sensitive information.** The [collection step](../../reme/steps/connector/collection.py) does not deliver screenshots to Context Agent inboxes. The [snapshot store](../../reme/components/connector/snapshot.py) updates the last observation time even when the screen is unchanged. By default, screenshots unseen for three days are removed at the next [scheduled cleanup](./configuration.md#retention).

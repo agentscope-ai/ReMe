@@ -49,6 +49,7 @@ application_defaults:
     connector:
       finance_sources:
         backend: finance_sources
+        inbox: auto-finance
     inbox:
       auto-finance: {backend: message, min_items: 1}
     context_agent:
@@ -60,7 +61,7 @@ application_defaults:
       backend: cron
       cron: "*/5 * * * *"
       steps:
-        - {backend: collect_connector_step, connector: finance_sources, inbox: auto-finance}
+        - {backend: collect_connector_step, connector: finance_sources}
         - {backend: run_context_agent_step, context_agent: auto-finance}
 ```
 

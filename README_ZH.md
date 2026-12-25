@@ -160,7 +160,7 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 | [屏幕采集](reme/builtin/config/connector.yaml) | 画面变化时保存 PNG 截图 | `connector` 预设默认关闭 |
 | [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) | 财经新闻和经济数据发布日历 | 可选插件 |
 
-获得录屏权限后，运行 `reme start config=connector jobs.capture_screen.enabled=true` 可每五分钟采集一次屏幕。画面发生变化时，ReMe 将截图保存到 `remefs://resource/screenshots/`。这个预设不会将截图发送给 Context Agent。
+获得录屏权限后，运行 `reme start config=connector jobs.capture_screen.enabled=true` 可每五分钟采集一次屏幕。画面发生变化时，ReMe 将截图保存到 `remefs://resource/screenshots/`。截图不会发送给 Context Agent，默认在最后一次采到该画面 3 天后清理。
 
 | 内置 Context Agent | 记忆范围 | 值得留下什么 |
 | --- | --- | --- |

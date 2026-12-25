@@ -6,6 +6,7 @@
 
 - [`file_system`](../../reme/builtin/config/file_system.yaml) 支持读写文件、搜索和查询已有摘要，无需模型。
 - [`default`](../../reme/builtin/config/default.yaml) 增加会话采集、自动整理和提醒。启动前先[选模型后端](./model_config.md)，确认[允许读取的日志](#roots)。
+- [`connector`](../../reme/builtin/config/connector.yaml) 在 `file_system` 上增加可选的[屏幕采集](#screen-capture)，默认关闭。这个预设不启动会话采集和 Context Agent。
 
 ## 写一份自己的配置
 
@@ -72,6 +73,28 @@ reme start config=watchers.yaml
 ```
 
 修改目录不会改变采集开关。见[采集会话](./connector.md#sqlite)了解如何指定目录、用启动参数临时开启采集或关闭默认来源。启动参数优先于环境变量，已有读取进度保存在工作区。
+
+## 开启屏幕采集 {#screen-capture}
+
+安装 [`reme-ai[core]`](./installation.md#start) 并取得录屏权限后，运行以下命令。仅指定 `config=connector` 时不会截屏。
+
+```bash
+reme start config=connector jobs.capture_screen.enabled=true
+```
+
+服务每 5 分钟检查一次各个显示器。停止服务后，去掉 `jobs.capture_screen.enabled=true` 再启动即可关闭采集。已有截图仍按保留期限清理，详见[截图的保存和去重](./data_collection.md#screen-capture)。
+
+## 配置采集副本的保留时间 {#retention}
+
+`cleanup_resources` 在服务运行期间每天凌晨 3 点执行。下表列出各预设的默认值。启动时可以单独修改天数，例如 `reme start config=connector components.resource_store.screenshots.ttl_days=1`。保留天数必须为正整数，设为 `null` 可关闭对应的到期检查。
+
+| 预设 | 配置项 | 默认天数 |
+| --- | --- | --- |
+| `default` | `components.resource_store.harness.session_ttl_days` | 90 |
+| `default` | `components.resource_store.harness.image_ttl_days` | 7 |
+| `connector` | `components.resource_store.screenshots.ttl_days` | 3 |
+
+关闭会话图片的独立到期检查后，图片仍会[随会话原文一起清理](./connector.md#retention)。
 
 ## 配置 Skill {#skills}
 

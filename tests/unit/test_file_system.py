@@ -649,15 +649,14 @@ async def test_service_and_job_permissions_intersect(make_app, tmp_path):
 
 @pytest.mark.asyncio
 async def test_index_reconciliation_and_resource_cleanup_are_independent(make_app, monkeypatch):
-    from reme.steps.connector.cleanup_resource import CleanupResourceStep
-
     async with make_app("default") as app:
         groups = app.context.components
         monkeypatch.setattr(groups["tag_index"]["default"], "reconcile", AsyncMock(side_effect=ValueError("bad tag")))
         graph = AsyncMock()
-        cleanup = AsyncMock(return_value=[])
+        store = groups["resource_store"]["harness"]
+        cleanup = AsyncMock(wraps=store.cleanup)
         monkeypatch.setattr(groups["file_graph"]["default"], "reconcile", graph)
-        monkeypatch.setattr(CleanupResourceStep, "_entries", cleanup)
+        monkeypatch.setattr(store, "cleanup", cleanup)
         result = await app.run_job("reconcile_indexes")
         assert not result.success and "bad tag" in str(result.answer)
         graph.assert_awaited_once()
@@ -665,13 +664,8 @@ async def test_index_reconciliation_and_resource_cleanup_are_independent(make_ap
         result = await app.run_job("cleanup_resources")
         assert result.success, result.answer
         assert result.answer == {"deleted": []}
-        assert {call.args[0] for call in cleanup.await_args_list} == {
-            "codex",
-            "claude_code",
-            "openclaw",
-            "hermes",
-            "images",
-        }
+        cleanup.assert_awaited_once()
+        assert set(store.sources) == {"codex", "claude_code", "openclaw", "hermes"}
 
 
 @pytest.mark.asyncio

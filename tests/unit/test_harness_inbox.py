@@ -37,7 +37,10 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
         done = dict(type="task_complete", turn_id=turn_id, last_agent_message="done")
         events.extend({"type": "event_msg", "payload": payload} for payload in (user, done))
     source.write_text("".join(json.dumps(event) + "\n" for event in events))
-    expected = [{"path": f"remefs://resource/images/{sha256(base64.b64decode(raw)).hexdigest()}.png"} for raw in IMAGES]
+    expected = [
+        {"path": f"remefs://resource/codex/abc/images/{sha256(base64.b64decode(raw)).hexdigest()}.png"}
+        for raw in IMAGES
+    ]
     async with make_app("default", components=immediate_inboxes()) as app:
         if job == "run_auto_project":
             assert (
@@ -47,7 +50,7 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
             assert task.success
         assert (await app.run_job("watch_codex")).success
         wrapper = app.context.components["agent_wrapper"]["default"]
-        other = tmp_path / "workspace/resource/images/other.png"
+        other = tmp_path / "workspace/resource/codex/abc/images/other.png"
         other.write_bytes(base64.b64decode(IMAGES[0]))
 
         async def reply(query, **kwargs):
@@ -77,8 +80,8 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
             assert not invalid.success and "expected_generation" in invalid.answer
             assert invalid.metadata["file_system"]["error"]["code"] == "invalid_request"
             original = none["reme_shell"]["cmd"]
-            none["reme_shell"]["cmd"] = "sed -n '1,6p' remefs://resource/codex/abc.jsonl"
-            one["reme_view_image"][0]["path"] = "remefs://resource/images/other.png"
+            none["reme_shell"]["cmd"] = "sed -n '1,6p' remefs://resource/codex/abc/messages.jsonl"
+            one["reme_view_image"][0]["path"] = "remefs://resource/codex/abc/images/other.png"
             assert not (await app.run_job("shell", **none["reme_shell"], **injected)).success
             assert not (await app.run_job("view_image", **one["reme_view_image"][0], **injected)).success
             reread = await app.run_job("read_inbox", **injected)
@@ -91,15 +94,28 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
         assert result.success and result.answer["status"] == "completed", result.answer
 
 
-def write_session(tmp_path, key, *, cwd=None):
+def write_session(tmp_path, key, *, cwd=None, turn=None, images=()):
     source = tmp_path / f"codex/2026/01/02/rollout-{key}.jsonl"
     source.parent.mkdir(parents=True, exist_ok=True)
-    events = [
-        {"type": "session_meta", "payload": {"id": key, "cwd": cwd}},
-        {"type": "event_msg", "payload": {"type": "user_message", "turn_id": key, "message": "question"}},
-        {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": key, "last_agent_message": "done"}},
-    ]
-    source.write_text("".join(json.dumps(event) + "\n" for event in events))
+    events = []
+    if not source.exists():
+        events.append({"type": "session_meta", "payload": {"id": key, "cwd": cwd}})
+    question = {"images": images} if images else {"message": "question"}
+    for payload in (
+        dict(type="user_message", turn_id=turn or key, **question),
+        dict(type="task_complete", turn_id=turn or key, last_agent_message="done"),
+    ):
+        events.append({"type": "event_msg", "payload": payload})
+    with source.open("a") as stream:
+        stream.writelines(json.dumps(event) + "\n" for event in events)
+
+
+async def acknowledge_turn(app, turn):
+    for name in ("auto_memory", "auto-dream", "auto-project"):
+        box = app.context.components["inbox"][name]
+        (ref,) = (await box.state())["ready"]
+        assert ref["item"]["turn_id"] == turn
+        await box.ack([ref])
 
 
 async def read_sources(app, injected, items):
@@ -110,12 +126,12 @@ async def read_sources(app, injected, items):
 
 @pytest.mark.asyncio
 async def test_restored_workspace_keeps_citations_and_pending_turns(make_app, tmp_path, monkeypatch):
-    from reme.steps.connector import cleanup_resource
+    from reme.components.connector.harness import cleanup
 
     write_session(tmp_path, "first")
     workspace = tmp_path / "workspace"
-    path = workspace / "resource/codex/first.jsonl"
-    meta = path.with_suffix(".session.json")
+    path = workspace / "resource/codex/first/messages.jsonl"
+    meta = path.with_name("meta.json")
     async with make_app("default", components=immediate_inboxes()) as app:
         assert (await app.run_job("watch_codex")).success
         inbox = app.context.components["inbox"]["auto_memory"]
@@ -143,11 +159,9 @@ async def test_restored_workspace_keeps_citations_and_pending_turns(make_app, tm
         assert meta.read_bytes() == metadata
         assert (await inbox.state())["ready"] == refs
 
-        monkeypatch.setattr(cleanup_resource, "cutoff_time", lambda days: float("inf"))
+        monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
         assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
-        for name in ("auto_memory", "auto-dream", "auto-project"):
-            box = app.context.components["inbox"][name]
-            await box.ack((await box.state())["ready"])
+        await acknowledge_turn(app, "first")
         assert (await app.run_job("cleanup_resources")).answer == {"deleted": [item["resource_path"]]}
         shutil.copyfile(backup / path.relative_to(workspace), path)
         expired = await app.run_job("shell", **citation)
@@ -167,8 +181,8 @@ async def test_coarse_version_never_authorizes_changed_bytes(make_app, tmp_path,
         citation = dict(**item["reme_shell"], expected_generation=item["generation"])
         storage = inbox.file_system.storage
         monkeypatch.setattr(storage, "_capabilities", replace(storage.capabilities, coarse_file_versions=True))
-        path = tmp_path / "workspace/resource/codex/first.jsonl"
-        meta = path.with_suffix(".session.json")
+        path = tmp_path / "workspace/resource/codex/first/messages.jsonl"
+        meta = path.with_name("meta.json")
         record = json.loads(meta.read_bytes())
         record["version"] = "previous-instance"
         meta.write_text(json.dumps(record), encoding="utf-8")
@@ -260,16 +274,18 @@ async def test_stale_turn_does_not_block_next_session(make_app, tmp_path, agent_
         root = tmp_path / "workspace/resource/codex"
         if damage == "edit":
             assert (
-                await app.run_job("shell", cmd="sed -i 's/question/changed/' remefs://resource/codex/first.jsonl")
+                await app.run_job(
+                    "shell", cmd="sed -i 's/question/changed/' remefs://resource/codex/first/messages.jsonl"
+                )
             ).success
         elif damage == "delete":
-            (root / "first.jsonl").unlink()
+            (root / "first/messages.jsonl").unlink()
         elif damage == "missing_meta":
-            (root / "first.session.json").unlink()
+            (root / "first/meta.json").unlink()
         elif damage == "invalid_meta":
-            (root / "first.session.json").write_text("{")
+            (root / "first/meta.json").write_text("{")
         elif damage == "generation":
-            meta = root / "first.session.json"
+            meta = root / "first/meta.json"
             meta.write_text(json.dumps({**json.loads(meta.read_text()), "generation": "new"}))
         else:
             await inbox.update_state(lambda state: state["ready"][0]["item"].update(turn_id="old"))
@@ -301,7 +317,7 @@ async def test_transient_read_retries_and_all_expired_skip(make_app, tmp_path, m
         read_blob = ScopedFileOps.read_blob
 
         async def conflict(files, path, **kwargs):
-            if path.name == "first.jsonl":
+            if path.parent.name == "first" and path.name == "messages.jsonl":
                 raise FileSystemError("file_conflict", "concurrent change")
             return await read_blob(files, path, **kwargs)
 
@@ -311,7 +327,7 @@ async def test_transient_read_retries_and_all_expired_skip(make_app, tmp_path, m
                 await agent.run()
         assert await inbox.state() == before
         assert list((await inbox.snapshot(agent.memory_dir)).values()) == [before["ready"]]
-        (tmp_path / "workspace/resource/codex/first.jsonl").unlink()
+        (tmp_path / "workspace/resource/codex/first/messages.jsonl").unlink()
         assert await agent.run() == "skipped"
         agent.agent_wrapper.reply.assert_not_awaited()
         assert not await inbox.has_pending()
@@ -327,7 +343,7 @@ async def test_take_waits_for_watcher_commit(make_app, tmp_path, monkeypatch):
         assert (await app.run_job("watch_codex")).success
         inbox = app.context.components["inbox"]["auto_memory"]
         before = await inbox.state()
-        path = tmp_path / "workspace/resource/codex/first.session.json"
+        path = tmp_path / "workspace/resource/codex/first/meta.json"
         metadata = path.read_bytes()
         waiting = asyncio.Event()
         guard = app.context.job_guard
@@ -432,7 +448,7 @@ async def test_interrupted_append_defers_only_the_uncommitted_session(make_app, 
         save = journal.save
 
         async def interrupt(files, path, data, previous):
-            if path.name == "first.session.json":
+            if path.parent.name == "first" and path.name == "meta.json":
                 raise OSError("Interrupted metadata write")
             return await save(files, path, data, previous)
 
@@ -443,10 +459,12 @@ async def test_interrupted_append_defers_only_the_uncommitted_session(make_app, 
         assert [row.ref async for row in inbox.deliveries(refs)] == refs[1:]
         assert (await inbox.state())["ready"] == refs
         result = await app.run_job(
-            "shell", cmd="cat remefs://resource/codex/first.jsonl", expected_generation=first["item"]["generation"]
+            "shell",
+            cmd="cat remefs://resource/codex/first/messages.jsonl",
+            expected_generation=first["item"]["generation"],
         )
         assert not result.success
-        path = tmp_path / "workspace/resource/codex/first.jsonl"
+        path = tmp_path / "workspace/resource/codex/first/messages.jsonl"
         pending = path.read_bytes()
         path.write_bytes(pending + pending.splitlines(keepends=True)[-1])
         assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
@@ -479,18 +497,18 @@ async def test_revalidate_read_turn_before_writes_and_ack(make_app, tmp_path, ch
                 append_turn(tmp_path, "first", "second")
                 assert (await app.run_job("watch_codex")).success
             elif change == "retire":
-                meta = tmp_path / "workspace/resource/codex/first.session.json"
+                meta = tmp_path / "workspace/resource/codex/first/meta.json"
                 meta.write_text(json.dumps({**json.loads(meta.read_bytes()), "version": None}), encoding="utf-8")
             else:
                 result = await app.run_job(
-                    "shell", cmd="sed -i 's/question/modified/' remefs://resource/codex/first.jsonl"
+                    "shell", cmd="sed -i 's/question/modified/' remefs://resource/codex/first/messages.jsonl"
                 )
                 assert result.success
                 if change == "replaced":
                     # Even a consistent replacement with the same turn ID and line numbers
                     # is different from the messages the model read.
-                    path = tmp_path / "workspace/resource/codex/first.jsonl"
-                    meta = path.with_suffix(".session.json")
+                    path = tmp_path / "workspace/resource/codex/first/messages.jsonl"
+                    meta = path.with_name("meta.json")
                     record = json.loads(meta.read_bytes())
                     record["digest"] = sha256(path.read_bytes()).hexdigest()
                     meta.write_text(json.dumps(record), encoding="utf-8")
@@ -511,3 +529,148 @@ async def test_revalidate_read_turn_before_writes_and_ack(make_app, tmp_path, ch
             assert await agent.inbox.state() == before
             assert writes == [False]
         agent.agent_wrapper.reply.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("retire", [True, False])
+async def test_session_owns_images_and_cleanup_respects_pending_turns(make_app, tmp_path, monkeypatch, storage, retire):
+    from reme.components.connector.harness import cleanup
+
+    def cutoff(days):
+        return float("inf") if (days == 90) == retire else 0
+
+    monkeypatch.setattr(cleanup, "cutoff_time", cutoff)
+    options = immediate_inboxes()
+    options["storage"] = {storage: {"backend": storage}}
+    options["file_system"] = {"default": {"storage": storage}}
+    for key in ("finished", "pending"):
+        write_session(tmp_path, key, images=IMAGES[:1] * 2)
+    async with make_app("default", components=options) as app:
+        assert (await app.run_job("watch_codex")).success
+        image = sha256(base64.b64decode(IMAGES[0])).hexdigest() + ".png"
+        root = "remefs://resource/codex"
+        for name in ("auto_memory", "auto-dream", "auto-project"):
+            box = app.context.components["inbox"][name]
+            refs = (await box.state())["ready"]
+            hints = await box.read(refs)
+            assert {h["turn_id"] for h in hints} == {"finished", "pending"}
+            for hint in hints:
+                key = hint["turn_id"]
+                assert hint["reme_view_image"] == [{"path": f"{root}/{key}/images/{image}"}]
+            await box.ack([ref for ref in refs if ref["item"]["turn_id"] == "finished"])
+        expected = {f"{root}/finished/images/{image}"}
+        if retire:
+            expected.add(f"{root}/finished/messages.jsonl")
+        result = await app.run_job("cleanup_resources")
+        assert result.success and set(result.answer["deleted"]) == expected
+        assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+
+    async with make_app("default", components=options) as app:
+        assert (await app.run_job("watch_codex")).answer["files"] == 0
+        box = app.context.components["inbox"]["auto_memory"]
+        (hint,) = await box.read((await box.state())["ready"])
+        assert hint["turn_id"] == "pending"
+        assert (await app.run_job("view_image", **hint["reme_view_image"][0])).success
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("after_unlink", [False, True])
+async def test_interrupted_retirement_resumes_without_replaying_messages(make_app, tmp_path, monkeypatch, after_unlink):
+    from reme.components.connector.harness import cleanup
+
+    write_session(tmp_path, "first")
+    folder = tmp_path / "workspace/resource/codex/first"
+    monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
+    unlink = ScopedFileOps.unlink
+
+    async def interrupt(files, path, *, version):
+        assert path.name == "messages.jsonl"
+        if after_unlink:
+            await unlink(files, path, version=version)
+        raise OSError("interrupted cleanup")
+
+    async with make_app("default", components=immediate_inboxes()) as app:
+        assert (await app.run_job("watch_codex")).success
+        await acknowledge_turn(app, "first")
+        with monkeypatch.context() as m:
+            m.setattr(ScopedFileOps, "unlink", interrupt)
+            assert not (await app.run_job("cleanup_resources")).success
+        assert json.loads((folder / "meta.json").read_text())["retired_version"]
+        assert (folder / "messages.jsonl").exists() != after_unlink
+
+    async with make_app("default", components=immediate_inboxes()) as app:
+        assert (await app.run_job("cleanup_resources")).success
+        assert not (folder / "messages.jsonl").exists()
+        assert "generation" not in json.loads((folder / "meta.json").read_text())
+        assert (await app.run_job("watch_codex")).answer["files"] == 0
+        state = await app.context.components["inbox"]["auto_memory"].state()
+        assert not state.get("ready") and not state.get("acked")
+
+
+@pytest.mark.asyncio
+async def test_failed_image_cleanup_keeps_ownership_when_session_resumes(make_app, tmp_path, monkeypatch):
+    from reme.components.connector.harness import cleanup
+
+    monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
+    folder = tmp_path / "workspace/resource/codex/chat"
+    write_session(tmp_path, "chat", turn="first", images=IMAGES[:1])
+    async with make_app("default", components=immediate_inboxes()) as app:
+        assert (await app.run_job("watch_codex")).success
+        await acknowledge_turn(app, "first")
+        (image,) = (folder / "images").glob("*.png")
+        with monkeypatch.context() as m:
+            m.setattr(ScopedFileOps, "unlink", AsyncMock(side_effect=OSError("image busy")))
+            assert not (await app.run_job("cleanup_resources")).success
+        assert image.exists()
+    write_session(tmp_path, "chat", turn="second")
+    async with make_app("default", components=immediate_inboxes()) as app:
+        assert (await app.run_job("watch_codex")).success
+        await acknowledge_turn(app, "second")
+        assert (await app.run_job("cleanup_resources")).success
+        assert not image.exists()
+        assert not (await app.context.components["inbox"]["auto_memory"].state()).get("acked")
+
+
+@pytest.mark.asyncio
+async def test_resource_grant_alone_cannot_write_inboxes(make_app, tmp_path):
+    write_session(tmp_path, "first")
+    async with make_app("default", components=immediate_inboxes()) as app:
+        for job in ("watch_codex", "cleanup_resources"):
+            assert not (await app.run_job(job, _allowed_paths=["resource"])).success
+        assert not (tmp_path / "workspace/resource/codex/first").exists()
+        assert (await app.run_job("watch_codex")).success
+        assert len((await app.context.components["inbox"]["auto_memory"].state())["ready"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_watcher_cannot_write_outside_its_store_sources(make_app, tmp_path):
+    write_session(tmp_path, "first")
+    options = immediate_inboxes()
+    options["resource_store"] = {"harness": {"sources": ["hermes"]}}
+    async with make_app("default", components=options) as app:
+        result = await app.run_job("watch_codex")
+        assert not result.success and "Unknown source 'codex'" in result.answer
+        assert not (tmp_path / "workspace/resource/codex").exists()
+
+
+@pytest.mark.asyncio
+async def test_damaged_cursor_blocks_only_its_own_session(make_app, tmp_path):
+    write_session(tmp_path, "first")
+    async with make_app("default", components=immediate_inboxes()) as app:
+        assert (await app.run_job("watch_codex")).success
+        await acknowledge_turn(app, "first")
+    folder = tmp_path / "workspace/resource/codex/first"
+    cursor = folder / "cursor.json"
+    saved = cursor.read_bytes()
+    cursor.write_bytes(b"{")
+    write_session(tmp_path, "healthy")
+    async with make_app("default", components=immediate_inboxes()) as app:
+        result = await app.run_job("watch_codex")
+        assert not result.success and result.answer["failed_files"] == 1
+        await acknowledge_turn(app, "healthy")
+        assert (await app.run_job("cleanup_resources")).success
+        assert cursor.read_bytes() == b"{" and (folder / "messages.jsonl").exists()
+    cursor.write_bytes(saved)
+    async with make_app("default", components=immediate_inboxes()) as app:
+        assert (await app.run_job("watch_codex")).answer["files"] == 0

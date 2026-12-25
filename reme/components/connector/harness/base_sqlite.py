@@ -5,7 +5,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from ....utils.concurrency import complete_in_thread
-from .base import BaseHarnessAgentWatcher
+from .base import BaseHarnessWatcher
 from .journal import SessionBatch
 
 
@@ -27,7 +27,7 @@ def snapshot(root, relative):
         yield db, path.stat().st_ino
 
 
-class BaseSQLiteWatcher(BaseHarnessAgentWatcher):
+class BaseSQLiteWatcher(BaseHarnessWatcher):
     """Each database supplies an indexed session tail and an ordered range query."""
 
     pattern: str

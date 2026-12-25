@@ -17,8 +17,8 @@ class HarnessInbox(BatchInbox):
         )
 
     def sources(self, sessions):
-        paths = [s.path(self.resource, suffix) for s in sessions for suffix in (".jsonl", ".session.json")]
-        return self.file_system.files(scope=CallScope([*paths, self.resource.child("images")]))
+        paths = [s.path(self.resource, name) for s in sessions for name in ("messages.jsonl", "meta.json", "images")]
+        return self.file_system.files(scope=CallScope(paths))
 
     async def put(self, message, *, generation, source=None):
         if not self.control.enabled:

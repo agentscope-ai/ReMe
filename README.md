@@ -160,7 +160,7 @@ On Tuesday, you test email retries with Codex. Retrying the same message ID deli
 | [Screen capture](reme/builtin/config/connector.yaml) | PNG snapshots of changed screens | Off by default in `connector` |
 | [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) | Financial news and release calendars | Optional plugin |
 
-With screen recording permission, run `reme start config=connector jobs.capture_screen.enabled=true` to sample the screen every five minutes. ReMe saves changed screens in `remefs://resource/screenshots/`. This preset does not send screenshots to Context Agents.
+With screen recording permission, run `reme start config=connector jobs.capture_screen.enabled=true` to sample the screen every five minutes. ReMe saves changed screens in `remefs://resource/screenshots/`. This preset keeps screenshots out of Context Agent inboxes and expires them three days after the last observation by default.
 
 | Built-in Context Agent | Scope | Example of what to remember |
 | --- | --- | --- |
