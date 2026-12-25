@@ -460,9 +460,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                                 metadata={"visibility": "diagnostic"},
                             ),
                         )
-                    if not chunks:
-                        chunks = [self._chunk(ChunkEnum.DATA, chunk=None, metadata={"visibility": "diagnostic"})]
-                    chunks[0].metadata["native"] = native
+                    self._attach_native(chunks, native, session_id=session_id, turn_id=turn_id)
                     for chunk in chunks:
                         chunk.metadata["parent_tool_use_id"] = parent_id
                         chunk.turn_id = turn_id

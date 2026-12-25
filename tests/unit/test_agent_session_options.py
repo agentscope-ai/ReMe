@@ -485,6 +485,7 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         seen.append((message["message"]["content"], options.session_id, options.resume, str(options.cwd)))
         target = options.session_id or options.resume
         yield sdk.SystemMessage(subtype="init", data={"session_id": target})
+        yield sdk.UserMessage(content="input")
         yield sdk.StreamEvent(
             uuid=str(uuid4()),
             session_id=nested_session,
@@ -519,7 +520,9 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         with patch.object(wrapper, "_serialize", wraps=wrapper._serialize) as serialize:
             first = await collect_reply(wrapper.reply_stream("first"), check_chunk)
         snapshots = [event for event in first["events"] if "native" in event["metadata"]]
-        assert [event["chunk_type"] for event in snapshots] == ["data", "data", "content", "usage"]
+        assert [event["chunk_type"] for event in snapshots] == ["data", "data", "data", "content", "usage"]
+        assert snapshots[1]["chunk"] is None and snapshots[1]["metadata"]["visibility"] == "diagnostic"
+        assert snapshots[1]["session_id"] == first["session_id"] and snapshots[1]["turn_id"] == snapshots[0]["turn_id"]
         native = [event["metadata"]["native"] for event in snapshots]
         assert native == [asdict(call.args[0]) for call in serialize.call_args_list]
         assert first["raw"] == native[-1]

@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 
 from .....core.job_scope import agent_tools
 from .....core.registry import R
-from .....enumeration import ChunkEnum
 from .....schema import AgentOutcome, StreamChunk, TokenUsage
 from .....utils.concurrency import finish_cleanup
 from ...codex_app_server import BaseCodexAppServer, SdkCodexAppServer
@@ -283,17 +282,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
                             completed = payload.turn
                             native_completion = native
                         else:
-                            if not chunks:
-                                chunks = [
-                                    self._chunk(
-                                        ChunkEnum.DATA,
-                                        chunk=None,
-                                        session_id=thread.id,
-                                        turn_id=turn.id,
-                                        metadata={"visibility": "diagnostic"},
-                                    ),
-                                ]
-                            chunks[0].metadata["native"] = native
+                            self._attach_native(chunks, native, session_id=thread.id, turn_id=turn.id)
                         for chunk in chunks:
                             yield chunk
                     if completed is None:

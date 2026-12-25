@@ -149,6 +149,21 @@ class BaseAgentWrapper(BaseComponent):
         """Create a StreamChunk with a short backend-friendly call site."""
         return StreamChunk(chunk_type=chunk_type, **kwargs)
 
+    @staticmethod
+    def _attach_native(chunks: list[StreamChunk], native: dict, *, session_id: str, turn_id: str) -> None:
+        """Keep one copy of a provider event even when it has no display blocks."""
+        if not chunks:
+            chunks.append(
+                StreamChunk(
+                    chunk_type=ChunkEnum.DATA,
+                    chunk=None,
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    metadata={"visibility": "diagnostic"},
+                ),
+            )
+        chunks[0].metadata["native"] = native
+
     def _record_token_usage(self, usage: TokenUsage) -> None:
         """Add one completed invocation to the application token tree."""
         if self.app_context is None:
