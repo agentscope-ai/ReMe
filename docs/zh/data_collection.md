@@ -62,4 +62,4 @@ Claude Code 会在日志中标记本地命令和任务通知。采集器按这�
 
 截图保存在 `remefs://resource/screenshots/`。文件名是 PNG 内容的 SHA-256 值，相同内容共用一个文件。`cursor.json` 记录各显示器上次采集的哈希值，重启后可继续比较。
 
-**截图保留原始画面，可能包含敏感信息。** [采集步骤](../../reme/steps/connector/collection.py)不会把截图投递到 Context Agent 的收件箱。[截图存储](../../reme/components/connector/snapshot.py)会记录每张图最近一次出现的时间。即使画面没有变化，采集也会刷新该时间。默认满 3 天未再出现的截图会在下次[定时清理](./configuration.md#retention)时删除。
+**截图保留原始画面，可能包含敏感信息。** [采集步骤](../../reme/steps/connector/collection.py)不会把截图投递到 Context Agent 的收件箱。[截图存储](../../reme/components/connector/snapshot.py)会记录每张图最近一次出现的时间。即使画面没有变化，采集也会刷新该时间。默认只在下次[定时清理](./configuration.md#retention)时删除采集器自己创建且满 3 天未再出现的截图。采集前就存在的同内容文件即使被复用，也不会被清理。

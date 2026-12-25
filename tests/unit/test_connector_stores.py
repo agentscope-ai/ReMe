@@ -178,3 +178,22 @@ async def test_snapshot_verifies_reused_content(make_app, monkeypatch, storage, 
         else:
             assert await target.record(target.scope, {"screen": b"first"}) == ([item] if damage == "missing" else [])
             assert await target.record(target.scope, {"screen": b"first"}) == []
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_reusing_an_existing_snapshot_does_not_claim_ownership(make_app, storage, monkeypatch):
+    options = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    monkeypatch.setattr(snapshot, "time", lambda: 1)
+    async with make_app("connector", components=options) as app:
+        target = app.context.components["resource_store"]["screenshots"]
+        path = target.folder.child(sha256(b"original").hexdigest() + ".png")
+        async with target.file_system.files(scope=target.scope) as files:
+            await files.mkdir(target.folder, parents=True)
+            await files.write_bytes(path, b"original")
+        assert len(await target.record(target.scope, {"left": b"original", "right": b"new"})) == 2
+    async with make_app("connector", components=options) as app:
+        target = app.context.components["resource_store"]["screenshots"]
+        assert await target.cleanup(target.scope) == [str(target.folder.child(sha256(b"new").hexdigest() + ".png"))]
+        assert not await target.record(target.scope, {"left": b"original"})
+        async with target.file_system.files(scope=target.scope) as files:
+            assert await files.collect(path) == b"original"

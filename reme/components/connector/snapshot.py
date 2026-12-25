@@ -8,7 +8,7 @@ from time import time
 
 from ...core.registry import R
 from ...schema.file_path import validate_portable_filename
-from ...schema.file_system import FileBlob, FileSystemError
+from ...schema.file_system import FileSystemError
 from ..file_system import CallScope
 from ..file_system.records import existing, save
 from .base import BaseConnector
@@ -44,24 +44,28 @@ class SnapshotStore(BaseResourceStore):
                         raise
                     missing[name] = data
 
-            # Track planned creations for cleanup. Refresh observations only after success.
+            # Only an exclusive creation establishes ownership. Matching files
+            # supplied by another writer remain reusable but never expire here.
             now = time()
-            if missing:
-                for name in missing:
-                    state["last_seen"].setdefault(name, now)
-                record = json.dumps(state).encode()
-                version = await save(files, self.checkpoint, record, previous)
-                previous = FileBlob(record, version, None)
+            seen = state["last_seen"]
             created = set()
-            for name, data in missing.items():
-                if await save_image(files, self.folder.child(name), data):
-                    created.add(name)
+            try:
+                for name, data in missing.items():
+                    if await save_image(files, self.folder.child(name), data):
+                        created.add(name)
+                        seen[name] = now
+                    else:
+                        seen.pop(name, None)
+            except BaseException:
+                if created:
+                    await save(files, self.checkpoint, state, previous)
+                raise
             items = [
                 {"device": device, "path": str(self.folder.child(name))}
                 for device, name in devices.items()
                 if state["devices"].get(device) != name or name in created
             ]
-            state["last_seen"].update(dict.fromkeys(devices.values(), now))
+            seen.update(dict.fromkeys(seen.keys() & unique.keys(), now))
             state["devices"] = devices
             await save(files, self.checkpoint, state, previous)
             return items
@@ -77,8 +81,10 @@ class SnapshotStore(BaseResourceStore):
                 return []
             state = json.loads(previous.data)
             seen = state["last_seen"]
+            owned = set(seen)
             deleted = await self.expire_images(scope, self.folder, seen, cutoff)
-            state["devices"] = {k: v for k, v in state["devices"].items() if v in seen}
+            expired = owned - seen.keys()
+            state["devices"] = {k: v for k, v in state["devices"].items() if v not in expired}
             async with self.file_system.files(scope=scope) as files:
                 await save(files, self.checkpoint, state, previous)
         return deleted
