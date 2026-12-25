@@ -1,5 +1,6 @@
 """Scoped workspace stores manage the lifetime of their own artifacts."""
 
+import json
 import re
 from abc import ABC, abstractmethod
 from hashlib import sha256
@@ -7,9 +8,9 @@ from time import time
 
 from ...core.component import BaseComponent
 from ...enumeration import ComponentEnum
-from ...schema.file_system import FileSystemError
+from ...schema.file_system import FileBlob, FileSystemError
 from ..file_system import CallScope, FileSystem
-from ..file_system.records import existing, save
+from ..file_system.records import encode_record, existing, save
 
 
 def retention_days(days):
@@ -22,16 +23,43 @@ def cutoff_time(days):
     return None if days is None else time() - days * 86400
 
 
-async def save_image(files, path, data):
-    """Create exclusively, or verify the bytes of a concurrent winner."""
+def check_writes(files, *sizes):
+    """Reject known limits before publishing any part of the batch."""
+    call = files.call
+    if any(size > call.limits.max_file_bytes for size in sizes):
+        raise FileSystemError("limit_exceeded", "max_file_bytes exceeded")
+    if sum(sizes) + call.counts["max_total_write_bytes"] > call.limits.max_total_write_bytes:
+        raise FileSystemError("limit_exceeded", "max_total_write_bytes exceeded")
+
+
+async def publish_images(files, checkpoint, previous, reservation, missing, *, field):
+    """Record cleanup ownership before publication, without advancing the reader."""
+    version = await save(files, checkpoint, reservation, previous)
+    previous = FileBlob(reservation, version, None)
+    unclaimed = set(missing)
     try:
-        await save(files, path, data, None)
-        return True
-    except FileSystemError as exc:
-        if exc.code not in ("already_exists", "file_conflict"):
-            raise
-    await files.read_image(path, sha256(data).hexdigest())
-    return False
+        for path, data in missing.items():
+            try:
+                await save(files, path, data, None)
+            except BaseException as exc:
+                if isinstance(exc, FileSystemError) and exc.code in ("already_exists", "file_conflict"):
+                    # A concurrent writer owns the file even if the bytes match.
+                    await files.read_image(path, sha256(data).hexdigest())
+                    continue
+                # The write may have succeeded before its acknowledgement was lost.
+                if await files.exists(path):
+                    unclaimed.remove(path)
+                raise
+            unclaimed.remove(path)
+    finally:
+        if unclaimed:
+            record = json.loads(reservation)
+            for path in unclaimed:
+                record[field].pop(path.name, None)
+            data = encode_record(record)
+            version = await save(files, checkpoint, data, previous)
+            previous = FileBlob(data, version, None)
+    return previous, {path.name for path in missing.keys() - unclaimed}
 
 
 class BaseResourceStore(BaseComponent, ABC):

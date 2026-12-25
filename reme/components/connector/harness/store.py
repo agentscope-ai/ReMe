@@ -11,10 +11,9 @@ from ....core.registry import R
 from ....enumeration import ComponentEnum
 from ....schema.context import Session
 from ....schema.file_path import validate_portable_filename
-from ....schema.file_system import FileBlob, FileSystemError
 from ...file_system import CallScope
 from ...file_system.records import existing, save
-from ..store import BaseResourceStore, retention_days
+from ..store import BaseResourceStore, check_writes, publish_images, retention_days
 from .cleanup import HarnessCleanup
 from .sessions import Transcript, decode_cursor, encode, matches_content
 
@@ -98,15 +97,6 @@ async def new_messages(files, folder, rows, messages, max_message_chars):
         known[key] = row
         added.append(row)
     return added, images
-
-
-def check_writes(files, *sizes):
-    """Reject known limits before publishing any part of the batch."""
-    call = files.call
-    if any(size > call.limits.max_file_bytes for size in sizes):
-        raise FileSystemError("limit_exceeded", "max_file_bytes exceeded")
-    if sum(sizes) + call.counts["max_total_write_bytes"] > call.limits.max_total_write_bytes:
-        raise FileSystemError("limit_exceeded", "max_total_write_bytes exceeded")
 
 
 @R.register("harness")
@@ -212,12 +202,17 @@ class HarnessStore(BaseResourceStore):
                     continue
                 seen[image_path.name] = time()
         meta.update(size=len(replay), digest=sha256(replay).hexdigest())
-        # Reserve only a new transcript. Existing generations keep their valid
-        # metadata until publication. A reservation cannot authorize a citation.
+        # Reserve new files before publication. An append must leave the committed
+        # cursor, transcript digest and version untouched until replay succeeds.
         reservation = None
         if not meta.get("version"):
             meta["creation"] = f"{session.key}/{meta['generation']}"
             reservation = encode(meta)
+        elif missing:
+            committed = json.loads(old.data)
+            owned = committed.setdefault("images", {})
+            owned.update({path.name: seen[path.name] for path in missing})
+            reservation = encode(committed)
         check_writes(
             files,
             len(reservation) if reservation and (not old or reservation != old.data) else 0,
@@ -225,12 +220,14 @@ class HarnessStore(BaseResourceStore):
             len(replay) if not raw or raw.data != replay else 0,
             *(len(data) for data in missing.values()),
         )
-        if reservation:
-            version = await save(files, path.parent.child("meta.json"), reservation, old)
-            old = FileBlob(reservation, version, None)
         if missing:
             await files.mkdir(folder, parents=True)
-            for image_path, image_bytes in missing.items():
-                await save(files, image_path, image_bytes, None)
+        if reservation:
+            old, created = await publish_images(
+                files, path.parent.child("meta.json"), old, reservation, missing, field="images"
+            )
+            for image_path in missing:
+                if image_path.name not in created:
+                    seen.pop(image_path.name, None)
         meta["version"] = await save(files, path, replay, raw)
         return Transcript(session, path, meta, rows + added), old

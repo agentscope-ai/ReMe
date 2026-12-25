@@ -197,3 +197,50 @@ async def test_reusing_an_existing_snapshot_does_not_claim_ownership(make_app, s
         assert not await target.record(target.scope, {"left": b"original"})
         async with target.file_system.files(scope=target.scope) as files:
             assert await files.collect(path) == b"original"
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("failure", ["budget", "checkpoint", "concurrent"])
+async def test_snapshot_publication_tracks_only_its_own_images(make_app, monkeypatch, storage, failure):
+    from reme.components.file_system.runtime.files import ScopedFileOps
+    from reme.schema.file_system import FileSystemError
+
+    data = b"x" * 1024
+    options = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    if failure == "budget":
+        options["file_system"]["default"]["limits"] = {"max_total_write_bytes": len(data) + 128}
+    monkeypatch.setattr(snapshot, "time", lambda: 1)
+    write = ScopedFileOps.write_bytes
+
+    async with make_app("connector", components=options) as app:
+        target = app.context.components["resource_store"]["screenshots"]
+        path = target.folder.child(sha256(data).hexdigest() + ".png")
+
+        async def interrupt(files, dest, content, **kwargs):
+            if failure == "checkpoint" and dest == target.checkpoint and json.loads(content)["devices"]:
+                raise OSError("device checkpoint failed")
+            if failure == "concurrent" and dest == path:
+                await write(files, dest, content)
+            return await write(files, dest, content, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ScopedFileOps, "write_bytes", interrupt)
+            if failure == "budget":
+                with pytest.raises(FileSystemError, match="max_total_write_bytes"):
+                    await target.record(target.scope, {"screen": data})
+                async with target.file_system.files(scope=target.scope) as files:
+                    assert not await files.exists(path) and not await files.exists(target.checkpoint)
+                return
+            if failure == "checkpoint":
+                with pytest.raises(OSError, match="checkpoint failed"):
+                    await target.record(target.scope, {"screen": data})
+            else:
+                assert await target.record(target.scope, {"screen": data})
+        async with target.file_system.files(scope=target.scope) as files:
+            assert await files.collect(path) == data
+            assert bool(json.loads(await files.collect(target.checkpoint))["devices"]) == (failure == "concurrent")
+
+    async with make_app("connector", components=options) as app:
+        target = app.context.components["resource_store"]["screenshots"]
+        assert bool(await target.record(target.scope, {"screen": data})) == (failure == "checkpoint")
+        assert await target.cleanup(target.scope) == ([str(path)] if failure == "checkpoint" else [])

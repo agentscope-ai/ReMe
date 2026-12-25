@@ -8,8 +8,8 @@ from hashlib import sha256
 from ....schema.context import Session
 from ....schema.file_system import FileSystemError, WriteCondition
 from ...file_system.records import existing, save
+from ..store import check_writes
 from .sessions import decode_cursor, encode
-from .store import check_writes
 
 
 @dataclass(frozen=True)

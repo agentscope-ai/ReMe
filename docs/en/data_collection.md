@@ -62,4 +62,6 @@ ReMe verifies the stored bytes before reusing a screenshot and recreates a missi
 
 ReMe stores screenshots under `remefs://resource/screenshots/`. Each PNG takes its name from the SHA-256 hash of its contents, so identical images share a file. The collector saves the last hash for each display in `cursor.json` to resume comparisons after a restart.
 
+ReMe checks that the images and checkpoint updates fit the write limits before saving any PNG. If capture stops after writing a file, the next run can retry the sample and cleanup can still remove the file when it expires.
+
 **Screenshots preserve the full display and may contain sensitive information.** The [collection step](../../reme/steps/connector/collection.py) does not deliver screenshots to Context Agent inboxes. The [snapshot store](../../reme/components/connector/snapshot.py) updates the last observation time even when the screen is unchanged. By default, the next [scheduled cleanup](./configuration.md#retention) removes screenshots that the collector created and has not seen for three days. Reusing an identical, pre-existing file leaves it outside cleanup.

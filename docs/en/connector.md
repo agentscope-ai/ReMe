@@ -131,4 +131,6 @@ Before deleting a Codex or Claude Code transcript, ReMe saves the message count 
 
 Before saving the first copy of a session, ReMe checks known write limits and records the files it plans to create in `meta.json`. A failed first cursor write is retried. If the cursor was saved but clearing temporary metadata failed, ReMe reports the error and resumes from that cursor on the next poll. Even if the source log disappears, cleanup applies the same retention periods to verified copies from the failed attempt. It preserves pre-existing files, user edits and evidence needed by pending inbox entries.
 
+When appending to an existing session, ReMe records new attachments in `meta.json` before writing them. If collection stops mid-write, the previous transcript and cursor remain the basis for verification. After replay, cleanup still covers the new attachments and leaves identical files that were already there untouched.
+
 See [Data collection](./data_collection.md) for turn detection or [Harness Connector](./plugins/harness_connector.md) to support another log format.

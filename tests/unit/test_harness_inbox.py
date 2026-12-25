@@ -1001,10 +1001,9 @@ async def test_missing_turn_requires_matching_receipt(evidence_app):
 
 
 @pytest.fixture(params=["local", "sqlite"])
-def first_collection(make_app, tmp_path, request):
+def draft_session(make_app, request):
     from reme.schema.file_path import RemePath
 
-    write_session(tmp_path, "draft", images=IMAGES)
     options = immediate_inboxes()
     options["storage"] = {request.param: {"backend": request.param}}
     options["file_system"] = {"default": {"storage": request.param}}
@@ -1016,6 +1015,12 @@ def first_collection(make_app, tmp_path, request):
     folder = RemePath.parse("remefs://resource/codex/draft")
     images = [folder.child("images").child(sha256(base64.b64decode(raw)).hexdigest() + ".png") for raw in IMAGES]
     return start, folder.child("messages.jsonl"), *images
+
+
+@pytest.fixture
+def first_collection(draft_session, tmp_path):
+    write_session(tmp_path, "draft", images=IMAGES)
+    return draft_session
 
 
 @pytest.mark.asyncio
@@ -1346,3 +1351,49 @@ async def test_model_rejection_stops_only_its_directory(make_app, tmp_path, stor
         assert calls == [list("01234"), ["5"]]
         state = await agent.inbox.state()
         assert not state["ready"] and sorted(state["acked"].values()) == [[[1, 2]], [[1, 12]]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", ["image", "transcript"])
+async def test_append_keeps_image_ownership_across_interruption(draft_session, tmp_path, monkeypatch, stop):
+    from reme.components.connector.harness import cleanup
+
+    start, path, first, second = draft_session
+    write_session(tmp_path, "draft", turn="old")
+    meta = path.parent.child("meta.json")
+    write = ScopedFileOps.write_bytes
+
+    async def interrupt(files, dest, data, **kwargs):
+        result = await write(files, dest, data, **kwargs)
+        if dest == (first if stop == "image" else path):
+            raise OSError("lost write acknowledgement")
+        return result
+
+    async with start() as app:
+        assert not (await app.run_job("watch_codex")).answer["failed_files"]
+        await acknowledge_turn(app, "old")
+        store = app.context.components["resource_store"]["harness"]
+        async with store.file_system.files(scope=store.scope) as files:
+            committed = json.loads(await files.collect(meta))
+            await files.mkdir(second.parent, parents=True)
+            await files.write_bytes(second, base64.b64decode(IMAGES[1]))
+        write_session(tmp_path, "draft", turn="new", images=IMAGES)
+        with monkeypatch.context() as patch:
+            patch.setattr(ScopedFileOps, "write_bytes", interrupt)
+            assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+        async with store.file_system.files(scope=store.scope) as files:
+            pending = json.loads(await files.collect(meta))
+            assert set(pending.pop("images")) == {first.name}
+            assert pending == committed
+        for box in store.inboxes:
+            assert not await box.has_pending()
+
+    async with start() as app:
+        assert not (await app.run_job("watch_codex")).answer["failed_files"]
+        await acknowledge_turn(app, "new")
+        monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf") if days == 7 else 0)
+        assert (await app.run_job("cleanup_resources")).answer == {"deleted": [str(first)]}
+        store = app.context.components["resource_store"]["harness"]
+        async with store.file_system.files(scope=store.scope) as files:
+            assert await files.collect(second) == base64.b64decode(IMAGES[1])
+            assert await files.exists(path)

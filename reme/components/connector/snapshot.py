@@ -10,9 +10,9 @@ from ...core.registry import R
 from ...schema.file_path import validate_portable_filename
 from ...schema.file_system import FileSystemError
 from ..file_system import CallScope
-from ..file_system.records import existing, save
+from ..file_system.records import encode_record, existing, save
 from .base import BaseConnector
-from .store import BaseResourceStore, cutoff_time, retention_days, save_image
+from .store import BaseResourceStore, check_writes, cutoff_time, publish_images, retention_days
 
 
 @R.register("snapshot")
@@ -42,32 +42,32 @@ class SnapshotStore(BaseResourceStore):
                 except FileSystemError as exc:
                     if exc.code != "not_found":
                         raise
-                    missing[name] = data
+                    missing[self.folder.child(name)] = data
 
-            # Only an exclusive creation establishes ownership. Matching files
-            # supplied by another writer remain reusable but never expire here.
             now = time()
             seen = state["last_seen"]
+            for path in missing:
+                seen[path.name] = now
+            # Plan both checkpoint writes before publishing a single image.
+            # Only the final checkpoint acknowledges the new device samples.
+            reservation = encode_record(state) if missing else b""
+            seen.update(dict.fromkeys(seen.keys() & unique.keys(), now))
+            final = {"devices": devices, "last_seen": seen}
+            check_writes(files, len(reservation), len(encode_record(final)), *(len(data) for data in missing.values()))
             created = set()
-            try:
-                for name, data in missing.items():
-                    if await save_image(files, self.folder.child(name), data):
-                        created.add(name)
-                        seen[name] = now
-                    else:
-                        seen.pop(name, None)
-            except BaseException:
-                if created:
-                    await save(files, self.checkpoint, state, previous)
-                raise
+            if missing:
+                previous, created = await publish_images(
+                    files, self.checkpoint, previous, reservation, missing, field="last_seen"
+                )
+                for path in missing:
+                    if path.name not in created:
+                        seen.pop(path.name, None)
             items = [
                 {"device": device, "path": str(self.folder.child(name))}
                 for device, name in devices.items()
                 if state["devices"].get(device) != name or name in created
             ]
-            seen.update(dict.fromkeys(seen.keys() & unique.keys(), now))
-            state["devices"] = devices
-            await save(files, self.checkpoint, state, previous)
+            await save(files, self.checkpoint, final, previous)
             return items
 
     async def cleanup(self, scope):
