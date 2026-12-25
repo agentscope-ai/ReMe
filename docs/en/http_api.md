@@ -70,6 +70,12 @@ For a regular [JSON response](../../reme/schema/response.py), check the HTTP sta
 | 422 | Send a JSON object, including `{}` for a job with no arguments |
 | 200 with `success=false` | Check `answer`, tool diagnostics or `metadata["reme.job_error"]` |
 
+## Read a streaming response {#stream}
+
+Streaming jobs use server-sent events (`text/event-stream`). Ignore `: keep-alive` comments. A complete stream ends with one `data:[DONE]` marker. Check earlier events for errors before treating the job as successful.
+
+If the client disconnects or the request is cancelled, the server closes the stream and waits for its producer to stop before returning. It sends no extra completion marker. Writes that already finished remain in the workspace.
+
 ## Upload and verify a note {#transfer}
 
 [File transfers](../../reme/services/http/transfer.py) use a separate format. For a single upload, put the destination in the URL query parameter `remefs_path` and the file bytes in the body. Use an unused name in a demo workspace. This example targets `remefs://project/http-demo.md`.
