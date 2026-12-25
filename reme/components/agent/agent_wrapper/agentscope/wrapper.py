@@ -67,6 +67,13 @@ _BLOCK_EVENTS = {
     EventType.TOOL_RESULT_DATA_DELTA: (ChunkEnum.TOOL_RESULT, "delta", "data"),
     EventType.TOOL_RESULT_END: (ChunkEnum.TOOL_RESULT, "end", None),
 }
+_DATA_EVENTS = {
+    EventType.HINT_BLOCK,
+    EventType.USER_CONFIRM_RESULT,
+    EventType.USER_INTERRUPT,
+    EventType.EXTERNAL_EXECUTION_RESULT,
+    EventType.CUSTOM,
+}
 
 
 class WorkspaceBackend(LocalBackend):
@@ -368,6 +375,7 @@ class AsAgentWrapper(BaseAgentWrapper):
         self,
         agent: Agent,
         last_msg: Msg,
+        native_end: dict | None,
         output_schema: dict | None,
         model_reason: str | None,
     ) -> AgentOutcome:
@@ -375,7 +383,7 @@ class AsAgentWrapper(BaseAgentWrapper):
         usage = TokenUsage.from_provider(last_msg.usage) if last_msg.usage is not None else None
 
         raw = {"message": last_msg.model_dump(mode="json")}
-        reason: str | None = last_msg.finished_reason
+        reason = native_end["finished_reason"] if native_end else None
         # AgentScope may mark the reply completed even when the last model call was filtered.
         if reason == "completed" and model_reason == "content_filter":
             reason = model_reason
@@ -415,7 +423,8 @@ class AsAgentWrapper(BaseAgentWrapper):
             status = "interrupted"
         elif reason != "completed":
             status = "failed"
-            error = (last_msg.error and last_msg.error.message) or f"AgentScope reply ended: {reason}"
+            detail = native_end["error"] if native_end else None
+            error = detail["message"] if detail else f"AgentScope reply ended: {reason}"
         return self._reply_result(
             session_id=agent.state.session_id,
             result=last_msg.get_text_content(),
@@ -472,9 +481,10 @@ class AsAgentWrapper(BaseAgentWrapper):
             )
         if kind == EventType.MODEL_CALL_START:
             return StreamChunk(chunk_type=ChunkEnum.USAGE, **common, event="start", chunk=None)
-        if kind == EventType.EXCEED_MAX_ITERS:
-            return StreamChunk(chunk_type=ChunkEnum.ERROR, **common, chunk="Exceeded max iterations")
         approval = kind in (EventType.REQUIRE_USER_CONFIRM, EventType.REQUIRE_EXTERNAL_EXECUTION)
+        if not approval and kind not in _DATA_EVENTS:
+            common["metadata"]["visibility"] = "diagnostic"
+            return StreamChunk(chunk_type=ChunkEnum.DATA, **common, event="end", chunk=None)
         return StreamChunk(
             chunk_type=ChunkEnum.APPROVAL if approval else ChunkEnum.DATA,
             **common,
@@ -554,7 +564,9 @@ class AsAgentWrapper(BaseAgentWrapper):
                 if native_end is None and last_msg.finished_reason is not None:
                     raise RuntimeError("AgentScope reply_end not received")
                 finishing = True
-                result = await self._finish_reply(agent, last_msg, kwargs.get("output_schema"), model_reason)
+                result = await self._finish_reply(
+                    agent, last_msg, native_end, kwargs.get("output_schema"), model_reason
+                )
             finally:
                 if not finishing and model_usages:
                     self._record_token_usage(TokenUsage.combine(model_usages))

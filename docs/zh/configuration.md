@@ -188,6 +188,8 @@ Codex 的最终结果以 `reply_end.status` 为准。设置 `output_schema` 后�
 
 Claude Code 的 `usage` 事件在 `chunk` 字段中返回用量对象，保留明确上报的零值。如果最终结果中输入和输出的 token 数都未上报，`reply["usage"]` 为 `None`，也不会发送最终的 `usage` 事件。
 
+AgentScope 达到迭代上限时，ReMe 在 `reply_end` 中报告一次失败。SDK 的结束原因见 `reply_end.metadata.native.finished_reason`。
+
 AgentScope 的 `usage` 事件用 `chunk` 记录单次模型调用的用量，`metadata.native` 保留原始事件。设置 `output_schema` 后，AgentScope 会在回复成功后额外调用一次模型，结果保存在 `reply["raw"]["structured_response"]` 中。如果这次调用被内容过滤，最终状态为 `failed`。两个阶段都返回用量时，`reply["usage"]` 包含两者的总和。
 
 AgentScope 在同一工作区共享会话。每个会话状态文件默认最多 256 MiB，可用 `components.agent_wrapper.default.session_max_bytes` 设置字节数。同一目录下的 AgentScope 实例应使用相同的值。保存超限时，本轮返回失败并保留回复内容，磁盘上一次成功保存的状态保持不变。

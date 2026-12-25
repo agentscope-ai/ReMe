@@ -583,18 +583,49 @@ async def test_agentscope_native_state_has_a_separate_size_budget(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("reason", [None, "interrupted"])
-async def test_agentscope_reply_end_keeps_the_native_snapshot(make_app, monkeypatch, reason):
+async def test_agentscope_iteration_limit_is_reported_only_at_reply_end(make_app):
+    components = {"agent_wrapper": {"default": {"react_config": {"max_iters": 0}}}}
+    async with make_app("default_as", components=components) as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=2))
+        usage = ChatUsage(input_tokens=2, output_tokens=1, time=0)
+        model.return_value = ChatResponse(content=[TextBlock(text="partial")], is_last=True, usage=usage)
+        wrapper.as_llm.model = model
+        reply = await wrapper.reply("hello")
+
+    *events, end = [chunk async for chunk in replay_reply(reply)]
+    assert all(chunk.chunk_type != "error" for chunk in events)
+    assert end.chunk_type == "reply_end" and end.status == reply["status"] == "failed"
+    assert end.metadata["native"]["finished_reason"] == "exceed_max_iters"
+    assert reply["usage"]["total_tokens"] == 3
+    with pytest.raises(RuntimeError, match="exceed_max_iters"):
+        display_chunk(end, {})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason, message_reason, status",
+    [
+        (None, None, "waiting"),
+        ("interrupted", "interrupted", "interrupted"),
+        ("exceed_max_iters", "completed", "failed"),
+        ("error", "completed", "failed"),
+    ],
+)
+async def test_agentscope_reply_end_keeps_the_native_snapshot(make_app, monkeypatch, reason, message_reason, status):
     from agentscope.agent import Agent
     from agentscope.event import ReplyEndEvent
     from agentscope.message import Msg
 
     async def respond(self, inputs, *, yield_final_msg):
         if reason:
-            event = ReplyEndEvent(session_id=self.state.session_id, reply_id="turn", finished_reason=reason)
+            detail = {"message": "provider failed"} if reason == "error" else None
+            event = ReplyEndEvent(
+                session_id=self.state.session_id, reply_id="turn", finished_reason=reason, error=detail
+            )
             yield event
             event.metadata["late"] = True
-        yield Msg(name="agent", role="assistant", content=[], id="message", finished_reason=reason)
+        yield Msg(name="agent", role="assistant", content=[], id="message", finished_reason=message_reason)
 
     monkeypatch.setattr(Agent, "reply_stream", respond)
     async with make_app("default_as") as app:
@@ -603,7 +634,10 @@ async def test_agentscope_reply_end_keeps_the_native_snapshot(make_app, monkeypa
         reply = await wrapper.reply("hello")
     (end,) = reply["events"]
     assert end["chunk_type"] == "reply_end"
-    assert end["status"] == (reason or "waiting")
+    assert end["status"] == status
+    assert reply["raw"]["message"]["finished_reason"] == message_reason
+    if reason == "error":
+        assert reply["error"] == "provider failed"
     if reason:
         assert end["turn_id"] == end["message_id"] == "turn"
         assert end["metadata"]["native"]["metadata"] == {}

@@ -17,7 +17,6 @@ class ChunkEnum(str, Enum):
         ToolCallStart/Delta/End  -> TOOL_CALL
         ToolResultStart/TextDelta/DataDelta/End -> TOOL_RESULT
         ModelCallEndEvent        -> USAGE
-        ExceedMaxItersEvent      -> ERROR
 
     Claude Code SDK events -> ChunkEnum mapping:
         message_start/stop -> DATA (model-message boundaries)
