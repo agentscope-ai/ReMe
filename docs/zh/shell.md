@@ -69,7 +69,9 @@ TODO trace message 42
 | `reme shell cmd="echo hello > remefs://project/out.txt"` | 引号里的 `>` 由 ReMe 处理，写到工作区 |
 | `reme shell < report.sh` | 本机读脚本，ReMe 执行里面的命令 |
 
-`>` 会覆盖同名文件。只允许新建时用 `tee --create-only`。要在一段脚本里反复用同一个变量，像下面这样把整段一起传过去。
+写入已有文件时，`>` 和 `tee` 覆盖内容，`>>` 和 `tee -a` 追加内容。四种写法都要求当前用户能写这个文件。即使 `tee --expected-version` 的版本匹配，文件不可写时也会报错，保留原内容和权限。只允许新建时用 `tee --create-only`。
+
+要在一段脚本里反复用同一个变量，像下面这样把整段一起传过去。
 
 ## 用多行脚本汇总待办
 

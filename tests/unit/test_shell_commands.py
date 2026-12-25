@@ -1,5 +1,6 @@
 """Exercise Shell commands used by agents in isolated workspaces."""
 
+import json
 import os
 import shlex
 
@@ -416,6 +417,45 @@ async def test_reject_hard_links_but_allow_identical_files(make_app, tmp_path, c
             assert not source.samefile(target) and source.read_bytes() == b"note\n"
 
 
+def can_open_for_writing(path):
+    # A privileged user can still open a 0444 file for writing.
+    try:
+        fd = os.open(path, os.O_WRONLY)
+    except PermissionError:
+        return False
+    os.close(fd)
+    return True
+
+
+@pytest.mark.parametrize(
+    "operator",
+    [">", ">>", "| tee", "| tee -a", "| tee --expected-version {version}", "| tee -a --expected-version {version}"],
+)
+async def test_shell_output_requires_writable_destination(make_app, tmp_path, operator):
+    async with make_app() as app:
+        target = tmp_path / "workspace/project/note.txt"
+        for mode in (0o444, 0o600):
+            target.write_bytes(b"approved\n")
+            target.chmod(mode)
+            try:
+                writable = can_open_for_writing(target)
+                before = target.stat().st_mode
+                version = json.loads(await shell(app, f"stat {NOTE}"))["version"]
+                command = operator.format(version=shlex.quote(version))
+                result = await app.run_job("shell", cmd=f"echo draft {command} {NOTE}")
+                data = result.metadata["reme_shell"]
+                assert result.success == writable, data
+                if writable:
+                    append = operator == ">>" or " -a" in operator
+                    assert target.read_bytes() == (b"approved\ndraft\n" if append else b"draft\n")
+                    assert data["changed_paths"] == [NOTE]
+                else:
+                    assert data["error"]["code"] == "permission_denied" and not data["changed_paths"]
+                    assert target.read_bytes() == b"approved\n" and target.stat().st_mode == before
+            finally:
+                target.chmod(0o600)
+
+
 @pytest.mark.parametrize(
     "command",
     [
@@ -431,14 +471,7 @@ async def test_cp_requires_writable_destination(make_app, tmp_path, command):
         target.write_bytes(b"approved")
         target.chmod(0o444)
         try:
-            # A privileged user can still open a 0444 file for writing.
-            try:
-                fd = os.open(target, os.O_WRONLY)
-            except PermissionError:
-                writable = False
-            else:
-                os.close(fd)
-                writable = True
+            writable = can_open_for_writing(target)
             mode = target.stat().st_mode
             result = await app.run_job("shell", cmd=command)
             data = result.metadata["reme_shell"]

@@ -245,7 +245,7 @@ class SQLiteStorage(BaseStorage):
                 previous = self._child(parent["id"], path.parts[-1])
                 if previous is not None and previous["kind"] != "file":
                     raise FileSystemError("is_directory", "not a regular file")
-                if previous is not None and condition.kind == "writable":
+                if previous is not None and condition.source_file_id is not None:
                     self._check_distinct_files(condition.source_file_id, str(previous["id"]))
                 if condition.kind == "missing" and previous is not None:
                     raise FileSystemError("already_exists", "file already exists")

@@ -69,7 +69,9 @@ Your terminal processes the quotes first, then passes the value of `cmd` to [ReM
 | `reme shell cmd="echo hello > remefs://project/out.txt"` | ReMe handles the redirect inside the quotes and writes to the workspace |
 | `reme shell < report.sh` | The local terminal reads the script and ReMe runs it |
 
-`>` can overwrite an existing file. Use `tee --create-only` when creating a new file. Send commands together if they share variables.
+For existing files, `>` and `tee` overwrite the contents, while `>>` and `tee -a` append. All four require write access to the file. Even if the version matches, `tee --expected-version` fails on an unwritable file and leaves its contents and permissions intact. Use `tee --create-only` to create a new file without overwriting an existing one.
+
+Send commands together if they share variables.
 
 ## Summarize tasks with a multiline script
 

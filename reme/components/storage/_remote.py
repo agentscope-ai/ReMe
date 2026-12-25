@@ -184,7 +184,7 @@ class RemoteStorage(BaseStorage):
             info = await self._check(path, expected_version=condition.version, missing=condition.kind == "missing")
             if info and info.kind != "file":
                 raise FileSystemError("is_directory", f"not a file: {path}")
-            if info and condition.kind == "writable":
+            if info and condition.require_writable:
                 self._check_distinct_files(condition.source_file_id, info.file_id)
                 async with self._request():
                     await self._check_writable(path)

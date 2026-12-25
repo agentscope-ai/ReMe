@@ -256,15 +256,15 @@ class LocalStorage(BaseStorage):
             info = None
         if info is not None and info.kind != "file":
             raise FileSystemError("is_directory", f"not a regular file: {path}")
-        if condition.kind == "writable" and info is not None:
-            self._check_distinct_files(condition.source_file_id, info.file_id)
-            # A directory may permit replacement even when the file cannot be opened for writing.
-            with self._open_file(path, access=os.O_WRONLY):
-                pass
         if condition.kind == "missing" and info is not None:
             raise FileSystemError("already_exists", f"file already exists: {path}")
         if condition.kind == "version" and (info is None or info.version != condition.version):
             raise FileSystemError("file_conflict", f"file version changed: {path}")
+        if condition.require_writable and info is not None:
+            self._check_distinct_files(condition.source_file_id, info.file_id)
+            # A directory may permit replacement even when the file cannot be opened for writing.
+            with self._open_file(path, access=os.O_WRONLY):
+                pass
 
     def _check_parent(self, path, original):
         """The staged file travels with a renamed directory, even if its old name is reused."""
