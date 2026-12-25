@@ -20,7 +20,7 @@ from ..config import (
     expand_env_vars,
 )
 from ..core.component import ComponentMixin
-from ..core.registry import ComponentRegistry, R, create_application_registry
+from ..core.registry import ComponentRegistry, create_application_registry
 from .installed import select_plugin
 from .manifest import PluginManifest, load_package_manifest
 
@@ -98,12 +98,11 @@ def _plugin_from_manifest(name: str, manifest: PluginManifest) -> Plugin:
 
 
 def _load_plugin(name: str, entry: EntryPoint) -> Plugin:
-    """Load declared contributions without retaining import-time registrations."""
+    """Load the backends declared in the package manifest."""
     if ":" in entry.value:
         raise ValueError(f"Plugin '{name}' requires a package-only entry point and plugin.yaml")
-    with R.preserve(allow_mutation=True):
-        manifest = load_package_manifest(entry.value, plugin_name=name)
-        return _plugin_from_manifest(name, manifest)
+    manifest = load_package_manifest(entry.value, plugin_name=name)
+    return _plugin_from_manifest(name, manifest)
 
 
 class PluginManager:

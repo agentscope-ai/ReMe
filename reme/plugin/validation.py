@@ -80,16 +80,14 @@ def validate_local(path: Path) -> list[str]:
         selected_roots.append(manifest_path.parents[len(package.split("."))])
         manifests.append((name, manifest_path))
 
+    R.freeze()
     inserted_roots = list(dict.fromkeys(str(root) for root in selected_roots))
     for source_root in reversed(inserted_roots):
         sys.path.insert(0, source_root)
     try:
-        # Match installed-plugin loading: imports may execute registration
-        # decorators, but they must not mutate the frozen built-in template.
-        with R.preserve(allow_mutation=True):
-            for name, manifest_path in manifests:
-                manifest = parse_plugin_manifest(manifest_path.read_text(encoding="utf-8"), plugin_name=name)
-                plugins.append(_plugin_from_manifest(name, manifest))
+        for name, manifest_path in manifests:
+            manifest = parse_plugin_manifest(manifest_path.read_text(encoding="utf-8"), plugin_name=name)
+            plugins.append(_plugin_from_manifest(name, manifest))
         _validate_plugins(PluginManager(plugins))
     finally:
         for source_root in inserted_roots:

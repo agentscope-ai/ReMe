@@ -41,6 +41,8 @@ backends:
 
 `backend: finance_sources` resolves to `FinanceConnector` in [`connector.py`](../../../plugins/auto-finance/src/reme_auto_finance/connector.py). The other entry identifies the agent in [`agent.py`](../../../plugins/auto-finance/src/reme_auto_finance/agent.py).
 
+Declare plugin backends in `plugin.yaml`. Only applications that enable the plugin receive them. The built-in registry is frozen before the package loads, so an `@R.register(...)` decorator in a plugin raises an error.
+
 ### How do the pieces work together? {#defaults}
 
 ```yaml

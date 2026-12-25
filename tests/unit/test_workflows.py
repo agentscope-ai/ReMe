@@ -142,6 +142,25 @@ def test_out_of_order_history(make_app):
     assert [row["id"] for row in history.get_job_status("version")["version"]] == [new.id]
 
 
+def test_plugin_import_cannot_modify_builtins(tmp_path):
+    from reme.core.registry import R
+    from reme.plugin.validation import validate_local
+
+    (tmp_path / "pyproject.toml").write_text('[project.entry-points."reme.plugins"]\ndemo = "global_plugin"\n')
+    package = tmp_path / "global_plugin"
+    package.mkdir()
+    (package / "plugin.yaml").write_text("backends:\n  demo: global_plugin:Demo\n")
+    (package / "__init__.py").write_text(
+        "from reme.core.registry import R\n"
+        "from reme.steps import BaseStep\n"
+        "@R.register('undeclared')\n"
+        "class Demo(BaseStep): pass\n"
+    )
+    with pytest.raises(RuntimeError, match="frozen"):
+        validate_local(tmp_path)
+    assert R.get("step", "undeclared") is None
+
+
 def test_registry_requires_named_backends_and_isolates_applications():
     from reme.core.registry import R, create_application_registry
     from reme.steps import BaseStep
@@ -162,8 +181,8 @@ def test_registry_requires_named_backends_and_isolates_applications():
 
 
 @pytest.mark.asyncio
-async def test_job_owns_input_and_each_step_is_fresh(make_app):
-    from reme.core.registry import R
+async def test_job_owns_input_and_each_step_is_fresh(make_app, monkeypatch):
+    from reme.plugin import Backend, Plugin, PluginManager
     from reme.steps import BaseStep
 
     instances = []
@@ -175,11 +194,11 @@ async def test_job_owns_input_and_each_step_is_fresh(make_app):
             self.kwargs["options"]["labels"].append(self.kwargs["label"])
             self.context.response.answer = (self.kwargs["label"], self.context["text"])
 
-    with R.preserve(allow_mutation=True):
-        R.register("echo_test")(Echo)
-        step = {"backend": "echo_test", "label": "custom", "options": {"labels": []}}
-        job = {"steps": [step], "defaults": {"text": "default", "history": []}}
-        app = make_app(jobs={"echo": job})
+    plugin = Plugin("workflow", backends=(Backend("echo_test", Echo),))
+    monkeypatch.setattr(PluginManager, "discover", lambda names: PluginManager([plugin]))
+    step = {"backend": "echo_test", "label": "custom", "options": {"labels": []}}
+    job = {"steps": [step], "defaults": {"text": "default", "history": []}}
+    app = make_app(plugins=["workflow"], jobs={"echo": job})
     async with app:
         first = await app.run_job("echo")
         second = await app.run_job("echo", text="hello", extra=True)
