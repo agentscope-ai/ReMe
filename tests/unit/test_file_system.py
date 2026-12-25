@@ -420,6 +420,33 @@ def http_service(app):
 
 
 @pytest.mark.asyncio
+async def test_search_tag_limits_and_read_scope(make_app, tmp_path):
+    for directory in ("team", "other"):
+        note = tmp_path / "workspace/project" / directory / "mail.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("---\nmemory_tags: [mail, retry, later]\n---\nquasar\n")
+    visible = ["remefs://project/team/mail.md"]
+    scope = {"_allowed_paths": ["project/team"]}
+    cases = [
+        ("all", ["mail", "retry"], visible),
+        ("all", ["mail", "retryx"], []),
+        ("all", ["mail", "retry", "later"], []),
+        ("any", ["other", "later", "mail"], visible),
+    ]
+    async with make_app(
+        components={"tag_index": {"default": {"max_tag_length": 5, "max_tags_per_file": 2}}},
+        service={"injected_job_kwargs": scope},
+    ) as app:
+        async with Client(http_service(app).mcp_server) as mcp:
+            for mode, tags, expected in cases:
+                filters = {"tags": tags, "tag_match": mode}
+                listed = await mcp.call_tool("reme_search", filters)
+                assert [item["path"] for item in listed.structured_content["items"]] == expected
+                hits = await app.run_job("search", query="quasar", **filters, **scope)
+                assert hits.success and [hit["path"] for hit in hits.metadata["results"]] == expected
+
+
+@pytest.mark.asyncio
 async def test_http_and_mcp_share_workspace(make_app):
     async with make_app() as app:
         service = http_service(app)

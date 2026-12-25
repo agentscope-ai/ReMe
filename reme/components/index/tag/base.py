@@ -71,8 +71,8 @@ class BaseTagIndex(RecordIndex):
         """Return canonical tags according to this index's configured limits."""
 
     @abstractmethod
-    def normalize_query_tags(self, value: object, *, match_all: bool = False) -> list[str]:
-        """Normalize without per-file count limits. Return no tags if a required tag is invalid."""
+    def normalize_query_tags(self, value: object) -> list[str]:
+        """Return canonical lookup tags without per-file count limits."""
 
     @abstractmethod
     async def paths_for_tags(self, tags: object, *, match_all: bool = True) -> list[str]:
