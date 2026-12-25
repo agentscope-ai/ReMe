@@ -11,7 +11,7 @@ from ...utils.concurrency import finish_cleanup
 from ..file_system import CallScope, FileSystem
 from .markdown import FRONTMATTER_PARSER
 from .snapshot import InvalidSnapshot, SnapshotStore, bucket_for, encode
-from .source import UNCHANGED, DocumentError, SourceBatch, SourceReader
+from .source import UNCHANGED, DocumentError, SourceBatch, SourceReader, is_stale_source
 
 
 class BaseIndex(BaseComponent):
@@ -168,7 +168,9 @@ class BaseIndex(BaseComponent):
                     return UNCHANGED
                 if exc.code in {"invalid_encoding", "limit_exceeded"}:
                     self.logger.warning(f"Cannot index {path} ({exc.code}), retrying on reconciliation")
-                elif exc.code not in {"not_found", "is_directory", "not_directory"}:
+                elif is_stale_source(exc):
+                    self.source_reader.discard(path, previous, self._batch)
+                else:
                     raise
             return None
 

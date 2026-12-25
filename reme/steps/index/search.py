@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...components.index.keyword import BaseKeywordIndex
-from ...components.index.source import STALE_SOURCE_ERRORS, matches_source
+from ...components.index.source import is_stale_source, matches_source
 from ...components.index.tag import BaseTagIndex
 from ...core.dependencies import Ref
 from ...core.registry import R
@@ -72,7 +72,7 @@ async def live_paths(index, scope, paths):
                     info = await files.stat(path)
                     current = info.kind == "file" and info.version == source.version
             except FileSystemError as exc:
-                if exc.code not in STALE_SOURCE_ERRORS:
+                if not is_stale_source(exc):
                     raise
                 current = False
             if current:

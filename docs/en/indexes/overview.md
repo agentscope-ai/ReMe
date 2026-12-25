@@ -31,6 +31,8 @@ The [built-in configuration](../../../reme/builtin/config/file_system.yaml) poin
 
 Direct edits to Local files may bypass notifications. By default `reconcile_indexes` checks files at startup and daily at 03:00. A queue exceeding 8,192 paths also triggers reconciliation.
 
+Source scans skip symbolic links and special files. If a link replaces an indexed note, reconciliation removes the old record without reading the target. Shell still rejects access through the link.
+
 Startup tries to restore [snapshots](../../../reme/components/index/snapshot.py) and [Rust postings](../../../reme/components/index/keyword/snapshot.py). Rebuilding reads source files without calling a model.
 
 When an embedded application disables scheduling, the [query step](../../../reme/steps/index/search.py) reconciles only the required indexes before querying. A tag-only lookup checks just the tag index.

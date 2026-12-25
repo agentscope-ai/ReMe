@@ -17,7 +17,7 @@ from weakref import WeakValueDictionary
 from ...core.registry import R
 from ...schema.file_path import BackendPath, PathGrant, RemePath, validate_portable_filename
 from ...schema.storage import BackendMutationReceipt, StorageOperations
-from ...schema.file_system_error import FileSystemError
+from ...schema.file_system_error import FileSystemError, UnsupportedFileType
 from ...schema.storage_config import LocalStorageConfig
 from .base import BaseStorage, PosixFileInfo
 
@@ -27,13 +27,16 @@ def _version(info):
 
 
 def _error(exc, path):
+    # Each component is opened separately with O_NOFOLLOW. The final
+    # open can still encounter a link after a successful stat.
+    if exc.errno == errno.ELOOP:
+        return UnsupportedFileType("invalid_path", f"invalid_path: {path}")
     code = {
         errno.ENOENT: "not_found",
         errno.EEXIST: "already_exists",
         errno.ENOTDIR: "not_directory",
         errno.EISDIR: "is_directory",
         errno.ENOTEMPTY: "not_empty",
-        errno.ELOOP: "invalid_path",
         errno.EACCES: "permission_denied",
         errno.EPERM: "permission_denied",
         errno.EXDEV: "unsupported_operation",
@@ -174,7 +177,7 @@ class LocalStorage(BaseStorage):
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
             kind = "symlink"
         if kind not in ("file", "directory") and not listing:
-            raise FileSystemError("invalid_path", f"symlinks and special files are not allowed: {path}")
+            raise UnsupportedFileType("invalid_path", f"symlinks and special files are not allowed: {path}")
         return PosixFileInfo(
             path,
             kind,
@@ -535,7 +538,7 @@ class WindowsIO:
             if not self.kernel.GetFileInformationByHandleEx(handle, 9, ctypes.byref(tag), ctypes.sizeof(tag)):
                 raise ctypes.WinError(ctypes.get_last_error())
             if tag[0] & 0x400:
-                raise FileSystemError("invalid_path", "reparse points are not allowed")
+                raise UnsupportedFileType("invalid_path", "reparse points are not allowed")
             return handle
         except BaseException:
             self.kernel.CloseHandle(handle)

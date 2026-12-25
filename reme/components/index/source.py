@@ -10,11 +10,21 @@ from time import time
 from weakref import WeakValueDictionary
 
 from ...schema.file_front_matter import FileFrontMatter
+from ...schema.file_system_error import UnsupportedFileType
 from ...utils.encoding import detect
 from .markdown import frontmatter, split_frontmatter
 
 UNCHANGED = object()
-STALE_SOURCE_ERRORS = frozenset({"not_found", "is_directory", "not_directory", "file_conflict"})
+_MISSING = object()
+
+
+def is_stale_source(exc):
+    return isinstance(exc, UnsupportedFileType) or exc.code in {
+        "not_found",
+        "is_directory",
+        "not_directory",
+        "file_conflict",
+    }
 
 
 def decode(blob):
@@ -105,12 +115,32 @@ class SourceReader:
         self.locks = WeakValueDictionary()
         self.generation = 0
 
+    def discard(self, path, previous, batch):
+        """Forget only this source's versions and share the removal with later indexes."""
+        version = batch.versions.get(path)
+        if path in batch.versions or not batch.scanned:
+            batch.versions[path] = _MISSING
+        if batch.documents is not None:
+            batch.documents.pop(path, None)
+        for token in (version, previous.version if previous else None):
+            if token is None or token is _MISSING:
+                continue
+            for identity in (None, batch.identity):
+                document = self.cache.pop((str(path), token, identity), None)
+                if document is not None:
+                    self.size -= document.size
+
     async def read(self, files, path, previous, *, batch):
         # A batch never crosses file systems, scopes, or committed changes.
         files.scope.require(path)
-        if path not in batch.versions:
+        # A completed inventory already excludes links. Probe only queued
+        # changes that have not yet been checked in this batch.
+        if not batch.scanned and path not in batch.versions:
             batch.versions[path] = (await files.stat(path)).version
-        version = batch.versions[path]
+        version = batch.versions.get(path, _MISSING)
+        if version is _MISSING:
+            self.discard(path, previous, batch)
+            return None
         if version is None:
             return await asyncio.to_thread(_parse, await files.read_blob(path), path)
         if previous and version == previous.version and previous.pending_checksum is None:

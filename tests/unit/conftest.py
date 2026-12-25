@@ -1,6 +1,10 @@
 """Keep shipped presets offline and isolated from local sessions."""
 
+from functools import partial
+
+import asyncssh
 import pytest
+import pytest_asyncio
 
 from reme import Application
 from reme.config import resolve_app_config
@@ -23,3 +27,40 @@ def make_app(tmp_path, monkeypatch):
         return app
 
     return start
+
+
+@pytest_asyncio.fixture(params=["sftp"])
+async def storage_workspace(make_app, tmp_path, request):
+    """Start fresh applications against the same local or loopback SFTP files."""
+    if request.param == "local":
+        yield make_app, tmp_path / "workspace/project"
+        return
+    assert request.param == "sftp"
+
+    root = tmp_path / "remote"
+    (root / "data").mkdir(parents=True)
+    host = asyncssh.generate_private_key("ssh-ed25519")
+    client = asyncssh.generate_private_key("ssh-ed25519")
+    identity = tmp_path / "client"
+    identity.write_bytes(client.export_private_key())
+    identity.chmod(0o600)
+    known = tmp_path / "known_hosts"
+    async with asyncssh.listen(
+        "127.0.0.1",
+        0,
+        server_host_keys=[host],
+        authorized_client_keys=asyncssh.import_authorized_keys(client.export_public_key().decode()),
+        sftp_factory=lambda channel: asyncssh.SFTPServer(channel, chroot=str(root)),
+    ) as server:
+        port = server.get_port()
+        known.write_bytes(f"[127.0.0.1]:{port} ".encode() + host.export_public_key())
+        remote = dict(
+            backend="sftp",
+            host="test@127.0.0.1",
+            path="/data",
+            port=port,
+            identity_file=str(identity),
+            known_hosts=str(known),
+        )
+        components = {"storage": {"remote": remote}, "file_system": {"default": {"storage": "remote"}}}
+        yield partial(make_app, components=components), root / "data/project"

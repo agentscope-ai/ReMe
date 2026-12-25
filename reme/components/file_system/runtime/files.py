@@ -5,6 +5,7 @@ from contextlib import aclosing, asynccontextmanager
 
 from ....schema.storage import BackendFileInfo, MUTATION_KINDS
 from ....schema.file_path import BackendPath, RemePath
+from ....schema.file_system_error import UnsupportedFileType
 from ....schema.file_system import FileInfo, FileSystemError, MutationReceipt, WriteCondition
 
 SMALL_FILE_COUNT = 32
@@ -118,7 +119,8 @@ class ScopedFileOps:
         message = {"file_conflict": "file version changed", "already_exists": "file already exists"}.get(
             exc.code, exc.code.replace("_", " ")
         )
-        return FileSystemError(exc.code, f"{message}: {path}", **details)
+        error = UnsupportedFileType if isinstance(exc, UnsupportedFileType) else FileSystemError
+        return error(exc.code, f"{message}: {path}", **details)
 
     def _info(self, info, path=None):
         if path is None:

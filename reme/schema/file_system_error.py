@@ -19,3 +19,7 @@ class FileSystemError(Exception):
             return value
 
         return {"code": self.code, "message": self.message, "details": encode(self.details)}
+
+
+class UnsupportedFileType(FileSystemError):
+    """A no-follow check identified a symlink or special file. Publicly still invalid_path."""

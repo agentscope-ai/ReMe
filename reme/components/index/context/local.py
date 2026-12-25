@@ -7,7 +7,7 @@ from ....schema.context import CONTEXT_TYPES, SUMMARY, summary_identity
 from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError
 from ..markdown import starts_frontmatter
-from ..source import STALE_SOURCE_ERRORS, matches_source
+from ..source import is_stale_source, matches_source
 from .base import BaseContextIndex
 
 
@@ -78,7 +78,7 @@ class LocalContextIndex(BaseContextIndex):
             elif (await files.stat(path)).version == source.version:
                 return True
         except FileSystemError as exc:
-            if exc.code not in STALE_SOURCE_ERRORS:
+            if not is_stale_source(exc):
                 raise
         self.enqueue_path(path)
         return False

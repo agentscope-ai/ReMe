@@ -10,7 +10,7 @@ from ....schema.file_system import FileSystemError
 from ....utils.concurrency import complete_in_thread, finish_cleanup
 from ..markdown import FRONTMATTER_PARSER
 from ..snapshot import InvalidSnapshot, bucket_for
-from ..source import STALE_SOURCE_ERRORS, UNCHANGED, matches_source
+from ..source import UNCHANGED, is_stale_source, matches_source
 from .base import BaseKeywordIndex
 from .lines import RankedFile, Source, index_source, source_passages
 from .snapshot import KeywordSnapshot, SourceTable
@@ -267,7 +267,7 @@ class BM25Index(BaseKeywordIndex):
             async with self.file_system.files(scope=scope) as files:
                 blob = await files.read_blob(row.path)
         except FileSystemError as exc:
-            if exc.code not in STALE_SOURCE_ERRORS:
+            if not is_stale_source(exc):
                 raise
         else:
             if matches_source(row.source, blob):

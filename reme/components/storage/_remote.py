@@ -7,7 +7,7 @@ from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 
 from ...schema.file_path import BackendPath, portable_filename_key
-from ...schema.file_system_error import FileSystemError
+from ...schema.file_system_error import FileSystemError, UnsupportedFileType
 from ...schema.storage import BackendMutationReceipt, StorageOperations
 from ...schema.storage_config import SSHStorageConfig
 from ...utils.concurrency import finish_cleanup
@@ -124,7 +124,7 @@ class RemoteStorage(BaseStorage):
         async with self._request():
             info = await self._stat(path)
         if info.kind not in ("file", "directory"):
-            raise FileSystemError("invalid_path", f"symlinks and special files are not allowed: {path}")
+            raise UnsupportedFileType("invalid_path", f"symlinks and special files are not allowed: {path}")
         return info
 
     async def _existing(self, path):
