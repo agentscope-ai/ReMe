@@ -5,7 +5,7 @@ import os
 from contextlib import contextmanager
 from http.client import HTTPConnection, HTTPException
 
-from ...constants import REME_API_TOKEN, REME_API_TOKEN_HEADER
+from ...constants import REME_API_TOKEN, REME_API_TOKEN_HEADER, connect_address
 
 
 @contextmanager
@@ -14,7 +14,7 @@ def local_response(host, port, action, arguments, timeout=3600.0):
     headers = {"Content-Type": "application/json"}
     if token := os.getenv(REME_API_TOKEN, "").strip():
         headers[REME_API_TOKEN_HEADER] = token
-    connection = HTTPConnection(host, port, timeout=timeout)
+    connection = HTTPConnection(*connect_address(host, port), timeout=timeout)
     try:
         body = json.dumps(arguments, ensure_ascii=False, allow_nan=False).encode()
         connection.request("POST", "/" + action, body, headers)

@@ -32,14 +32,13 @@ def healthcheck() -> int:
     """Probe the currently running child's listener, including after a port change."""
     from reme.components.client.loopback import local_response
     from reme.config import load_env
-    from reme.constants import normalize_connect_host
     from reme.daemon.discovery import running_http_workers
     from reme.utils.execution import decode_job_response
 
     try:
         _, _, host, port, _ = next(running_http_workers())
         load_env()
-        with local_response(normalize_connect_host(host), port, "health_check", {}, timeout=4) as response:
+        with local_response(host, port, "health_check", {}, timeout=4) as response:
             payload = decode_job_response(response.read())
         if payload["success"] and payload["metadata"].get("health", {}).get("healthy") is True:
             return 0

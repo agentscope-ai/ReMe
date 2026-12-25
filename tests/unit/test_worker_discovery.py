@@ -101,6 +101,17 @@ def test_clients_reject_invalid_explicit_service_coordinates(monkeypatch, option
             client(**options)
 
 
+@pytest.mark.parametrize("port", [True, -1, 65536])
+def test_loopback_rejects_invalid_ports_before_connecting(monkeypatch, port):
+    config = discovery._worker_config("127.0.0.1", 2333, [])
+    monkeypatch.setattr(remote, "running_app_config", Mock(return_value=config))
+    connection = Mock(side_effect=AssertionError("unexpected connection"))
+    monkeypatch.setattr("reme.components.client.loopback.HTTPConnection", connection)
+    with pytest.raises(SystemExit, match="port"):
+        remote.call_server("version", port=port)
+    connection.assert_not_called()
+
+
 def test_clients_resolve_only_missing_service_coordinates(monkeypatch):
     from reme.components.client import HttpClient, MCPClient
 

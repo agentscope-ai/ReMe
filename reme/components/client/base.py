@@ -6,7 +6,6 @@ from abc import abstractmethod
 from collections.abc import AsyncGenerator
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError
 
 from ...constants import (
     REME_API_TOKEN,
@@ -14,18 +13,11 @@ from ...constants import (
     REME_DEFAULT_HOST,
     REME_DEFAULT_PORT,
     REME_SERVICE_INFO,
-    normalize_connect_host,
+    connect_address,
 )
 from ...core.component import BaseComponent
 from ...enumeration import ChunkEnum, ComponentEnum
 from ...schema.agent_reply import reply_outcome
-
-
-class _ServiceInfo(BaseModel, strict=True, extra="forbid", hide_input_in_errors=True):
-    """Network address published by a running ReMe service."""
-
-    host: str = Field(pattern=r"^\S+$")
-    port: int = Field(ge=1, le=65535)
 
 
 class BaseClient(BaseComponent):
@@ -43,15 +35,13 @@ class BaseClient(BaseComponent):
         default_host, default_port = REME_DEFAULT_HOST, REME_DEFAULT_PORT
         if (host is None or port is None) and (raw := os.getenv(REME_SERVICE_INFO)):
             try:
-                info = _ServiceInfo.model_validate_json(raw)
-            except ValidationError:
+                default_host, default_port = connect_address(**json.loads(raw))
+            except (TypeError, ValueError):
                 raise ValueError(f"Invalid {REME_SERVICE_INFO}") from None
-            default_host, default_port = info.host, info.port
-        address = _ServiceInfo(
-            host=default_host if host is None else host,
-            port=default_port if port is None else port,
+        return connect_address(
+            default_host if host is None else host,
+            default_port if port is None else port,
         )
-        return normalize_connect_host(address.host), address.port
 
     @staticmethod
     def _build_service_url(host: str, port: int, path: str = "") -> str:
