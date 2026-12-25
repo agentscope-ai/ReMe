@@ -123,6 +123,15 @@ class BaseStorage(BaseComponent):
     async def mkdir(self, path: BackendPath) -> BackendMutationReceipt:
         raise FileSystemError("unsupported_operation", "storage does not support this operation")
 
+    @staticmethod
+    def _check_rename_target(source_kind, target_kind, *, overwrite):
+        """Check an existing destination while holding the backend's mutation lock or transaction."""
+        if overwrite and source_kind != target_kind:
+            code = "is_directory" if target_kind == "directory" else "not_directory"
+            raise FileSystemError(code, "cannot replace a file with a directory or vice versa")
+        if not overwrite or target_kind == "directory":
+            raise FileSystemError("already_exists", "target already exists")
+
     async def rename(self, src: BackendPath, dst: BackendPath, *, overwrite=False) -> BackendMutationReceipt:
         raise FileSystemError("unsupported_operation", "storage does not support this operation")
 

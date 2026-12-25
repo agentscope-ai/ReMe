@@ -91,19 +91,21 @@ async def execute(command, call, stdin, emit, plan):
                         raise
         return 0
     if name in ("cp", "mv"):
-        sources, destination = args[:-1], args[-1]
+        sources, destination = args[:-1], RemePath.parse(args[-1])
         target_info = await files.exists(destination)
         target_directory = target_info is not None and target_info.kind == "directory"
         if len(sources) > 1 and not target_directory:
             raise argument_error("multiple sources require an existing destination directory")
+        written = set()
         for source in sources:
-            target = RemePath.parse(destination).child(RemePath.parse(source).name) if target_directory else destination
+            target = destination.child(RemePath.parse(source).name) if target_directory else destination
+            if target in written:
+                raise argument_error(f"cannot overwrite a destination just created by {name}: {target}")
             if name == "cp":
-                await copy(
-                    files, await files.stat(source), target, recursive="r" in opts, overwrite="overwrite" in opts
-                )
+                await copy(files, await files.stat(source), target, recursive="r" in opts)
             else:
-                await files.rename(source, target, overwrite="overwrite" in opts)
+                await files.rename(source, target, overwrite=True)
+            written.add(target)
         return 0
     if name == "stat":
         for path in args:

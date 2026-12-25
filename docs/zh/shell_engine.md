@@ -1,6 +1,8 @@
 # Shell 执行原理
 
 <a id="linux-style-shell"></a>
+验证[命令行为是否与 Linux 一致](./shell.md#linux)时，在 Linux 和 ReMe 的各存储后端上用相同的输入和参数运行命令，对比标准输出、退出码和文件变化。ReMe 始终检查工作区权限和资源限制。
+
 在[示例笔记](./quick_start.md#notes)中只找第一条待办，`head` 取到一行就能让上游停止搜索。
 
 ```bash

@@ -209,10 +209,10 @@ class RemoteStorage(BaseStorage):
         self._check_path(src, mutate=True)
         self._check_path(dst, mutate=True)
         async with self._mutation_lock:
-            await self.stat(src)
-            target = await self._check(dst, missing=not overwrite)
-            if target and target.kind == "directory":
-                raise FileSystemError("already_exists", f"target directory exists: {dst}")
+            source = await self.stat(src)
+            target = await self._existing(dst)
+            if target is not None:
+                self._check_rename_target(source.kind, target.kind, overwrite=overwrite)
             return await self._commit("rename", src, dst, overwrite=overwrite)
 
     async def unlink(self, path, *, expected_version=None):

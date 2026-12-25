@@ -355,6 +355,60 @@ async def test_jq_interpolation_and_variable_binding(make_app):
             await shell(app, f"test -e {NOTE}", 1)
 
 
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("command", ["cp", "mv"])
+async def test_replace_regular_files_by_default(make_app, storage, command):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(components=components) as app:
+        folder = f"{ROOT}/dest"
+        other = f"{ROOT}/other"
+        await shell(app, f"mkdir {folder}")
+        for dest, target in [(other, other), (folder, f"{folder}/note.txt")]:
+            await shell(app, f"echo new > {NOTE}; echo old > {target}")
+            await shell(app, f"{command} {NOTE} {dest}")
+            assert await shell(app, f"cat {target}") == "new\n"
+            if command == "cp":
+                assert await shell(app, f"cat {NOTE}") == "new\n"
+            else:
+                await shell(app, f"test -e {NOTE}", 1)
+            await shell(app, f"{command} {target} {target}", 2)
+            assert await shell(app, f"cat {target}") == "new\n"
+
+        # Two inputs with the same name must not clobber each other in a single command.
+        await shell(app, f"mkdir {ROOT}/src; echo first > {NOTE}; echo second > {ROOT}/src/note.txt")
+        await shell(app, f"{command} {NOTE} {ROOT}/src/note.txt {folder}", 2)
+        assert await shell(app, f"cat {folder}/note.txt {ROOT}/src/note.txt") == "first\nsecond\n"
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("command", ["cp -r", "mv"])
+async def test_preserve_both_paths_on_type_conflict(make_app, storage, command):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(components=components) as app:
+        folder = f"{ROOT}/dest"
+        child = f"{folder}/note.txt/child"
+        await shell(app, f"mkdir -p {folder}/note.txt; echo child > {child}; echo saved > {NOTE}")
+        for args, error in [(f"{folder} {NOTE}", "not_directory"), (f"{NOTE} {folder}", "is_directory")]:
+            result = await app.run_job("shell", cmd=f"{command} {args}")
+            data = result.metadata["reme_shell"]
+            assert data["exit_code"] != 0 and data["error"]["code"] == error, data
+            assert not data["changed_paths"]
+            assert await shell(app, f"cat {NOTE} {child}") == "saved\nchild\n"
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_recursive_copy_replaces_files_and_preserves_other_children(make_app, storage):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(components=components) as app:
+        src, dest = f"{ROOT}/src", f"{ROOT}/dest"
+        await shell(app, f"mkdir -p {src} {dest}/src; echo new > {src}/a")
+        await shell(app, f"echo old > {dest}/src/a; echo keep > {dest}/src/b")
+        await shell(app, f"cp -r {src} {dest}")
+        assert await shell(app, f"cat {src}/a {dest}/src/a {dest}/src/b") == "new\nnew\nkeep\n"
+        await shell(app, f"mv {src} {dest}", 2)
+        assert await shell(app, f"cat {src}/a {dest}/src/b") == "new\nkeep\n"
+
+
 async def test_whole_lines_no_filename_and_visible_bytes(make_app):
     async with make_app() as app:
         await shell(app, rf"printf 'TODO trace 42\nTODO trace 421\nA.B\nAxB\n' > {NOTE}")

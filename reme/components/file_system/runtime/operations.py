@@ -151,26 +151,26 @@ class Operations:
         return ViewImageResult(image_url=preview.image_url, width=preview.width, height=preview.height)
 
 
-async def copy(files, info, target, *, recursive, overwrite, depth=0):
+async def copy(files, info, target, *, recursive, depth=0):
     files.check_depth(depth)
     source = files.resolve(info.path)[0]
     target = files.resolve(target, write=True)[0]
+    if source == target:
+        raise FileSystemError("invalid_path", "cannot copy a file onto itself")
     if info.kind == "directory":
         if not recursive:
             raise FileSystemError("invalid_arguments", "recursive copy is required")
         if target.is_within(source):
             raise FileSystemError("invalid_arguments", "cannot copy a directory into itself")
-        if await files.exists(target) is not None:
-            raise FileSystemError("already_exists", f"target already exists: {target}")
-        await files.mkdir(target)
+        existing = await files.exists(target)
+        if existing is None:
+            await files.mkdir(target)
+        elif existing.kind != "directory":
+            raise FileSystemError("not_directory", f"cannot copy a directory over a file: {target}")
         async for child in files.iterdir(source):
-            await copy(
-                files, child, target.child(child.path.name), recursive=True, overwrite=overwrite, depth=depth + 1
-            )
+            await copy(files, child, target.child(child.path.name), recursive=True, depth=depth + 1)
     else:
-        await files.write_bytes(
-            target, files.read_bytes(source), condition=WriteCondition() if overwrite else WriteCondition("missing")
-        )
+        await files.write_bytes(target, files.read_bytes(source))
 
 
 async def remove(files, info, recursive, *, depth=0):

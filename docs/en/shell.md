@@ -14,6 +14,14 @@ remefs://project/mailer/tue.md:1:The server accepted mail 42 before the client t
 
 `-n` includes line numbers. Here `:1:` means the first line of Tuesday’s note. Read the surrounding lines to see what the team planned next.
 
+## Linux compatibility {#linux}
+
+**ReMe Shell aims to match Linux command defaults.** Within authorized `remefs://` paths, supported options should have the same meaning as on Linux. Default operations should require no extra ReMe flags, and switching [storage backends](./file_system.md) should preserve the result.
+
+For example, `cp` and `mv` overwrite existing writable regular files by default. `cp` keeps the source file and `mv` moves it. If the destination is a directory, the command places the file inside it, replacing any regular file with the same name. A directory and a regular file cannot replace each other.
+
+When copying directories, `cp -r` keeps files that exist only at the destination. If two sources in one `cp` or `mv` command map to the same path, the second write fails and the first one stands. Run `reme shell cmd="mv --help"` to see the supported options.
+
 ## Locate source lines
 
 ```bash

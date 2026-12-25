@@ -52,7 +52,7 @@ USAGE = {
 }
 
 _TEST = "Use -e, -f, -d, -s for files, -n or -z for strings, = or != for text, -eq/-ne/-lt/-le/-gt/-ge for integers."
-_DEST = "Existing files require --overwrite. Multiple sources require an existing destination directory."
+_DEST = "Regular files are overwritten by default. Multiple sources require a destination directory."
 _NOTES = {
     "cp": "-r copies directories. " + _DEST,
     "mv": _DEST,

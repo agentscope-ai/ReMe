@@ -187,7 +187,7 @@ async def test_batch_file_writes_and_managed_summary(make_app, storage):
             for cmd in [
                 f"echo bad > {SUMMARY}",
                 f"sed -i 's/review/bad/' {SUMMARY}",
-                f"mv --overwrite {note} {SUMMARY}",
+                f"mv {note} {SUMMARY}",
                 f"rm -r {ROOT}",
                 "echo bad > remefs://global/other.md",
             ]:

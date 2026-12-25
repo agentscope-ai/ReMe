@@ -318,15 +318,15 @@ class LocalStorage(BaseStorage):
             raise FileSystemError("permission_denied", "reserved workspace path")
 
         def rename():
-            self._stat_sync(src)
+            source = self._stat_sync(src)
             try:
                 target = self._stat_sync(dst)
             except FileSystemError as exc:
                 if exc.code != "not_found":
                     raise
                 target = None
-            if target is not None and (not overwrite or target.kind == "directory"):
-                raise FileSystemError("already_exists", f"target already exists: {dst}")
+            if target is not None:
+                self._check_rename_target(source.kind, target.kind, overwrite=overwrite)
             with self._parent(src) as (left, name), self._parent(dst) as (right, target_name):
                 if overwrite:
                     self._os.replace(name, target_name, src_dir_fd=left, dst_dir_fd=right)

@@ -312,8 +312,7 @@ class SQLiteStorage(BaseStorage):
                     raise FileSystemError("invalid_path", "invalid move target")
                 target = self._child(parent["id"], dst.parts[-1])
                 if target is not None:
-                    if not overwrite or target["kind"] == "directory":
-                        raise FileSystemError("already_exists", "target already exists")
+                    self._check_rename_target(entry["kind"], target["kind"], overwrite=overwrite)
                     self._connection.execute("DELETE FROM entries WHERE id=?", (target["id"],))
                 self._connection.execute(
                     "UPDATE entries SET parent=?,name=?,mtime=?,revision=revision+1 WHERE id=?",

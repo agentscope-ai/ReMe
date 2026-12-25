@@ -1,6 +1,8 @@
 # Shell execution
 
 <a id="linux-style-shell"></a>
+To check [Linux compatibility](./shell.md#linux), run a command with the same inputs and arguments on Linux and on each ReMe storage backend. Compare standard output, exit status and changes to files. ReMe always enforces workspace permissions and resource limits.
+
 To find a single task in the [demo notes](./quick_start.md#notes), `head` can stop the upstream search as soon as it has a line.
 
 ```bash
