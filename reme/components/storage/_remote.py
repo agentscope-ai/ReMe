@@ -229,7 +229,8 @@ class RemoteStorage(BaseStorage):
             target = await self._existing(dst)
             if target is not None:
                 self._check_rename_target(source, target, overwrite=overwrite)
-            return await self._commit("rename", src, dst, overwrite=overwrite)
+            method = "rename_directory" if source.kind == "directory" else "rename"
+            return await self._commit(method, src, dst, overwrite=overwrite)
 
     async def unlink(self, path, *, expected_version=None):
         self._check_path(path, mutate=True)

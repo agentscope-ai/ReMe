@@ -154,7 +154,7 @@ class SSHStorage(RemoteStorage):
     async def _change(self, method, path, target=None, *, overwrite=False, times=None, mode=None):
         name = shlex.quote(self._path(path))
         command = self._guard(path)
-        if method == "rename":
+        if method in ("rename", "rename_directory"):
             dst = shlex.quote(self._path(target))
             command += self._guard(target) + f"test ! -d {dst} || exit 42; "
             flags = "-f" if overwrite else "-n"

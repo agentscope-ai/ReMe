@@ -6,6 +6,7 @@ import uuid
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
+from itertools import count
 
 from ...core.registry import R
 from ...schema.file_system_error import FileSystemError
@@ -21,6 +22,8 @@ class SFTPStorage(RemoteStorage):
     def __init__(self, *, backend="sftp", **kwargs):
         super().__init__(backend=backend, **kwargs)
         self._revisions = {}
+        self._move_sequence = count(1)
+        self._directory_moves = {}
 
     async def _prepare(self):
         self._client = await self._connection.start_sftp_client()
@@ -59,6 +62,12 @@ class SFTPStorage(RemoteStorage):
             kind = "symlink"
         # SFTP v3 has only second-resolution mtimes. Distinguish same-size writes by this instance.
         version = f"{attrs.size}:{attrs.mtime}:{attrs.mtime_ns}:{self._revisions.get(path, '')}"
+        if self._directory_moves:
+            # The most recent ancestor move also covers files never written through ReMe.
+            moves = (self._directory_moves.get(path.parts[:i]) for i in range(1, len(path.parts)))
+            latest = max(filter(None, moves), default=None)
+            if latest:
+                version += f":{latest[1]}"
         return PosixFileInfo(
             path,
             kind,
@@ -145,11 +154,14 @@ class SFTPStorage(RemoteStorage):
     async def _change(self, method, path, target=None, *, overwrite=False, times=None):
         name = await self._checked(path)
         client = self._client
-        if method == "rename":
+        if method in ("rename", "rename_directory"):
             dst = await self._checked(target)
             rename = client.posix_rename if overwrite else client.rename
             await rename(name, dst)
             self._revisions[target] = uuid.uuid4().hex
+            if method == "rename_directory":
+                self._directory_moves[path.parts] = (next(self._move_sequence), uuid.uuid4().hex)
+                self._directory_moves[target.parts] = (next(self._move_sequence), self._revisions[target])
         elif method == "set_times":
             attrs = await client.lstat(name)
             atime, mtime = times

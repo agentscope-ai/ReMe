@@ -85,6 +85,8 @@ reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').splitline
 
 使用 Local 时，如果保存途中有人移走了笔记所在的目录，即使在原位置新建同名目录，ReMe 也会停止这次保存并返回 `file_conflict`。请先确认笔记现在的位置，重新读取内容和版本，再决定是否保存。
 
+使用 SFTP 时，在同一个 ReMe 实例中移动目录后，原位置和新位置下的旧文件版本都会失效。请重新读取笔记和版本再保存。其他目录的版本不受影响。若其他程序直接修改远端文件，SFTP 可能无法识别同一秒内发生的等长改动。
+
 ## 接下来想做什么？
 
 - <span id="用一份补丁修改多个文件"></span>[用补丁修改多个文件](./memory_files.md#multiple)

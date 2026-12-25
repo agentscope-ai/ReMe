@@ -85,6 +85,8 @@ For new files, `tee --create-only` prevents overwrites. For edits, read the vers
 
 On Local, if someone moves the folder containing your note during a save, ReMe stops the pending write with `file_conflict`, even if someone creates another folder at the old path. Locate the note and read its current contents and version before deciding whether to save again.
 
+On SFTP, moving a folder through the same ReMe instance invalidates previous file versions under both the old and new locations. Reread the note and its version before saving. Versions in unrelated folders stay valid. SFTP may miss same-size changes made directly by other programs within the same second.
+
 ## Where to go next
 
 - <span id="edit-multiple-files-with-one-patch"></span>[Patch several notes](./memory_files.md#multiple)
