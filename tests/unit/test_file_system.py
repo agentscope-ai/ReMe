@@ -575,6 +575,23 @@ def test_local_storage_cannot_mount_the_workspace_lock():
     assert LocalStorageConfig(path=".").path == "."
 
 
+@pytest.mark.parametrize("path", ["bad\nname", "bad\0name", "dir\\child", "dir//child", "dir/../child", "dir/"])
+def test_directory_errors_identify_the_config_field(path):
+    from pydantic import ValidationError
+
+    from reme.schema.application_config import ApplicationConfig
+    from reme.schema.storage_config import LocalStorageConfig, SSHStorageConfig
+
+    for model, field, settings in (
+        (ApplicationConfig, "agent_dir", {"agent_dir": path}),
+        (LocalStorageConfig, "path", {"path": path}),
+        (SSHStorageConfig, "path", {"host": "example", "path": "/" + path}),
+    ):
+        with pytest.raises(ValidationError) as invalid:
+            model(**settings)
+        assert invalid.value.errors()[0]["loc"] == (field,)
+
+
 def test_workspace_scopes_reject_equivalent_directory_spellings(make_app):
     with pytest.raises(ValueError, match="project_dir overlaps"):
         make_app(agent_dir="Privé/sessions", project_dir="PRIVE\u0301")
