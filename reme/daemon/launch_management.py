@@ -13,7 +13,8 @@ from yaml import YAMLError
 from ..config import resolve_app_config
 from ..config.prepare import prepare_context
 from ..constants import REME_API_TOKEN
-from ..core.application import Application
+from ..core.application import Application, WorkspaceInUse
+from ..core.graph import topological_order
 from ..schema import ApplicationConfig, Response
 from ..schema.launch import LAUNCH_ENV_FIELDS, LaunchArgs, LaunchRejected, is_public_url
 from ..services.http import HttpService
@@ -155,10 +156,14 @@ class LaunchManagement:
         try:
             launch = {"cli_args": args.cli_args, "env": args.resolve_env(self.launch["env"])}
             app, listener = self.resolve(launch)
+            topological_order(app.context.components)
+            self.app.check_workspace_available(Path(app.config.workspace_dir))
             if listener != self.listener:
                 # The current worker can still own this port when only the host changes.
                 port = listener["port"] if listener["port"] != self.listener["port"] else 0
                 _check_bind_address(listener["host"], port)
+        except WorkspaceInUse:
+            raise LaunchRejected(409, "Workspace already in use") from None
         except _LaunchInputError as error:
             raise LaunchRejected(400, str(error)) from None
         except ValidationError:
