@@ -7,6 +7,7 @@ from ...config.start import connection_config
 from ...constants import FILE_TRANSFER_JOBS, MCP_HTTP, SSE_MEDIA_TYPE, normalize_connect_host
 from ...daemon.discovery import running_app_config
 from ...enumeration import ComponentEnum
+from ...utils.execution import decode_job_response
 from .output import json_requested, transfer_error, write_response
 from .stdin import fill_stdin
 
@@ -118,7 +119,11 @@ def _local_http(host, options, job_name, payload, as_json):
             if response.headers.get_content_type() == SSE_MEDIA_TYPE:
                 _print_local_stream(response)
             else:
-                write_response(json.load(response), show_metadata=options.get("show_metadata", False), as_json=as_json)
+                write_response(
+                    decode_job_response(response.read()),
+                    show_metadata=options.get("show_metadata", False),
+                    as_json=as_json,
+                )
     except (OSError, ValueError, RuntimeError) as exc:
         raise SystemExit(str(exc)) from None
 
@@ -144,7 +149,7 @@ async def _send_request(client_cls, client_kwargs, backend, job_name, payload, a
                         print()
                     else:
                         write_response(
-                            json.loads(await response.aread()),
+                            decode_job_response(await response.aread()),
                             show_metadata=client_kwargs.get("show_metadata", False),
                             as_json=as_json,
                         )
