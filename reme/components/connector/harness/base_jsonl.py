@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import os
+import stat
 from io import BytesIO
 from pathlib import Path
 from time import time_ns
@@ -17,6 +19,10 @@ def records(data, position):
         yield position, json.loads(line)
 
 
+class _RootChanged(Exception):
+    """The pending batch no longer belongs to the configured directory."""
+
+
 class BaseJsonlWatcher(BaseHarnessWatcher):
     pattern: str
     _reader = None
@@ -27,20 +33,61 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
             raise ValueError("max_record_bytes must be a positive integer including the newline")
         self.max_record_bytes = max_record_bytes
 
-    async def _close(self):
+    @property
+    def journal_root(self):
+        # Never assign a replacement link's target to the journal, even on restart.
+        return self.root.parent.resolve() / self.root.name
+
+    def _root_stat(self):
+        try:
+            info = self.root.lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            return None
+        if self.journal_root != Path(self.journal.root):
+            return None
+        return info
+
+    def check_source(self):
+        current = self._root_stat()
+        if current is None or not os.path.samestat(current, self._reader_root):
+            raise _RootChanged
+        return current
+
+    def _bind_reader(self):
+        # The native reader canonicalizes the path and retains an open directory.
+        # Check the resolved location and detect a move away and back during open.
+        before = self.check_source()
+        try:
+            self._reader = self.open_reader()
+            resolved = Path(self._reader.root).lstat()
+        except (FileNotFoundError, NotADirectoryError) as exc:
+            raise _RootChanged from exc
+        after = self.check_source()
+        if not os.path.samestat(before, resolved) or before.st_ctime_ns != after.st_ctime_ns:
+            raise _RootChanged
+
+    def _close_reader(self):
         if self._reader is not None:
             self._reader.close()
             self._reader = None
+
+    async def _close(self):
+        self._close_reader()
         await super()._close()
 
     async def _read_native(self, operation):
+        self.check_source()
         task = asyncio.create_task(asyncio.to_thread(operation))
         try:
-            return await asyncio.shield(task)
+            result = await asyncio.shield(task)
         except asyncio.CancelledError:
             self._reader.cancel()
             await asyncio.gather(task, return_exceptions=True)
             raise
+        self.check_source()
+        return result
 
     def session_id(self, first, fallback):
         return first.get("sessionId") or fallback
@@ -52,21 +99,21 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
         return RemeJsonlWatcher(self.root, pattern=self.pattern, limits=limits)
 
     async def _restore(self, scope):
-        journal = self.journal
-        self.sessions = {path: key for key, path in journal.paths.items()}
-        if not self.root.exists():
-            if journal.needs_baseline:
-                await journal.save_baseline(scope, {}, waiting_since_ns=time_ns())
-            return
+        self.sessions = {path: key for key, path in self.journal.paths.items()}
+        for path in self.sessions:
+            self.journal.baseline.pop(path, None)
 
-        self._reader = self.open_reader()
+    async def _open(self, scope, root):
+        journal = self.journal
+        self._reader_root = root
+        self._bind_reader()
         since = journal.waiting_since_ns
         if journal.needs_baseline or since is not None:
             await self._read_native(self._reader.baseline)
             files = json.loads(self._reader.checkpoint())["files"]
             # An absent root may be a disconnected mount. Keep its old logs behind
             # the history boundary, while collecting files first written after startup.
-            created = getattr(self.root.stat(), "st_birthtime", None)
+            created = getattr(root, "st_birthtime", None)
             if since is not None and created is not None and created * 1_000_000_000 <= since:
                 since = None
             sources = {
@@ -75,11 +122,9 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
                 if cursor["offset"] and (since is None or cursor["stamp"]["mtime_ns"] <= since)
             }
             # Replay history to reconstruct turns still open at the boundary.
-            self._reader.close()
-            self._reader = self.open_reader()
+            self._close_reader()
+            self._bind_reader()
             await journal.save_baseline(scope, sources)
-        for path in self.sessions:
-            journal.baseline.pop(path, None)
         if self.sessions:
             # The replay boundary belongs to the adapter, not the native reader.
             cursors = {}
@@ -120,16 +165,34 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
         self.logger.warning(f"Paused {path}: {reason}")
 
     async def _poll(self, scope):
-        if not self.root.exists():
-            return {"files": 0, "failed_files": 0, "has_more": False, "source_ready": False}
-        if self._reader is None:
-            await self._restore(scope)
+        report = {"files": 0, "failed_files": 0, "has_more": False, "source_ready": False}
+        started = time_ns()
+        # Retry one replacement immediately, but never spin on a rotating source.
+        for _ in range(2):
+            root = self._root_stat()
+            if root is not None:
+                try:
+                    if self._reader is None or not os.path.samestat(root, self._reader_root):
+                        self._close_reader()
+                        await self._open(scope, root)
+                    await self._collect_pages(scope, report)
+                    return report
+                except _RootChanged:
+                    pass
+            self._close_reader()
+            # Missing or replaced during the first scan. Keep the original start time.
+            if self.journal.needs_baseline:
+                await self.journal.save_baseline(scope, {}, waiting_since_ns=started)
+            if root is None:
+                break
+        return report
+
+    async def _collect_pages(self, scope, report):
         batch = await self._read_native(self._reader.poll)
         for error in batch.errors:
             self._paused(error.path, error.message)
-        failures = len(batch.errors)
+        report["failed_files"] += len(batch.errors)
         offsets = {}
-        files = 0
         for chunk in batch.chunks:
             data = chunk.data
             if not data:
@@ -165,11 +228,14 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
                 )
                 await self.journal.commit(scope, page)
                 offsets[chunk.path] = chunk.end
-                files += 1
+                report["files"] += 1
                 self.sessions[path] = key
                 self.journal.baseline.pop(path, None)
+            except _RootChanged:
+                raise
             except Exception as exc:
-                failures += 1
+                report["failed_files"] += 1
                 self._paused(chunk.path, f"{type(exc).__name__}: {exc}")
+        self.check_source()
         self._reader.ack(batch, offsets)
-        return {"files": files, "failed_files": failures, "has_more": batch.has_more, "source_ready": True}
+        report.update(has_more=batch.has_more, source_ready=True)

@@ -107,6 +107,8 @@ reme start config=history.yaml workspace_dir=./history-workspace
 
 Codex and Claude Code report `source_ready=false` while the log directory is missing. A saved cursor takes priority when the directory returns. With `start_at=end` and no cursor, ReMe records the time of the first missing scan, including across restarts. At first discovery it treats files last modified by that time as history. If the file system reports that the directory itself already existed, all its initial contents count as history. Mount existing logs before startup when timestamps are unreliable or files may change while disconnected.
 
+Codex and Claude Code watch the directory at the configured path. If you move it and create a new directory there, ReMe switches to the new directory and discards uncommitted records from the old one. If a symbolic link replaces the directory, collection pauses with `source_ready=false`. When a real directory returns, collection resumes from saved positions.
+
 Each JSONL record can occupy **20 MiB (20,971,520 bytes) including the newline** by default. If replay encounters a larger record, the affected file pauses. Check `failed_files` and the warning for the file name. Other sessions can continue.
 
 1. Check the size and contents of the record. A higher limit can increase memory use.
