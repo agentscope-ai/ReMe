@@ -389,7 +389,6 @@ class CcAgentWrapper(BaseAgentWrapper):
                             block_states=block_states.setdefault(parent_id, {}),
                             message_id=partial_message_ids.get(parent_id),
                         )
-                        chunk.metadata["parent_tool_use_id"] = msg.parent_tool_use_id
                         if chunk.chunk_type == ChunkEnum.TOOL_CALL and chunk.tool_call_id:
                             visible_tool_call_ids.add(chunk.tool_call_id)
                         chunks.append(chunk)
@@ -397,7 +396,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                         message_id = (
                             getattr(msg, "message_id", None)
                             or partial_message_ids.get(parent_id)
-                            or getattr(msg, "uuid", None)
+                            or msg.uuid
                             or uuid4().hex
                         )
                         chunks = events.message_content_to_chunks(
