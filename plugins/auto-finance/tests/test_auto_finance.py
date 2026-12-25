@@ -10,7 +10,7 @@ from finance_mcp.components.news import cls, rolling
 from finance_mcp.components.news.catalog import SOURCES
 
 from reme import Application
-from reme.components.agent.codex_app_server.tool_config import dynamic_tools
+from reme.components.agent.codex_app_server.tool_config import bind_dynamic_tools
 from reme.config import resolve_app_config
 from reme.core.job_scope import visible_jobs
 from reme_auto_finance import agent, connector
@@ -116,7 +116,9 @@ async def test_finance_tools_match_the_message_batch(tmp_path, feeds):
             assert "remefs://skills/builtin/reme-fs-mcp/SKILL.md" in wrapper.system_prompt
             assert "SUMMARY.md" in await call(app, "shell", cmd=f"cat {record}", **args)
             assert TARGET.rsplit("/", 1)[0] in query and "`read_inbox`" not in query
-            tools = {tool["name"]: tool for tool in dynamic_tools(wrapper._bound_tools(options), args)}
+            declarations, targets = bind_dynamic_tools(wrapper._bound_tools(options), args)
+            tools = {tool["name"]: tool for tool in declarations}
+            assert tools.keys() == targets.keys()
             assert "age_seconds" in tools["reme_read_inbox"]["description"]
             assert all("remefs://plugin/auto-finance" not in tool["description"] for tool in tools.values())
             actions = tools["reme_manage_reminder"]["inputSchema"]["properties"]["action"]["enum"]
