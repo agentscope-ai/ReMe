@@ -256,6 +256,7 @@ class LocalStorage(BaseStorage):
         if info is not None and info.kind != "file":
             raise FileSystemError("is_directory", f"not a regular file: {path}")
         if condition.kind == "writable" and info is not None:
+            self._check_distinct_files(condition.source_file_id, info.file_id)
             # A directory may permit replacement even when the file cannot be opened for writing.
             with self._open_file(path, access=os.O_WRONLY):
                 pass
@@ -330,7 +331,7 @@ class LocalStorage(BaseStorage):
                     raise
                 target = None
             if target is not None:
-                self._check_rename_target(source.kind, target.kind, overwrite=overwrite)
+                self._check_rename_target(source, target, overwrite=overwrite)
             with self._parent(src) as (left, name), self._parent(dst) as (right, target_name):
                 if overwrite:
                     self._os.replace(name, target_name, src_dir_fd=left, dst_dir_fd=right)

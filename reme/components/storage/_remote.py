@@ -185,6 +185,7 @@ class RemoteStorage(BaseStorage):
             if info and info.kind != "file":
                 raise FileSystemError("is_directory", f"not a file: {path}")
             if info and condition.kind == "writable":
+                self._check_distinct_files(condition.source_file_id, info.file_id)
                 async with self._request():
                     await self._check_writable(path)
 
@@ -218,7 +219,7 @@ class RemoteStorage(BaseStorage):
             source = await self.stat(src)
             target = await self._existing(dst)
             if target is not None:
-                self._check_rename_target(source.kind, target.kind, overwrite=overwrite)
+                self._check_rename_target(source, target, overwrite=overwrite)
             return await self._commit("rename", src, dst, overwrite=overwrite)
 
     async def unlink(self, path, *, expected_version=None):

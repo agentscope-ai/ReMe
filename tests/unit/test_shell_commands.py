@@ -387,6 +387,41 @@ async def test_replace_regular_files_by_default(make_app, storage, command):
         f"cp {ROOT}/src/note.md {ROOT}/out/src/note.md",
         f"cp {ROOT}/src/note.md {ROOT}/out/src",
         f"cp -r {ROOT}/src {ROOT}/out",
+        f"mv {ROOT}/src/note.md {ROOT}/out/src/note.md",
+        f"mv {ROOT}/src/note.md {ROOT}/out/src",
+    ],
+)
+async def test_reject_hard_links_but_allow_identical_files(make_app, tmp_path, command):
+    async with make_app() as app:
+        await shell(app, f"mkdir -p {ROOT}/src {ROOT}/out/src; echo note > {ROOT}/src/note.md")
+        root = tmp_path / "workspace/project"
+        source = root / "src/note.md"
+        target = root / "out/src/note.md"
+        target.hardlink_to(source)
+        before = source.stat()
+        result = await app.run_job("shell", cmd=command)
+        data = result.metadata["reme_shell"]
+        assert data["exit_code"] != 0 and data["error"]["code"] == "same_file", data
+        assert not data["changed_paths"]
+        assert source.samefile(target) and os.path.samestat(before, target.stat())
+        assert target.stat().st_nlink == 2 and target.read_bytes() == b"note\n"
+
+        target.unlink()
+        target.write_bytes(source.read_bytes())
+        await shell(app, command)
+        assert target.read_bytes() == b"note\n"
+        if command.startswith("mv"):
+            assert not source.exists()
+        else:
+            assert not source.samefile(target) and source.read_bytes() == b"note\n"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"cp {ROOT}/src/note.md {ROOT}/out/src/note.md",
+        f"cp {ROOT}/src/note.md {ROOT}/out/src",
+        f"cp -r {ROOT}/src {ROOT}/out",
     ],
 )
 async def test_cp_requires_writable_destination(make_app, tmp_path, command):

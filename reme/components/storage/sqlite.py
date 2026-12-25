@@ -245,6 +245,8 @@ class SQLiteStorage(BaseStorage):
                 previous = self._child(parent["id"], path.parts[-1])
                 if previous is not None and previous["kind"] != "file":
                     raise FileSystemError("is_directory", "not a regular file")
+                if previous is not None and condition.kind == "writable":
+                    self._check_distinct_files(condition.source_file_id, str(previous["id"]))
                 if condition.kind == "missing" and previous is not None:
                     raise FileSystemError("already_exists", "file already exists")
                 if condition.kind == "version" and (previous is None or self._version(previous) != condition.version):
@@ -312,7 +314,7 @@ class SQLiteStorage(BaseStorage):
                     raise FileSystemError("invalid_path", "invalid move target")
                 target = self._child(parent["id"], dst.parts[-1])
                 if target is not None:
-                    self._check_rename_target(entry["kind"], target["kind"], overwrite=overwrite)
+                    self._check_rename_target(self._info(src, entry), self._info(dst, target), overwrite=overwrite)
                     self._connection.execute("DELETE FROM entries WHERE id=?", (target["id"],))
                 self._connection.execute(
                     "UPDATE entries SET parent=?,name=?,mtime=?,revision=revision+1 WHERE id=?",

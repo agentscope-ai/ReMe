@@ -24,16 +24,19 @@ class BackendFileInfo:
 
 @dataclass(frozen=True)
 class WriteCondition:
-    """The writable condition allows creation and requires write access before replacing a file."""
+    """A writable destination may be missing, but must be writable and distinct from a known source."""
 
     kind: Literal["any", "missing", "version", "writable"] = "any"
     version: str | None = None
+    source_file_id: str | None = None
 
     def __post_init__(self):
         if self.kind not in {"any", "missing", "version", "writable"}:
             raise ValueError("unknown write condition")
         if (self.kind == "version") != (self.version is not None):
             raise ValueError("only a version condition takes a version token")
+        if self.source_file_id is not None and self.kind != "writable":
+            raise ValueError("only a writable condition takes a source file ID")
 
 
 @dataclass(frozen=True)

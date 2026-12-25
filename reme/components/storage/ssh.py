@@ -22,7 +22,7 @@ class SSHStorage(RemoteStorage):
     async def _prepare(self):
         system = await self._run("uname -s")
         self._gnu = system.strip() == b"Linux"
-        self._format = "stat -c '%f %s %Y %X %i %y %z'" if self._gnu else "stat -f '%p %z %m %a %i %Fm %Fc'"
+        self._format = "stat -c '%f %s %Y %X %d %i %y %z'" if self._gnu else "stat -f '%p %z %m %a %d %i %Fm %Fc'"
 
     def _guard(self, path, *, directory=False):
         # Check each component before using it. Always quote the complete absolute name.
@@ -47,7 +47,7 @@ class SSHStorage(RemoteStorage):
         return result.stdout
 
     def _info(self, path, raw):
-        mode, size, mtime, atime, identity, stamp = raw.strip().split(maxsplit=5)
+        mode, size, mtime, atime, device, inode, stamp = raw.strip().split(maxsplit=6)
         bits = int(mode, 16 if self._gnu else 8)
         kind = "directory" if stat.S_ISDIR(bits) else "file" if stat.S_ISREG(bits) else "special"
         if stat.S_ISLNK(bits):
@@ -57,9 +57,9 @@ class SSHStorage(RemoteStorage):
             kind,
             int(size),
             datetime.fromtimestamp(int(mtime), timezone.utc),
-            f"{identity.decode()}:{int(size)}:{stamp.decode()}",
+            f"{inode.decode()}:{int(size)}:{stamp.decode()}",
             datetime.fromtimestamp(int(atime), timezone.utc),
-            file_id=identity.decode(),
+            file_id=f"{device.decode()}:{inode.decode()}",
         )
 
     async def _stat(self, path):
