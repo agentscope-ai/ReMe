@@ -46,7 +46,8 @@ class Transcript:
                 raise ValueError("Session identity mismatch")
             lines[row["turn_id"]].append((n, n))
             if row.get("phase") == "final_answer" and row["role"] == "assistant":
-                ranges = intervals(lines.pop(row["turn_id"]))
+                selected = lines.pop(row["turn_id"])
+                ranges = intervals(selected)
                 first = self.rows[ranges[0][0] - 1]
                 if first["role"] == "user":
                     yield {
@@ -54,6 +55,7 @@ class Transcript:
                         "generation": self.meta["generation"],
                         "turn_id": row["turn_id"],
                         "ranges": ranges,
+                        "digest": sha256(encode([self.rows[i - 1] for i, _ in selected])).hexdigest(),
                         "working_directory": first["working_directory"],
                         "completed_at": row.get("timestamp"),
                     }
@@ -100,32 +102,16 @@ class Transcript:
         return result
 
 
-async def check_generation(file_system, path, generation):
-    """Check the authorized transcript without exposing its private metadata to Shell."""
-    session = Session(path.parent.name, path.name.removesuffix(".jsonl"))
-    meta_path = session.path(path.parent.parent, ".session.json")
-    scope = CallScope([PathGrant(p, recursive=False) for p in (path, meta_path)])
-    async with file_system.files(scope=scope) as files:
-        info = await existing(files, meta_path)
-        meta = json.loads(info.data) if info else {}
-        raw = await files.exists(path)
-        if not raw or not raw.version or raw.version != meta.get("version") or generation != meta.get("generation"):
-            raise FileSystemError("source_expired", "The cited session source expired or changed")
-        if (
-            file_system.storage.capabilities.coarse_file_versions
-            and sha256(await files.collect(path)).hexdigest() != meta["digest"]
-        ):
-            raise FileSystemError("source_expired", "The cited session contents changed")
-        return raw.version
-
-
 class ExpiredSession(ValueError):
     """The stored evidence no longer matches its session record."""
 
 
-async def transcript(files, root, session: Session):
-    path = session.path(root)
-    info = await existing(files, session.path(root, ".session.json"))
+class PendingAppend(ValueError):
+    """The watcher has not yet committed the bytes after a verified prefix."""
+
+
+async def _active_metadata(files, meta_path):
+    info = await existing(files, meta_path)
     if not info:
         raise ExpiredSession("Missing session metadata")
     try:
@@ -134,7 +120,50 @@ async def transcript(files, root, session: Session):
         raise ExpiredSession("Invalid session metadata") from exc
     if not isinstance(meta, dict) or not meta.get("generation") or not meta.get("version"):
         raise ExpiredSession("Invalid or retired session metadata")
+    return meta
+
+
+def _matches_content(meta, data):
+    return len(data) == meta.get("size") and sha256(data).hexdigest() == meta.get("digest")
+
+
+async def matches_copy(files, info, meta):
+    """A restore or SFTP restart can change the storage version without changing the transcript."""
+    if not info or not info.version or info.kind != "file" or info.size != meta.get("size"):
+        return False
+    if info.version == meta.get("version") and not files.capabilities(info.path).coarse_file_versions:
+        return True
+    blob = await files.read_blob(info.path)
+    return blob.version == info.version and _matches_content(meta, blob.data)
+
+
+async def check_generation(file_system, path, generation):
+    """Check the authorized transcript without exposing its private metadata to Shell."""
+    session = Session(path.parent.name, path.name.removesuffix(".jsonl"))
+    meta_path = session.path(path.parent.parent, ".session.json")
+    scope = CallScope([PathGrant(p, recursive=False) for p in (path, meta_path)])
+    async with file_system.files(scope=scope) as files:
+        try:
+            meta = await _active_metadata(files, meta_path)
+            info = await files.exists(path)
+            if generation != meta["generation"] or not await matches_copy(files, info, meta):
+                raise ExpiredSession("Session changed or expired")
+            return info.version
+        except ExpiredSession as exc:
+            raise FileSystemError("source_expired", "The cited session source expired or changed") from exc
+
+
+async def transcript(files, root, session: Session):
+    path = session.path(root)
+    meta = await _active_metadata(files, session.path(root, ".session.json"))
     raw = await existing(files, path)
-    if not raw or meta["version"] != raw.version or sha256(raw.data).hexdigest() != meta.get("digest"):
+    if not raw or not raw.version:
+        raise ExpiredSession("Missing session transcript")
+    size = meta.get("size")
+    if isinstance(size, int) and 0 < size < len(raw.data) and _matches_content(meta, memoryview(raw.data)[:size]):
+        raise PendingAppend("Session append awaiting verification")
+    if not _matches_content(meta, raw.data):
         raise ExpiredSession("Session changed or expired")
+    # Track the version actually read by this batch without rewriting workspace metadata.
+    meta["version"] = raw.version
     return Transcript(session, path, meta, [json.loads(line) for line in raw.data.splitlines()])

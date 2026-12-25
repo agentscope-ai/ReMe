@@ -332,3 +332,122 @@ async def test_codex_block_order_excerpt_and_image_projection(make_app, tmp_path
         assert row["omitted_chars"] == 6 and "6" in omitted["text"]
         assert first["text"] == "ab" and last["text"] == "yz"
         assert image["path"].endswith(".png") and local["missing"] and audio["missing"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_restore_and_cleanup_ignore_only_the_shell_entry_limit(make_app, tmp_path, storage):
+    options = {
+        "connector": {"local_codex": {"start_at": "beginning"}},
+        "storage": {storage: {"backend": storage}},
+        "file_system": {"default": {"storage": storage, "limits": {"max_entries": 2}}},
+    }
+    path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+    append(
+        path,
+        {"type": "session_meta", "payload": {"id": "abc"}},
+        codex_event("user_message", message="question"),
+        codex_event("task_complete", last_agent_message="answer"),
+    )
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
+    async with make_app("default", components=options) as app:
+        assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
+        assert (await app.run_job("cleanup_resources")).success
+        result = await app.run_job("shell", cmd="ls remefs://resource/codex")
+        assert result.metadata["reme_shell"]["error"]["code"] == "limit_exceeded"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("over, trailing", [(False, False), (True, False), (True, True)])
+async def test_jsonl_limit_preserves_history_and_recovers_open_turn(make_app, tmp_path, over, trailing):
+    limit = 1024
+    options = {"connector": {"local_claude": {"max_record_bytes": limit}}}
+    blocked = tmp_path / "claude/first/abc.jsonl"
+    healthy = tmp_path / "claude/second/other.jsonl"
+    append(
+        blocked,
+        claude("user", "old", None, "history"),
+        claude("assistant", "past", "old", "already done", reason="end_turn"),
+        claude("user", "open", None, "in flight"),
+    )
+    progress = b'{"type":"progress","data":""}\n'
+    with blocked.open("ab") as stream:
+        stream.write(progress[:-3] + b"x" * (limit + int(over) - len(progress)) + progress[-3:])
+        if trailing:
+            stream.write(progress)
+    append(healthy, {**claude("user", "live", None, "healthy"), "sessionId": "other"})
+    root = tmp_path / "workspace/resource/claude_code"
+    cursor = root / "abc.cursor.json"
+
+    async def poll(app):
+        result = await app.run_job("watch_claude")
+        state = await app.context.components["inbox"]["auto_memory"].state()
+        return result.answer["failed_files"], [row["item"]["turn_id"] for row in state.get("ready", [])]
+
+    async with make_app("default", components=options) as app:
+        assert await poll(app) == (int(over and not trailing), [])
+        if over:
+            assert not (root / "abc.jsonl").exists()
+        saved = cursor.read_bytes() if cursor.exists() else None
+        append(blocked, claude("assistant", "reply", "open", "new", reason="end_turn"))
+        append(healthy, {**claude("assistant", "ok", "live", "fine", reason="end_turn"), "sessionId": "other"})
+        original = blocked.read_bytes()
+        failures, turns = await poll(app)
+        assert failures == int(over)
+        assert sorted(turns) == (["live"] if over else ["live", "open"])
+
+    if over:
+        async with make_app("default", components=options) as app:
+            assert await poll(app) == (1, ["live"])
+            assert (cursor.read_bytes() if cursor.exists() else None) == saved
+        options["connector"]["local_claude"]["max_record_bytes"] = limit + 1
+
+    async with make_app("default", components=options) as app:
+        for _ in range(2):
+            failures, turns = await poll(app)
+            assert not failures and sorted(turns) == ["live", "open"]
+        assert blocked.read_bytes() == original
+        rows = [json.loads(line) for line in (root / "abc.jsonl").read_bytes().splitlines()]
+        assert [(r["turn_id"], r["message_id"]) for r in rows] == [("open", "open"), ("open", "reply")]
+        append(
+            blocked, claude("user", "later", None, "next"), claude("assistant", "a", "later", "ok", reason="end_turn")
+        )
+        failures, turns = await poll(app)
+        assert not failures and sorted(turns) == ["later", "live", "open"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("restart", [False, True])
+async def test_missing_source_separates_fresh_logs_from_late_history(make_app, tmp_path, restart):
+    root = tmp_path / "codex"
+    offline = tmp_path / "offline"
+
+    def turn(folder, key, turn_id):
+        path = folder / f"2026/01/02/rollout-{key}.jsonl"
+        if not path.exists():
+            append(path, {"type": "session_meta", "payload": {"id": key}})
+        for event in (codex_event("user_message", message="go"), codex_event("task_complete", last_agent_message="ok")):
+            event["payload"]["turn_id"] = turn_id
+            append(path, event)
+
+    turn(offline, "existing", "old")
+
+    async def mount(app):
+        turn(root, "fresh", "first")
+        (offline / "2026/01/02/rollout-existing.jsonl").rename(root / "2026/01/02/rollout-existing.jsonl")
+        assert await watch(app, "watch_codex") == [("first", [[1, 2]])]
+        root.rename(tmp_path / "disconnected")
+        assert not (await app.run_job("watch_codex")).answer["source_ready"]
+        (tmp_path / "disconnected").rename(root)
+        turn(root, "existing", "next")
+        assert await watch(app, "watch_codex") == [("first", [[1, 2]]), ("next", [[1, 2]])]
+
+    async with make_app("default") as app:
+        for _ in range(2):
+            assert not (await app.run_job("watch_codex")).answer["source_ready"]
+        if not restart:
+            await mount(app)
+            return
+    async with make_app("default") as app:
+        await mount(app)

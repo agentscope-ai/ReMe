@@ -24,6 +24,8 @@ The runtime checks that inputs are current when the agent calls [`read_inbox`](.
 2. Run each [source command](#inbox). It must succeed with nonempty, untruncated output. Self-contained event messages require no transcript read.
 3. Only after all required text has been read can the agent write to the target directory. Sources and skills remain read-only.
 
+Before writing a note, changing a reminder or acknowledging a session batch, ReMe checks the generation, selected turns and their contents again. A later turn can be appended without invalidating earlier evidence. If the cited text changes or expires, the agent cannot use it to write or acknowledge the batch.
+
 <a id="retry"></a>
 
 ## Where does a retry resume?

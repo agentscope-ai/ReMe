@@ -3,6 +3,8 @@
 import asyncio
 import base64
 import json
+import shutil
+from dataclasses import replace
 from hashlib import sha256
 from unittest.mock import AsyncMock
 
@@ -104,6 +106,83 @@ async def read_sources(app, injected, items):
     for item in items:
         result = await app.run_job("shell", **item["reme_shell"], **injected)
         assert result.success and not result.metadata["reme_shell"]["truncated"], result.answer
+
+
+@pytest.mark.asyncio
+async def test_restored_workspace_keeps_citations_and_pending_turns(make_app, tmp_path, monkeypatch):
+    from reme.steps.connector import cleanup_resource
+
+    write_session(tmp_path, "first")
+    workspace = tmp_path / "workspace"
+    path = workspace / "resource/codex/first.jsonl"
+    meta = path.with_suffix(".session.json")
+    async with make_app("default", components=immediate_inboxes()) as app:
+        assert (await app.run_job("watch_codex")).success
+        inbox = app.context.components["inbox"]["auto_memory"]
+        refs = (await inbox.state())["ready"]
+        (item,) = await inbox.read(refs)
+        citation = dict(**item["reme_shell"], expected_generation=item["generation"])
+        original = await app.run_job("shell", **citation)
+        assert original.success
+        metadata = meta.read_bytes()
+
+    backup = workspace.rename(tmp_path / "backup")
+    shutil.copytree(backup, workspace)
+    async with make_app("default", components=immediate_inboxes()) as app:
+        restored = await app.run_job("shell", **citation)
+        assert restored.success and restored.answer == original.answer
+        wrong = await app.run_job("shell", **item["reme_shell"], expected_generation="other")
+        assert wrong.metadata["file_system"]["error"]["code"] == "source_expired"
+        assert (await app.run_job("watch_codex")).success
+        inbox = app.context.components["inbox"]["auto_memory"]
+        assert [row.ref async for row in inbox.deliveries(refs)] == refs
+        versions = {}
+        assert await inbox.read(refs, versions=versions) == [item]
+        stat = await app.run_job("shell", cmd=f"stat {item['resource_path']}")
+        assert versions[item["resource_path"]] == json.loads(stat.answer)["version"]
+        assert meta.read_bytes() == metadata
+        assert (await inbox.state())["ready"] == refs
+
+        monkeypatch.setattr(cleanup_resource, "cutoff_time", lambda days: float("inf"))
+        assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+        for name in ("auto_memory", "auto-dream", "auto-project"):
+            box = app.context.components["inbox"][name]
+            await box.ack((await box.state())["ready"])
+        assert (await app.run_job("cleanup_resources")).answer == {"deleted": [item["resource_path"]]}
+        shutil.copyfile(backup / path.relative_to(workspace), path)
+        expired = await app.run_job("shell", **citation)
+        assert expired.metadata["file_system"]["error"]["code"] == "source_expired"
+        assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+        assert path.exists()
+
+
+@pytest.mark.asyncio
+async def test_coarse_version_never_authorizes_changed_bytes(make_app, tmp_path, monkeypatch):
+    write_session(tmp_path, "first")
+    async with make_app("default", components=immediate_inboxes()) as app:
+        assert (await app.run_job("watch_codex")).success
+        inbox = app.context.components["inbox"]["auto_memory"]
+        refs = (await inbox.state())["ready"]
+        (item,) = await inbox.read(refs)
+        citation = dict(**item["reme_shell"], expected_generation=item["generation"])
+        storage = inbox.file_system.storage
+        monkeypatch.setattr(storage, "_capabilities", replace(storage.capabilities, coarse_file_versions=True))
+        path = tmp_path / "workspace/resource/codex/first.jsonl"
+        meta = path.with_suffix(".session.json")
+        record = json.loads(meta.read_bytes())
+        record["version"] = "previous-instance"
+        meta.write_text(json.dumps(record), encoding="utf-8")
+        assert (await app.run_job("shell", **citation)).success
+        assert await inbox.read(refs) == [item]
+
+        path.write_bytes(path.read_bytes().replace(b"question", b"modified"))
+        stat = await app.run_job("shell", cmd=f"stat {item['resource_path']}")
+        record["version"] = json.loads(stat.answer)["version"]
+        meta.write_text(json.dumps(record), encoding="utf-8")
+        expired = await app.run_job("shell", **citation)
+        assert expired.metadata["file_system"]["error"]["code"] == "source_expired"
+        with pytest.raises(ValueError, match="Session changed or expired"):
+            await inbox.read(refs)
 
 
 @pytest.mark.asyncio
@@ -327,3 +406,108 @@ async def test_trigger_counts_are_per_destination(make_app, tmp_path):
         assert calls == [("project/mail", {"s0", "s1", "s2", "s5", "s6"})]
         assert await agents["auto-project"].inbox.pending_sessions() == {"codex/s3", "codex/s4"}
         assert await agents["auto-dream"].run() == "skipped"
+
+
+def append_turn(tmp_path, session, turn):
+    source = tmp_path / f"codex/2026/01/02/rollout-{session}.jsonl"
+    with source.open("a", encoding="utf-8") as log:
+        for payload in (
+            {"type": "user_message", "turn_id": turn, "message": "another question"},
+            {"type": "task_complete", "turn_id": turn, "last_agent_message": "another answer"},
+        ):
+            log.write(json.dumps({"type": "event_msg", "payload": payload}) + "\n")
+
+
+@pytest.mark.asyncio
+async def test_interrupted_append_defers_only_the_uncommitted_session(make_app, tmp_path, monkeypatch):
+    from reme.components.connector.harness import journal
+
+    write_session(tmp_path, "first")
+    async with make_app("default", components=immediate_inboxes()) as app:
+        inbox = app.context.components["inbox"]["auto_memory"]
+        assert (await app.run_job("watch_codex")).success
+        (first,) = (await inbox.state())["ready"]
+        append_turn(tmp_path, "first", "second")
+        write_session(tmp_path, "healthy")
+        save = journal.save
+
+        async def interrupt(files, path, data, previous):
+            if path.name == "first.session.json":
+                raise OSError("Interrupted metadata write")
+            return await save(files, path, data, previous)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(journal, "save", interrupt)
+            assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+        refs = (await inbox.state())["ready"]
+        assert [row.ref async for row in inbox.deliveries(refs)] == refs[1:]
+        assert (await inbox.state())["ready"] == refs
+        result = await app.run_job(
+            "shell", cmd="cat remefs://resource/codex/first.jsonl", expected_generation=first["item"]["generation"]
+        )
+        assert not result.success
+        path = tmp_path / "workspace/resource/codex/first.jsonl"
+        pending = path.read_bytes()
+        path.write_bytes(pending + pending.splitlines(keepends=True)[-1])
+        assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+        assert (await inbox.state())["ready"] == refs
+        path.write_bytes(pending)
+
+    async with make_app("default", components=immediate_inboxes()) as app:
+        inbox = app.context.components["inbox"]["auto_memory"]
+        for _ in range(2):
+            assert (await app.run_job("watch_codex")).answer["failed_files"] == 0
+        refs = (await inbox.state())["ready"]
+        assert refs[0] == first
+        assert [row.ref["item"]["turn_id"] async for row in inbox.deliveries(refs)] == ["first", "healthy", "second"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["rewrite", "replaced", "retire", "append"])
+async def test_revalidate_read_turn_before_writes_and_ack(make_app, tmp_path, change):
+    write_session(tmp_path, "first")
+    async with make_app("default", components=immediate_inboxes()) as app:
+        assert (await app.run_job("watch_codex")).success
+        agent = app.context.components["context_agent"]["auto_memory"]
+        before = await agent.inbox.state()
+        writes = []
+
+        async def reply(query, *, injected_job_kwargs):
+            batch = await app.run_job("read_inbox", **injected_job_kwargs)
+            await read_sources(app, injected_job_kwargs, batch.answer["items"])
+            if change == "append":
+                append_turn(tmp_path, "first", "second")
+                assert (await app.run_job("watch_codex")).success
+            elif change == "retire":
+                meta = tmp_path / "workspace/resource/codex/first.session.json"
+                meta.write_text(json.dumps({**json.loads(meta.read_bytes()), "version": None}), encoding="utf-8")
+            else:
+                result = await app.run_job(
+                    "shell", cmd="sed -i 's/question/modified/' remefs://resource/codex/first.jsonl"
+                )
+                assert result.success
+                if change == "replaced":
+                    # Even a consistent replacement with the same turn ID and line numbers
+                    # is different from the messages the model read.
+                    path = tmp_path / "workspace/resource/codex/first.jsonl"
+                    meta = path.with_suffix(".session.json")
+                    record = json.loads(meta.read_bytes())
+                    record["digest"] = sha256(path.read_bytes()).hexdigest()
+                    meta.write_text(json.dumps(record), encoding="utf-8")
+            patch = f"*** Begin Patch\n*** Update File: {agent.active.path}\n@@\n+saved\n*** End Patch"
+            writes.append((await app.run_job("apply_patch", patch=patch, **injected_job_kwargs)).success)
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+        if change == "append":
+            assert await agent.run() == "completed"
+            state = await agent.inbox.state()
+            assert [row["item"]["turn_id"] for row in state["ready"]] == ["second"]
+            assert list(state["acked"].values()) == [[[1, 2]]]
+            assert writes == [True]
+        else:
+            with pytest.raises(PermissionError):
+                await agent.run()
+            assert await agent.inbox.state() == before
+            assert writes == [False]
+        agent.agent_wrapper.reply.assert_awaited_once()

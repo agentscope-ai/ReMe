@@ -98,6 +98,8 @@ reme list_context port=2444 type=project project_name=mailer
 - Search should include `mon.md`. If rebuilding, wait for [index readiness](./memory_search.md#refresh) and retry.
 - If a summary existed before backup, compare the decision in `project.items`. Two notes without `SUMMARY.md` can legitimately yield an empty list.
 
+If you have a [session citation](./context.md#evidence), verify it with its original `expected_generation`. Restoring an unchanged copy or reconnecting to SFTP can change the storage version. ReMe checks the saved length and digest before accepting that copy. Changed or retired sources still return `source_expired`.
+
 ## 5. Switch over and keep a fallback {#switch}
 
 Stop the test service. Restore the verified backup into a fresh production directory. Start with the original storage settings, port and permissions. For Compose, recreate the container with the new `REME_DATA_DIR`. Read a known note before allowing writes.

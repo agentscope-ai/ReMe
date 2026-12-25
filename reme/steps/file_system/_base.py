@@ -75,6 +75,9 @@ class FileSystemStep(ScopedStep):
         assert self.context is not None
         scope = await self.request_scope()
         try:
+            if scope.write_paths and (run := ContextRun.current(self)):
+                async with run.verified():
+                    return await self.execute_scoped(scope)
             return await self.execute_scoped(scope)
         except FileSystemError as exc:
             response = self.context.response

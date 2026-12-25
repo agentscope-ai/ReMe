@@ -53,5 +53,9 @@ class ManageReminderStep(BaseStep):
         args = self.context.arguments
         if run and args.get("action") == "add":
             args = {**args, "batch": [ref["id"] for ref in run.refs] or run.run_id}
-        self.context.response.answer = await inbox.manage(source=source, **args)
+        if run and args.get("action") in ("add", "cancel"):
+            async with run.verified():
+                self.context.response.answer = await inbox.manage(source=source, **args)
+        else:
+            self.context.response.answer = await inbox.manage(source=source, **args)
         return self.context.response

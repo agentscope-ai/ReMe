@@ -103,6 +103,7 @@ class Journal:
         self.cursors = {}
         self.baseline_path = self.folder.child("baseline.json")
         self.baseline = {}
+        self.waiting_since_ns = None
         self.baseline_version = None
 
     @property
@@ -115,7 +116,9 @@ class Journal:
             await files.mkdir(self.images, parents=True)
             baseline = await existing(files, self.baseline_path)
             paths = [
-                entry.path async for entry in files.iterdir(self.folder) if entry.path.name.endswith(".cursor.json")
+                entry.path
+                async for entry in files.iterdir(self.folder, maintenance=True)
+                if entry.kind == "file" and entry.path.name.endswith(".cursor.json")
             ]
         for path in paths:
             async with self.fs.files(scope=scope) as files:
@@ -131,15 +134,17 @@ class Journal:
                 raise ValueError("Session baseline belongs to another root")
             self.baseline_version = baseline.version
             self.baseline = checkpoint["sources"]
+            self.waiting_since_ns = checkpoint["waiting_since_ns"]
 
-    async def save_baseline(self, scope, sources):
+    async def save_baseline(self, scope, sources, *, waiting_since_ns=None):
         # Even an empty first scan has a boundary. Save it before any delivery.
         async with self.fs.files(scope=scope) as files:
-            data = encode({"root": self.root, "sources": sources})
+            data = encode({"root": self.root, "sources": sources, "waiting_since_ns": waiting_since_ns})
             version = self.baseline_version
             condition = WriteCondition("version", version) if version else WriteCondition("missing")
             self.baseline_version = (await files.write_bytes(self.baseline_path, data, condition=condition)).version
         self.baseline = sources
+        self.waiting_since_ns = waiting_since_ns
 
     async def finish_baseline(self, scope):
         if self.baseline_version and self.cursors and not self.baseline:
@@ -190,8 +195,8 @@ class Journal:
                 raise ValueError("Original transcript changed or disappeared")
         else:
             meta["generation"] = uuid4().hex
-        rows = [json.loads(line) for line in data.splitlines()]
-        pending = {(r["turn_id"], r["message_id"]) for r in map(json.loads, data[committed:].splitlines())}
+        prefix = data[:committed]
+        rows = [json.loads(line) for line in prefix.splitlines()]
         known = {(row["turn_id"], row["message_id"]): row for row in rows}
         added = []
         for row in messages:
@@ -199,10 +204,9 @@ class Journal:
             for part in row["content"]:
                 if part["type"] == "data" and not part.get("missing"):
                     await store_image(files, self.images, part)
-                    if (key not in known or key in pending) and "path" in part:
+                    if key not in known and "path" in part:
                         meta.setdefault("images", {})[part["path"]] = time()
             if key in known:
-                pending.discard(key)
                 previous = known[key]
                 if previous != row and previous.get("message_sha256") != sha256(encode(row)).hexdigest():
                     raise ValueError("Conflicting message identity")
@@ -210,10 +214,13 @@ class Journal:
             row = excerpt(row, self.watcher.max_message_chars)
             known[key] = row
             added.append(row)
-        if pending:
+        # Rebuild the tail from the original events. Matching message IDs alone
+        # cannot establish that the pending bytes are complete and in order.
+        replay = prefix + b"".join(encode(row) + b"\n" for row in added)
+        if len(data) > committed and (not data.endswith(b"\n") or not replay.startswith(data)):
             raise ValueError("Unexpected transcript tail")
         if added:
-            data += b"".join(encode(row) + b"\n" for row in added)
+            data = replay
             meta["version"] = await save(files, path, data, raw)
             rows.extend(added)
         elif raw:

@@ -3,7 +3,7 @@
 from ...core.registry import R
 from ...schema.context import Reference, Session
 from ...schema.file_path import RemePath
-from ..connector.harness.sessions import ExpiredSession, intervals, transcript
+from ..connector.harness.sessions import ExpiredSession, PendingAppend, intervals, transcript
 from ..file_system import CallScope
 from .batch import BatchInbox, Delivery
 
@@ -90,6 +90,10 @@ class HarnessInbox(BatchInbox):
             for key, session in sources.items():
                 try:
                     records[key] = await transcript(files, self.resource, session)
+                except PendingAppend:
+                    # Keep the reference queued. Only journal replay may accept the tail.
+                    if expired is None:
+                        raise
                 except ExpiredSession as exc:
                     if expired is None:
                         raise
@@ -102,6 +106,8 @@ class HarnessInbox(BatchInbox):
                 key = turn["session_key"]
                 if key in errors:
                     expired[ref["id"]] = errors[key]
+                    continue
+                if key not in records:
                     continue
                 source = records[key]
                 if source.turns_by_start.get(turn["ranges"][0][0]) != turn:

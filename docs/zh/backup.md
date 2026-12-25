@@ -98,6 +98,8 @@ reme list_context port=2444 type=project project_name=mailer
 - 搜索结果应包含 `mon.md`。如果索引还在重建，等[索引就绪](./memory_search.md#refresh)后再查一次。
 - 备份前就有项目摘要时，核对 `project.items` 里的结论。只有两份笔记、没写 `SUMMARY.md` 时，项目列表为空也正常。
 
+如果有[会话引用](./context.md#evidence)，用原来的 `expected_generation` 读取一次。恢复副本或重新连接 SFTP 后，存储版本可能改变。ReMe 会核对文件长度和内容摘要，确认原文未变后继续使用这条引用。原文已改写或来源已退役时，仍会返回 `source_expired`。
+
 ## 最后切换，保留退路 {#switch}
 
 验证后停止测试服务。把确认过的备份恢复到新的正式目录，用原来的存储配置、服务端口和权限启动。Compose 修改 `REME_DATA_DIR` 后重新创建容器。先确认一份旧笔记读得出来，再开放写入。

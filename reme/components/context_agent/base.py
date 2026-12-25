@@ -2,6 +2,7 @@
 
 import asyncio
 from abc import abstractmethod
+from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from uuid import uuid4
@@ -14,6 +15,7 @@ from ...schema.file_path import PathGrant, PathRestrictions, RemePath
 from ...schema.file_system import FileSystemError
 from ...utils.prompt import PromptHandler
 from ..agent.agent_wrapper import BaseAgentWrapper
+from ..connector.harness.sessions import ExpiredSession
 from ..file_system import CallScope, ReadOnlyTree
 from ..file_system.records import existing, save, writable
 from .catalog import SKILL_ROOT, Skill, SkillCatalog, skill_paths
@@ -103,7 +105,21 @@ class ContextRun:
         if not agent.inbox.control.enabled or agent.active is not self or not agent.is_current():
             raise PermissionError("Inactive context task")
 
-    async def read(self):
+    @asynccontextmanager
+    async def verified(self):
+        """Recheck the selected turns under the same lock as watcher commits and retirement."""
+        if not self.agent.uses_harness:
+            self.validate()
+            yield
+            return
+        async with self.agent.app_context.job_guard("context.resources"):
+            try:
+                await self._refresh()
+            except ExpiredSession as exc:
+                raise PermissionError("Input evidence expired") from exc
+            yield
+
+    async def _refresh(self):
         self.validate()
         versions = {}
         options = {"versions": versions} if self.agent.uses_harness else {}
@@ -112,6 +128,9 @@ class ContextRun:
             raise PermissionError("Input evidence changed")
         self.validate()
         self.versions = versions
+
+    async def read(self):
+        await self._refresh()
         return deepcopy(self.parts.answer)
 
     def scope(self, step):
@@ -316,7 +335,8 @@ class ContextAgent(BaseComponent):
                         raise ValueError(f"{self.name} completed without reading all read_inbox inputs")
                     completed = True
                 if run.refs:
-                    await self.inbox.ack(run.refs)
+                    async with run.verified():
+                        await self.inbox.ack(run.refs)
                 return "completed"
             except PermissionError:
                 raise

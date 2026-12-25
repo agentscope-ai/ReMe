@@ -5,6 +5,7 @@ import re
 from hashlib import sha256
 from time import time
 
+from ...components.connector.harness.sessions import matches_copy
 from ...components.file_system import CallScope
 from ...components.file_system.records import existing, save
 from ...components.inbox import HarnessInbox
@@ -39,12 +40,16 @@ class CleanupResourceStep(FileSystemStep):
         paths = [*options["sources"], self.root.child("images")]
         return CallScope(paths, paths)
 
-    async def _entries(self, folder):
+    async def _entries(self, folder, suffix=""):
         path = self.root.child(folder)
         async with self.file_system.files(scope=self.scope) as files:
             if not await files.exists(path):
                 return []
-            return [e async for e in files.iterdir(path) if e.kind == "file"]
+            return [
+                entry
+                async for entry in files.iterdir(path, maintenance=True)
+                if entry.kind == "file" and entry.path.name.endswith(suffix)
+            ]
 
     async def _retire(self, session, cutoff, protected):
         meta_path = session.path(self.root, ".session.json")
@@ -53,21 +58,21 @@ class CleanupResourceStep(FileSystemStep):
             meta = json.loads(blob.data)
             for image, added in meta.get("images", {}).items():
                 self.referenced[image] = max(self.referenced.get(image, 0), added)
-            # Keep the exact deletion condition across a crash between invalidation and unlink.
-            version = meta.get("version") or meta.get("retired_version")
-            if not cutoff or not version or meta["active"] or session.key in protected:
+            if not cutoff or not meta.get("generation") or meta["active"] or session.key in protected:
                 return
             path = session.path(self.root)
             raw = await files.exists(path)
-            if not expired(raw, cutoff) or raw.version != version:
+            if not expired(raw, cutoff):
                 return
-            if self.file_system.storage.capabilities.coarse_file_versions:
-                if sha256(await files.collect(path)).hexdigest() != meta["digest"]:
-                    return
+            # A retry after retirement may only unlink the exact version originally verified.
+            if not meta.get("version") and raw.version != meta.get("retired_version"):
+                return
+            if not await matches_copy(files, raw, meta):
+                return
             cursor = await existing(files, session.path(self.root, ".cursor.json"))
             if not cursor or json.loads(cursor.data)["cursor"] != meta["cursor"]:
                 return
-            meta.update(version=None, retired_version=version)
+            meta.update(version=None, retired_version=raw.version)
             await save(files, meta_path, meta, blob)
             await files.unlink(path, version=raw.version)
             self.deleted.append(str(path))
@@ -106,10 +111,9 @@ class CleanupResourceStep(FileSystemStep):
                 protected.update(await box.pending_sessions())
             for folder in self.kwargs["sources"]:
                 harness = folder.name
-                for entry in await self._entries(harness):
-                    if entry.path.name.endswith(".session.json"):
-                        session = Session(harness, entry.path.name.removesuffix(".session.json"))
-                        await self._retire(session, sessions, protected)
+                for entry in await self._entries(harness, ".session.json"):
+                    session = Session(harness, entry.path.name.removesuffix(".session.json"))
+                    await self._retire(session, sessions, protected)
             if self.retired:
                 for box in boxes:
                     await box.forget_retired(self.retired)
