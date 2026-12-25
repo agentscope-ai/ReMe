@@ -507,6 +507,25 @@ async def test_tools_reject_relative_paths_before_mutation(make_app):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("other", "matches_all"),
+    [("x" * 65, False), ("💡", False), ("   ", False), (" MAIL ", True)],
+)
+async def test_search_tag_matching_after_normalization(make_app, tmp_path, other, matches_all):
+    note = tmp_path / "workspace/project/mail.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("---\nmemory_tags: [mail]\n---\nquasar\n")
+    async with make_app() as app:
+        tags = ["mail", other]
+        for mode in ("all", "any"):
+            expected = ["remefs://project/mail.md"] if mode == "any" or matches_all else []
+            listed = await app.run_job("search", tags=tags, tag_match=mode)
+            assert listed.success and [item["path"] for item in listed.answer["items"]] == expected
+            hits = await app.run_job("search", query="quasar", tags=tags, tag_match=mode)
+            assert hits.success and [hit["path"] for hit in hits.metadata["results"]] == expected
+
+
+@pytest.mark.asyncio
 async def test_search_after_restart(make_app):
     async with make_app() as app:
         cmd = "printf '%s' '---\nmemory_tags: [Live]\n---\ntoday' > remefs://project/live.md"
@@ -522,6 +541,33 @@ def http_service(app):
     service.build_service(app)
     service.add_jobs(app)
     return service
+
+
+@pytest.mark.asyncio
+async def test_search_tag_limits_and_read_scope(make_app, tmp_path):
+    for directory in ("team", "other"):
+        note = tmp_path / "workspace/project" / directory / "mail.md"
+        note.parent.mkdir(parents=True)
+        note.write_text("---\nmemory_tags: [mail, retry, later]\n---\nquasar\n")
+    visible = ["remefs://project/team/mail.md"]
+    scope = {"_allowed_paths": ["project/team"]}
+    cases = [
+        ("all", ["mail", "retry"], visible),
+        ("all", ["mail", "retryx"], []),
+        ("all", ["mail", "retry", "later"], []),
+        ("any", ["other", "later", "mail"], visible),
+    ]
+    async with make_app(
+        components={"tag_index": {"default": {"max_tag_length": 5, "max_tags_per_file": 2}}},
+        service={"injected_job_kwargs": scope},
+    ) as app:
+        async with Client(http_service(app).mcp_server) as mcp:
+            for mode, tags, expected in cases:
+                filters = {"tags": tags, "tag_match": mode}
+                listed = await mcp.call_tool("reme_search", filters)
+                assert [item["path"] for item in listed.structured_content["items"]] == expected
+                hits = await app.run_job("search", query="quasar", **filters, **scope)
+                assert hits.success and [hit["path"] for hit in hits.metadata["results"]] == expected
 
 
 @pytest.mark.asyncio

@@ -95,10 +95,17 @@ class LocalTagIndex(BaseTagIndex):
                 self.tag_to_paths.setdefault(tag, set()).add(path)
 
     async def paths_for_tags(self, tags: object, *, match_all: bool = True) -> list[str]:
-        # ``max_tags_per_file`` constrains indexed documents, not lookup
-        # expressions. Truncating here would silently weaken AND queries and
-        # omit valid matches from OR queries.
-        normalized = self.normalize_query_tags(tags)
+        if match_all and isinstance(tags, list):
+            # Check each required term through the overridable normalizer. A batch
+            # result cannot distinguish a dropped term from a duplicate alias.
+            normalized = set()
+            for tag in tags:
+                terms = self.normalize_query_tags([tag])
+                if not terms:
+                    return []
+                normalized.update(terms)
+        else:
+            normalized = self.normalize_query_tags(tags)
         if not normalized:
             return []
         postings = [self.tag_to_paths.get(tag, set()) for tag in normalized]

@@ -33,6 +33,8 @@ reme search 'tags=["mail","retry"]' tag_match=all path=remefs://project/mail-tag
 | `any`, the default | The union contains `mon.md` and `tue.md` |
 | `all` | The intersection contains only `tue.md` |
 
+With `tag_match=all`, a tag that exceeds the length limit or contains no letters or digits makes the whole search return no files. For example, `["mail","💡"]` matches neither note with `all` and both notes with `any`. The same rule applies when you add a keyword query.
+
 ## Read tag counts with list_tags {#list-tags}
 
 Sort by file count and request one tag per page.

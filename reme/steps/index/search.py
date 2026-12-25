@@ -92,8 +92,8 @@ class SearchStep(IndexQueryStep):
         response = self.context.response
         request = SearchRequest.model_validate(self.context.arguments)
         query = request.query.strip()
-        tags = list(dict.fromkeys(t.strip() for t in request.tags if t.strip()))
-        if not query and not tags:
+        tags = list(dict.fromkeys(t.strip() for t in request.tags))
+        if not query and not any(tags):
             raise ValueError("Provide a query or at least one tag")
         if query and "page" in request.model_fields_set:
             raise ValueError("page is only valid for tag-only searches")
