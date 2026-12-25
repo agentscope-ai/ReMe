@@ -49,6 +49,8 @@ class Preflight:
                 raise FileSystemError("limit_exceeded", "expanded arguments exceed max_cmd_bytes")
             argv.append(value)
         parsed, plan = await self.executor.validate_argv(argv, self.call)
+        # Command names and option flags are static, including sed's in-place flag.
+        self.call.invocation.command_kinds[command] = "content" if parsed.in_place else parsed.spec.op_kind
         for index in parsed.path_positions(plan):
             if argv[index] == "-" and self.executor.allows_stdin(parsed, plan):
                 continue

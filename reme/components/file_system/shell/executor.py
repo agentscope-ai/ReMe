@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError
-from ....schema.shell import command_name
 from ..runtime.engine import (
     EarlyClose,
     Pipe,
@@ -43,7 +42,6 @@ class Stage:
     command: list[str] | For | If
     source: str | bytes | None = None
     stderr: Stderr = None
-    in_place: bool = False
     drains_stdin: bool = False
 
 
@@ -312,10 +310,27 @@ class Executor:
             and not parsed.options.keys() & {"q", "l", "m", "files"}
             and argv == raw
         )
-        return Stage(argv, source, command.stderr, parsed.in_place, drains)
+        return Stage(argv, source, command.stderr, drains)
 
     async def pipeline(self, node: Pipeline, call, emit, variables):
-        commands = [await self.stage(command, call, variables) for command in node.commands]
+        # Determine which substitutions must succeed before expanding any stage.
+        stages = []
+        for command in node.commands:
+            if isinstance(command, Command):
+                name = command.words[0].text
+                kind = call.invocation.command_kinds[command]
+            else:
+                name = "for" if isinstance(command, For) else "if"
+                kind = "control"
+            stages.append({"command": name, "op_kind": kind, "exit_code": None, "early_closed": False})
+        last_writer = max((i for i, stage in enumerate(stages) if stage["op_kind"] != "read"), default=-1)
+        if self.require_complete:
+            # A surrounding block may be staging this pipeline's output.
+            last_writer = len(node.commands)
+        commands = []
+        for index, command in enumerate(node.commands):
+            executor = self.for_writer() if index <= last_writer else self
+            commands.append(await executor.stage(command, call, variables))
         output = node.commands[-1].output
         if output is not None:
             operator, word = output
@@ -328,21 +343,7 @@ class Executor:
             pipes.append(Pipe(call, consume_all=consume_all))
         pipes.reverse()
         statuses = [Status()] * len(commands)
-        stages = []
-        for stage in commands:
-            if isinstance(stage.command, list):
-                name = stage.command[0]
-                kind = "content" if stage.in_place else self.registry.commands[command_name(name)].op_kind
-            else:
-                name = "for" if isinstance(stage.command, For) else "if"
-                kind = "control"
-            stages.append({"command": name, "op_kind": kind, "exit_code": None, "early_closed": False})
         call.invocation.stages.extend(stages)
-        # Read-only pipelines use the last command's status. Writers require complete input.
-        last_writer = max((i for i, stage in enumerate(stages) if stage["op_kind"] != "read"), default=-1)
-        if self.require_complete:
-            # A surrounding block may be staging this pipeline's output.
-            last_writer = len(commands)
         failure = None
         control = None
         staged = bytearray()

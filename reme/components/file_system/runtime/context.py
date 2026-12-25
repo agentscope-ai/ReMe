@@ -122,6 +122,7 @@ class Invocation:
         self.stdout = OutputCollector(limit)
         self.stderr = OutputCollector(limit, keep_tail=True)
         self.changed_paths: dict[RemePath, None] = {}
+        self.command_kinds = {}
         self.stages = []
 
     def result(self, code, error=None, *, message=""):

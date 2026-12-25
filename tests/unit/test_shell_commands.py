@@ -226,6 +226,33 @@ async def test_block_output_preflight_and_limits(make_app):
 
 
 @pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_tee_requires_complete_command_substitutions(make_app, storage):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(components=components) as app:
+        await shell(app, f"echo original > {NOTE}")
+        missing = f"cat {ROOT}/missing"
+        partial = """python -c 'print("partial"); raise SystemExit(7)'"""
+        for cmd, code in [
+            (f"""printf '%s' "$({missing})" | tee {NOTE}""", 2),
+            (f'echo "$({missing} | cat)" | tee {NOTE}', 2),
+            (f'echo replacement | tee "{NOTE}$({missing})"', 2),
+            (f"""printf '%s' "$({partial})" | tee {NOTE}""", 7),
+            (f'echo "$({partial})" | cat | tee -a {NOTE}', 7),
+        ]:
+            data = (await app.run_job("shell", cmd=cmd)).metadata["reme_shell"]
+            assert data["exit_code"] == code and not data["changed_paths"], data
+            if code == 2:
+                assert data["error"]["code"] == "not_found"
+            assert await shell(app, f"cat {NOTE}") == "original\n"
+
+        assert await shell(app, f'echo "$({missing})" | cat') == "\n"
+        assert await shell(app, f'echo "$({missing} || echo fallback)" | tee {NOTE}') == "fallback\n"
+        assert await shell(app, f"cat {NOTE}") == "fallback\n"
+        assert await shell(app, f"""printf '%s' "$(true)" | tee {NOTE}""") == ""
+        assert await shell(app, f"cat {NOTE}") == ""
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_failed_python_never_publishes_incomplete_output(make_app, storage):
     components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
     async with make_app(components=components) as app:
