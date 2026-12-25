@@ -136,7 +136,7 @@ class HarnessCleanup:
                     if session.key in protected:
                         continue
                     if progress and (
-                        progress["parser"].get("active") or "replay" in progress or "boundary" in progress
+                        progress["parser"].get("active") or progress.keys() & {"replay", "boundary", "reset_count"}
                     ):
                         continue
                     await self._retire(session, progress, checkpoint)

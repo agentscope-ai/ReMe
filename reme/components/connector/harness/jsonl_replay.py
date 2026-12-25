@@ -130,7 +130,12 @@ class JsonlBatch(SessionBatch):
         pending = {_identity(row) for row in progress.get("pending", [])}
         recent = [entry for entry in progress.get("recent", []) if entry[0] not in pending]
         prefix = progress.get("prefix")
+        # Keep the transcript available for deduplication until a paged reset
+        # has caught up to the previously committed messages.
+        count = progress.get("reset_count", progress.get("processed", {}).get("count", 0))
         progress.clear()
+        if count:
+            progress["reset_count"] = count
         if prefix:
             progress.update(prefix=prefix, replay={})
         if recent:
@@ -201,8 +206,12 @@ class JsonlBatch(SessionBatch):
                 reader.ack(batch, {chunk.path: chunk.end})
 
     async def prepare(self, watcher, messages, *, progress=None):
-        if progress and "replay" in progress and self.cursor["offset"] == self.cursor["stamp"]["size"]:
+        at_end = self.cursor["offset"] == self.cursor["stamp"]["size"]
+        if progress and "replay" in progress and at_end:
             raise ValueError("Incomplete JSONL history replay")
+        if progress and "reset_count" in progress:
+            if at_end or progress.get("processed", {}).get("count", 0) >= progress["reset_count"]:
+                del progress["reset_count"]
         if self.live:
             earlier = await self._earlier(watcher, progress["prefix"])
             if duplicates := self.live.keys() & earlier.keys():

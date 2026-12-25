@@ -1073,25 +1073,30 @@ async def test_large_history_cache_checks_possible_matches_against_the_log(make_
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("changed", [False, True])
-async def test_retired_claude_history_is_verified_across_pages(make_app, tmp_path, monkeypatch, changed):
+@pytest.mark.parametrize("case", ["retired", "changed", "mid_reset"])
+async def test_claude_retirement_respects_paged_replay(make_app, tmp_path, monkeypatch, case):
     from reme_engine import RemeJsonlWatcher
 
     from reme.components.connector import BaseJsonlWatcher
     from reme.components.connector.harness import cleanup
 
     path = tmp_path / "claude/project/abc.jsonl"
-    append(path, claude("user", "old", None, "old question" + "x" * 600))
+    expired = {"deleted": ["remefs://resource/claude_code/abc/messages.jsonl"]}
+    append(path, claude("user", "old", None, "old question" + "x" * 250))
     async with make_app("default") as app:
         assert await watch(app, "watch_claude") == []
-        append(path, claude("assistant", "answer", "old", "done" + "y" * 600, reason="end_turn"))
-        assert await watch(app, "watch_claude") == [("old", [[1, 2]])]
+        append(
+            path,
+            claude("assistant", "answer", "old", "done" + "y" * 250, reason="end_turn"),
+            claude("user", "second", None, "question" + "x" * 250),
+            claude("assistant", "answer2", "second", "done" + "y" * 250, reason="end_turn"),
+        )
+        assert [key for key, _ in await watch(app, "watch_claude")] == ["old", "second"]
         for box in app.context.components["resource_store"]["harness"].inboxes:
             await box.ack((await box.state())["ready"])
         monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
-        assert (await app.run_job("cleanup_resources")).answer["deleted"] == [
-            "remefs://resource/claude_code/abc/messages.jsonl"
-        ]
+        if case != "mid_reset":
+            assert (await app.run_job("cleanup_resources")).answer == expired
 
     def small_reader(self):
         return RemeJsonlWatcher(
@@ -1100,17 +1105,22 @@ async def test_retired_claude_history_is_verified_across_pages(make_app, tmp_pat
 
     copy = path.with_suffix(".copy")
     data = path.read_bytes()
-    copy.write_bytes(data.replace(b"old question", b"new question") if changed else data)
+    copy.write_bytes(data.replace(b"old question", b"new question") if case == "changed" else data)
     copy.replace(path)
-    append(path, claude("user", "new", None, "in flight"))
+    if case != "mid_reset":
+        append(path, claude("user", "new", None, "in flight"))
     monkeypatch.setattr(BaseJsonlWatcher, "open_reader", small_reader)
     async with make_app("default") as app:
         assert await watch(app, "watch_claude") == []
+        assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
     async with make_app("default") as app:
-        if changed:
+        if case == "changed":
             assert (await app.run_job("watch_claude")).answer["failed_files"] == 1
             assert not await app.context.components["inbox"]["auto_memory"].has_pending()
             return
         assert await watch(app, "watch_claude") == []
+        if case == "mid_reset":
+            assert (await app.run_job("cleanup_resources")).answer == expired
+            append(path, claude("user", "new", None, "in flight"))
         append(path, claude("assistant", "reply", "new", "done", reason="end_turn"))
         assert await watch(app, "watch_claude") == [("new", [[1, 2]])]
