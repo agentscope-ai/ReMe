@@ -1024,6 +1024,32 @@ async def test_first_collection_checks_limits_before_publication(first_collectio
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("published", [False, True])
+async def test_first_cursor_survives_interrupted_metadata_cleanup(first_collection, tmp_path, monkeypatch, published):
+    start, path, *_ = first_collection
+    meta = path.parent.child("meta.json")
+    cursor = path.parent.child("cursor.json")
+    write = ScopedFileOps.write_bytes
+
+    async def interrupt(files, target, data, **options):
+        if target == meta and await files.exists(cursor):
+            if published:
+                await write(files, target, data, **options)
+            raise OSError("Interrupted after cursor commit")
+        return await write(files, target, data, **options)
+
+    async with start() as app:
+        with monkeypatch.context() as patch:
+            patch.setattr(ScopedFileOps, "write_bytes", interrupt)
+            assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
+        write_session(tmp_path, "draft", turn="next")
+        for _ in range(2):
+            assert (await app.run_job("watch_codex")).success
+        for box in app.context.components["resource_store"]["harness"].inboxes:
+            assert [r["item"]["turn_id"] for r in (await box.state())["ready"]] == ["draft", "next"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["reserve", "transcript", "publish", "published", "retry", "edited", "cursor"])
 async def test_first_collection_ownership(first_collection, tmp_path, monkeypatch, failure):
     from reme.components.connector.harness import cleanup

@@ -325,11 +325,16 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
                     boundary=boundary,
                     reset=chunk.reset,
                 )
-                await self.journal.commit(scope, page)
-                offsets[chunk.path] = chunk.end
+                try:
+                    await self.journal.commit(scope, page)
+                finally:
+                    # The journal publishes this cursor only after its durable write.
+                    # A later metadata cleanup error must not rewind the native reader.
+                    if self.journal.cursors.get(key) is page.cursor:
+                        offsets[chunk.path] = chunk.end
+                        self.sessions[path] = key
+                        self.journal.baseline.pop(path, None)
                 report["files"] += 1
-                self.sessions[path] = key
-                self.journal.baseline.pop(path, None)
             except _RootChanged:
                 raise
             except Exception as exc:
