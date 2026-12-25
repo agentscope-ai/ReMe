@@ -141,6 +141,33 @@ def test_codex_rollout_only_defers_an_unfinished_tail(tmp_path):
         list(read_records(path, "session"))
 
 
+@pytest.mark.asyncio
+async def test_codex_usage_uses_the_verified_session_path(tmp_path, monkeypatch):
+    from reme.components.agent.codex_app_server.sdk import SdkCodexAppServer, _ThreadState
+
+    home = tmp_path / "home"
+    home.mkdir()
+    path = home / "rollout.jsonl"
+    usage = {"input_tokens": 7, "output_tokens": 3}
+    payload = {"type": "token_count", "info": {"total_token_usage": usage}}
+    path.write_text(json.dumps({"type": "event_msg", "payload": payload}), encoding="utf-8")
+
+    async with SdkCodexAppServer(codex_home=home) as server:
+        client = AsyncMock()
+        monkeypatch.setattr(server, "_get_client", client)
+        read = client.return_value._client.thread_read
+        server._threads["session"] = _ThreadState()
+        read.return_value.thread.path = str(tmp_path / "outside.jsonl")
+        with pytest.raises(ValueError, match="outside"):
+            await server.token_usage("session")
+
+        read.return_value.thread.path = str(path)
+        assert await server.token_usage("session") == TokenUsage(**usage)
+        server._threads["temporary"] = _ThreadState(ephemeral=True)
+        assert await server.token_usage("temporary") == TokenUsage()
+        assert read.await_count == 2
+
+
 def test_token_usage_uses_only_native_input_and_output_counters():
     from agentscope.message import Usage
 

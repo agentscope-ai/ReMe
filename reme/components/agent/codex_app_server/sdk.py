@@ -111,34 +111,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
             self._owned.append(self._context_server)
         return self._context_server
 
-    async def _materialize_session(self, codex, thread):
-        """Flush the local rollout of an explicitly created native session."""
-        path = self._session_file_path(thread)
-        if path is None or not path.exists():
-            await codex._client.thread_read(thread.id, include_turns=True)
-
-    def _session_file_path(self, thread: Any) -> Path | None:
-        """Validate a native path without requiring its file to exist yet."""
-        if not (raw_path := getattr(thread, "path", None)):
-            return None
-        path = Path(raw_path).resolve()
-        if not path.is_relative_to(self.session_path.resolve()):
-            raise ValueError("Codex session path is outside its configured home")
-        return path
-
-    @asynccontextmanager
-    async def _session_client(self) -> AsyncIterator[AsyncCodex]:
-        """Keep path lookups under lifecycle ownership without taking the turn lock."""
-        await self.start()
-        self._active += 1
-        self._idle.clear()
-        try:
-            yield await self._get_client()
-        finally:
-            self._active -= 1
-            if not self._active:
-                self._idle.set()
-
     async def release_session(self, session_id: str) -> None:
         """Unsubscribe a superseded empty thread without deleting any session files."""
         state = self._threads.get(session_id)
@@ -149,16 +121,31 @@ class SdkCodexAppServer(BaseCodexAppServer):
 
     async def get_session_path(self, session_id: str) -> Path | None:
         """The SDK may still be writing a fresh thread's metadata."""
+        await self.start()
+        self._active += 1
+        self._idle.clear()
+        try:
+            return await self._read_session_path(session_id)
+        finally:
+            self._active -= 1
+            if not self._active:
+                self._idle.set()
+
+    async def _read_session_path(self, session_id: str) -> Path | None:
+        """Resolve a rollout while the caller owns the server lifecycle."""
         if not isinstance(session_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session_id):
             raise ValueError("Invalid Codex session ID")
-        async with self._session_client() as codex:
-            state = self._threads.get(session_id)
-            if state and state.pending:
-                path = self._session_file_path(state.pending)
-                if path is not None or state.ephemeral:
-                    return path
-            thread = (await codex._client.thread_read(session_id)).thread
-            return self._session_file_path(thread)
+        state = self._threads.get(session_id)
+        if state and state.ephemeral:
+            return None
+        codex = await self._get_client()
+        thread = (await codex._client.thread_read(session_id)).thread
+        if not thread.path:
+            return None
+        path = Path(thread.path).resolve()
+        if not path.is_relative_to(self.session_path.resolve()):
+            raise ValueError("Codex session path is outside its configured home")
+        return path
 
     def _client_config(self) -> CodexConfig:
         from openai_codex import CodexConfig
@@ -361,9 +348,8 @@ class SdkCodexAppServer(BaseCodexAppServer):
 
         state = self._threads[thread_id]
         if state.token_usage is None:
-            codex = await self._get_client()
-            view = (await codex._client.thread_read(thread_id)).thread  # pylint: disable=protected-access
-            state.token_usage = await asyncio.to_thread(read_token_usage, view, self.session_path)
+            path = await self._read_session_path(thread_id)
+            state.token_usage = await asyncio.to_thread(read_token_usage, path, thread_id) if path else TokenUsage()
         return state.token_usage
 
     def update_token_usage(self, thread_id: str, total: TokenUsage) -> TokenUsage:
@@ -429,7 +415,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
         # Live threads can be ephemeral. After a restart, use Codex's own header.
         original = state.declarations
         if original is None:
-            path = await self.get_session_path(thread_id)
+            path = await self._read_session_path(thread_id)
             if path is None:
                 raise ValueError("Cannot verify Codex tools without session metadata")
             original = await asyncio.to_thread(saved_dynamic_tools, path, thread_id)
@@ -562,7 +548,8 @@ class SdkCodexAppServer(BaseCodexAppServer):
                 try:
                     yield thread
                     if keep_empty and state.pending is thread and not state.ephemeral:
-                        await self._materialize_session(codex, thread)
+                        # Flush the native rollout before returning an explicitly created session.
+                        await thread.read(include_turns=True)
                 finally:
                     # Interrupt acknowledgement alone does not mean that tool execution stopped.
                     error = sys.exception()

@@ -83,16 +83,10 @@ def read_records(path: Path, session_id: str):
             yield record
 
 
-def read_token_usage(thread, home: Path) -> TokenUsage:
-    """Recover reported cumulative spending before starting a restored native session's next turn."""
-    raw_path = getattr(thread, "path", None)
-    if not raw_path:
-        return TokenUsage()
-    path = Path(raw_path).resolve()
-    if not path.is_relative_to(home.resolve()):
-        raise ValueError("Codex session path is outside its configured home")
+def read_token_usage(path: Path, session_id: str) -> TokenUsage:
+    """Read the latest reported cumulative usage from a verified native rollout."""
     usage = TokenUsage()
-    for record in read_records(path, getattr(thread, "id", None) or path.stem):
+    for record in read_records(path, session_id):
         payload = record.get("payload", {})
         if record.get("type") == "event_msg" and payload.get("type") == "token_count":
             if info := payload.get("info"):
