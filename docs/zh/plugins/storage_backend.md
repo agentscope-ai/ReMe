@@ -167,7 +167,7 @@ PY
 | 目标 | 要实现的语义 | 验收 |
 | --- | --- | --- |
 | 可写工作区 | 初始化需要 `mkdir`。按需实现 `write_bytes`、`rename`、`unlink`、`rmdir`、`append_bytes`、`set_times` | 空目录启动、新建冲突、并发修改、取消后回读 |
-| 条件写入 | 处理 `WriteCondition` 的 `any`、`missing`、`version` 和 `writable`。后者允许新建，替换已有文件前要确认文件可写。返回 `BackendMutationReceipt`，报告变更路径、版本及原子性 | 旧版本写入失败，原内容不变。移动后两条路径都要刷新 |
+| 条件写入 | 处理 `WriteCondition` 的 `any`、`missing` 和 `version` 三种模式。设置 `require_writable=True` 时，替换已有文件前还要确认文件可写。例如 `WriteCondition("version", token, require_writable=True)` 要同时检查版本和可写性。返回 `BackendMutationReceipt`，报告变更路径、版本及原子性 | 旧版本写入失败，原内容不变。移动后两条路径都要刷新 |
 | 快照 | 发布数据页后首次独占创建 `head.bin`，以后按版本原子替换。清理旧页还会按版本删除 | 先后两次发布、竞争写入、重启恢复、缺页重建 |
 
 [BaseStorage](../../../reme/components/storage/base.py)会根据你实现了哪些方法判断后端能做什么。用 [StorageOperations](../../../reme/schema/storage.py) 声明后端能保证什么。比如 Local 可以检查版本，但检查完到写入前，别人仍可能改文件。SQLite 可以把这两步放进同一个事务。
