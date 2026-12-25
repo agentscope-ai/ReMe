@@ -41,6 +41,7 @@ class HarnessInbox(BatchInbox):
             if self.already_acked(state, turn) or any(r["item"] == turn for r in state.get("ready", [])):
                 return False
             self.enqueue(state, turn)
+            self.check_capacity(state)
             return True
 
         async with self.control.lock:
@@ -72,7 +73,8 @@ class HarnessInbox(BatchInbox):
                 if expired:
 
                     def discard(state):
-                        state["ready"] = [r for r in state["ready"] if r["id"] not in expired]
+                        stale = [ref for ref in chunk if ref["id"] in expired]
+                        self.remove(state, stale, acknowledge=False)
 
                     await self.update_state(discard)
                     for ref in chunk:

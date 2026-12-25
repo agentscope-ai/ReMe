@@ -355,3 +355,33 @@ async def test_ambiguous_or_changed_selection_cannot_record_partial_receipts(mak
         with pytest.raises(PermissionError, match="changed"):
             await inbox.ack(refs)
         assert await inbox.state() == before
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, storage):
+    from reme.schema.file_system import FileSystemError
+
+    async with application(make_app, storage) as app:
+        box = app.context.components["inbox"]["review"]
+        await deliver(app.context.components["context_agent"]["review"], [{"n": n} for n in range(6)])
+        before = await box.state()
+        size = len(json.dumps(before, separators=(",", ":")).encode())
+        box.file_system.limits = box.file_system.limits.model_copy(update={"max_file_bytes": size})
+        refs = (await box.snapshot(lambda item: "one"))["one"]
+        assert len(refs) == 6 and await box.state() == before
+        feed = SimpleNamespace(name="test", fetch=AsyncMock(return_value=Page(items=[{"n": 6}], next_cursor={"id": 2})))
+        with pytest.raises(FileSystemError):
+            await box.collect(feed)
+        assert await box.state() == before
+        await box.ack(refs[:5])
+        assert await box.collect(feed) == 1
+
+    async with application(make_app, storage) as app:
+        box = app.context.components["inbox"]["review"]
+        assert not await box.snapshot(lambda item: "other")
+        tail = (await box.snapshot(lambda item: "one"))["one"]
+        assert [row["item"] for row in tail] == [{"n": 5}]
+        await box.ack(tail)
+        assert not await box.snapshot(lambda item: "one")
+        (arrival,) = (await box.state())["ready"]
+        assert arrival["item"] == {"n": 6} and "through" not in arrival

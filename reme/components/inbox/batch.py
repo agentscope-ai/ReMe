@@ -4,9 +4,11 @@ import asyncio
 import json
 from abc import abstractmethod
 from dataclasses import dataclass
+from hashlib import blake2s
 from time import time
 from uuid import uuid4
 
+from ...schema.file_system import FileSystemError
 from ..file_system.records import existing, update_json, writable
 from .base import BaseInbox
 
@@ -115,6 +117,14 @@ class BatchInbox(BaseInbox):
     def enqueue(state, item):
         state.setdefault("ready", []).append({"id": uuid4().hex, "queued_at": time(), "item": item})
 
+    def check_capacity(self, state):
+        # The first partial acknowledgement frees at least one complete queue row
+        # before adding a fixed-size boundary. Intake needs no per-row admission flags.
+        limits = self.file_system.limits
+        size = len(json.dumps(state, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode())
+        if size > min(limits.max_file_bytes, limits.max_total_write_bytes, limits.max_total_read_bytes):
+            raise FileSystemError("limit_exceeded", "Inbox page exceeds the readable state budget")
+
     async def snapshot(self, destination):
         """Freeze eligible groups by their actual memory directory, in arrival order."""
 
@@ -134,13 +144,19 @@ class BatchInbox(BaseInbox):
             selected = {}
             cutoff = time() - self.max_wait_seconds
             for path, refs in groups.items():
-                if len(refs) < self.min_items and not any(r.get("admitted") or r["queued_at"] <= cutoff for r in refs):
+                if self.min_items == 1:
+                    selected[path] = refs
                     continue
-                if self.min_items > 1:
-                    # A failed tail must remain runnable after earlier batches were acknowledged.
-                    for ref in refs:
-                        ref["admitted"] = True
-                selected[path] = refs
+                # A group may span many model calls. A prior partial acknowledgement
+                # pins its tail, so arrivals cannot inherit the old admission.
+                group = blake2s(str(path).encode(), digest_size=16).hexdigest()
+                end = next((i for i, r in enumerate(refs, 1) if r.get("through") == group), None)
+                if end is not None:
+                    refs = refs[:end]
+                elif len(refs) < self.min_items and refs[0]["queued_at"] > cutoff:
+                    continue
+                boundary = (refs[-1]["id"], group)
+                selected[path] = [dict(ref, boundary=boundary) for ref in refs]
             return selected
 
         async with self.control.lock:
@@ -191,6 +207,21 @@ class BatchInbox(BaseInbox):
             missing.remove(key)
         return all(self.already_acked(state, selected[key]) for key in missing)
 
+    def remove(self, state, refs, *, acknowledge):
+        """Persist one cutoff per partially consumed group in the same update as removal."""
+        ids = {ref["id"] for ref in refs}
+        boundaries = dict(ref["boundary"] for ref in refs if "boundary" in ref)
+        ready = []
+        for ref in state.get("ready", []):
+            if ref["id"] in ids:
+                if acknowledge:
+                    self.record_ack(state, ref["item"])
+                continue
+            if ref["id"] in boundaries:
+                ref["through"] = boundaries[ref["id"]]
+            ready.append(ref)
+        state["ready"] = ready
+
     async def ack(self, refs):
         refs = tuple(refs)
 
@@ -199,14 +230,7 @@ class BatchInbox(BaseInbox):
             # the entire selection on each attempt before recording even one receipt.
             if not self.matches_selection(state, refs):
                 raise PermissionError("Batch input changed or already released")
-            ids = {ref["id"] for ref in refs}
-            ready = []
-            for ref in state.get("ready", []):
-                if ref["id"] in ids:
-                    self.record_ack(state, ref["item"])
-                else:
-                    ready.append(ref)
-            state["ready"] = ready
+            self.remove(state, refs, acknowledge=True)
 
         async with self.control.lock:
             if not self.control.enabled:

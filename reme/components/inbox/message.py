@@ -37,6 +37,7 @@ class MessageInbox(BatchInbox):
             cursors[source] = page.next_cursor
             for message in messages:
                 self.enqueue(state, message)
+            self.check_capacity(state)
             return True
 
         async with self.control.lock:
