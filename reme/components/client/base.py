@@ -56,19 +56,16 @@ class BaseClient(BaseComponent):
     async def list_actions(self) -> list[dict]:
         """Discover available actions on the server; each dict is the raw backend descriptor."""
 
-    async def __call__(self, action: str, /, **kwargs) -> AsyncGenerator[str, None]:
+    def __call__(self, action: str, /, **kwargs) -> AsyncGenerator[str, None]:
         """Pass the Job name positionally so every keyword belongs to the Job."""
-        async for chunk in self.call_job(action, kwargs):
-            yield chunk
+        return self.call_job(action, kwargs)
 
-    async def call_job(self, job_name: str, payload: dict) -> AsyncGenerator[str, None]:
-        """Pass job arguments as a mapping so names such as ``action`` remain usable."""
-        if job_name == "list":
-            actions = await self.list_actions()
-            yield json.dumps(actions, indent=2, ensure_ascii=False)
-            return
-        async for chunk in self._execute(job_name, payload):
-            yield chunk
+    def call_job(self, job_name: str, payload: dict) -> AsyncGenerator[str, None]:
+        """Return the backend stream directly so closing it releases the response."""
+        return self._list_json() if job_name == "list" else self._execute(job_name, payload)
+
+    async def _list_json(self) -> AsyncGenerator[str, None]:
+        yield json.dumps(await self.list_actions(), indent=2, ensure_ascii=False)
 
 
 def api_token_headers() -> dict[str, str]:

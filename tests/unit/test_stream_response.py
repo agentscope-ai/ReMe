@@ -46,6 +46,24 @@ async def test_http_client_keeps_json_text_inside_sse_literal():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mapping", [False, True])
+async def test_closing_client_text_stream_closes_http_response_immediately(mapping):
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'data:{"chunk":"first"}\n\n'
+            yield b"data:[DONE]\n\n"
+
+    response = httpx.Response(200, stream=Body(), headers={"content-type": "text/event-stream"})
+    client = HttpClient()
+    client.client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response), base_url="http://test")
+    async with client:
+        async with aclosing(client.call_job("run", {}) if mapping else client("run")) as chunks:
+            assert await anext(chunks) == "first"
+            assert not response.is_closed
+        assert response.is_closed
+
+
+@pytest.mark.asyncio
 async def test_job_arguments_can_be_named_action():
     def handle(request):
         assert request.url.path == "/run"
