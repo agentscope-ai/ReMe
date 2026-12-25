@@ -35,7 +35,7 @@ class LocalTagIndex(BaseTagIndex):
             if not any(char.isalnum() for char in raw):
                 continue
             canonical = raw.casefold()
-            if canonical in seen:
+            if len(canonical) > self.max_tag_length or canonical in seen:
                 continue
             seen.add(canonical)
             result.append(canonical)
@@ -56,6 +56,7 @@ class LocalTagIndex(BaseTagIndex):
         return {
             **super().header,
             "tag_key": self.tag_key,
+            "tag_normalization": "bounded-casefold",
             "max_tags_per_file": self.max_tags_per_file,
             "max_tag_length": self.max_tag_length,
         }

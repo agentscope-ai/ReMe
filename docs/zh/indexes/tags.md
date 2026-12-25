@@ -17,6 +17,8 @@ tue.md → mail, retry   retry → tue.md
 
 [默认上限](../../../reme/components/index/tag/base.py)是每个标签 64 个字符、每篇笔记 20 个标签。直接编辑文件时索引取前 20 个有效且不同的标签。通过 `update_frontmatter` 写入时，规范化并去重后仍超限会被拒绝。
 
+空白合并为下划线后、大小写折叠后，标签都要满足长度上限。例如上限为 6 时，`Straße` 折叠为 7 个字符的 `strasse`，不会进入索引。`list_tags` 返回的每个标签都可以直接用于搜索。
+
 ## 比较任一命中和全部命中
 
 先完成[搜索笔记中的标签练习](../memory_search.md#tags)，在 `mail-tags` 副本上比较两种条件。
