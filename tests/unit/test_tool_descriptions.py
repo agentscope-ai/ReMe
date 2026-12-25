@@ -432,6 +432,35 @@ def test_invalid_job_translation(make_app):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("enabled", False),
+        ("exposure", "http"),
+        ("exposure", "internal"),
+        ("backend", "stream"),
+        ("backend", "background"),
+    ],
+)
+async def test_local_transfer_keeps_the_job_visibility_rules(make_app, tmp_path, field, value):
+    from reme.components.agent.codex_app_server import BaseCodexAppServer
+    from reme.services.mcp.tools import make_mcp_job_tool
+
+    job = make_app().context.jobs["download"]
+    tool = TransferTool(job.name, tmp_path, job=job)
+    BaseCodexAppServer.validate_job_tools([tool])
+    setattr(job, field, value)
+
+    with pytest.raises((TypeError, ValueError), match="job_tools"):
+        BaseCodexAppServer.validate_job_tools([tool])
+    assert make_mcp_job_tool(tool, registered_names=set(), injected_job_kwargs={}, tool_error_on_failure=True) is None
+    with patch("reme.components.client.transfer.transfer") as dispatch:
+        result = await tool(local_path=str(tmp_path / "file"), remefs_path="remefs://global/file")
+        assert not result.success and "unavailable" in result.answer
+        dispatch.assert_not_called()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("exposure", [None, False, "false", "http", "internal", "tool"])
 async def test_transfer_bridge_requires_explicit_tool_exposure(tmp_path, exposure):
     from fastmcp import FastMCP

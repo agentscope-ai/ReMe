@@ -41,10 +41,12 @@ class BaseCodexAppServer(BaseComponent):
     @staticmethod
     def validate_job_tools(jobs: list[Any] | None) -> None:
         """Validate the currently configured job tools."""
-        if any(not is_tool_job(job) for job in jobs or []):
+        for job in jobs or ():
+            if is_tool_job(job):
+                continue
+            if not job.enabled:
+                raise ValueError("Codex job_tools must be enabled")
             raise TypeError("Codex job_tools must be non-stream request jobs enabled for tool use")
-        if any(not getattr(job, "enabled", True) for job in jobs or []):
-            raise ValueError("Codex job_tools must be enabled")
 
     @abstractmethod
     async def release_session(self, session_id: str) -> None:

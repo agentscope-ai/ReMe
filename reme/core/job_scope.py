@@ -25,8 +25,8 @@ def private_job():
 
 def is_tool_job(job):
     """Jobs callable with JSON arguments through both MCP and embedded agents."""
-    return private_job() is job or (
-        job.exposure == "tool" and getattr(job, "backend", None) not in {"stream", "background"}
+    return job.enabled and (
+        private_job() is job or (job.exposure == "tool" and job.backend not in {"stream", "background"})
     )
 
 

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import httpx
 
 from ...constants import FILE_TRANSFER_JOBS
+from ...core.job_scope import is_tool_job
 from ...schema.application_config import ApplicationConfig
 from ...schema.file_path import RemePath
 from ...schema.file_system_error import FileSystemError
@@ -57,7 +58,6 @@ async def local_files(local_path):
 class TransferTool:
     """Bind a disk grant to a local Job or the HTTP client on the agent machine."""
 
-    exposure = "tool"
     result_kind = "auto"
     single_step = None
 
@@ -84,10 +84,24 @@ class TransferTool:
         grant = prompt.prompt_format("grant", directory=directory)
         self.description = f"{description}\n\n{grant}".strip()
 
+    @property
+    def enabled(self) -> bool:
+        return self.job.enabled if self.job is not None else self.client is not None
+
+    @property
+    def exposure(self) -> str:
+        return self.job.exposure if self.job is not None else "tool"
+
+    @property
+    def backend(self) -> str:
+        return self.job.backend if self.job is not None else "base"
+
     async def __call__(self, **arguments):
         # tool_arguments has already rejected caller-supplied private fields.
         trusted = {k: arguments.pop(k) for k in list(arguments) if k.startswith("_")}
         try:
+            if not is_tool_job(self):
+                raise ValueError(f"Job is unavailable as a transfer tool: {self.name}")
             request = TransferRequest.model_validate(arguments)
             path = Path(request.local_path)
             if not path.is_absolute() or ".." in path.parts or not path.is_relative_to(self.directory):
