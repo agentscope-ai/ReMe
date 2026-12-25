@@ -138,7 +138,7 @@ class HttpClient(BaseClient):
             body = await resp.aread()
             yield StreamChunk(chunk_type=ChunkEnum.CONTENT, chunk=body.decode())
 
-    async def stream_chunks(self, action: str, **kwargs) -> AsyncGenerator[StreamChunk, None]:
+    async def stream_chunks(self, action: str, /, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Yield the complete event stream, including errors and DONE, without display formatting."""
         async for chunk in self._iter_stream_chunks(action, kwargs):
             yield chunk

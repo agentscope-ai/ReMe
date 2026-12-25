@@ -1,5 +1,7 @@
 """Exercise HTTP framing with the client's line decoder."""
 
+import json
+
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -7,9 +9,26 @@ from fastapi import FastAPI
 from reme.components.agent.agent_wrapper.claude_code.events import message_content_to_chunks, raw_event_to_chunk
 from reme.components.agent.agent_wrapper.codex.events import event_to_chunks
 from reme.components.client.base import display_chunk
+from reme.components.client.http import HttpClient
 from reme.jobs import StreamJob
 from reme.schema import StreamChunk, TokenUsage, collect_reply, replay_reply
 from reme.services.http.routes import register_stream
+
+
+@pytest.mark.asyncio
+async def test_job_arguments_can_be_named_action():
+    def handle(request):
+        assert request.url.path == "/run"
+        assert json.loads(request.content) == {"action": "keep"}
+        data = f"data:{StreamChunk(chunk='ok').model_dump_json()}\n\ndata:[DONE]\n\n"
+        return httpx.Response(200, text=data, headers={"content-type": "text/event-stream"})
+
+    client = HttpClient()
+    client.client = httpx.AsyncClient(transport=httpx.MockTransport(handle), base_url="http://test")
+    async with client:
+        assert [text async for text in client("run", action="keep")] == ["ok"]
+        chunks = [chunk async for chunk in client.stream_chunks("run", action="keep")]
+        assert [chunk.chunk_type for chunk in chunks] == ["content", "done"]
 
 
 @pytest.mark.asyncio

@@ -62,8 +62,8 @@ class BaseClient(BaseComponent):
     async def list_actions(self) -> list[dict]:
         """Discover available actions on the server; each dict is the raw backend descriptor."""
 
-    async def __call__(self, action: str, **kwargs) -> AsyncGenerator[str, None]:
-        """Dispatch: action='list' returns the action catalog; otherwise delegate to _execute()."""
+    async def __call__(self, action: str, /, **kwargs) -> AsyncGenerator[str, None]:
+        """Pass the Job name positionally so every keyword belongs to the Job."""
         async for chunk in self.call_job(action, kwargs):
             yield chunk
 
