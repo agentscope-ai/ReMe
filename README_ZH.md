@@ -29,7 +29,7 @@
 
 **ReMe** 将聊天记忆扩展为**个人上下文层（Personal Context Layer）**。它为个人 AI 助手打下基础，也让团队和企业的 Agent 能长期积累和复用上下文。
 
-- **管理什么（[统一上下文层](https://reme.agentscope.io/zh/principles/context_agent)）** — ReMe 汇集来自**不同 Agent Harness** 的会话。可扩展的数据连接器还能接入**对话之外的信息**，包括会议记录、屏幕内容、新闻、日历和 GitHub 动态。ReMe 支持**多种模态**（文本、图像和视频转写稿）。
+- **管理什么（[统一上下文层](https://reme.agentscope.io/zh/principles/context_agent)）** — ReMe 汇集来自**不同 Agent Harness**（如 Codex、Claude Code、OpenClaw）的会话。可扩展的数据连接器还能接入**对话之外的信息**，包括会议记录、屏幕内容、新闻、日历和 GitHub 动态。ReMe 支持**多种模态**（文本、图像和视频转写稿）。
 - **如何操作（[记忆基础设施 · ReMeFS](https://reme.agentscope.io/zh/principles/memory_fs)）** — ReMe 将记忆保存为 Markdown 文件（*Memory as File*）。Agent 可以用 **[Shell](https://reme.agentscope.io/zh/guide/shell)** 命令和 **[Python](https://reme.agentscope.io/zh/guide/python)** 代码，直接查看、分析和更新 `remefs://` 路径下的记忆文件。
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe 架构图。remefs:// 路径下的存储后端可以替换，Shell 和 Python 可操作记忆文件，索引可从文件重建。数据连接器接入多种来源，Context Agent 主动更新上下文，多个 AI Agent 共享访问。">

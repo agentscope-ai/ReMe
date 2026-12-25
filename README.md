@@ -29,7 +29,7 @@ Today’s AI models are rarely short on intelligence—what’s missing in every
 
 **ReMe** extends chat memory into a **Personal Context Layer**. It provides a foundation for personal AI assistants and lets team and enterprise agents build up and reuse context over time.
 
-- **What it manages ([Unified Context Layer](https://reme.agentscope.io/en/principles/context_agent))** — ReMe brings together sessions from **multiple agent harnesses**. Extensible connectors capture **context beyond chat**, including meeting notes, screen content, news, calendars, and GitHub activity. ReMe supports **multiple modalities** (text, images, and video transcripts).
+- **What it manages ([Unified Context Layer](https://reme.agentscope.io/en/principles/context_agent))** — ReMe brings together sessions from **multiple agent harnesses** (e.g., Codex, Claude Code, and OpenClaw). Extensible connectors capture **context beyond chat**, including meeting notes, screen content, news, calendars, and GitHub activity. ReMe supports **multiple modalities** (text, images, and video transcripts).
 - **How it operates ([Memory Infrastructure · ReMeFS](https://reme.agentscope.io/en/principles/memory_fs))** — ReMe stores memories as Markdown files (*Memory as File*). Agents use **[Shell](https://reme.agentscope.io/en/guide/shell)** commands and **[Python](https://reme.agentscope.io/en/guide/python)** code to inspect, analyze, and update those files directly at `remefs://` paths.
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe architecture: pluggable storage beneath remefs://, Shell and Python with rebuildable indexes, multi-source Connectors, active Context Agents, and shared access across AI agents.">
