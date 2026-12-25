@@ -151,7 +151,7 @@ class HarnessStore(BaseResourceStore):
             yield session, progress
 
     async def cleanup(self, scope):
-        async with self.app_context.job_guard("context.resources"):
+        async with self.file_system.guard_resources():
             return await HarnessCleanup(self, scope).run()
 
     async def append(self, files, session, meta, messages, max_message_chars):

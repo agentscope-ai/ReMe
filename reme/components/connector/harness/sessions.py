@@ -133,7 +133,7 @@ async def _active_metadata(files, meta_path):
         raise ExpiredSession("Invalid session metadata") from exc
     if not isinstance(meta, dict) or not meta.get("generation") or not meta.get("version"):
         raise ExpiredSession("Invalid or retired session metadata")
-    return meta
+    return meta, info.version
 
 
 def matches_content(meta, data):
@@ -150,24 +150,7 @@ async def matches_copy(files, info, meta):
     return blob.version == info.version and matches_content(meta, blob.data)
 
 
-async def check_generation(file_system, path, generation):
-    """Check the authorized transcript without exposing its private metadata to Shell."""
-    meta_path = path.parent.child("meta.json")
-    scope = CallScope([PathGrant(p, recursive=False) for p in (path, meta_path)])
-    async with file_system.files(scope=scope) as files:
-        try:
-            meta = await _active_metadata(files, meta_path)
-            info = await files.exists(path)
-            if generation != meta["generation"] or not await matches_copy(files, info, meta):
-                raise ExpiredSession("Session changed or expired")
-            return info.version
-        except ExpiredSession as exc:
-            raise FileSystemError("source_expired", "The cited session source expired or changed") from exc
-
-
-async def transcript(files, root, session: Session):
-    path = session.path(root)
-    meta = await _active_metadata(files, session.path(root, "meta.json"))
+async def _verified_blob(files, path, meta):
     raw = await existing(files, path)
     if not raw or not raw.version:
         raise ExpiredSession("Missing session transcript")
@@ -179,4 +162,39 @@ async def transcript(files, root, session: Session):
         meta["version"] = raw.version
     if raw.version != meta["version"] or not matches_content(meta, raw.data):
         raise ExpiredSession("Session changed or expired")
+    return raw
+
+
+def _decode(session, path, meta, raw):
     return Transcript(session, path, meta, [json.loads(line) for line in raw.data.splitlines()])
+
+
+async def check_generation(file_system, path, generation, *, turns=()):
+    """Return the verified bytes, without exposing the metadata to the caller's Shell."""
+    meta_path = path.parent.child("meta.json")
+    scope = CallScope([PathGrant(p, recursive=False) for p in (path, meta_path)])
+    async with file_system.guard_resources(), file_system.files(scope=scope) as files:
+        try:
+            meta, _ = await _active_metadata(files, meta_path)
+            if generation != meta["generation"]:
+                raise ExpiredSession("Session changed or expired")
+            raw = await _verified_blob(files, path, meta)
+            if turns:
+                session = Session(path.parent.parent.name, path.parent.name)
+                source = _decode(session, path, meta, raw)
+                if any(source.turns_by_start.get(turn["ranges"][0][0]) != turn for turn in turns):
+                    raise ExpiredSession("Source turn changed")
+            return raw
+        except (ExpiredSession, PendingAppend) as exc:
+            raise FileSystemError("source_expired", "The cited session source expired or changed") from exc
+
+
+async def transcript(files, root, session: Session, *, versions=None):
+    path = session.path(root)
+    meta_path = session.path(root, "meta.json")
+    meta, version = await _active_metadata(files, meta_path)
+    raw = await _verified_blob(files, path, meta)
+    if versions is not None:
+        versions[str(path)] = raw.version
+        versions[str(meta_path)] = version
+    return _decode(session, path, meta, raw)

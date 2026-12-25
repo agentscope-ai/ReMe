@@ -906,3 +906,46 @@ async def test_index_scan_skips_symlinks_without_relaxing_shell(make_app, tmp_pa
         for cmd in ("cat remefs://project/link.md", "ls remefs://project"):
             result = await app.run_job("shell", cmd=cmd)
             assert not result.success, result.answer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("operation", ["redirect", "python", "upload", "delete", "move_parent", "replace"])
+async def test_resource_mutations_wait_for_publication(make_app, monkeypatch, storage, operation):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    async with make_app(resource_dir="assets/raw", components=components) as app, asyncio.timeout(20):
+        path = "remefs://assets/raw/session/messages.jsonl"
+        assert (await app.run_job("shell", cmd="mkdir remefs://assets/raw/session")).success
+        assert (await app.run_job("shell", cmd=f"echo original > {path}")).success
+        assert (await app.run_job("shell", cmd="echo other > remefs://global/input")).success
+        waiting = asyncio.Event()
+        guard = app.context.job_guard
+
+        def signal(group):
+            if group == "context.resources":
+                waiting.set()
+            return guard(group)
+
+        async def write():
+            if operation == "upload":
+                channel = {"data": BytesIO(b"changed"), "media": FILE}
+                return await run_transfer(app.context.jobs["upload"], channel, remefs_path=path, overwrite=True)
+            if operation == "python":
+                return await app.run_job("python", code=f"assert reme.tee('{path}', stdin='changed').exit_code == 0")
+            cmd = {
+                "redirect": f"echo changed > {path}",
+                "delete": f"rm {path}",
+                "move_parent": "mv remefs://assets/raw/session remefs://global/old",
+                "replace": f"mv remefs://global/input {path}",
+            }[operation]
+            return await app.run_job("shell", cmd=cmd)
+
+        monkeypatch.setattr(app.context, "job_guard", signal)
+        writer = asyncio.create_task(write())
+        async with guard("context.resources"):
+            await waiting.wait()
+            assert not writer.done()
+            assert (await app.run_job("shell", cmd=f"cat {path}")).answer.strip() == "original"
+            assert (await app.run_job("shell", cmd="echo ok > remefs://project/unrelated")).success
+        result = await writer
+        assert result.success, result.answer

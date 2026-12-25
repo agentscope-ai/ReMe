@@ -3,7 +3,8 @@
 import asyncio
 import time
 from collections import defaultdict
-from contextlib import contextmanager, suppress
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 
@@ -36,6 +37,7 @@ class CallScope:
     python_enabled: bool = True
     summary: RemePath | None = None
     snapshot: ReadOnlyTree | None = None
+    write_guard: Callable[["ExecutionContext"], AbstractAsyncContextManager] | None = None
 
     def __post_init__(self):
         if self.stop_event is not None and not isinstance(self.stop_event, asyncio.Event):
@@ -94,6 +96,7 @@ class CallScope:
             python_enabled=self.python_enabled and other.python_enabled,
             summary=self.summary or other.summary,
             snapshot=self.snapshot or other.snapshot,
+            write_guard=self.write_guard or other.write_guard,
             nested_python=(
                 self.nested_python.intersect(other.nested_python)
                 if self.nested_python is not None and other.nested_python is not None

@@ -105,32 +105,51 @@ class ContextRun:
         if not agent.inbox.control.enabled or agent.active is not self or not agent.is_current():
             raise PermissionError("Inactive context task")
 
-    @asynccontextmanager
-    async def verified(self):
-        """Recheck the selected turns under the same lock as watcher commits and retirement."""
-        if not self.agent.uses_harness:
-            self.validate()
-            yield
-            return
-        async with self.agent.app_context.job_guard("context.resources"):
-            try:
-                await self._refresh()
-            except ExpiredSession as exc:
-                raise PermissionError("Input evidence expired") from exc
-            yield
-
-    async def _refresh(self):
+    async def _check_inputs(self, **options):
         self.validate()
-        versions = {}
-        options = {"versions": versions} if self.agent.uses_harness else {}
-        items = await self.agent.inbox.read(self.refs, **options)
+        try:
+            items = await self.agent.inbox.read(self.refs, **options)
+        except ExpiredSession as exc:
+            raise PermissionError("Input evidence expired") from exc
         if items != self.items:
             raise PermissionError("Input evidence changed")
         self.validate()
-        self.versions = versions
+
+    async def _refresh(self):
+        # Do not read between a watcher's transcript and metadata commits.
+        async with self.agent.file_system.guard_resources():
+            versions = {}
+            await self._check_inputs(versions=versions)
+            self.versions = versions
+
+    async def prepare_write(self, scope):
+        """Resolve the selected turns before executing the tool, without locking it."""
+        if not self.agent.uses_harness:
+            return scope
+        await self._refresh()
+        return replace(scope, write_guard=self.verified)
+
+    @asynccontextmanager
+    async def verified(self, call=None):
+        """Hold the resource guard only for actual publication or acknowledgement."""
+        self.validate()
+        if not self.agent.uses_harness:
+            yield
+            return
+        if call is None:
+            await self._refresh()
+        async with self.agent.file_system.guard_resources():
+            # A new version may be a harmless append. Coarse versions always need a reread.
+            if not await self.agent.inbox.unchanged(self.versions, call):
+                await self._check_inputs(call=call)
+            self.validate()
+            yield
 
     async def read(self):
-        await self._refresh()
+        if self.agent.uses_harness:
+            await self._refresh()
+        else:
+            await self._check_inputs()
         return deepcopy(self.parts.answer)
 
     def scope(self, step):

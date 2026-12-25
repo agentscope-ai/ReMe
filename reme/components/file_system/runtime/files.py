@@ -273,9 +273,13 @@ class ScopedFileOps:
         return FileBlob(data, before.version, before.mtime)
 
     async def mutate(self, path, method, *args, subtree=False, **kwargs):
-        return await self.call.mutate(
-            self._mutation(path, method, *args, **kwargs), MUTATION_KINDS[method], subtree=subtree
-        )
+        path = RemePath.parse(path)
+        paths = (path, args[0]) if method == "rename" else (path,)
+        async with self.fs.mutation_guard(self.call, *paths):
+            self.call.check()
+            return await self.call.mutate(
+                self._mutation(path, method, *args, **kwargs), MUTATION_KINDS[method], subtree=subtree
+            )
 
     async def _mutation(self, raw, method, *args, **kwargs):
         path, relative = self.resolve(raw, write=True)

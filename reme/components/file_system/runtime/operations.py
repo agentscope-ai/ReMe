@@ -34,7 +34,7 @@ class Operations:
             raise FileSystemError("invalid_arguments", "Invalid write mode or version")
         files = ScopedFileOps(call)
         path = call.scope.require(path, write=True)
-        async with self.fs.storage.update_locks.setdefault(path, asyncio.Lock()):
+        async with self.fs.mutation_guard(call, path), self.fs.storage.update_locks.setdefault(path, asyncio.Lock()):
             if mode == "replace":
                 condition = (
                     version_condition(expected_version, require_writable=True)

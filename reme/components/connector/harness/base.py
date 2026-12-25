@@ -64,7 +64,7 @@ class BaseHarnessWatcher(BaseConnector):
 
         for grant in self.scope.write_paths:
             scope.require(grant.path, write=True)
-        async with self.app_context.job_guard("context.resources"):
+        async with self.store.file_system.guard_resources():
             try:
                 if self.journal is None:
                     self.journal = Journal(self)

@@ -677,3 +677,128 @@ async def test_damaged_cursor_blocks_only_its_own_session(make_app, tmp_path):
     cursor.write_bytes(saved)
     async with make_app("default", components=immediate_inboxes()) as app:
         assert (await app.run_job("watch_codex")).answer["files"] == 0
+
+
+@pytest.fixture(params=["local", "sqlite"])
+def evidence_app(make_app, tmp_path, request):
+    write_session(tmp_path, "first")
+    options = immediate_inboxes()
+    options["storage"] = {request.param: {"backend": request.param}}
+    options["file_system"] = {"default": {"storage": request.param}}
+    return make_app("default", components=options)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("internal", [False, True])
+async def test_citation_uses_the_checked_bytes(evidence_app, monkeypatch, internal):
+    from reme.steps.file_system import execution
+
+    async with evidence_app as app, asyncio.timeout(10):
+        assert (await app.run_job("watch_codex")).success
+        agent = app.context.components["context_agent"]["auto_memory"]
+        before = await agent.inbox.state()
+        (item,) = await agent.inbox.read(before["ready"])
+        citation = dict(**item["reme_shell"], expected_generation=item["generation"])
+        original = await app.run_job("shell", **citation)
+        assert original.success and "question" in original.answer
+        checked, resume = asyncio.Event(), asyncio.Event()
+        check = execution.check_generation
+
+        async def pause(*args, **kwargs):
+            result = await check(*args, **kwargs)
+            checked.set()
+            await resume.wait()
+            return result
+
+        monkeypatch.setattr(execution, "check_generation", pause)
+        reads = []
+
+        async def reply(query, *, injected_job_kwargs):
+            batch = await app.run_job("read_inbox", **injected_job_kwargs)
+            (hint,) = batch.answer["items"]
+            reads.append(await app.run_job("shell", **hint["reme_shell"], **injected_job_kwargs))
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+        task = asyncio.create_task(agent.run() if internal else app.run_job("shell", **citation))
+        await checked.wait()
+        try:
+            edit = await app.run_job("shell", cmd=f"sed -i 's/question/revised/' {item['resource_path']}")
+            assert edit.success, edit.answer
+        finally:
+            resume.set()
+        if internal:
+            with pytest.raises(PermissionError):
+                await task
+            agent.agent_wrapper.reply.assert_awaited_once()
+            assert await agent.inbox.state() == before
+        else:
+            reads.append(await task)
+        (read,) = reads
+        assert read.success and read.answer == original.answer
+        expired = await app.run_job("shell", **citation)
+        assert not expired.success and expired.metadata["file_system"]["error"]["code"] == "source_expired"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["publish", "ack", "metadata", "disable", "append"])
+async def test_recheck_at_publication_and_ack(evidence_app, tmp_path, monkeypatch, phase):
+    from reme.components.context_agent import ContextRun
+
+    async with evidence_app as app, asyncio.timeout(10):
+        assert (await app.run_job("watch_codex")).success
+        agent = app.context.components["context_agent"]["auto_memory"]
+        before = await agent.inbox.state()
+        refreshed, resume = asyncio.Event(), asyncio.Event()
+        refresh = ContextRun._refresh
+        writes = []
+
+        async def pause(run):
+            await refresh(run)
+            if run.read_complete and bool(writes) == (phase == "ack"):
+                refreshed.set()
+                await resume.wait()
+
+        monkeypatch.setattr(ContextRun, "_refresh", pause)
+
+        async def reply(query, *, injected_job_kwargs):
+            batch = await app.run_job("read_inbox", **injected_job_kwargs)
+            await read_sources(app, injected_job_kwargs, batch.answer["items"])
+            patch = f"*** Begin Patch\n*** Update File: {agent.active.path}\n@@\n+approved\n*** End Patch"
+            writes.append((await app.run_job("apply_patch", patch=patch, **injected_job_kwargs)).success)
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+        task = asyncio.create_task(agent.run())
+        await refreshed.wait()
+        try:
+            if phase == "disable":
+                await agent.inbox.control.switch(False)
+            elif phase == "metadata":
+                cmd = "echo '{}' > remefs://resource/codex/first/meta.json"
+                assert (await app.run_job("shell", cmd=cmd)).success
+            elif phase == "append":
+                append_turn(tmp_path, "first", "second")
+                assert not (await app.run_job("watch_codex")).answer["failed_files"]
+            else:
+                cmd = "sed -i 's/question/revised/' remefs://resource/codex/first/messages.jsonl"
+                assert (await app.run_job("shell", cmd=cmd)).success
+        finally:
+            resume.set()
+        if phase == "append":
+            assert await task == "completed"
+            state = await agent.inbox.state()
+            assert [r["item"]["turn_id"] for r in state["ready"]] == ["second"]
+            assert list(state["acked"].values()) == [[[1, 2]]]
+        else:
+            if phase == "disable":
+                assert await task == "disabled"
+            else:
+                with pytest.raises(PermissionError):
+                    await task
+            assert await agent.inbox.state() == before
+        agent.agent_wrapper.reply.assert_awaited_once()
+        saved = phase in ("ack", "append")
+        assert writes == ([] if phase == "disable" else [saved])
+        note = await app.run_job("shell", cmd="cat remefs://session/codex/first/SUMMARY.md")
+        assert note.success and note.answer.count("approved") == int(saved)

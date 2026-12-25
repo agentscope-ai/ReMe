@@ -1,12 +1,12 @@
 """Storage-backed file system and execution resources."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 from ...core.component import BaseComponent
 from ...core.registry import R
 from ...enumeration import ComponentEnum
-from ...schema.file_path import PathRestrictions, RemePath
+from ...schema.file_path import PathRestrictions, RemePath, portable_filename_key
 from ...schema.file_system_config import FileSystemConfig
 from ...schema.file_system_error import FileSystemError
 from ...schema.python_execution import PythonRequest
@@ -55,6 +55,9 @@ class FileSystem(BaseComponent):
         self.index_dir = RemePath.from_relative(app_config.index_dir if app_config else "indexes")
         storage_dir = RemePath.from_relative(app_config.storage_dir if app_config else "storage")
         self.derived_dirs = (self.index_dir, storage_dir)
+        resource = app_config.workspace_path("resource_dir") if app_config else self.default_root
+        self._resource_parts = tuple(map(portable_filename_key, resource.parts))
+        self._resource_owner = None
 
         self.registry = CommandRegistry(config.commands)
         self.engine = RustEngine(config.engine, config.limits.max_pipe_bytes)
@@ -65,6 +68,30 @@ class FileSystem(BaseComponent):
         self._closing = True
         self._python_runner = None
         self.source_reader = None
+
+    def _overlaps_resources(self, path):
+        depth = min(len(path.parts), len(self._resource_parts))
+        return tuple(map(portable_filename_key, path.parts[:depth])) == self._resource_parts[:depth]
+
+    def mutation_guard(self, call, *paths):
+        """Protect ordinary resource writes, moves in either direction and derived writes."""
+        if not self.app_context or self._resource_owner is asyncio.current_task():
+            return nullcontext()
+        if call.scope.write_guard:
+            return call.scope.write_guard(call)
+        if any(map(self._overlaps_resources, paths)):
+            return self.guard_resources()
+        return nullcontext()
+
+    @asynccontextmanager
+    async def guard_resources(self):
+        """Allow only the owning task to reuse protection for its file mutations."""
+        async with self.app_context.job_guard("context.resources"):
+            self._resource_owner = asyncio.current_task()
+            try:
+                yield
+            finally:
+                self._resource_owner = None
 
     async def prepare_workspace(self, config) -> None:
         """Initialize the application's writable directories using the configured backend."""
@@ -214,8 +241,15 @@ class FileSystem(BaseComponent):
         return call.invocation.failure(error) if error is not None else result
 
     @asynccontextmanager
-    async def files(self, *, scope: CallScope):
-        """Open a bounded binary session sharing this call's grants and deadline."""
+    async def files(self, *, scope: CallScope, parent=None):
+        """Open a bounded binary session, sharing a parent call's budget for internal checks."""
+        if parent is not None:
+            if parent.fs is not self or scope.write_paths:
+                raise FileSystemError("invalid_scope", "nested checks require a read-only view on this file system")
+            with parent.invocation_scope(scope):
+                parent.check()
+                yield ScopedFileOps(parent)
+            return
         timeout = self.limits.default_timeout
         call = self._open_call(scope, timeout)
         try:

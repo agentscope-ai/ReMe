@@ -16,9 +16,9 @@ class HarnessInbox(BatchInbox):
             self.app_context.app_config.resource_dir if self.app_context else "resource"
         )
 
-    def sources(self, sessions):
+    def sources(self, sessions, *, call=None):
         paths = [s.path(self.resource, name) for s in sessions for name in ("messages.jsonl", "meta.json", "images")]
-        return self.file_system.files(scope=CallScope(paths))
+        return self.file_system.files(scope=CallScope(paths), parent=call)
 
     async def put(self, message, *, generation, source=None):
         if not self.control.enabled:
@@ -58,7 +58,7 @@ class HarnessInbox(BatchInbox):
         for start in range(0, len(refs), self.batch_size):
             chunk = refs[start : start + self.batch_size]
             # Do not hold the watcher lock while a model is running.
-            async with self.app_context.job_guard("context.resources"):
+            async with self.file_system.guard_resources():
                 expired = {}
                 rows = await self._expand(chunk, expired=expired)
                 if expired:
@@ -74,22 +74,33 @@ class HarnessInbox(BatchInbox):
             for delivery in rows:
                 yield delivery
 
-    async def read(self, refs, *, versions=None):
-        rows = await self._expand(refs, versions=versions)
+    async def read(self, refs, *, versions=None, call=None):
+        rows = await self._expand(refs, versions=versions, call=call)
         return [item for row in rows for item in row.items]
 
-    async def _expand(self, refs, *, versions=None, expired=None):
+    async def unchanged(self, versions, call):
+        """Check both halves of each verified session while publication is serialized."""
+        async with self.file_system.files(scope=CallScope(list(versions)), parent=call) as files:
+            for path, version in versions.items():
+                if not version or files.capabilities(path).coarse_file_versions:
+                    return False
+                info = await files.exists(path)
+                if not info or info.version != version:
+                    return False
+        return True
+
+    async def _expand(self, refs, *, versions=None, expired=None, call=None):
         # Leave headroom for the agent's tool result limit even with a larger Shell budget.
         max_bytes = min(self.file_system.limits.display_bytes, 32 * 1024)
         sources = {}
         for ref in refs:
             key = ref["item"]["session_key"]
             sources[key] = Session(*key.split("/"))
-        async with self.sources(sources.values()) as files:
+        async with self.sources(sources.values(), call=call) as files:
             records, errors = {}, {}
             for key, session in sources.items():
                 try:
-                    records[key] = await transcript(files, self.resource, session)
+                    records[key] = await transcript(files, self.resource, session, versions=versions)
                 except PendingAppend:
                     # Keep the reference queued. Only journal replay may accept the tail.
                     if expired is None:
@@ -98,8 +109,6 @@ class HarnessInbox(BatchInbox):
                     if expired is None:
                         raise
                     errors[key] = str(exc)
-            if versions is not None:
-                versions.update((str(source.path), source.meta["version"]) for source in records.values())
             result = []
             for ref in refs:
                 turn = ref["item"]
