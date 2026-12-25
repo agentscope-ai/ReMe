@@ -81,7 +81,7 @@ If a tool is running or the client is waiting for confirmation or clarification,
 
 ## Why are earlier conversations missing? {#history}
 
-The first scan starts at the end of existing logs (`start_at=end`). Restarts reuse valid saved positions. To process approved history from the beginning, use a fresh workspace and a separate directory containing just those logs, with the nesting shown above.
+The first scan starts at the end of existing logs (`start_at=end`). Restarts reuse valid saved positions. If a Codex or Claude Code log is touched or replaced by an identical copy, ReMe checks the saved position and its content signature. Previously completed turns stay out of the inbox, and an open turn can still receive its reply. To process approved history from the beginning, use a fresh workspace and a separate directory containing just those logs, with the nesting shown above.
 
 To import only approved Codex history, save this as `history.yaml` and replace `root`. Start with a small sample. Larger imports may require more model calls.
 

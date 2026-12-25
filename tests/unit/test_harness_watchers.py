@@ -1,6 +1,7 @@
 """Verify native turn boundaries and deliveries across polling and restarts."""
 
 import json
+import os
 
 import pytest
 
@@ -454,3 +455,70 @@ async def test_missing_source_separates_fresh_logs_from_late_history(make_app, t
         (tmp_path / "disconnected").rename(root)
         turn(root, "existing", "next")
         assert await watch(app, "watch_codex") == [("first", [[1, 2]]), ("next", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["touch", "copy"])
+@pytest.mark.parametrize("history", ["complete", "oversized", "partial"])
+async def test_jsonl_history_survives_source_metadata_changes(make_app, tmp_path, change, history):
+    path = tmp_path / "claude/project/abc.jsonl"
+    options = {"connector": {"local_claude": {"max_record_bytes": 1024}}}
+    append(
+        path,
+        claude("user", "old", None, "history"),
+        claude("assistant", "past", "old", "done", reason="end_turn"),
+        claude("user", "open", None, "question"),
+    )
+    if history != "complete":
+        append(path, {"type": "progress", "data": "x" * 1200})
+    if history == "partial":
+        append(path, {"type": "progress"})
+
+    async with make_app("default", components=options) as app:
+        first = await app.run_job("watch_claude")
+        assert first.answer["failed_files"] == int(history == "oversized")
+        assert not await app.context.components["inbox"]["auto_memory"].has_pending()
+
+    if change == "touch":
+        later = path.stat().st_mtime_ns + 10_000_000_000
+        os.utime(path, ns=(later, later))
+    else:
+        copy = path.with_suffix(".tmp")
+        copy.write_bytes(path.read_bytes())
+        copy.replace(path)
+
+    async with make_app("default", components=options) as app:
+        await app.run_job("watch_claude")
+        assert not await app.context.components["inbox"]["auto_memory"].has_pending()
+        transcript = tmp_path / "workspace/resource/claude_code/abc.jsonl"
+        if transcript.exists():
+            assert b"history" not in transcript.read_bytes()
+
+    append(path, claude("assistant", "answer", "open", "reply", reason="end_turn"))
+    options["connector"]["local_claude"]["max_record_bytes"] = 2048
+    async with make_app("default", components=options) as app:
+        for _ in range(2):
+            assert await watch(app, "watch_claude") == [("open", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+async def test_replaced_jsonl_with_different_contents_starts_a_new_turn(make_app, tmp_path):
+    path = tmp_path / "claude/project/abc.jsonl"
+
+    def write_turn(target, key):
+        append(
+            target,
+            claude("user", key, None, "question"),
+            claude("assistant", "answer", key, "done", reason="end_turn"),
+        )
+
+    write_turn(path, "old")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_claude") == []
+
+    replacement = path.with_suffix(".tmp")
+    write_turn(replacement, "new")
+    assert replacement.stat().st_size == path.stat().st_size
+    replacement.replace(path)
+    async with make_app("default") as app:
+        assert await watch(app, "watch_claude") == [("new", [[1, 2]])]

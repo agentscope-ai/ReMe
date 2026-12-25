@@ -81,19 +81,29 @@ class BaseJsonlWatcher(BaseHarnessAgentWatcher):
         for path in self.sessions:
             journal.baseline.pop(path, None)
         if self.sessions:
-            self._reader.restore_files(encode({path: journal.cursors[key] for path, key in self.sessions.items()}))
+            # The replay boundary belongs to the adapter, not the native reader.
+            cursors = {}
+            for path, key in self.sessions.items():
+                cursor = journal.cursors[key]
+                cursors[path] = {field: cursor[field] for field in ("stamp", "offset", "signature")}
+            self._reader.restore_files(encode(cursors))
 
-    async def _boundary(self, chunk):
-        initial = self.journal.baseline.get(chunk.path.as_posix())
+    async def _boundary(self, chunk, initial, stamp):
         if not initial:
             return -1
         boundary = initial["offset"]
+        if chunk.start:
+            # The first page already verified this boundary. Resume its parser state.
+            return boundary
         try:
             if boundary <= chunk.end:
                 if json.loads(chunk.cursor_at(boundary))["signature"] == initial["signature"]:
                     return boundary
             elif chunk.stamp.size >= boundary:
-                await self._read_native(lambda: self._reader.previous_record(chunk.path, encode(initial)))
+                # Check the original offset and signature against the file being read.
+                # A copy or a timestamp change alone does not make history new input.
+                candidate = encode({**initial, "stamp": stamp})
+                await self._read_native(lambda: self._reader.previous_record(chunk.path, candidate))
                 return boundary
         except ValueError as exc:
             # Only a stale cursor invalidates history. A read limit must pause this file.
@@ -135,13 +145,22 @@ class BaseJsonlWatcher(BaseHarnessAgentWatcher):
                 previous = self.journal.cursors.get(key)
                 if not chunk.reset and chunk.start != (previous or {}).get("offset", 0):
                     raise ValueError("Unexpected JSONL offset")
+                cursor = json.loads(chunk.cursor_at(chunk.end))
+                initial = self.journal.baseline.get(path)
+                if previous:
+                    initial = previous.get("history", previous if chunk.reset else None)
+                boundary = await self._boundary(chunk, initial, cursor["stamp"])
+                if boundary > chunk.end:
+                    # A restart or file reset during a multi-page replay must retain
+                    # the original boundary, even after the first page commits.
+                    cursor["history"] = {"offset": boundary, "signature": initial["signature"]}
                 page = SessionBatch(
                     key,
                     path,
                     previous,
-                    json.loads(chunk.cursor_at(chunk.end)),
+                    cursor,
                     records(data, chunk.start),
-                    boundary=await self._boundary(chunk),
+                    boundary=boundary,
                     reset=chunk.reset,
                 )
                 await self.journal.commit(scope, page)
