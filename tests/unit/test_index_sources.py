@@ -411,6 +411,33 @@ async def test_record_indexes_verify_files_without_version_tokens(make_app, tmp_
         assert (await run(app, "list_context", type="project"))["project"]["items"][0]["summary"] == "updated"
 
 
+async def test_combined_search_filters_mismatched_checksums_before_ranking(storage_workspace):
+    start, project = storage_workspace
+    stamp = int(time.time()) + 30
+
+    def write(tag):
+        note = project / "note.md"
+        note.write_text(f"---\nmemory_tags: [{tag}]\n---\nblueberry")
+        os.utime(note, (stamp, stamp))
+
+    async with start() as app:
+        app.context.schedule_cron = True
+        keyword, tags, *_ = indexes(app)
+        write("old")
+        await run(app, "reconcile_indexes")
+        write("new")
+        await tags.reconcile()
+        uri = "remefs://project/note.md"
+        assert tags.sources[uri].version == keyword.sources[uri].version
+        assert tags.sources[uri].pending_checksum != keyword.sources[uri].pending_checksum
+        assert await tags.paths_for_tags(["new"]) == ["project/note.md"]
+
+        result = await app.run_job("search", query="blueberry", tags=["new"])
+        assert result.success and result.metadata["counts"] == {"keyword": 0, "returned": 0}
+        await keyword.reconcile()
+        assert await run(app, "search", query="blueberry", tags=["new"])
+
+
 async def test_keyword_hit_rechecks_same_version_content_on_sftp(storage_workspace):
     start, project = storage_workspace
     _, b = prepare_notes(project)

@@ -113,10 +113,7 @@ class SearchStep(IndexQueryStep):
                 raise ValueError("Combined search requires a common storage")
             # Match immutable tag versions inside BM25's ranking lock, before top-k.
             # The keyword index verifies the live source again before returning text.
-            versions = {
-                str(path): (source.version, source.pending_checksum)
-                for path, source in tag_sources(index, tag_scope, candidates)
-            }
+            versions = {str(path): source for path, source in tag_sources(index, tag_scope, candidates)}
         scope = await self.query_scope(self.keyword_index, request.path)
         examined, hits = await self.keyword_index.search_passages(
             query, request.limit, scope=scope, context_lines=request.context_lines, source_versions=versions

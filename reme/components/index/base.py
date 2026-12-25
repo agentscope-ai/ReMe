@@ -2,7 +2,7 @@
 
 import asyncio
 from abc import abstractmethod
-from types import SimpleNamespace
+from typing import NamedTuple
 
 from ...core.component import BaseComponent
 from ...schema.file_path import RemePath
@@ -247,6 +247,11 @@ class BaseIndex(BaseComponent):
             raise
 
 
+class SourceVersion(NamedTuple):
+    version: str | None
+    pending_checksum: str | None
+
+
 class RecordIndex(BaseIndex):
     """Publish per-file JSONL records one changed bucket at a time."""
 
@@ -255,7 +260,7 @@ class RecordIndex(BaseIndex):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.groups = {}
-        self.sources = {}
+        self.sources: dict[str, SourceVersion] = {}
         self.source_snapshot_valid = False
 
     @property
@@ -277,7 +282,7 @@ class RecordIndex(BaseIndex):
     def project(self, updates, *, replace):
         """Apply prepared entries without yielding to concurrent readers."""
 
-    async def source_is_current(self, files, path, source):
+    async def source_is_current(self, files, path, source: SourceVersion):
         """Verify a query result and queue stale sources for the next refresh."""
         try:
             if source.pending_checksum is not None:
@@ -334,7 +339,7 @@ class RecordIndex(BaseIndex):
         versions, updates = {}, {}
         for key, row in changes.items():
             if row is not None:
-                versions[key] = SimpleNamespace(version=row["version"], pending_checksum=row["pending_checksum"])
+                versions[key] = SourceVersion(row["version"], row["pending_checksum"])
             updates[RemePath.parse(key).relative] = self.prepare_record(row)
         return versions, updates
 
