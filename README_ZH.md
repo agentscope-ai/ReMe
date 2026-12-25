@@ -153,6 +153,13 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 2. **更新摘要。** [Context Agent](https://reme.agentscope.io/zh/principles/context_agent) 将“服务重启后去重失效”写入 `SUMMARY.md`，并在笔记中引用两次测试记录。
 3. **跨会话接手。** Claude Code 用 [`reme list_context`](https://reme.agentscope.io/zh/guide/context) 读取摘要，核对原文，接着排查原因。
 
+| 数据连接器 | 采集内容 | 启用方式 |
+| --- | --- | --- |
+| [Harness watcher（JSONL）](https://reme.agentscope.io/zh/guide/connector#start) | Codex 和 Claude Code 的会话 | `default` 预设默认开启 |
+| [Harness watcher（SQLite）](https://reme.agentscope.io/zh/guide/connector) | OpenClaw 和 Hermes 的会话 | 按来源单独开启 |
+| 屏幕采集 | 画面变化时保存 PNG 截图 | 在 `connector` 中手动开启 |
+| [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) | 财经新闻和经济数据发布日历 | 可选插件 |
+
 | 内置 Context Agent | 记忆范围 | 值得留下什么 |
 | --- | --- | --- |
 | `auto_memory` | 会话 | 已复现重启后重复投递，下一步检查去重记录。 |

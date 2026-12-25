@@ -153,6 +153,13 @@ On Tuesday, you test email retries with Codex. Retrying the same message ID deli
 2. **Update the summary.** A [Context Agent](https://reme.agentscope.io/en/principles/context_agent) records “Deduplication fails after a restart” in `SUMMARY.md` and cites both tests in the notes.
 3. **Resume in another session.** Claude Code reads the summary with [`reme list_context`](https://reme.agentscope.io/en/guide/context), checks the cited tests and investigates the cause.
 
+| Data Connector | What it collects | Availability |
+| --- | --- | --- |
+| [Harness watcher (JSONL)](https://reme.agentscope.io/en/guide/connector#start) | Codex and Claude Code sessions | Enabled in `default` |
+| [Harness watcher (SQLite)](https://reme.agentscope.io/en/guide/connector) | OpenClaw and Hermes sessions | Opt in per source |
+| Screen capture | PNG snapshots of changed screens | Enable in `connector` |
+| [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) | Financial news and release calendars | Optional plugin |
+
 | Built-in Context Agent | Scope | Example of what to remember |
 | --- | --- | --- |
 | `auto_memory` | Session | Reproduced duplicate delivery after a restart. Check the deduplication records next. |
