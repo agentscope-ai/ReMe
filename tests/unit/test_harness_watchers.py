@@ -422,24 +422,126 @@ async def test_jsonl_limit_preserves_history_and_recovers_open_turn(make_app, tm
         assert not failures and sorted(turns) == ["later", "live", "open"]
 
 
+def codex_turn(folder, key, turn_id):
+    path = folder / f"2026/01/02/rollout-{key}.jsonl"
+    if not path.exists():
+        append(path, {"type": "session_meta", "payload": {"id": key}})
+    for event in (codex_event("user_message", message="go"), codex_event("task_complete", last_agent_message="ok")):
+        event["payload"]["turn_id"] = turn_id
+        append(path, event)
+
+
+def move_log_root(root, target):
+    try:
+        root.rename(target)
+    except PermissionError:
+        if os.name == "nt":
+            pytest.skip("Windows prevents moving the open log directory")
+        raise
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("gap", [False, True])
+async def test_recreated_log_root_ignores_moved_directory(make_app, tmp_path, gap):
+    root, moved = tmp_path / "codex", tmp_path / "moved"
+    codex_turn(root, "initial", "history")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+        move_log_root(root, moved)
+        if gap:
+            assert not (await app.run_job("watch_codex")).answer["source_ready"]
+        codex_turn(moved, "old", "oldfeed")
+        codex_turn(root, "new", "fresh")
+        assert await watch(app, "watch_codex") == [("fresh", [[1, 2]])]
+        assert not (tmp_path / "workspace/resource/codex/old").exists()
+        assert (await app.run_job("watch_codex")).answer["files"] == 0
+
+
+@pytest.mark.asyncio
+async def test_log_root_replacement_during_initial_scan_preserves_start(make_app, tmp_path, monkeypatch):
+    root = tmp_path / "codex"
+    codex_turn(root, "initial", "history")
+    async with make_app("default") as app:
+        watcher = app.context.components["connector"]["local_codex"]
+        read = watcher._read_native
+
+        async def replace_after_baseline(operation):
+            result = await read(operation)
+            monkeypatch.setattr(watcher, "_read_native", read)
+            move_log_root(root, tmp_path / "moved")
+            codex_turn(root, "new", "fresh")
+            return result
+
+        monkeypatch.setattr(watcher, "_read_native", replace_after_baseline)
+        assert await watch(app, "watch_codex") == [("fresh", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+async def test_log_root_swap_before_commit_discards_unpublished_data(make_app, tmp_path, monkeypatch):
+    root = tmp_path / "codex"
+    codex_turn(root, "original", "history")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+        journal = app.context.components["connector"]["local_codex"].journal
+        folder = tmp_path / "workspace/resource/codex/original"
+        before = (folder / "cursor.json").read_bytes()
+        commit = journal.commit
+
+        async def swap(scope, batch):
+            monkeypatch.setattr(journal, "commit", commit)
+            move_log_root(root, tmp_path / "moved")
+            codex_turn(root, "new", "fresh")
+            await commit(scope, batch)
+
+        monkeypatch.setattr(journal, "commit", swap)
+        codex_turn(root, "original", "oldfeed")
+        assert await watch(app, "watch_codex") == [("fresh", [[1, 2]])]
+        assert (folder / "cursor.json").read_bytes() == before
+        assert not (folder / "messages.jsonl").exists()
+
+
+@pytest.mark.asyncio
+async def test_log_root_link_is_not_followed_and_original_can_resume(make_app, tmp_path):
+    root, moved = tmp_path / "codex", tmp_path / "moved"
+    codex_turn(root, "original", "history")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+        move_log_root(root, moved)
+        codex_turn(moved, "original", "live")
+        root.symlink_to(moved, target_is_directory=True)
+        assert not (await app.run_job("watch_codex")).answer["source_ready"]
+        assert not (tmp_path / "workspace/resource/codex/original/messages.jsonl").exists()
+        root.unlink()
+        moved.rename(root)
+        assert await watch(app, "watch_codex") == [("live", [[1, 2]])]
+
+
+@pytest.mark.asyncio
+async def test_log_root_link_cannot_redirect_a_restarted_watcher(make_app, tmp_path):
+    root, target = tmp_path / "codex", tmp_path / "other"
+    codex_turn(root, "initial", "history")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+    root.rename(target)
+    codex_turn(target, "other", "oldfeed")
+    root.symlink_to(target, target_is_directory=True)
+    async with make_app("default") as app:
+        result = await app.run_job("watch_codex")
+        assert result.success and not result.answer["source_ready"]
+        root.unlink()
+        codex_turn(root, "new", "fresh")
+        assert await watch(app, "watch_codex") == [("fresh", [[1, 2]])]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("restart", [False, True])
 async def test_missing_source_separates_fresh_logs_from_late_history(make_app, tmp_path, restart):
     root = tmp_path / "codex"
     offline = tmp_path / "offline"
-
-    def turn(folder, key, turn_id):
-        path = folder / f"2026/01/02/rollout-{key}.jsonl"
-        if not path.exists():
-            append(path, {"type": "session_meta", "payload": {"id": key}})
-        for event in (codex_event("user_message", message="go"), codex_event("task_complete", last_agent_message="ok")):
-            event["payload"]["turn_id"] = turn_id
-            append(path, event)
-
-    turn(offline, "existing", "old")
+    codex_turn(offline, "existing", "old")
 
     async def mount(app):
-        turn(root, "fresh", "first")
+        codex_turn(root, "fresh", "first")
         (offline / "2026/01/02/rollout-existing.jsonl").rename(root / "2026/01/02/rollout-existing.jsonl")
         assert await watch(app, "watch_codex") == [("first", [[1, 2]])]
 
@@ -457,7 +559,7 @@ async def test_missing_source_separates_fresh_logs_from_late_history(make_app, t
     async with make_app("default") as app:
         assert not (await app.run_job("watch_codex")).answer["source_ready"]
         (tmp_path / "disconnected").rename(root)
-        turn(root, "existing", "next")
+        codex_turn(root, "existing", "next")
         assert await watch(app, "watch_codex") == [("first", [[1, 2]]), ("next", [[1, 2]])]
 
 

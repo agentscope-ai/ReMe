@@ -42,6 +42,13 @@ class BaseHarnessWatcher(BaseConnector):
     def recipients(self):
         return [getattr(self, key) for key in self._recipients]
 
+    @property
+    def journal_root(self):
+        return self.root.resolve()
+
+    def check_source(self):
+        """Revalidate a reader bound to a live source before publishing a page."""
+
     async def _close(self):
         self.journal = None
 

@@ -29,7 +29,7 @@ class Journal:
         self.watcher = watcher
         self.store = watcher.store
         self.fs = self.store.file_system
-        self.root = str(watcher.root.resolve())
+        self.root = str(watcher.journal_root)
         self.resource = self.store.resource
         self.folder = self.resource.child(watcher.backend)
         self.paths = {}
@@ -118,7 +118,6 @@ class Journal:
         cursor_path = session.path(self.resource, "cursor.json")
         meta_path = session.path(self.resource, "meta.json")
         async with self.fs.files(scope=scope) as files:
-            await files.mkdir(cursor_path.parent, parents=True)
             previous = await existing(files, cursor_path)
             old = await existing(files, meta_path)
             meta = json.loads(old.data) if old else {}
@@ -131,6 +130,8 @@ class Journal:
             if progress.get("cursor") != batch.previous:
                 raise ValueError("Session cursor moved")
             messages = self._parse(batch, progress)
+            self.watcher.check_source()
+            await files.mkdir(cursor_path.parent, parents=True)
             progress.update(root=self.root, path=batch.path, cursor=batch.cursor)
             check_writes(files, len(encode(progress)))
             meta.update(root=self.root, path=batch.path, cursor=batch.cursor)
