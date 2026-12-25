@@ -49,9 +49,11 @@ Do not add compatibility aliases, fallback paths or migrations for versions befo
 Migrate callers, configuration, registration, tests and docs together. Remove obsolete paths. Keep secrets,
 runtime state and build output out of commits. Use isolated workspaces and mock external providers.
 
-- Use Python 3.11+ and install the checkout with `python -m pip install -e ".[core,dev]"`.
-  Run focused tests, then `python -m pytest tests/unit tests/integration tests/docker -q --tb=short` and
-  `pre-commit run --all-files`. For built images, run `python tests/docker/smoke_image.py --image reme:smoke`.
+- Use Python 3.11+ and `python -m pip install -e ".[core,dev]"`. Reuse the environment while dependencies match.
+- Run focused tests as you work and parallelize independent checks.
+  Before delivery, run `pre-commit run --all-files` and the full suite once with
+  `python -m pytest tests/unit tests/integration tests/docker -q --tb=short --durations=20`.
+- For built images, run `python tests/docker/smoke_image.py --image reme:smoke`.
 - Check moved packages in an installed wheel outside the checkout. Verify resources, CLI, HTTP and MCP.
   Test plugins pinned to historical versions in separate environments.
 - Use the published engine pinned in `pyproject.toml`. Build Rust only in the engine workflow.
