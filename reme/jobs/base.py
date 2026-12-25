@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager, contextmanager, nullcontext
 
 from ..core.component import BaseComponent
 from ..core.context import ApplicationContext, RuntimeContext, _current_job_execution
+from ..core.job_scope import project_arguments
 from ..core.registry import R
 from ..config.loader import deep_merge_config
 from ..config.prepare import copy_options, prepare_step
@@ -28,25 +29,8 @@ def _public_parameters(schema, defaults, validator):
             if key not in properties or not validator.evolve(schema=properties[key]).is_valid(value):
                 raise ValueError(f"Invalid Job default for {key!r}")
 
-    def project(branch):
-        # Conditional clauses also see the merged object, including omitted fields.
-        if not isinstance(branch, dict):
-            return
-        required = [key for key in branch.get("required", ()) if key not in defaults]
-        if validator:
-            for key, rule in branch.get("properties", {}).items():
-                if key in defaults and not validator.evolve(schema=rule).is_valid(defaults[key]):
-                    required.append(key)
-        if required or "required" in branch:
-            branch["required"] = required
-        for keyword in ("allOf", "anyOf", "oneOf"):
-            for child in branch.get(keyword, ()):
-                project(child)
-        for keyword in ("if", "then", "else", "not"):
-            project(branch.get(keyword))
-
     public = copy_options(schema)
-    project(public)
+    project_arguments(public, defaults, validator)
     for key in properties.keys() & defaults.keys():
         field = public["properties"][key]
         if isinstance(field, dict):

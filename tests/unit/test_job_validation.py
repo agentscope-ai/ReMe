@@ -9,6 +9,70 @@ pytestmark = pytest.mark.asyncio
 
 
 @pytest.mark.parametrize(
+    "name,fixed,valid,invalid",
+    [
+        ("manage_reminder", {"action": "list"}, {}, {"content": "private"}),
+        ("list_context", {"type": "project"}, {"project_name": "mail", "page": 2}, {"harness": "codex"}),
+        ("list_context", {"type": "global"}, {}, {"project_name": "mail"}),
+        ("search", {"query": "abc"}, {}, {"page": 1}),
+    ],
+)
+async def test_injected_tool_inputs_match_both_transports(make_app, name, fixed, valid, invalid):
+    from copy import deepcopy
+
+    import httpx
+    from fastmcp import Client
+    from jsonschema import Draft202012Validator
+
+    from reme.services import create_service
+
+    service = {"jobs": [name], "injected_job_kwargs": fixed, "mcp_enabled": True}
+    async with make_app("default", service=service) as app:
+        original = deepcopy(app.context.jobs[name].parameters)
+        server = create_service(app, api_token="")
+        server.build_service(app)
+        server.add_jobs(app)
+        async with (
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=server.api), base_url="http://127.0.0.1") as http,
+            Client(server.mcp_server) as client,
+        ):
+            (tool,) = await client.list_tools()
+            assert fixed.keys().isdisjoint(tool.input_schema.get("properties", {}))
+            schema = Draft202012Validator(tool.input_schema)
+            for args, expected in ((valid, True), (invalid, False), ({**valid, **fixed}, False)):
+                assert schema.is_valid(args) is expected
+                response = await http.post("/" + name, json=args)
+                assert (response.is_success and response.json()["success"]) is expected
+                result = await client.call_tool(tool.name, args, raise_on_error=False)
+                assert result.is_error is not expected
+        assert app.context.jobs[name].parameters == original
+
+
+async def test_fixed_arguments_select_nested_branches_and_override_defaults(make_app):
+    from jsonschema import Draft202012Validator
+
+    from reme.core.job_scope import tool_parameters
+
+    app = make_app(jobs={"list_context": {"defaults": {"type": "global"}}})
+    job = app.context.jobs["list_context"]
+    projected = tool_parameters(job, {"type": "project"})
+    assert Draft202012Validator(projected).is_valid({"project_name": "mail"})
+    with pytest.raises(ValueError, match="Invalid injected argument"):
+        tool_parameters(job, {"type": "invalid"})
+    invalid = tool_parameters(job, {"type": "global", "project_name": "mail"})
+    assert not Draft202012Validator(invalid).is_valid({})
+    job.parameters = {
+        "properties": {"kind": {}, "data": {"required": ["kind"]}},
+        "additionalProperties": False,
+        "oneOf": [{"properties": {"kind": {"const": "a"}}}, {"not": {"required": ["kind"]}}],
+    }
+    schema = Draft202012Validator(tool_parameters(job, {"kind": "a"}))
+    assert schema.is_valid({"data": {"kind": 1}})
+    assert not schema.is_valid({"data": {}})
+    assert not Draft202012Validator(tool_parameters(job, {"kind": "b"})).is_valid({})
+
+
+@pytest.mark.parametrize(
     ("job", "arguments", "hint"),
     [
         ("list_context", {"project_name": "x"}, "'project_name' requires type='project'"),

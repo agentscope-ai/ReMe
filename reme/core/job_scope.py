@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 
 from ..schema.request import private_argument
 
@@ -103,15 +104,55 @@ async def invoke_tool(job, arguments, injected, names, *, owner="the agent"):
         return await job(**kwargs)
 
 
+def project_arguments(schema, values, validator, *, fixed=False):
+    """Account for supplied values in the Job's existing same-object conditions."""
+
+    def project(branch):
+        if not isinstance(branch, dict):
+            return
+        required = [key for key in branch.get("required", ()) if key not in values]
+        fields = branch.get("properties", {})
+        for key in list(fields):
+            if key not in values:
+                continue
+            if validator and not validator.evolve(schema=fields[key]).is_valid(values[key]):
+                if fixed:
+                    # An incompatible default can be overridden. A fixed value cannot.
+                    branch.clear()
+                    branch["not"] = {}
+                    return
+                required.append(key)
+            if fixed:
+                del fields[key]
+        if required or "required" in branch:
+            branch["required"] = required
+        for keyword in ("allOf", "anyOf", "oneOf"):
+            for child in branch.get(keyword, ()):
+                project(child)
+        for keyword in ("if", "then", "else", "not"):
+            project(branch.get(keyword))
+
+    project(schema)
+
+
 def tool_parameters(job, injected: dict, *, scope=None) -> dict:
     """Return a public input schema without mutating the Job declaration."""
-    schema = dict(job.parameters or {})
-    if "properties" in schema:
-        schema["properties"] = {k: v for k, v in schema["properties"].items() if k not in injected}
-    if "required" in schema:
-        schema["required"] = [k for k in schema["required"] if k not in injected]
+    schema = deepcopy(job.parameters or {})
     if job.single_step:
-        return job.single_step.implementation.get_parameters(schema, scope)
+        schema = job.single_step.implementation.get_parameters(schema, scope)
+    fixed = {key: value for key, value in injected.items() if not private_argument(key)}
+    if fixed:
+        from jsonschema import Draft202012Validator
+
+        fields = schema.get("properties", {})
+        validator = Draft202012Validator(schema)
+        for key, value in fixed.items():
+            rule = fields.get(key, schema.get("additionalProperties", True))
+            if not validator.evolve(schema=rule).is_valid(value):
+                raise ValueError(f"Invalid injected argument {key!r} for Job {job.name!r}")
+        project_arguments(schema, fixed, validator, fixed=True)
+        if schema.get("additionalProperties") is not False:
+            schema.setdefault("allOf", []).extend({"not": {"required": [key]}} for key in fixed)
     return schema
 
 

@@ -249,10 +249,7 @@ class Application(BaseComponent):
             replacement.update_runtime(dict(runtime_updates or {}))
             key = component_type, name
             order = topological_order(self.context.components, (key, replacement))
-            if not old_component.is_started:
-                group[name] = replacement
-                config_group[name] = replacement_config
-                return replacement
+            running = old_component.is_started
 
             # Prepare in dependency order. Consumers with active resources need
             # new subscriptions and snapshots. Simple bindings can switch in place.
@@ -275,10 +272,11 @@ class Application(BaseComponent):
                             name=candidate.name,
                         )
                     candidate.bind_prepared(prepared)
-                    await guards.enter_async_context(self.context.component_guard(kind, candidate.name))
-                    await current[kind][candidate.name].dump()
-                    await candidate.start()
-                    started.append(candidate)
+                    if running:
+                        await guards.enter_async_context(self.context.component_guard(kind, candidate.name))
+                        await current[kind][candidate.name].dump()
+                        await candidate.start()
+                        started.append(candidate)
                     prepared[kind, candidate.name] = candidate
             except BaseException:
                 await finish_cleanup(self._retire(started))
@@ -291,10 +289,12 @@ class Application(BaseComponent):
             for (kind, instance_name), new in prepared.items():
                 current[kind][instance_name] = new
             config_group[name] = replacement_config
-            self._started_components = [current[c.component_type][c.name] for c in order] + jobs
-            for consumer in self._started_components:
+            components = [current[c.component_type][c.name] for c in order]
+            for consumer in components + list(self.context.jobs.values()):
                 consumer.bind_prepared(prepared)
-            await finish_cleanup(self._retire(retired))
+            if running:
+                self._started_components = components + jobs
+                await finish_cleanup(self._retire(retired))
             return replacement
 
     # ----- Job execution -------------------------------------------------

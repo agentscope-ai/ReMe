@@ -64,15 +64,14 @@ async def _index(inbox, version, since):
 
 
 async def index_reads(inbox, previous, version, closed):
-    """Carry the index forward on writes. Rebuild a missing index on the next close."""
+    """Carry matching reads forward, otherwise rebuild from the authoritative archive."""
     try:
         since = inbox._now() - RECENT_WINDOW
         blob, reads = await _index(inbox, previous, since)
         if reads is None:
-            if previous and not closed:
-                return
+            # A missing empty inbox says nothing about previously archived reminders.
             async with inbox.files() as files:
-                rows = await history(files, inbox.records_dir, since) if previous else {}
+                rows = await history(files, inbox.records_dir, since)
             reads = {key: [row["source"], row["agent_read_at"]] for key, row in rows.items()}
         if closed and closed["agent_read_at"] and is_recent(closed, since):
             reads[closed["notice_id"]] = [closed["source"], closed["agent_read_at"]]
@@ -109,7 +108,41 @@ class ArchiveEntry:
     next_path: RemePath | None
 
     @classmethod
-    async def load(cls, inbox, key, *, prefix=None, since=None):
+    async def load(cls, inbox, key):
+        entry, _ = await cls._lookup(inbox, key, key)
+        return entry
+
+    @classmethod
+    async def duplicate(cls, inbox, key, prefix, source, content, since):
+        """Give exact retries priority, then check other batches of this same reminder."""
+        entry, rows = await cls._lookup(inbox, key, prefix)
+        if entry.row:
+            if entry.row["source"] != source or entry.row["content"] != content:
+                raise ValueError("Reminder does not match the archived record")
+            return entry.row
+
+        # Only a full content prefix can have siblings split by the batch suffix.
+        digest = prefix[2:]
+        if entry.previous and len(entry.path.name) >= len(digest) + len(".jsonl"):
+            sibling = re.compile(rf"{digest}(?:[0-9a-f]{{2}}){{1,16}}\.jsonl")
+            async with inbox.files() as files:
+                paths = [
+                    item.path
+                    async for item in files.iterdir(inbox.records_dir)
+                    if item.kind == "file"
+                    and sibling.fullmatch(item.path.name)
+                    and not key[2:].startswith(item.path.name.removesuffix(".jsonl"))
+                ]
+            for path in sorted(paths, key=lambda path: len(path.name)):
+                async with inbox.files() as files:
+                    _apply(rows, await files.collect(path), prefix)
+        for row in rows.values():
+            if row["source"] == source and row["content"] == content and is_recent(row, since):
+                return row
+        return None
+
+    @classmethod
+    async def _lookup(cls, inbox, key, prefix):
         # A full page splits by the next byte of the hash. Follow only this ID's prefixes.
         rows = {}
         digest = key[2:]
@@ -124,12 +157,10 @@ class ArchiveEntry:
                     last.next_path = path
                 last = last or cls(None, path, None, None)
                 break
-            _apply(rows, blob.data, prefix or key)
+            _apply(rows, blob.data, prefix)
             last = cls(None, path, blob, None)
         last.row = rows.get(key)
-        if since is not None and not last.row:
-            last.row = next((row for row in rows.values() if is_recent(row, since)), None)
-        return last
+        return last, rows
 
     async def append(self, inbox, event):
         line = json.dumps(event, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode() + b"\n"

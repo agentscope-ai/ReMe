@@ -533,3 +533,101 @@ async def test_schedule_times_and_rescheduled_events(tmp_path, clock, feeds, mon
         clock.return_value = START.replace(day=2, hour=6, minute=5)
         await call(app, "run_auto_finance")
         assert batches[-1][0]["scheduled_at"] == "2026-06-15"
+
+
+@pytest.mark.parametrize("sqlite", [False, True])
+@pytest.mark.parametrize("partial", [False, True])
+async def test_rolling_feed_recovers_baseline_and_revisions(tmp_path, clock, feeds, sqlite, partial):
+    old = bulletin("fed", 99, START - timedelta(hours=2))
+    a = bulletin("fed", 1)
+    b = bulletin("fed", 2, START + timedelta(minutes=10))
+    pages = [[old, a], [b] if partial else [old, a, b], [b, a, old], [old, a | {"content": "revision"}, b]]
+    deliveries = []
+    for i, page in enumerate(pages):
+        clock.return_value = START + timedelta(minutes=10 * i)
+        rolling.download.side_effect = lambda source: page if source == "fed" else []
+        async with application(tmp_path, sqlite=sqlite) as app:
+            batches = reviewer(app)
+            await call(app, "run_auto_finance")
+            deliveries.append([r["news_id"] for batch in batches for r in batch if r.get("source") == "fed"])
+    assert deliveries == [["1"], ["2"], [], ["1"]]
+
+
+async def test_rolling_backlog_survives_restart_and_failed_source(tmp_path, clock, feeds):
+    rows = [bulletin("fed", i) for i in range(4)]
+    rolling.download.side_effect = lambda source: rows if source == "fed" else [bulletin("ecb", 1)]
+
+    async def collect(app):
+        feed = app.context.components["connector"]["finance_sources"]
+        feed.feeds = ("fed", "ecb")
+        await feed.store.collect(feed, page_size=2)
+        return (await feed.store.state())["cursors"][feed.name]
+
+    async with application(tmp_path) as app:
+        cursor = await collect(app)
+        assert len(cursor["backlog"]) == 3
+        assert len(cursor["feeds"]["fed"]["seen"]) == 4
+    clock.return_value += timedelta(minutes=30)
+    async with application(tmp_path) as app:
+        assert len((await collect(app))["backlog"]) == 1
+        assert not (await collect(app))["backlog"]
+        assert rolling.download.await_count == 2
+
+        async def unavailable(source):
+            if source == "fed":
+                raise TimeoutError
+            return [bulletin("ecb", 1), bulletin("ecb", 2)]
+
+        rolling.download.side_effect = unavailable
+        updated = await collect(app)
+        assert updated["feeds"]["fed"] == cursor["feeds"]["fed"]
+        assert len(updated["feeds"]["ecb"]["seen"]) == 2
+        rolling.download.side_effect = lambda source: rows[::-1] if source == "fed" else []
+        assert not (await collect(app))["backlog"]
+        batches = reviewer(app)
+        await call(app, "run_auto_finance")
+        actual = [(r["source"], r["news_id"]) for batch in batches for r in batch if r["kind"] == "news"]
+        assert actual == [("fed", str(i)) for i in range(4)] + [("ecb", "1"), ("ecb", "2")]
+
+
+async def test_capacity_failure_keeps_the_whole_previous_page(tmp_path, monkeypatch, clock, feeds):
+    from reme.schema.file_system import FileSystemError
+
+    async with application(tmp_path) as app:
+        feed = app.context.components["connector"]["finance_sources"]
+        feed.feeds = ("fed",)
+        rolling.download.return_value = [bulletin("fed", 1)]
+        assert await feed.store.collect(feed) == 1
+        prior = await feed.store.state()
+        clock.return_value += timedelta(minutes=10)
+        rolling.download.return_value = [bulletin("fed", i) for i in range(1, 30)]
+        fs = feed.store.file_system
+        with monkeypatch.context() as patch:
+            patch.setattr(fs, "limits", fs.limits.model_copy(update={"max_file_bytes": 2048}))
+            with pytest.raises(FileSystemError, match="max_file_bytes"):
+                await feed.store.collect(feed)
+        assert await feed.store.state() == prior
+        assert await feed.store.collect(feed) == 20
+
+
+async def test_feed_retention_uses_observation_and_scheduled_dates(feeds):
+    feed = connector.FinanceConnector(inbox="auto-finance", feeds=["fed"])
+    row = bulletin("fed", 1)
+    rolling.download.return_value = [row]
+    _, prior = await feed.poll("fed", {}, START, 1, [])
+    rolling.download.return_value = [bulletin("fed", 2)]
+    items, state = await feed.poll("fed", prior, START + timedelta(minutes=70), 1, [])
+    assert [item["news_id"] for item in items] == ["2"]
+    assert list(state["seen"]) == ["2"] and list(prior["seen"]) == ["1"]
+
+    _, daily = connector.changes("hkma", [bulletin("hkma")], {}, START)
+    _, daily = connector.changes("hkma", [], daily, START + timedelta(hours=3))
+    assert "1" in daily["seen"]
+    assert not connector.changes("hkma", [], daily, START + timedelta(days=1))[1]["seen"]
+
+    event = bulletin("fomc_calendar") | {"scheduled_at": "2026-06-07"}
+    _, calendar = connector.changes("fomc_calendar", [event], {}, START)
+    _, calendar = connector.changes("fomc_calendar", [], calendar, START + timedelta(days=3))
+    assert "1" in calendar["seen"]
+    assert connector.changes("fomc_calendar", [event], calendar, START + timedelta(days=4))[0] == []
+    assert not connector.changes("fomc_calendar", [], calendar, START + timedelta(days=7))[1]["seen"]

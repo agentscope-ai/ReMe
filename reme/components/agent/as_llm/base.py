@@ -144,7 +144,9 @@ class ClientAsLLM(BaseAsLLM):
         model = self._model
         try:
             client = getattr(model, "client", None)
-            if client is not None:
+            # Closing an SDK wrapper also closes its caller-supplied HTTP client.
+            options = getattr(model, "client_kwargs", None) or {}
+            if client is not None and options.get("http_client") is None:
                 await client.close()
         finally:
             self._model = None

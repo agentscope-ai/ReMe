@@ -63,7 +63,7 @@ class SupervisedJob(BaseJob):
             self.logger.exception(f"Background task '{self.name}' raised during close")
         self._task = None
 
-    async def _wait_or_stop(self, delay: float) -> None:
+    async def _wait_or_stop(self, delay: float | None) -> None:
         assert self._stop_event is not None
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(self._stop_event.wait(), timeout=delay)
