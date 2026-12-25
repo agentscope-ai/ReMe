@@ -66,6 +66,7 @@ class Delivery:
 
     ref: dict | None
     items: list[dict]
+    end_batch: bool = False
 
 
 def encoded_items(items):
@@ -165,7 +166,7 @@ class BatchInbox(BaseInbox):
                 batch, items = [], []
             batch.append(delivery)
             items.extend(delivery.items)
-            if len(items) >= self.batch_size:
+            if delivery.end_batch or len(items) >= self.batch_size:
                 yield batch
                 batch, items = [], []
         if batch:

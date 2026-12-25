@@ -1090,3 +1090,41 @@ async def test_retirement_survives_interrupted_receipt_cleanup(first_collection,
             assert not state.get("acked")
             (ref,) = state["ready"]
             assert ref["item"]["turn_id"] == "next" and (await box.read([ref]))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("grow", [False, True])
+async def test_source_budget_splits_batches_and_rechecks_growth(make_app, tmp_path, storage, grow, monkeypatch):
+    options = immediate_inboxes()
+    options["connector"]["local_codex"]["max_message_chars"] = 16000
+    options["storage"] = {storage: {"backend": storage}}
+    options["file_system"] = {"default": {"storage": storage, "limits": {"max_total_read_bytes": 32500}}}
+    for i in range(5):
+        write_session(tmp_path, str(i))
+    for source in (tmp_path / "codex").rglob("*.jsonl"):
+        source.write_text(source.read_text().replace("question", "x" * 6400))
+    async with make_app("default", components=options) as app:
+        assert not (await app.run_job("watch_codex")).answer["failed_files"]
+        agent = app.context.components["context_agent"]["auto-dream"]
+        if grow:
+            # Force the read to discover the overrun after an optimistic estimate.
+            monkeypatch.setattr(agent.inbox, "_fits", AsyncMock(return_value=True))
+        seen = []
+
+        async def reply(query, *, injected_job_kwargs):
+            result = await app.run_job("read_inbox", **injected_job_kwargs)
+            items = result.answer["items"]
+            await read_sources(app, injected_job_kwargs, items)
+            seen.append([item["turn_id"] for item in items])
+            if len(seen) == 1:
+                append_turn(tmp_path, items[0]["session_id"], "later")
+                await app.run_job("watch_codex")
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = reply
+        assert await agent.run() == "completed"
+        assert list(map(len, seen)) == [4, 1]
+        assert sorted(sum(seen, [])) == list("01234")
+        assert await agent.run() == "completed" and seen[-1] == ["later"]
+        assert not await agent.inbox.has_pending()
