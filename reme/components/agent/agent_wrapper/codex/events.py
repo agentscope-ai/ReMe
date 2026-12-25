@@ -179,17 +179,8 @@ def event_to_chunks(
         if usage is None:
             return []
         return [
-            make_chunk(
-                ChunkEnum.USAGE,
-                block_id=f"usage:{payload.turn_id}",
-                chunk=usage.model_dump(),
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
-                metadata={
-                    "usage": usage.model_dump(),
-                    "native": BaseAgentWrapper._serialize(getattr(payload, "token_usage", None)),
-                },
-                event="end",
+            StreamChunk.from_usage(
+                usage, session_id=session_id, turn_id=payload.turn_id, block_id=f"usage:{payload.turn_id}"
             ),
         ]
     if method == "error":

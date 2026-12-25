@@ -5,8 +5,9 @@ import pytest
 from fastapi import FastAPI
 
 from reme.components.agent.agent_wrapper.claude_code.events import raw_event_to_chunk
+from reme.components.agent.agent_wrapper.codex.events import event_to_chunks
 from reme.jobs import StreamJob
-from reme.schema import StreamChunk
+from reme.schema import StreamChunk, TokenUsage
 from reme.services.http.routes import register_stream
 
 
@@ -28,6 +29,27 @@ async def test_unicode_separators_and_single_done():
         data = [line[5:] async for line in response.aiter_lines() if line.startswith("data:")]
     assert StreamChunk.model_validate_json(data[0]).chunk == text
     assert data[1:] == ["[DONE]"]
+
+
+def test_codex_usage_snapshot_is_scoped_to_the_turn():
+    from openai_codex.types import Notification, ThreadTokenUsageUpdatedNotification
+
+    total = dict(input_tokens=17, output_tokens=5, cached_input_tokens=2, reasoning_output_tokens=1, total_tokens=22)
+    last = dict(total, input_tokens=4, output_tokens=1, total_tokens=5)
+    payload = ThreadTokenUsageUpdatedNotification.model_validate(
+        {"thread_id": "session", "turn_id": "turn", "token_usage": {"last": last, "total": total}},
+    )
+    event = Notification("thread/tokenUsage/updated", payload)
+    assert event_to_chunks(event, "session") == []
+
+    usage = TokenUsage(input_tokens=7, output_tokens=3)
+    (snapshot,) = event_to_chunks(event, "session", usage=usage)
+    assert (snapshot.session_id, snapshot.turn_id, snapshot.block_id) == ("session", "turn", "usage:turn")
+    assert (snapshot.chunk_type, snapshot.event) == ("usage", "end")
+    assert (snapshot.input_tokens, snapshot.output_tokens) == (7, 3)
+    assert snapshot.chunk == usage.model_dump()
+    assert "usage" not in snapshot.metadata
+    assert "native" not in snapshot.metadata  # The wrapper attaches the complete notification once.
 
 
 def test_claude_message_delta_only_reports_observed_counters():

@@ -172,6 +172,8 @@ components:
 
 模型返回用量时，`total_tokens` 等于 `input_tokens` 加上 `output_tokens`。
 
+Codex 每次发送 `usage` 事件时，`chunk` 表示本轮截至目前的用量。用最新值替换上一次的值，避免重复累加。会话累计用量见 `metadata.native.payload.tokenUsage.total`。
+
 Claude Code 的 `usage` 事件在 `chunk` 字段中返回用量对象，保留明确上报的零值。如果最终结果中输入和输出的 token 数都未上报，`reply["usage"]` 为 `None`，也不会发送最终的 `usage` 事件。
 
 AgentScope 每次模型调用结束时，`usage` 事件的 `chunk` 包含本次调用的用量，`metadata.native` 保留原始事件。整轮用量见 `reply["usage"]`。
