@@ -25,7 +25,11 @@ class CronJob(SupervisedJob):
         coalesce_seconds: float = 0,
         **kwargs,
     ):
+        from croniter import croniter
+
         super().__init__(exposure=exposure, **kwargs)
+        if not isinstance(cron, str) or not croniter.is_valid(cron):
+            raise ValueError(f"Invalid cron expression: {cron}")
         self.init_steps = self._prepare(init_steps)
         self._running = asyncio.Lock()
         properties = self.parameters.get("properties", {})
@@ -57,13 +61,6 @@ class CronJob(SupervisedJob):
     def all_steps(self):
         return self.steps + self.init_steps
 
-    async def _start(self):
-        from croniter import croniter
-
-        if not croniter.is_valid(self.cron_expr):
-            raise ValueError(f"Invalid cron expression: {self.cron_expr}")
-        await super()._start()
-
     def _launch(self) -> None:
         if self.wake_on:
             self._wake = self.app_context.subscribe(self.wake_on)
@@ -90,10 +87,13 @@ class CronJob(SupervisedJob):
         except TimeoutError:
             pass
 
-    def _next_fire_delay(self) -> float:
+    def _next_fire_delay(self) -> float | None:
         tz_name = self.app_context.app_config.timezone if self.app_context is not None else None
         now = datetime.datetime.now(resolve_timezone(tz_name))
         next_fire = next_cron_time(self.cron_expr, now)
+        if next_fire is None:
+            # Both asyncio.timeout and wait_for accept None for an unbounded event wait.
+            return None
         return max(0.0, next_fire.timestamp() - now.timestamp())
 
     async def __call__(self, phase: str = "scheduled", **kwargs) -> Response:
@@ -130,7 +130,7 @@ class CronJob(SupervisedJob):
                 self.logger.error(f"Cron job '{self.name}' failed: {result.answer}")
 
 
-def next_cron_time(expression: str, now: datetime.datetime) -> datetime.datetime:
+def next_cron_time(expression: str, now: datetime.datetime) -> datetime.datetime | None:
     """Find the earliest future trigger, including times repeated by a clock rollback."""
     from croniter import CroniterBadDateError, croniter
 
@@ -153,6 +153,4 @@ def next_cron_time(expression: str, now: datetime.datetime) -> datetime.datetime
                 break
             if candidate.timestamp() > now.timestamp():
                 return candidate
-    if next_fire is None:
-        raise CroniterBadDateError("failed to find next date")
     return next_fire

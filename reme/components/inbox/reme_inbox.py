@@ -177,11 +177,9 @@ class ReMeInbox(BaseInbox):
                     continue
                 if row["status"] == "pending" or row["notice_id"] == key or is_recent(row, since):
                     return row
-            entry = await ArchiveEntry.load(self, key, prefix=prefix, since=since)
-            if entry.row:
-                if entry.row["source"] != source or entry.row["content"] != notice.content:
-                    raise ValueError("Reminder does not match the archived record")
-                return entry.row
+            duplicate = await ArchiveEntry.duplicate(self, key, prefix, source, notice.content, since)
+            if duplicate:
+                return duplicate
             rows[key] = {
                 "notice_id": key,
                 "source": source,

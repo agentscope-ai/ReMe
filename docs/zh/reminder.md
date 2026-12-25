@@ -79,6 +79,8 @@ reme manage_reminder action=list status=all
 
 默认待办在 `remefs://agents/remy/inbox.json`。标记已读或撤销后，记录移入同目录的 [`archive/`](../../reme/components/inbox/reminder_archive.py)。`recent.json` 可从归档重建。查单条记录优先用 `notice_id`，避免读取全部历史。
 
+即使空的收件箱文件缺失，添加新提醒也会保留归档里的近期已读记录。同一批次重试沿用原编号。跨批次时，同一发送方的相同正文在 24 小时内复用原记录，已读从处理时算，撤销从接收时算，归档分页不影响查重。
+
 ## 何时值得提醒？
 
 重复的超时日志可以留在笔记里。发现重复投递已影响上线，需要人决定是否暂停时，再[发出提醒](https://reme.agentscope.io/zh/prompts#tool/manage_reminder)，写清影响和下一步。

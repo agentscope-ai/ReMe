@@ -139,8 +139,20 @@ class FileSystem(BaseComponent):
 
     async def _close(self):
         self._closing = True
+        await finish_cleanup(self._shutdown(asyncio.current_task()))
+
+    async def _shutdown(self, current):
+        try:
+            await self._drain(current)
+        finally:
+            try:
+                await self.engine.close()
+            except Exception:
+                self.logger.exception("Failed to close file engine")
+                raise
+
+    async def _drain(self, current):
         calls = tuple(self._active)
-        current = asyncio.current_task()
         for call in calls:
             if call.task is current:
                 await call.close()
@@ -149,7 +161,7 @@ class FileSystem(BaseComponent):
         await asyncio.gather(*(call.finished.wait() for call in calls if call.task is not current))
         if self._python_runner is not None:
             await self._python_runner.close()
-        await self.engine.close()
+            self._python_runner = None
 
     def subscribe(self, *, kinds, source_dirs, enqueue):
         """Observe committed changes under directory roots on this storage."""

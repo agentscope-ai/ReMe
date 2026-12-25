@@ -4,7 +4,7 @@ import asyncio
 import importlib
 import json
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import aclosing
+from contextlib import AsyncExitStack, aclosing
 from dataclasses import dataclass
 
 from ....schema.file_system import FileSystemError
@@ -420,14 +420,20 @@ class RustEngine:
         return EngineRun(self, kind, config, call, **inputs)
 
     async def close(self):
-        if self.pending:
-            await asyncio.gather(*self.pending, return_exceptions=True)
-        for stream in tuple(self.streams):
-            await self.step(stream.close)
-        self.streams.clear()
-        if self.native is not None:
-            await self.step(self.native.close)
-            self.native = None
         if self.pool is not None:
-            await asyncio.to_thread(self.pool.shutdown, wait=True)
+            await finish_cleanup(self._shutdown())
+
+    async def _shutdown(self):
+        try:
+            async with AsyncExitStack() as cleanup:
+                cleanup.push_async_callback(asyncio.to_thread, self.pool.shutdown, wait=True)
+                if self.native is not None:
+                    cleanup.push_async_callback(self.step, self.native.close)
+                if self.pending:
+                    await asyncio.gather(*self.pending, return_exceptions=True)
+                for stream in tuple(self.streams):
+                    cleanup.push_async_callback(self.step, stream.close)
+        finally:
+            self.streams.clear()
+            self.native = None
             self.pool = None
