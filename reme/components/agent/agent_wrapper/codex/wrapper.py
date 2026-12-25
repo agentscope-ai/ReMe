@@ -120,25 +120,30 @@ class CodexAgentWrapper(BaseAgentWrapper):
             )
         return options
 
+    async def _session_server(self) -> BaseCodexAppServer:
+        """Use the same Codex home for session creation, turns and path lookup."""
+        await self.start()
+        return self.app_server.for_context() if agent_tools.get() is not None else self.app_server
+
     @asynccontextmanager
     async def _session(
         self,
         kwargs: dict[str, Any],
         *,
-        server: BaseCodexAppServer | None = None,
         keep_empty: bool = False,
-    ) -> AsyncIterator[AsyncThread]:
+    ) -> AsyncIterator[tuple[BaseCodexAppServer, AsyncThread]]:
+        """Keep a session on its selected server through dispatch and cleanup."""
         thread_id = kwargs.get("resume") or ""
         fork = bool(kwargs.get("fork_session"))
         if fork and not thread_id:
             raise ValueError("fork_session=True requires resume")
         jobs = self._bound_tools(kwargs)
         BaseCodexAppServer.validate_job_tools(jobs)
-        await self.start()
+        server = await self._session_server()
+        thread = None
         self._active += 1
         self._idle.clear()
         try:
-            server = server or self.app_server
             async with server.thread(
                 thread_id,
                 fork=fork,
@@ -149,7 +154,12 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 injected=kwargs.get("injected_job_kwargs") or {},
                 keep_empty=keep_empty,
             ) as thread:
-                yield thread
+                yield server, thread
+        except BaseException:
+            if keep_empty and thread is not None and (fork or not thread_id):
+                with suppress(Exception, asyncio.CancelledError):
+                    await finish_cleanup(server.release_session(thread.id))
+            raise
         finally:
             self._active -= 1
             if not self._active:
@@ -216,21 +226,13 @@ class CodexAgentWrapper(BaseAgentWrapper):
 
     async def _create_session(self, **kwargs) -> str:
         """Start an empty thread with the current instructions and tools."""
-        created = kwargs.get("fork_session") or not kwargs.get("resume")
-        thread = None
-        try:
-            async with self._session(kwargs, keep_empty=True) as thread:
-                return thread.id
-        except BaseException:
-            if created and thread is not None:
-                with suppress(Exception, asyncio.CancelledError):
-                    await finish_cleanup(self.app_server.release_session(thread.id))
-            raise
+        async with self._session(kwargs, keep_empty=True) as (_, thread):
+            return thread.id
 
     async def get_session_path(self, session_id: str) -> Path | None:
         """Locate the native session file without loading its history or waiting for a turn."""
-        await self.start()
-        return await self.app_server.get_session_path(session_id)
+        server = await self._session_server()
+        return await server.get_session_path(session_id)
 
     def _turn_options(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Resolve persistent turn settings, excluding invocation-scoped output schemas."""
@@ -255,9 +257,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
         from openai_codex.generated.notification_registry import notification_turn_id
 
         output_schema = kwargs.get("output_schema")
-        await self.start()
-        server = self.app_server.for_context() if agent_tools.get() is not None else self.app_server
-        async with self._session(kwargs, server=server) as thread:
+        async with self._session(kwargs) as (server, thread):
             baseline = await server.token_usage(thread.id)
             turn = await server.turn(thread, inputs, output_schema=output_schema)
             items = []

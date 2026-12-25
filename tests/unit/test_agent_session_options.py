@@ -2,7 +2,8 @@
 
 import asyncio
 import json
-from contextlib import aclosing
+from contextlib import aclosing, asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
@@ -95,6 +96,35 @@ async def test_agentscope_resume_uses_current_wrapper_settings(make_app):
         request = model.await_args.kwargs
         assert "Updated prompt" in request["messages"][0].content[0].text
         assert [tool["function"]["name"] for tool in request["tools"]] == ["reme_help"]
+
+
+@pytest.mark.asyncio
+async def test_codex_context_session_uses_its_owner_for_lookup_and_cleanup(make_app, monkeypatch):
+    @asynccontextmanager
+    async def failing_thread(*args, **kwargs):
+        yield SimpleNamespace(id="pending")
+        raise OSError("session cleanup failed")
+
+    async with make_app("default") as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        isolated = SimpleNamespace(
+            thread=failing_thread,
+            release_session=AsyncMock(),
+            get_session_path=AsyncMock(return_value=None),
+        )
+        monkeypatch.setattr(wrapper.app_server, "for_context", lambda: isolated)
+        ordinary = AsyncMock(side_effect=AssertionError("used ordinary Codex home"))
+        monkeypatch.setattr(wrapper.app_server, "_get_client", ordinary)
+
+        token = agent_tools.set(app.context.components["context_agent"]["auto_memory"])
+        try:
+            assert await wrapper.get_session_path("ephemeral") is None
+            with pytest.raises(OSError, match="session cleanup failed"):
+                await wrapper.create_session()
+        finally:
+            agent_tools.reset(token)
+        isolated.get_session_path.assert_awaited_once_with("ephemeral")
+        isolated.release_session.assert_awaited_once_with("pending")
 
 
 @pytest.mark.asyncio
