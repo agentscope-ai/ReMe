@@ -97,3 +97,5 @@ reme shell port=2444 cmd="python -c 'print(42)'"
 合法的定时计划没有后续日期时，Job 会等待 `wake_on` 事件或停机。事件只触发常规步骤，不重复执行 `init_steps`。
 
 只有受监督的 worker 加载私有管理 Job。重启时先保留重启请求，等 HTTP 确认后再交接。要长期运行服务，见[部署服务](./deployment.md)。命令参数见 [Job API](./reference/jobs.md)。
+
+如果候选进程启动失败，监督进程会用上一次健康运行时保存在内存里的配置尝试恢复一次。即使 YAML 已经改过，恢复时也不会因此切到其他工作区。恢复后请重新核对运行编号。

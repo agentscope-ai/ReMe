@@ -164,6 +164,22 @@ async def test_agentscope_usage_snapshot_matches_recorded_tokens(make_app, close
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("reason,text", [("content_filter", ""), ("content_filter", "partial"), ("completed", "")])
+async def test_agentscope_filtered_model_call_overrides_completed_reply(make_app, reason, text):
+    async with make_app("default_as") as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=100))
+        model.return_value = ChatResponse(content=[TextBlock(text=text)], is_last=True, finished_reason=reason)
+        wrapper.as_llm.model = model
+        reply = await wrapper.reply("hello")
+        assert reply["result"] == text
+        assert reply["status"] == ("failed" if reason == "content_filter" else "completed")
+        assert reply["events"][-1]["metadata"]["native"]["finished_reason"] == "completed"
+        if reason == "content_filter":
+            assert "content_filter" in reply["error"]
+
+
+@pytest.mark.asyncio
 async def test_agentscope_native_fork_is_independent(make_app):
     async with make_app("default_as") as app:
         wrapper = app.context.components["agent_wrapper"]["default"]

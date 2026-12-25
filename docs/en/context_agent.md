@@ -33,6 +33,7 @@ A citation gives Shell a read-only copy of the exact bytes that passed verificat
 [Model execution and acknowledgement](../../reme/components/context_agent/base.py) share **three attempts** including the first call.
 
 - Missing reads, a `failed` reply or a retryable exception require fresh reads of the same batch. Check existing writes before appending.
+- If the last AgentScope model call ends with `content_filter`, the batch stays pending even if the model returned partial text. A normal completion can acknowledge the batch without writing a note.
 - If only acknowledgement fails after a successful run, remaining attempts retry acknowledgement alone.
 - Permission errors, deactivation or interruption stop the run. Committed writes may remain.
 

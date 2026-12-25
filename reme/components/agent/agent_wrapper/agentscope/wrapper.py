@@ -366,13 +366,16 @@ class AsAgentWrapper(BaseAgentWrapper):
 
         return agent, inputs
 
-    async def _finish_reply(self, agent: Agent, last_msg: Msg, kwargs: dict) -> AgentOutcome:
+    async def _finish_reply(self, agent: Agent, last_msg: Msg, kwargs: dict, model_reason: str | None) -> AgentOutcome:
         """Preserve the native message and optional structured-model response."""
         usage = TokenUsage.from_provider(last_msg.usage) if last_msg.usage is not None else None
 
         message = last_msg.model_dump(mode="json")
         raw = {"message": message}
         reason = message["finished_reason"]
+        # AgentScope may mark the reply completed even when the last model call was filtered.
+        if reason == "completed" and model_reason == "content_filter":
+            reason = model_reason
         status = "completed"
         error = None
         if reason is None:
@@ -528,6 +531,7 @@ class AsAgentWrapper(BaseAgentWrapper):
             last_msg = native_end = result = None
             turn_id = None
             model_usages = []
+            model_reason = None
             finishing = False
             try:
                 async with aclosing(agent.reply_stream(inputs, yield_final_msg=True)) as stream:
@@ -542,6 +546,7 @@ class AsAgentWrapper(BaseAgentWrapper):
                             turn_id = event.reply_id
                             continue
                         if isinstance(event, ModelCallEndEvent):
+                            model_reason = event.finished_reason
                             usage = TokenUsage.from_provider(event)
                             model_usages.append(usage)
                             chunk = StreamChunk.from_usage(
@@ -560,7 +565,7 @@ class AsAgentWrapper(BaseAgentWrapper):
                 if native_end is None and last_msg.finished_reason is not None:
                     raise RuntimeError("AgentScope reply_end not received")
                 finishing = True
-                result = await self._finish_reply(agent, last_msg, kwargs)
+                result = await self._finish_reply(agent, last_msg, kwargs, model_reason)
             finally:
                 if not finishing and model_usages:
                     self._record_token_usage(TokenUsage.combine(model_usages))

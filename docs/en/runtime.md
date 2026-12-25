@@ -97,3 +97,5 @@ After `replace_component()`, consumers use the new dependency even if you replac
 When a valid cron schedule runs out of dates, the job waits for `wake_on` or shutdown. An event runs the scheduled steps without repeating `init_steps`.
 
 Only supervised workers load private management jobs. A restart reserves the request and waits for HTTP acknowledgement before handing off. See [deployment](./deployment.md) for running the service and the [Job API](./reference/jobs.md) for parameters.
+
+If the replacement fails to start, the supervisor retries the last healthy configuration once. It keeps the resolved settings in memory, so editing the YAML cannot redirect recovery to another workspace. Check the new run ID before making further requests.
