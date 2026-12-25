@@ -300,7 +300,8 @@ async def test_long_source_requires_every_utf8_part(make_app, tmp_path, monkeypa
 
 
 @pytest.mark.asyncio
-async def test_oversized_command_list_keeps_the_turn_and_skips_to_next_session(make_app, tmp_path):
+@pytest.mark.parametrize("budget", ["manifest", "source"])
+async def test_over_budget_session_keeps_order_and_allows_other_sessions(make_app, tmp_path, budget):
     options = immediate_inboxes()
     options["connector"]["local_codex"]["max_message_chars"] = 100000
     options["file_system"] = {"default": {"limits": {"display_bytes": 1024}}}
@@ -310,9 +311,13 @@ async def test_oversized_command_list_keeps_the_turn_and_skips_to_next_session(m
     log.write_text(log.read_text().replace("question", "x" * 90000))
     async with make_app("default", components=options) as app:
         assert not (await app.run_job("watch_codex")).answer["failed_files"]
+        append_turn(tmp_path, "long", "later")
         write_session(tmp_path, "short")
         assert not (await app.run_job("watch_codex")).answer["failed_files"]
         agent = app.context.components["context_agent"]["auto_memory"]
+        if budget == "source":
+            fs = agent.file_system
+            fs.limits = fs.limits.model_copy(update={"max_total_read_bytes": 32768})
         seen = []
 
         async def reply(query, *, injected_job_kwargs):
@@ -323,11 +328,14 @@ async def test_oversized_command_list_keeps_the_turn_and_skips_to_next_session(m
             return {"status": "completed"}
 
         agent.agent_wrapper.reply = reply
-        with pytest.raises(FileSystemError, match="part list"):
-            await agent.run()
+        if budget == "source":
+            assert await agent.run() == "completed"
+        else:
+            with pytest.raises(FileSystemError, match="part list"):
+                await agent.run()
         assert seen == ["short"]
-        (pending,) = (await agent.inbox.state())["ready"]
-        assert pending["item"]["session_key"] == "codex/long"
+        pending = (await agent.inbox.state())["ready"]
+        assert [r["item"]["turn_id"] for r in pending] == ["long", "later"]
 
 
 @pytest.mark.asyncio

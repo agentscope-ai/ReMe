@@ -26,7 +26,7 @@ The runtime checks that inputs are current when the agent calls [`read_inbox`](.
 
 A citation gives Shell a read-only copy of the exact bytes that passed verification. ReMe checks the selected turns separately when saving a note, changing a reminder and acknowledging the batch. If the source changes after a note is saved, the note stays in place and this run stops without acknowledging the batch or repeating the write. Appended turns wait for the next run.
 
-The inbox reads each session once per batch and splits sessions across batches to stay within the read budget. The first partial acknowledgement marks the last eligible item in each group. After a restart, the group can finish below the usual count threshold. New arrivals qualify separately.
+The inbox reads each session once per batch and splits sessions across batches to stay within the read budget. The first partial acknowledgement marks the last eligible item in each group. After a restart, the group can finish below the usual count threshold. New arrivals qualify separately. When a single session exceeds the read limit or its list of parts is too large, its turns stay queued while other sessions proceed.
 
 <a id="retry"></a>
 

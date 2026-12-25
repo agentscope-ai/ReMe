@@ -62,13 +62,14 @@ class HarnessInbox(BatchInbox):
         done[key] = intervals([*done.get(key, []), *item["ranges"]])
 
     async def deliveries(self, refs):
+        blocked = set()
         start = 0
         while start < len(refs):
             chunk = refs[start : start + self.batch_size]
             # Do not hold the watcher lock while a model is running.
             async with self.file_system.guard_resources():
                 expired = {}
-                rows, count = await self._expand(chunk, expired=expired)
+                rows, count = await self._expand(chunk, expired=expired, blocked=blocked)
                 start += count
                 if expired:
 
@@ -109,7 +110,7 @@ class HarnessInbox(BatchInbox):
                     return False
         return True
 
-    async def _expand(self, refs, *, versions=None, image_digests=None, expired=None, call=None):
+    async def _expand(self, refs, *, versions=None, image_digests=None, expired=None, blocked=None, call=None):
         # Leave headroom for the agent's tool result limit even with a larger Shell budget.
         max_bytes = min(self.file_system.limits.display_bytes, 32 * 1024)
         sources = {r["item"]["session_key"]: Session(*r["item"]["session_key"].split("/")) for r in refs}
@@ -119,6 +120,8 @@ class HarnessInbox(BatchInbox):
             for index, ref in enumerate(refs):
                 turn = ref["item"]
                 key = turn["session_key"]
+                if blocked and key in blocked:
+                    continue
                 if key not in records:
                     session = sources[key]
                     if index and call is None and not await self._fits(files, session):
@@ -138,9 +141,15 @@ class HarnessInbox(BatchInbox):
                     except FileSystemError as exc:
                         # Growth between stat and read may exhaust this group. Retry that
                         # source first on the next call, never split a single source.
-                        if index and call is None and exc.code == "limit_exceeded":
+                        if call is not None or exc.code != "limit_exceeded":
+                            raise
+                        if index:
                             return result, index
-                        raise
+                        if blocked is None:
+                            raise
+                        self.logger.warning(f"Deferring {key} during source read: {exc}")
+                        blocked.add(key)
+                        return result, 1
                 if key in errors:
                     expired[ref["id"]] = errors[key]
                     continue

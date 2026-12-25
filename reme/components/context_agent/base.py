@@ -404,6 +404,7 @@ class ContextAgent(BaseComponent):
     async def _drain(self, groups, allowed):
         status = "skipped"
         blocked = None
+        deferred = set()
         for directory, refs in groups.items():
             async for batch in self.inbox.batches(self.deliveries(refs)):
                 # Project edits share this guard only until the batch has its target.
@@ -412,6 +413,7 @@ class ContextAgent(BaseComponent):
                     if not self.is_current() or not self.inbox.control.enabled:
                         return "disabled"
                     if self.uses_harness:
+                        batch = [row for row in batch if row.ref["item"]["session_key"] not in deferred]
                         current = [row for row in batch if self.memory_dir(row.ref["item"]) == directory]
                         if len(current) != len(batch):
                             self.inbox.wake()
@@ -422,6 +424,8 @@ class ContextAgent(BaseComponent):
                         self.active = await self.prepare(directory, batch, allowed)
                     except PartLimit as exc:
                         # Do not send an unreadable manifest to the model or starve later sessions.
+                        if self.uses_harness:
+                            deferred.update(row.ref["item"]["session_key"] for row in batch)
                         blocked = exc
                         continue
                 try:
