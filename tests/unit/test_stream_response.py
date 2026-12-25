@@ -100,7 +100,14 @@ def test_codex_turn_projects_serialized_items_without_copying_native_metadata():
 
 @pytest.mark.parametrize(
     ("phase", "decision", "status"),
-    [("started", "inProgress", "running"), ("completed", "denied", "failed")],
+    [
+        ("started", "inProgress", "running"),
+        ("completed", "approved", "completed"),
+        ("completed", "denied", "failed"),
+        ("completed", "timedOut", "failed"),
+        ("completed", "aborted", "interrupted"),
+        ("completed", "unknown", None),
+    ],
 )
 def test_codex_display_changes_leave_the_native_review_intact(phase, decision, status):
     payload = {

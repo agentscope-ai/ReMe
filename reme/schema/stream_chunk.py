@@ -10,24 +10,30 @@ from .token_usage import TokenUsage
 StreamStatus = Literal["running", "completed", "failed", "interrupted", "waiting"]
 
 
-def stream_status(value: Any) -> StreamStatus | None:
-    """Normalize provider execution states without treating unknown states as success."""
-    return {
-        "inProgress": "running",
-        "running": "running",
-        "started": "running",
-        "completed": "completed",
-        "success": "completed",
-        "succeeded": "completed",
-        "error": "failed",
-        "failed": "failed",
-        "declined": "failed",
-        "denied": "failed",
-        "exceed_max_iters": "failed",
-        "interrupted": "interrupted",
-        "cancelled": "interrupted",
-        "waiting": "waiting",
-    }.get(getattr(value, "value", value))
+_PROVIDER_STATUSES: dict[str, StreamStatus] = {
+    "inProgress": "running",
+    "running": "running",
+    "started": "running",
+    "completed": "completed",
+    "success": "completed",
+    "succeeded": "completed",
+    "approved": "completed",
+    "error": "failed",
+    "failed": "failed",
+    "declined": "failed",
+    "denied": "failed",
+    "timedOut": "failed",
+    "exceed_max_iters": "failed",
+    "interrupted": "interrupted",
+    "cancelled": "interrupted",
+    "aborted": "interrupted",
+    "waiting": "waiting",
+}
+
+
+def stream_status(value: str | None) -> StreamStatus | None:
+    """Normalize serialized provider states, leaving unknown values unset."""
+    return _PROVIDER_STATUSES.get(value) if value is not None else None
 
 
 class StreamChunk(BaseModel):
