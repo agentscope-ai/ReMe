@@ -22,9 +22,10 @@ class BlockState:
 
 def usage_from_message(usage: dict[str, Any] | None) -> TokenUsage | None:
     """Keep an explicit zero distinct from missing input and output counters."""
-    if not usage or (usage.get("input_tokens") is None and usage.get("output_tokens") is None):
+    if not usage:
         return None
-    return TokenUsage.from_provider(usage)
+    counters = {key: usage[key] for key in TokenUsage.model_fields if usage.get(key) is not None}
+    return TokenUsage.from_provider(counters) if counters else None
 
 
 # pylint: disable=too-many-return-statements

@@ -10,7 +10,7 @@ from agentscope.model import ChatResponse
 
 from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
 from reme.core.job_scope import service_tool_scope
-from reme.schema import collect_reply
+from reme.schema import TokenUsage, collect_reply
 
 
 @pytest.mark.asyncio
@@ -85,6 +85,22 @@ def test_wrapper_working_directory(make_app, tmp_path, wrapper):
     assert wrapper(app_context=context).cwd == workspace
     assert wrapper(app_context=context, cwd="notes").cwd == workspace / "notes"
     assert wrapper(app_context=context, cwd=tmp_path).cwd == tmp_path
+
+
+def test_token_usage_uses_only_native_input_and_output_counters():
+    from agentscope.message import Usage
+
+    native = Usage(input_tokens=7, output_tokens=3, cache_input_tokens=2)
+    usage = TokenUsage.from_provider(native)
+    assert usage.model_dump() == {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10}
+    assert TokenUsage.from_provider({"prompt_tokens": 7, "completion_tokens": 3}) == TokenUsage()
+
+
+def test_token_usage_total_tracks_current_counters():
+    usage = TokenUsage.from_provider({"output_tokens": 3, "total_tokens": 10})
+    assert usage.total_tokens == 3
+    usage.input_tokens = 5
+    assert usage.total_tokens == usage.model_dump()["total_tokens"] == 8
 
 
 @pytest.mark.asyncio
@@ -217,6 +233,7 @@ async def test_claude_closes_sdk_before_unlocking_on_early_exit(make_app, monkey
         (None, None),
         ({}, None),
         ({"cache_read_input_tokens": 4}, None),
+        ({"input_tokens": None, "output_tokens": 3}, {"input_tokens": 0, "output_tokens": 3, "total_tokens": 3}),
         ({"input_tokens": 0, "output_tokens": 0}, {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}),
     ],
 )
