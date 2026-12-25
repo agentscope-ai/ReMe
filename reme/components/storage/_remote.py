@@ -3,10 +3,10 @@
 import asyncio
 import importlib
 from abc import abstractmethod
-from contextlib import aclosing, asynccontextmanager, suppress
+from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 
-from ...schema.file_path import BackendPath
+from ...schema.file_path import BackendPath, portable_filename_key
 from ...schema.file_system_error import FileSystemError
 from ...schema.storage import BackendMutationReceipt, StorageOperations
 from ...schema.storage_config import SSHStorageConfig
@@ -37,14 +37,16 @@ class RemoteStorage(BaseStorage):
         super().__init__(**kwargs)
         self._connection = None
         self._mutation_lock = asyncio.Lock()
+        self._uploads: dict[str, BackendPath] = {}
+        self._unremoved_uploads: set[str] = set()
         app = self.app_context.app_config if self.app_context else None
         private = (".reme.lock", getattr(app, "agent_dir", "reme_agents"), getattr(app, "storage_dir", "storage"))
         self._reserved = [tuple(name.casefold().split("/")) for name in private]
 
     def _private(self, path, *, ancestors=False):
-        if path.parts and path.parts[-1].casefold() in self._staging:
-            return True
         parts = tuple(part.casefold() for part in path.parts)
+        if parts and (parts[-1] in self._staging or parts[-1] in self._unremoved_uploads):
+            return True
         return any(parts[: len(root)] == root or (ancestors and root[: len(parts)] == parts) for root in self._reserved)
 
     def _check_path(self, path, *, mutate=False):
@@ -175,13 +177,7 @@ class RemoteStorage(BaseStorage):
                     raise
             return BackendMutationReceipt(changed, version, True)
 
-        task = asyncio.create_task(commit())
-        try:
-            return await finish_cleanup(task)
-        except asyncio.CancelledError:
-            if not task.cancelled() and task.exception() is None:
-                raise FileSystemError("cancelled", "remote mutation completed", changed_paths=list(changed)) from None
-            raise
+        return await self._finish_io(commit())
 
     async def write_bytes(self, path, data, *, condition):
         self._check_path(path, mutate=True)
@@ -196,23 +192,49 @@ class RemoteStorage(BaseStorage):
                     await self._check_writable(path)
             return info
 
-        await check()
         with self._staging_name() as name:
             temp = BackendPath((*path.parts[:-1], name))
-            async with self._upload(temp, data), self._mutation_lock:
-                previous = await check()
-                return await self._commit(
-                    "rename", temp, path, overwrite=condition.kind != "missing", publish=True, previous=previous
-                )
+            # Register before opening the remote file, without locking the byte stream.
+            async with self._mutation_lock:
+                self._uploads[name] = path
+            try:
+                await check()
+                async with self._upload(temp, data), self._mutation_lock:
+                    previous = await check()
+                    return await self._commit(
+                        "rename", temp, path, overwrite=condition.kind != "missing", publish=True, previous=previous
+                    )
+            finally:
+                del self._uploads[name]
+
+    def _check_uploads(self, directory):
+        parts = tuple(map(portable_filename_key, directory.parts))
+        for target in self._uploads.values():
+            if (
+                len(target.parts) > len(parts)
+                and tuple(map(portable_filename_key, target.parts[: len(parts)])) == parts
+            ):
+                raise FileSystemError("file_conflict", f"upload in progress under {directory}")
+
+    async def _discard_upload(self, path):
+        try:
+            async with self._request():
+                await self._change("unlink", path)
+        except FileSystemError as exc:
+            if exc.code != "not_found":
+                # Keep this exact generated name private even if its parent moves later.
+                self._unremoved_uploads.add(path.parts[-1])
+                raise FileSystemError(exc.code, "cannot remove temporary upload", cleanup_failed=True) from exc
 
     @asynccontextmanager
     async def _temporary(self, path):
         try:
             yield
-        except BaseException:
-            with suppress(FileSystemError):
-                async with self._request():
-                    await self._change("unlink", path)
+        except BaseException as exc:
+            # Only a confirmed rename to this destination has consumed the temporary name.
+            target = self._uploads[path.parts[-1]]
+            if not isinstance(exc, FileSystemError) or target not in exc.details.get("changed_paths", ()):
+                await finish_cleanup(self._discard_upload(path))
             raise
 
     async def mkdir(self, path):
@@ -226,6 +248,9 @@ class RemoteStorage(BaseStorage):
         self._check_path(dst, mutate=True)
         async with self._mutation_lock:
             source = await self.stat(src)
+            if source.kind == "directory":
+                self._check_uploads(src)
+                self._check_uploads(dst)
             target = await self._existing(dst)
             if target is not None:
                 self._check_rename_target(source, target, overwrite=overwrite)
@@ -245,6 +270,7 @@ class RemoteStorage(BaseStorage):
     async def rmdir(self, path):
         self._check_path(path, mutate=True)
         async with self._mutation_lock:
+            self._check_uploads(path)
             if (await self.stat(path)).kind != "directory":
                 raise FileSystemError("not_directory", f"not a directory: {path}")
             async with aclosing(self.iterdir(path)) as entries:

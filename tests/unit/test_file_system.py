@@ -7,6 +7,7 @@ import os
 import stat
 import subprocess
 import sys
+import zipfile
 from io import BytesIO
 from unittest.mock import AsyncMock
 
@@ -17,7 +18,8 @@ from fastmcp import Client
 
 from reme.components.file_system import CallScope
 from reme.components.file_system.runtime.files import ScopedFileOps
-from reme.components.file_system.transfer import FILE, run_transfer
+from reme.components.file_system.transfer import DIRECTORY, FILE, run_transfer
+from reme.schema.file_system_error import FileSystemError
 from reme.services import create_service
 
 
@@ -369,6 +371,108 @@ async def test_edit_rejects_external_write_between_read_and_commit(make_app, mon
                 result = await app.run_job(job, path=path, key="description", value="edited")
         assert not result.success and result.metadata["file_system"]["error"]["code"] == "file_conflict"
         assert (await app.run_job("shell", cmd=f"cat {path}")).answer == "original\nconcurrent\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["create", "append", "move", "move_directory"])
+async def test_local_post_commit_error_reports_changes_once(make_app, tmp_path, monkeypatch, operation):
+    async with make_app() as app:
+        fs = app.context.components["file_system"]["default"]
+        project = tmp_path / "workspace/project"
+        source, target = "remefs://project/src", "remefs://project/dst"
+        if operation == "move_directory":
+            (project / "src").mkdir()
+        elif operation == "move":
+            (project / "src").write_bytes(b"X")
+        elif operation == "append":
+            (project / "dst").write_bytes(b"old")
+        moved = operation.startswith("move")
+        cmd = f"mv {source} {target}" if moved else f"printf X {'>>' if operation == 'append' else '>'} {target}"
+        events = []
+        stop = fs.subscribe(kinds={"content", "move"}, source_dirs=["remefs://project"], enqueue=events.append)
+        stat_sync = fs.storage._stat_sync
+
+        def fail_after_commit(path):
+            dst = project / "dst"
+            if path.parts == ("project", "dst") and dst.exists() and (dst.is_dir() or dst.read_bytes().endswith(b"X")):
+                raise FileSystemError("io_error", "cannot read committed version")
+            return stat_sync(path)
+
+        monkeypatch.setattr(fs.storage, "_stat_sync", fail_after_commit)
+        result = await app.run_job("shell", cmd=cmd)
+        stop()
+        meta = result.metadata["reme_shell"]
+        assert not result.success and meta["error"]["code"] == "io_error"
+        assert meta["changed_paths"] == ([source, target] if moved else [target])
+        (event,) = events
+        assert list(map(str, event.paths)) == meta["changed_paths"]
+        assert event.kind == ("move" if moved else "content")
+        assert event.subtree == (operation == "move_directory")
+        if operation == "append":
+            assert (project / "dst").read_bytes() == b"oldX"
+
+
+@pytest.mark.asyncio
+async def test_upload_cancellation_keeps_the_completed_write(make_app, monkeypatch):
+    async with make_app() as app:
+        storage = app.context.components["storage"]["local"]
+        write = storage.write_bytes
+        channel = {"data": BytesIO(b"new-value"), "media": FILE}
+
+        async def cancel_after_write(*args, **kwargs):
+            receipt = await write(*args, **kwargs)
+            # Cancel the waiting transfer before it can receive the worker's result.
+            transfer.cancel()
+            return receipt
+
+        monkeypatch.setattr(storage, "write_bytes", cancel_after_write)
+        transfer = asyncio.create_task(
+            run_transfer(app.context.jobs["upload"], channel, remefs_path="remefs://project/note")
+        )
+        with pytest.raises(asyncio.CancelledError):
+            await transfer
+        assert channel["progress"]["files_copied"] == 1
+        assert channel["progress"]["bytes_copied"] == 9
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("committed", [False, True])
+async def test_upload_progress_counts_only_committed_entries(make_app, tmp_path, monkeypatch, committed):
+    async with make_app() as app:
+        storage = app.context.components["storage"]["local"]
+        project = tmp_path / "workspace/project"
+        (project / "same").write_bytes(b"same")
+        data = BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            archive.writestr("same", b"same")
+            archive.writestr("dir/first", b"abc")
+            archive.writestr("dir/second", b"new-value")
+            archive.writestr("dir/last", b"untouched")
+        write = storage.write_bytes
+        stat_sync = storage._stat_sync
+
+        async def write_entry(path, *args, **kwargs):
+            if not committed and path.parts[-1] == "second":
+                raise FileSystemError("timeout", "before publish")
+            return await write(path, *args, **kwargs)
+
+        def stat_entry(path):
+            if path.parts[-1:] == ("second",) and (project / "dir/second").exists():
+                raise FileSystemError("io_error", "after publish")
+            return stat_sync(path)
+
+        monkeypatch.setattr(storage, "write_bytes", write_entry)
+        monkeypatch.setattr(storage, "_stat_sync", stat_entry)
+        channel = {"data": data, "media": DIRECTORY}
+        result = await run_transfer(app.context.jobs["upload"], channel, remefs_path="remefs://project")
+        assert not result.success
+        progress = result.metadata["transfer"]
+        assert progress["files_skipped"] == progress["dirs_created"] == 1
+        assert progress["files_copied"] == (2 if committed else 1)
+        assert progress["bytes_copied"] == (12 if committed else 3)
+        assert progress["path"] == "remefs://project/dir/second"
+        assert (project / "dir/second").exists() == committed
+        assert not (project / "dir/last").exists()
 
 
 @pytest.mark.asyncio

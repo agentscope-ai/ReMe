@@ -87,19 +87,25 @@ class BaseStorage(BaseComponent):
                 if self._executor is None
                 else asyncio.get_running_loop().run_in_executor(self._executor, partial(function, *args))
             )
-            task = asyncio.ensure_future(work)
-            try:
-                return await finish_cleanup(task)
-            except asyncio.CancelledError:
-                if task.done() and not task.cancelled() and task.exception() is None:
-                    receipt = task.result()
-                    if isinstance(receipt, BackendMutationReceipt):
-                        raise FileSystemError(
-                            "cancelled",
-                            "mutation completed during cancellation",
-                            changed_paths=list(receipt.changed_paths),
-                        ) from None
+            return await self._finish_io(work)
+
+    @staticmethod
+    async def _finish_io(work):
+        """Keep confirmed writes when cancellation overlaps the receipt or a post-write error."""
+        task = asyncio.ensure_future(work)
+        try:
+            return await finish_cleanup(task)
+        except asyncio.CancelledError:
+            if task.cancelled():
                 raise
+            error = task.exception()
+            if isinstance(error, FileSystemError) and error.details.get("changed_paths"):
+                raise error
+            if error is None and isinstance(receipt := task.result(), BackendMutationReceipt):
+                raise FileSystemError(
+                    "cancelled", "mutation completed during cancellation", changed_paths=list(receipt.changed_paths)
+                ) from None
+            raise
 
     @abstractmethod
     async def stat(self, path: BackendPath) -> BackendFileInfo:

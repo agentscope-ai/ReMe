@@ -114,7 +114,7 @@ class CallScope:
 
 
 class Invocation:
-    """Output and mutation receipt for a Job or one Python command."""
+    """Output and mutation receipt for a Job, Python command or transfer entry."""
 
     def __init__(self, scope, limit):
         self.scope = scope
@@ -214,8 +214,8 @@ class ExecutionContext:
         return self.invocation.changed_paths
 
     @contextmanager
-    def rpc_scope(self, scope):
-        """Share limits and deadline, but isolate concurrent commands and their diagnostics."""
+    def invocation_scope(self, scope):
+        """Share limits and deadline while isolating diagnostics and committed paths."""
         outer = self.invocation
         inner = Invocation(scope, self.limits.display_bytes)
         token = self._invocation.set(inner)

@@ -27,7 +27,7 @@ class RemeBridge:
     async def respond(self, data):
         call = self.call
         call.consume("rpc_calls", maximum=call.fs.python_config.max_rpc_calls)
-        with call.rpc_scope(self.scope) as invocation:
+        with call.invocation_scope(self.scope) as invocation:
             try:
                 request = CommandRequest.model_validate_json(data)
             except ValidationError:

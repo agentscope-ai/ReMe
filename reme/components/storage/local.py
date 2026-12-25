@@ -41,6 +41,20 @@ def _error(exc, path):
     return FileSystemError(code, f"{code}: {path}")
 
 
+@contextmanager
+def _committed(*paths):
+    """After the filesystem change, even a failed metadata read must report it."""
+    try:
+        yield
+    except FileSystemError as exc:
+        exc.details["changed_paths"] = list(paths)
+        raise
+    except OSError as exc:
+        error = _error(exc, paths[-1])
+        error.details["changed_paths"] = list(paths)
+        raise error from exc
+
+
 @R.register("local")
 class LocalStorage(BaseStorage):
     config_model = LocalStorageConfig
@@ -310,18 +324,15 @@ class LocalStorage(BaseStorage):
                             mode = previous.replacement_mode(staged.st_uid, staged.st_gid)
                         if condition.kind == "missing":
                             self._os.link(temporary, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
-                            self._os.unlink(temporary, dir_fd=parent)
                         else:
                             self._os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
-                        # Keep the temporary name private. Change the pinned file after publication.
-                        if mode is not None:
-                            try:
+                        with _committed(path):
+                            if condition.kind == "missing":
+                                self._os.unlink(temporary, dir_fd=parent)
+                            # Keep the temporary name private. Change the pinned file after publication.
+                            if mode is not None:
                                 os.fchmod(descriptor, mode)
-                            except OSError as exc:
-                                error = _error(exc, path)
-                                error.details["changed_paths"] = [path]
-                                raise error from exc
-                        return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
+                            return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
 
                     # Only the final checks, replacement and receipt need to exclude renames.
                     async with self._publish_lock:
@@ -381,7 +392,8 @@ class LocalStorage(BaseStorage):
                         raise FileSystemError("unsupported_operation", "atomic no-replace rename is unavailable")
                     if function(left, os.fsencode(name), right, os.fsencode(target_name), flags) != 0:
                         raise _error(OSError(ctypes.get_errno(), "rename failed"), src)
-                return BackendMutationReceipt((src, dst), self._stat_sync(dst).version, True)
+                with _committed(src, dst):
+                    return BackendMutationReceipt((src, dst), self._stat_sync(dst).version, True)
 
         async with self._locked(src, dst), self._publish_lock:
             return await self._io(rename)
@@ -426,7 +438,8 @@ class LocalStorage(BaseStorage):
                     dir_fd=parent,
                     follow_symlinks=False,
                 )
-                return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
+                with _committed(path):
+                    return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
 
         async with self._locked(path):
             return await self._io(update)
