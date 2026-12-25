@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 
 from ..core.component import BaseComponent
-from ..core.context import ApplicationContext, RuntimeContext, _current_job_execution
+from ..core.context import RuntimeContext, _current_job_execution
 from ..core.job_scope import project_arguments
 from ..core.registry import R
 from ..config.loader import deep_merge_config
@@ -147,7 +147,7 @@ class BaseJob(BaseComponent):
 
     @asynccontextmanager
     async def _execution(self, **kwargs) -> AsyncIterator[RuntimeContext]:
-        """Count one call and optionally track it, preserving the caller's error handling."""
+        """Run one invocation under its configured lock and history policy."""
         self.check_enabled()
         guard = self.app_context.job_guard(self.lock_group) if self.lock_group else nullcontext()
         async with guard:
@@ -162,11 +162,7 @@ class BaseJob(BaseComponent):
         defaults.update(kwargs)
         context = RuntimeContext(**defaults)
         owner = self.app_context
-        execution = (
-            owner.history.start_job_execution(self.name, track_execution=self.track_execution)
-            if isinstance(owner, ApplicationContext)
-            else None
-        )
+        execution = owner.history.start_job_execution(self.name) if self.track_execution and owner is not None else None
         context.job_execution = execution
         token = _current_job_execution.set(execution)
         try:

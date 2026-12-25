@@ -1,4 +1,4 @@
-"""Application-local execution counters and bounded, concurrent Job history."""
+"""Bounded, concurrent Job history for one application."""
 
 from datetime import datetime, timezone
 from heapq import heappop, heappush
@@ -19,27 +19,16 @@ class JobHistory:
         self.config = config
         self._records: dict[str, dict[int, JobExecution]] = {}
         self._completed: dict[str, list[int]] = {}
-        self._job_counts: dict[str, int] = {}
         self._job_lock = Lock()
         self._job_execution_id = 0
 
-    def start_job_execution(self, name: str, *, track_execution: bool = True) -> JobExecution | None:
-        """Count every invocation and optionally append a running execution."""
+    def start_job_execution(self, name: str) -> JobExecution:
+        """Record the start of one tracked invocation."""
         with self._job_lock:
-            self._job_counts[name] = self._job_counts.get(name, 0) + 1
-            if not track_execution:
-                return None
             self._job_execution_id += 1
             execution = JobExecution(id=self._job_execution_id, started_at=datetime.now(timezone.utc))
             self._records.setdefault(name, {})[execution.id] = execution
             return execution
-
-    def get_job_count(self, name: str) -> int:
-        """Return cumulative starts, independently of tracking and history retention."""
-        with self._job_lock:
-            if name not in self.jobs:
-                raise KeyError(f"Job '{name}' not found")
-            return self._job_counts.get(name, 0)
 
     def finish_job_execution(
         self,

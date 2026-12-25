@@ -133,6 +133,22 @@ def test_job_visibility_and_nested_scopes(make_app):
         assert list(visible_jobs(app.context)) == ["list_tags"]
 
 
+@pytest.mark.asyncio
+async def test_only_tracked_jobs_start_history_records(make_app):
+    from unittest.mock import patch
+
+    app = make_app(jobs={"version": {"track_execution": True}})
+    history = app.context.history
+    async with app:
+        with patch.object(history, "start_job_execution", wraps=history.start_job_execution) as start:
+            await app.run_job("health_check")
+            start.assert_not_called()
+            await app.run_job("version")
+            start.assert_called_once_with("version")
+    assert history.get_job_status("health_check")["health_check"] == []
+    assert history.get_job_status("version")["version"][0]["status"] == "succeeded"
+
+
 def test_out_of_order_history(make_app):
     history = make_app(job_history_limit=1).context.history
     old, new = (history.start_job_execution("version") for _ in range(2))
