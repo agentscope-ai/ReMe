@@ -131,6 +131,7 @@ def test_managed_restart(tmp_path):
         assert restart("stale").status_code == 409
         assert restart(first, workspace_dir=str(tmp_path / "b" / "workspace")).status_code == 409
         assert _health(a) == first and _health(b) == other
+        assert restart(first, service={**service, "port": True}).status_code == 422
         assert restart(first, components={"file_system": {"default": {"storage": "absent"}}}).status_code == 400
         assert _health(a) == first and _health(b) == other
 

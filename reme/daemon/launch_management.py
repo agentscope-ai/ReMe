@@ -117,8 +117,6 @@ class LaunchManagement:
             raise ValueError("Launch endpoint names are reserved")
         if any(getattr(service, key, None) for key in ("reload", "uds", "fd")) or getattr(service, "workers", 1) != 1:
             raise ValueError("Managed launches require one HTTP listener")
-        if not service.host.strip() or not 1 <= service.port <= 65535:
-            raise ValueError("Invalid HTTP listener")
         HttpService.validate_launch(typed, authenticated=self.authenticated)
         return app, {"host": service.host, "port": service.port}, resolved
 

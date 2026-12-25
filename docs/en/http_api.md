@@ -37,7 +37,7 @@ curl -sS "$base/health_check" \
 
 ## Restart a supervised service {#restart}
 
-Send the complete `cli_args` and `env` objects to `POST /restart_service`. Use `metadata.health.run_id` from `POST /health_check` as the `If-Match` header. A stale ID, a pending restart or a workspace in use returns 409. A missing required component returns 400. The current worker keeps serving in each case.
+Send the complete `cli_args` and `env` objects to `POST /restart_service`. Use `metadata.health.run_id` from `POST /health_check` as the `If-Match` header. A stale ID, a pending restart or a workspace in use returns 409. A missing required component returns 400. An empty host or a port outside 1–65535 returns 422. The current worker keeps serving in each case.
 
 HTTP 202 acknowledges the request. To confirm startup, send `GET /health_check` to the returned host and port with the new `answer.run_id` in `If-Match`. A matching worker returns 200. If startup fails, the supervisor tries the last working launch once at its previous address. Check that address for a fresh run ID. If recovery also fails, the supervisor reports both failures and exits.
 

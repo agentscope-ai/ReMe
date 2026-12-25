@@ -37,7 +37,7 @@ curl -sS "$base/health_check" \
 
 ## 重启托管服务 {#restart}
 
-调用 `POST /restart_service` 时，提交完整的 `cli_args` 和 `env`，并把 `POST /health_check` 返回的 `metadata.health.run_id` 放进 `If-Match` 请求头。实例标识过期、已有重启请求或目标工作区被其他实例占用时，服务返回 409。缺少必需组件时返回 400。这些情况下原实例都会继续提供服务。
+调用 `POST /restart_service` 时，提交完整的 `cli_args` 和 `env`，并把 `POST /health_check` 返回的 `metadata.health.run_id` 放进 `If-Match` 请求头。实例标识过期、已有重启请求或目标工作区被其他实例占用时，服务返回 409。缺少必需组件时返回 400。主机名为空或端口号超出 1 到 65535 的范围时返回 422。这些情况下原实例都会继续提供服务。
 
 HTTP 202 表示请求已受理。要确认新实例已启动，请在返回的地址和端口上调用 `GET /health_check`，并把新的 `answer.run_id` 放进 `If-Match`。实例匹配时返回 200。如果启动失败，监督进程会用上一次成功的启动参数在原地址恢复一次。恢复后可在原地址查到新的实例标识。如果恢复也失败，监督进程会报告两次错误并退出。
 

@@ -15,6 +15,7 @@ from ..constants import (
     INBOX_DIR,
     LOCATION_DIR,
     SKILLS_DIR,
+    validate_service_address,
 )
 from ..enumeration import component_type_name
 from .file_path import RemePath, portable_filename_key, workspace_relative
@@ -45,13 +46,20 @@ class ServiceConfig(ComponentConfig):
     """Service settings shared by application startup and CLI discovery."""
 
     host: str = REME_DEFAULT_HOST
-    port: int = REME_DEFAULT_PORT
+    port: int = Field(default=REME_DEFAULT_PORT, strict=True)
     mcp_path: str = DEFAULT_MCP_PATH
     jobs: list[str] | None = Field(default=None, description="Job allowlist. An empty list publishes nothing.")
     show_metadata: bool = False
 
+    @field_validator("port", mode="before")
+    @classmethod
+    def parse_port(cls, value):
+        """Allow numeric settings from the environment without coercing booleans or floats."""
+        return int(value) if isinstance(value, str) and value.isdecimal() else value
+
     @model_validator(mode="after")
     def validate_listener_settings(self) -> Self:
+        validate_service_address(self.host, self.port)
         if reserved := self.model_extra.keys() & {"api_token", "app_context"}:
             raise ValueError(f"Unsupported service settings: {sorted(reserved)}")
         return self

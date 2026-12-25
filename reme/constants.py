@@ -28,12 +28,17 @@ def normalize_connect_host(host: str) -> str:
     return host
 
 
-def connect_address(host: str, port: int) -> tuple[str, int]:
-    """Validate a client destination before opening a connection."""
+def validate_service_address(host: str, port: int) -> None:
+    """Check a network address without changing the server's bind host."""
     if not isinstance(host, str) or not host or any(char.isspace() for char in host):
         raise ValueError("Expected a non-empty service host without whitespace")
     if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
         raise ValueError("Expected a service port between 1 and 65535")
+
+
+def connect_address(host: str, port: int) -> tuple[str, int]:
+    """Convert a valid listener to a client destination."""
+    validate_service_address(host, port)
     return normalize_connect_host(host), port
 
 

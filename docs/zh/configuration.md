@@ -42,7 +42,7 @@ reme help job=shell port=2444
 reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
 ```
 
-- **启动服务**时用 `service.port`，表示在哪儿等请求。**调用服务**时用 `port`，表示去哪里找它。点号表示配置里的下一层，见[参数解析](../../reme/config/arguments.py)。
+- **启动服务**时用 `service.port`，表示在哪儿等请求。**调用服务**时用 `port`，表示去哪里找它。端口号范围是 1 到 65535。点号表示配置里的下一层，见[参数解析](../../reme/config/arguments.py)。
 - [配置合并](../../reme/config/loader.py)时，改 `service.port` 会保留 `service.host`。列表会整份替换。比如只写 `skills: [custom/team-review]`，原来的两项 Skill 就不在列表里了。更换组件的 `backend` 时要重新填写新后端需要的设置。
 
 应用、内置组件、Job 和 Step 会校验配置字段。把 `commands` 拼成 `comands` 会导致启动失败。关闭 Codex 采集请设置 `jobs.watch_codex.enabled=false`。服务令牌使用环境变量 `REME_API_TOKEN`。

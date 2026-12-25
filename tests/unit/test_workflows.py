@@ -105,6 +105,18 @@ def test_agent_context_budgets():
     assert claude["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] == "633000"
 
 
+@pytest.mark.parametrize(
+    "options",
+    [{"host": ""}, {"host": "a b"}, {"port": True}, {"port": 0}, {"port": 65536}, {"port": 2333.0}],
+)
+@pytest.mark.parametrize("backend", ["http", "mcp"])
+def test_invalid_listener_rejected_before_launch(backend, options):
+    from reme.schema import ServiceConfig
+
+    with pytest.raises(ValueError):
+        ServiceConfig(backend=backend, **options)
+
+
 def test_worker_preparation_does_not_start_resources(tmp_path, make_app):
     from reme.config.loader import _MANAGED_CONFIG
 

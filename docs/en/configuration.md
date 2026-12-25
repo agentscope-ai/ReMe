@@ -42,7 +42,7 @@ Stop the demo with Ctrl+C in terminal one. Restart on port 2555 without editing 
 reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
 ```
 
-- Use `service.port` to start a listener and `port` to connect to it. Dots select nested settings. See [argument parsing](../../reme/config/arguments.py).
+- Use `service.port` to start a listener and `port` to connect to it. Port numbers range from 1 to 65535. Dots select nested settings. See [argument parsing](../../reme/config/arguments.py).
 - When [merging settings](../../reme/config/loader.py), overriding `service.port` preserves `service.host`. Lists replace the previous list. For example, `skills: [custom/team-review]` drops both built-in skills. Supply the new backend’s settings when changing a component’s `backend`.
 
 The application, built-in components, Jobs and Steps check configuration fields. Spelling `commands` as `comands` stops startup. Set `jobs.watch_codex.enabled=false` to turn off Codex collection. Supply the service token through `REME_API_TOKEN`.
