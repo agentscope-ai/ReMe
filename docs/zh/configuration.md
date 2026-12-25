@@ -172,6 +172,8 @@ components:
 
 模型返回用量时，`total_tokens` 等于 `input_tokens` 加上 `output_tokens`。
 
+Codex 的最终结果以 `reply_end.status` 为准。设置 `output_schema` 后，如果模型返回的 JSON 无效，即使 `reply_end.metadata.native.payload.turn.status` 为 `completed`，最终状态也会是 `failed`。
+
 一条 Codex 通知即使拆成多个片段，也只在 `metadata.native` 中保存一次原始数据。每次收到 `usage` 事件时，`chunk` 表示本轮截至目前的用量。用最新值替换上一次的值，避免重复累加。会话累计用量见 `metadata.native.payload.tokenUsage.total`。
 
 Claude Code 的 `usage` 事件在 `chunk` 字段中返回用量对象，保留明确上报的零值。如果最终结果中输入和输出的 token 数都未上报，`reply["usage"]` 为 `None`，也不会发送最终的 `usage` 事件。

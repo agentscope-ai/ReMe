@@ -167,15 +167,6 @@ def event_to_chunks(
         ]
         if turn["error"]:
             chunks.append(make_chunk(chunk_type=ChunkEnum.ERROR, chunk=turn["error"]["message"]))
-        chunks.append(
-            make_chunk(
-                chunk_type=ChunkEnum.REPLY_END,
-                event="end",
-                turn_id=turn["id"],
-                status=stream_status(turn["status"]),
-                metadata={"turn_id": turn["id"], "status": turn["status"], "duration_ms": turn["durationMs"]},
-            ),
-        )
         return chunks
     diagnostic = method.startswith("hook/") or not turn_id
     return [

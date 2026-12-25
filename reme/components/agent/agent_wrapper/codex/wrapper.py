@@ -289,7 +289,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
             usage = _TurnUsage(await server.token_usage(thread.id))
             turn = await server.turn(thread, inputs, output_schema=output_schema)
             stream = self._turn_stream(server, turn, usage)
-            items, native_usage, completed, terminal = [], None, None, None
+            items, native_usage, completed = [], None, None
             try:
                 async for event in stream:
                     payload = event.payload
@@ -297,24 +297,25 @@ class CodexAgentWrapper(BaseAgentWrapper):
                         items.append(payload.item)
                     elif event.method == "thread/tokenUsage/updated" and payload.turn_id == turn.id:
                         native_usage = payload.token_usage
-                    elif event.method == "turn/completed" and payload.turn.id == turn.id:
-                        completed = payload.turn
                     update = usage.usage if usage.usage != emitted_usage else None
                     native = self._serialize(event)
                     chunks = event_to_chunks(native, thread.id, usage=update)
                     if event.method == "thread/tokenUsage/updated":
                         emitted_usage = usage.usage
-                    if not chunks:
-                        chunks = [self._chunk(ChunkEnum.DATA, chunk=None, metadata={"visibility": "diagnostic"})]
-                    chunks[0].metadata["native"] = native
+                    if event.method == "turn/completed":
+                        if payload.turn.id != turn.id:
+                            continue
+                        completed = payload.turn
+                        native_completion = native
+                    else:
+                        if not chunks:
+                            chunks = [self._chunk(ChunkEnum.DATA, chunk=None, metadata={"visibility": "diagnostic"})]
+                        chunks[0].metadata["native"] = native
                     for chunk in chunks:
                         chunk.session_id = thread.id
                         chunk.turn_id = chunk.turn_id or turn.id
-                        if chunk.chunk_type == ChunkEnum.REPLY_END:
-                            terminal = chunk
-                        else:
-                            yield chunk
-                if completed is None or terminal is None:
+                        yield chunk
+                if completed is None:
                     raise RuntimeError("Codex turn completed event not received")
                 result = self._finish_reply(thread.id, completed, items, native_usage, usage.usage, output_schema)
             finally:
@@ -323,7 +324,17 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 if completed is None:
                     await self._interrupt(turn)
                 await stream.aclose()
-        terminal.chunk = {key: value for key, value in result.items() if key != "events"}
-        terminal.status = result["status"]
-        terminal.metadata["error"] = result["error"]
-        yield terminal
+        yield self._chunk(
+            ChunkEnum.REPLY_END,
+            event="end",
+            session_id=result["session_id"],
+            turn_id=completed.id,
+            status=result["status"],
+            chunk={key: value for key, value in result.items() if key != "events"},
+            metadata={
+                "native": native_completion,
+                "turn_id": completed.id,
+                "duration_ms": completed.duration_ms,
+                "error": result["error"],
+            },
+        )
