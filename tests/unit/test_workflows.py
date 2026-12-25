@@ -152,8 +152,11 @@ def test_registry_requires_named_backends_and_isolates_applications():
     assert registry.register("test_step")(BaseStep) is BaseStep
     assert registry.get("step", "test_step") is BaseStep
     assert create_application_registry().get("step", "test_step") is None
+    copied = registry.copy()
     with pytest.raises(ValueError, match="test_step.*another_plugin"):
-        registry.add("test_step", BaseStep, owner="another_plugin")
+        copied.add("test_step", BaseStep, owner="another_plugin")
+    copied.add("private_step", BaseStep, owner="another_plugin")
+    assert registry.get("step", "private_step") is None
     with pytest.raises(RuntimeError, match="frozen"):
         R.register("test_step")(BaseStep)
 

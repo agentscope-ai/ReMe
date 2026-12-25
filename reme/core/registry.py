@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from threading import RLock
-from typing import Callable, TypeVar
+from typing import Callable, NamedTuple, TypeVar
 
 from ..enumeration import ComponentEnum, ComponentType, component_type_name
 from .component import ComponentMixin
@@ -11,12 +11,16 @@ from .component import ComponentMixin
 T = TypeVar("T", bound=ComponentMixin)
 
 
+class _Provider(NamedTuple):
+    implementation: type[ComponentMixin]
+    owner: str
+
+
 class ComponentRegistry:
     """Resolve named built-ins and application-local plugin backends by component type."""
 
     def __init__(self) -> None:
-        self._registry: dict[str, dict[str, type[ComponentMixin]]] = {}
-        self._owners: dict[tuple[str, str], str] = {}
+        self._providers: dict[tuple[str, str], _Provider] = {}
         self._lock = RLock()
         self._frozen = False
         self._builtins_loaded = False
@@ -26,11 +30,6 @@ class ComponentRegistry:
         # snapshots must always observe the complete, frozen registry.
         if self is R and not self._builtins_loaded:
             self.freeze()
-
-    def _ensure_mutable(self) -> None:
-        """Reject changes after this registry becomes an immutable template."""
-        if self._frozen:
-            raise RuntimeError("Component registry is frozen")
 
     def _do_register(self, cls: type[T], name: str, *, owner: str | None = None) -> type[T]:
         """Insert ``cls`` under its component type and reject ambiguous providers."""
@@ -45,21 +44,19 @@ class ComponentRegistry:
 
         if owner is not None or not cls.__module__.startswith("reme."):
             self._prepare()
+        key = (component_type, name)
+        owner = owner or cls.__module__
         with self._lock:
-            self._ensure_mutable()
-            group = self._registry.setdefault(component_type, {})
-            key = (component_type, name)
-            if name in group:
-                existing = group[name]
-                existing_owner = self._owners[key]
-                new_owner = owner or cls.__module__
-                if existing is cls and existing_owner == new_owner:
+            if self._frozen:
+                raise RuntimeError("Component registry is frozen")
+            existing = self._providers.get(key)
+            if existing is not None:
+                if existing.implementation is cls and existing.owner == owner:
                     return cls
                 raise ValueError(
-                    f"Backend '{component_type}:{name}' is provided by both " f"'{existing_owner}' and '{new_owner}'",
+                    f"Backend '{component_type}:{name}' is provided by both '{existing.owner}' and '{owner}'",
                 )
-            group[name] = cls
-            self._owners[key] = owner or cls.__module__
+            self._providers[key] = _Provider(cls, owner)
         return cls
 
     def add(self, name: str, cls: type[T], *, owner: str) -> type[T]:
@@ -80,33 +77,8 @@ class ComponentRegistry:
         """Look up a registered class; return None if not found."""
         self._prepare()
         with self._lock:
-            return self._registry.get(component_type_name(component_type), {}).get(name)
-
-    def get_all(self, component_type: ComponentType) -> dict[str, type[ComponentMixin]]:
-        """Return a shallow copy of all classes registered under `component_type`."""
-        self._prepare()
-        with self._lock:
-            return dict(self._registry.get(component_type_name(component_type), {}))
-
-    def unregister(self, component_type: ComponentType, name: str) -> bool:
-        """Remove an entry; return True if it existed, False otherwise."""
-        component_type = component_type_name(component_type)
-        self._prepare()
-        with self._lock:
-            self._ensure_mutable()
-            if (group := self._registry.get(component_type)) and name in group:
-                del group[name]
-                self._owners.pop((component_type, name), None)
-                return True
-            return False
-
-    def clear(self) -> None:
-        """Drop every registered entry."""
-        self._prepare()
-        with self._lock:
-            self._ensure_mutable()
-            self._registry.clear()
-            self._owners.clear()
+            provider = self._providers.get((component_type_name(component_type), name))
+            return provider.implementation if provider is not None else None
 
     def freeze(self) -> None:
         """Make this registry an immutable template for future copies."""
@@ -119,21 +91,12 @@ class ComponentRegistry:
             if self is R:
                 self._builtins_loaded = True
 
-    @property
-    def frozen(self) -> bool:
-        """Whether mutating operations are disabled."""
-        self._prepare()
-        with self._lock:
-            return self._frozen
-
     def copy(self) -> "ComponentRegistry":
         """Return an independent registry containing the same providers."""
         copied = ComponentRegistry()
         self._prepare()
         with self._lock:
-            for component_type, group in self._registry.items():
-                for name, implementation in group.items():
-                    copied.add(name, implementation, owner=self._owners[(component_type, name)])
+            copied._providers = self._providers.copy()
         return copied
 
     @contextmanager
@@ -141,16 +104,14 @@ class ComponentRegistry:
         """Restore the registry after code that may register through import side effects."""
         self._prepare()
         with self._lock:
-            registry = {component_type: dict(group) for component_type, group in self._registry.items()}
-            owners = dict(self._owners)
+            providers = self._providers.copy()
             frozen = self._frozen
             if allow_mutation:
                 self._frozen = False
             try:
                 yield
             finally:
-                self._registry = registry
-                self._owners = owners
+                self._providers = providers
                 self._frozen = frozen
 
 
