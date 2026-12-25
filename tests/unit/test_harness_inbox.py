@@ -263,17 +263,13 @@ async def test_truncated_source_does_not_count_as_read(make_app, tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("agent_name", ["auto_memory", "auto-dream"])
 @pytest.mark.parametrize("damage", ["edit", "delete", "missing_meta", "invalid_meta", "generation", "turn"])
-async def test_stale_turn_does_not_block_next_session(make_app, tmp_path, agent_name, damage):
+async def test_stale_turn_does_not_block_next_session(make_app, tmp_path, damage, subtests):
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
-        agent = app.context.components["context_agent"][agent_name]
         assert (await app.run_job("watch_codex")).success
         write_session(tmp_path, "next")
         assert (await app.run_job("watch_codex")).success
-        inbox = agent.inbox
-        _, second = (await inbox.state())["ready"]
         root = tmp_path / "workspace/resource/codex"
         if damage == "edit":
             assert (
@@ -290,22 +286,31 @@ async def test_stale_turn_does_not_block_next_session(make_app, tmp_path, agent_
         elif damage == "generation":
             meta = root / "first/meta.json"
             meta.write_text(json.dumps({**json.loads(meta.read_text()), "generation": "new"}))
-        else:
-            await inbox.update_state(lambda state: state["ready"][0]["item"].update(turn_id="old"))
 
-        async def reply(query, **kwargs):
-            result = await app.run_job("read_inbox", **kwargs["injected_job_kwargs"])
-            assert result.success
-            assert [item["session_id"] for item in result.answer["items"]] == ["next"]
-            assert (await inbox.state())["ready"] == [second]
-            await read_sources(app, kwargs["injected_job_kwargs"], result.answer["items"])
-            return {"status": "completed"}
+        for name in ("auto_memory", "auto-dream"):
+            with subtests.test(agent=name):
+                await check_next_session(app, app.context.components["context_agent"][name], damage)
 
-        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
-        assert await agent.run() == "completed"
-        agent.agent_wrapper.reply.assert_awaited_once()
-        assert not await inbox.has_pending()
-        assert (await inbox.state())["acked"] == {inbox._key(second["item"]): second["item"]["ranges"]}
+
+async def check_next_session(app, agent, damage):
+    inbox = agent.inbox
+    _, second = (await inbox.state())["ready"]
+    if damage == "turn":
+        await inbox.update_state(lambda state: state["ready"][0]["item"].update(turn_id="old"))
+
+    async def reply(query, **kwargs):
+        result = await app.run_job("read_inbox", **kwargs["injected_job_kwargs"])
+        assert result.success
+        assert [item["session_id"] for item in result.answer["items"]] == ["next"]
+        assert (await inbox.state())["ready"] == [second]
+        await read_sources(app, kwargs["injected_job_kwargs"], result.answer["items"])
+        return {"status": "completed"}
+
+    agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+    assert await agent.run() == "completed"
+    agent.agent_wrapper.reply.assert_awaited_once()
+    assert not await inbox.has_pending()
+    assert (await inbox.state())["acked"] == {inbox._key(second["item"]): second["item"]["ranges"]}
 
 
 @pytest.mark.asyncio
