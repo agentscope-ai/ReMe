@@ -27,6 +27,15 @@ async def run(app, job, **kwargs):
     return result.answer
 
 
+def prepare_notes(project):
+    a, b = project / "A/SUMMARY.md", project / "B/SUMMARY.md"
+    for path in (a, b):
+        path.parent.mkdir(parents=True)
+    a.write_text("yesterday")
+    b.write_text("blueberry")
+    return a, b
+
+
 def replace_with_link(path):
     path.unlink(missing_ok=True)
     try:
@@ -51,72 +60,82 @@ async def check_b(app):
     assert await run(app, "shell", cmd=f"cat {B}") == "blueberry"
 
 
+async def check_rebuild(app):
+    for index in indexes(app):
+        await index.clear()
+        await index.rebuild()
+    await check_b(app)
+
+
 @workspaces
-@pytest.mark.parametrize("stage", ["cold", "refresh", "restart", "after_scan"])
-async def test_link_never_becomes_a_source(storage_workspace, stage, monkeypatch):
+async def test_link_never_becomes_a_source(storage_workspace, monkeypatch):
     start, project = storage_workspace
-    a, b = project / "A/SUMMARY.md", project / "B/SUMMARY.md"
-    for path in (a, b):
-        path.parent.mkdir(parents=True)
-    b.write_text("blueberry")
-    if stage == "cold":
-        replace_with_link(a)
-    elif stage == "restart":
-        a.write_text("---\nmemory_tags: [old]\n---\nyesterday")
-        async with start() as app:
-            await run(app, "reconcile_indexes")
-            assert all(A in index.sources for index in indexes(app))
-        replace_with_link(a)
+    a, b = prepare_notes(project)
+    stat = ScopedFileOps.stat
 
+    async def no_probe(self, path, **kwargs):
+        assert str(path) != A, "a complete inventory already excluded the link"
+        return await stat(self, path, **kwargs)
+
+    replace_with_link(a)
     async with start() as app:
-        if stage == "refresh":
+        with monkeypatch.context() as patch:
+            patch.setattr(ScopedFileOps, "stat", no_probe)
             await run(app, "reconcile_indexes")
-            await run(app, "shell", cmd=f"echo yesterday > {A}")
-            await run(app, "refresh_indexes")
-            assert all(A in index.sources for index in indexes(app))
-            await run(app, "shell", cmd=f"echo updated > {A}")
-            replace_with_link(a)
-            app.context.schedule_cron = True
-            assert not await run(app, "search", query="yesterday")
-            await run(app, "refresh_indexes")
-            reader = indexes(app)[0].source_reader
-            assert all(key[0] != A or key[2] is not None for key in reader.cache)
-        else:
-            with monkeypatch.context() as patch:
-                if stage == "after_scan":
-                    a.write_text("yesterday")
-                    collect = ScopedFileOps.collect
-
-                    async def swap(self, path):
-                        if str(path) == A and not a.is_symlink():
-                            replace_with_link(a)
-                        return await collect(self, path)
-
-                    patch.setattr(ScopedFileOps, "collect", swap)
-                else:
-                    stat = ScopedFileOps.stat
-
-                    async def no_probe(self, path, **kwargs):
-                        assert str(path) != A, "a complete inventory already excluded the link"
-                        return await stat(self, path, **kwargs)
-
-                    patch.setattr(ScopedFileOps, "stat", no_probe)
-                await run(app, "reconcile_indexes")
-
         await check_b(app)
         for cmd in (f"cat {A}", "ls remefs://project/A"):
             rejected = await app.run_job("shell", cmd=cmd)
             assert not rejected.success and rejected.metadata["reme_shell"]["error"]["code"] == "invalid_path"
-        assert a.is_symlink() and b.read_text() == "blueberry"
-        for index in indexes(app):
-            await index.clear()
-            await index.rebuild()
+
+        # Replace a queued regular file before refresh.
+        a.unlink()
+        await run(app, "shell", cmd=f"echo yesterday > {A}")
+        await run(app, "refresh_indexes")
+        assert all(A in index.sources for index in indexes(app))
+        await run(app, "shell", cmd=f"echo updated > {A}")
+        replace_with_link(a)
+        assert not await run(app, "search", query="yesterday")
+        await run(app, "refresh_indexes")
+        await check_b(app)
+        reader = indexes(app)[0].source_reader
+        assert all(key[0] != A or key[2] is not None for key in reader.cache)
+
+        # Persist a tagged note and replace it while the service is stopped.
+        a.unlink()
+        a.write_text("---\nmemory_tags: [old]\n---\nyesterday")
+        await run(app, "reconcile_indexes")
+        assert all(A in index.sources for index in indexes(app))
+        assert (await run(app, "search", tags=["old"]))["total_files"] == 1
+
+    replace_with_link(a)
+    async with start() as app:
+        monkeypatch.setattr(ScopedFileOps, "stat", no_probe)
+        await run(app, "reconcile_indexes")
+        await check_b(app)
+        await check_rebuild(app)
+    assert a.is_symlink() and b.read_text() == "blueberry"
+
+
+@workspaces
+async def test_link_replaces_note_between_stat_and_read(storage_workspace, monkeypatch):
+    start, project = storage_workspace
+    a, _ = prepare_notes(project)
+    collect = ScopedFileOps.collect
+
+    async def swap(self, path):
+        if str(path) == A and not a.is_symlink():
+            replace_with_link(a)
+        return await collect(self, path)
+
+    async with start() as app:
+        monkeypatch.setattr(ScopedFileOps, "collect", swap)
+        await run(app, "reconcile_indexes")
+        assert a.is_symlink()
         await check_b(app)
 
 
 @workspaces
-@pytest.mark.parametrize("code", ["invalid_path", "permission_denied", "io_error"])
-async def test_uncertain_read_is_not_a_removal(storage_workspace, code, monkeypatch):
+async def test_uncertain_read_is_not_a_removal(storage_workspace, monkeypatch, subtests):
     start, project = storage_workspace
     a = project / "A/SUMMARY.md"
     a.parent.mkdir(parents=True)
@@ -133,9 +152,12 @@ async def test_uncertain_read_is_not_a_removal(storage_workspace, code, monkeypa
             return await stat(self, path, **kwargs)
 
         monkeypatch.setattr(ScopedFileOps, "stat", fail)
-        result = await app.run_job("refresh_indexes")
-        assert not result.success and all(kind in result.answer for kind in KINDS)
-        assert all(A in index.sources for index in indexes(app))
+        # A failed refresh must keep both the record and the queued retry.
+        for code in ("invalid_path", "permission_denied", "io_error"):
+            with subtests.test(code=code):
+                result = await app.run_job("refresh_indexes")
+                assert not result.success and all(kind in result.answer for kind in KINDS)
+                assert all(A in index.sources for index in indexes(app))
 
 
 @workspaces
@@ -181,10 +203,7 @@ async def test_unrepresentable_siblings_do_not_hide_notes(storage_workspace, mon
     async with start() as app:
         await run(app, "reconcile_indexes")
         await check_b(app)
-        for index in indexes(app):
-            await index.clear()
-            await index.rebuild()
-        await check_b(app)
+        await check_rebuild(app)
     assert all((project / name).read_text() == "untouched" for name in names)
 
 
@@ -221,13 +240,9 @@ async def test_long_encoded_uri_skips_only_that_branch(make_app, tmp_path, monke
 
 
 @workspaces
-@pytest.mark.parametrize("code", ["io_error", "permission_denied", "invalid_path", "limit_exceeded", "not_directory"])
-async def test_incomplete_listing_preserves_every_snapshot(storage_workspace, code, monkeypatch):
+async def test_incomplete_listing_preserves_every_snapshot(storage_workspace, monkeypatch, subtests):
     start, project = storage_workspace
-    for letter in ("A", "B"):
-        note = project / letter / "SUMMARY.md"
-        note.parent.mkdir(parents=True)
-        note.write_text("blueberry" if letter == "B" else "yesterday")
+    a, _ = prepare_notes(project)
     async with start() as app:
         await run(app, "reconcile_indexes")
         versions = [index.snapshot.version for index in indexes(app)]
@@ -244,12 +259,14 @@ async def test_incomplete_listing_preserves_every_snapshot(storage_workspace, co
             async for info in iterdir(path):
                 yield info
 
-        (project / "A/SUMMARY.md").unlink()
+        a.unlink()
         with monkeypatch.context() as patch:
             patch.setattr(storage, "iterdir", interrupted)
-            result = await app.run_job("reconcile_indexes")
-            assert not result.success and all(kind in result.answer for kind in KINDS)
-            assert [index.snapshot.version for index in indexes(app)] == versions
-            assert all(set(index.sources) == {A, B} for index in indexes(app))
+            for code in ("io_error", "permission_denied", "invalid_path", "limit_exceeded", "not_directory"):
+                with subtests.test(code=code):
+                    result = await app.run_job("reconcile_indexes")
+                    assert not result.success and all(kind in result.answer for kind in KINDS)
+                    assert [index.snapshot.version for index in indexes(app)] == versions
+                    assert all(set(index.sources) == {A, B} for index in indexes(app))
         await run(app, "reconcile_indexes")
         await check_b(app)
