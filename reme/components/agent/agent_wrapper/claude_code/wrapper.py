@@ -94,7 +94,8 @@ class CcAgentWrapper(BaseAgentWrapper):
                     if isinstance(message, ResultMessage):
                         if message.is_error or message.subtype != "success":
                             raise RuntimeError(events.result_error_text(message))
-                        if message.num_turns or events.usage_from_message(message.usage).total_tokens:
+                        usage = events.usage_from_message(message.usage)
+                        if message.num_turns or (usage is not None and usage.total_tokens):
                             raise RuntimeError("Claude session creation unexpectedly invoked a model")
                         return
             raise RuntimeError("Claude session creation receipt not received")
@@ -417,7 +418,8 @@ class CcAgentWrapper(BaseAgentWrapper):
                                     chunk=msg.result,
                                 ),
                             )
-                        chunks.extend(events.result_message_to_chunks(msg))
+                        usage = events.usage_from_message(msg.usage)
+                        chunks.extend(events.result_message_to_chunks(msg, usage))
                         status = "completed"
                         if msg.terminal_reason in {"aborted_streaming", "aborted_tools"}:
                             status = "interrupted"
@@ -425,7 +427,6 @@ class CcAgentWrapper(BaseAgentWrapper):
                             status = "failed"
                         elif msg.deferred_tool_use is not None:
                             status = "waiting"
-                        usage = events.usage_from_message(msg.usage) if msg.usage is not None else None
                         result = self._reply_result(
                             session_id=session_id,
                             result=msg.result,

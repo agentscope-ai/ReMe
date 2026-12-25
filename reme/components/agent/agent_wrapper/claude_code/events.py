@@ -1,6 +1,5 @@
 """Normalize Claude SDK events and completed message blocks."""
 
-import json
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -21,9 +20,11 @@ class BlockState:
     tool_name: str | None
 
 
-def usage_from_message(usage: dict[str, Any] | None) -> TokenUsage:
-    """Normalize Claude CLI's input/output usage."""
-    return TokenUsage.from_provider(usage or {})
+def usage_from_message(usage: dict[str, Any] | None) -> TokenUsage | None:
+    """Keep an explicit zero distinct from missing input and output counters."""
+    if not usage or (usage.get("input_tokens") is None and usage.get("output_tokens") is None):
+        return None
+    return TokenUsage.from_provider(usage)
 
 
 # pylint: disable=too-many-return-statements
@@ -48,19 +49,12 @@ def raw_event_to_chunk(
         )
     if event_type == "message_delta":
         usage = usage_from_message(raw.get("usage"))
-        common["chunk"] = usage.model_dump()
-        return BaseAgentWrapper._chunk(
-            ChunkEnum.USAGE,
-            **common,
-            event="end",
-            input_tokens=usage.input_tokens,
-            output_tokens=usage.output_tokens,
-            metadata={
-                "stop_reason": raw.get("delta", {}).get("stop_reason"),
-                "usage": usage.model_dump(),
-                "native": raw,
-            },
-        )
+        metadata = {"stop_reason": raw.get("delta", {}).get("stop_reason")}
+        if usage is None:
+            return BaseAgentWrapper._chunk(
+                ChunkEnum.DATA, **common, event="end", metadata={**metadata, "visibility": "diagnostic"}
+            )
+        return StreamChunk.from_usage(usage, message_id=message_id, metadata=metadata)
 
     index = raw.get("index", 0)
     block = raw.get("content_block", {})
@@ -197,31 +191,26 @@ def result_error_text(msg: "ResultMessage") -> str:
     return "; ".join(msg.errors or []) or msg.result or str(msg.subtype)
 
 
-def result_message_to_chunks(msg: "ResultMessage") -> list[StreamChunk]:
+def result_message_to_chunks(msg: "ResultMessage", usage: TokenUsage | None) -> list[StreamChunk]:
     """Convert the SDK terminal result into usage and error chunks."""
-    usage = msg.usage or {}
-    normalized = usage_from_message(usage)
-    chunks = [
-        BaseAgentWrapper._chunk(
-            ChunkEnum.USAGE,
-            chunk=json.dumps(normalized.model_dump()),
-            input_tokens=normalized.input_tokens,
-            output_tokens=normalized.output_tokens,
-            metadata={
-                "usage": normalized.model_dump(),
-                "duration_ms": msg.duration_ms,
-                "duration_api_ms": msg.duration_api_ms,
-                "stop_reason": msg.stop_reason,
-                "num_turns": msg.num_turns,
-                "total_cost_usd": msg.total_cost_usd,
-                "model_usage": msg.model_usage,
-                "permission_denials": msg.permission_denials,
-                "deferred_tool_use": (asdict(msg.deferred_tool_use) if msg.deferred_tool_use else None),
-                "api_error_status": msg.api_error_status,
-                "native": BaseAgentWrapper._serialize(msg),
-            },
-        ),
-    ]
+    chunks = []
+    if usage is not None:
+        chunks.append(
+            StreamChunk.from_usage(
+                usage,
+                metadata={
+                    "duration_ms": msg.duration_ms,
+                    "duration_api_ms": msg.duration_api_ms,
+                    "stop_reason": msg.stop_reason,
+                    "num_turns": msg.num_turns,
+                    "total_cost_usd": msg.total_cost_usd,
+                    "model_usage": msg.model_usage,
+                    "permission_denials": msg.permission_denials,
+                    "deferred_tool_use": asdict(msg.deferred_tool_use) if msg.deferred_tool_use else None,
+                    "api_error_status": msg.api_error_status,
+                },
+            )
+        )
     if msg.is_error:
         chunks.append(
             BaseAgentWrapper._chunk(

@@ -5,6 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from ..enumeration import ChunkEnum
+from .token_usage import TokenUsage
 
 StreamStatus = Literal["running", "completed", "failed", "interrupted", "waiting"]
 
@@ -63,6 +64,18 @@ class StreamChunk(BaseModel):
     output_tokens: int | None = Field(default=None, description="Completion tokens generated")
 
     metadata: dict[str, Any] = Field(default_factory=dict, description="Chunk metadata")
+
+    @classmethod
+    def from_usage(cls, usage: TokenUsage, **kwargs) -> "StreamChunk":
+        """Publish a complete JSON usage snapshot for any provider."""
+        return cls(
+            chunk_type=ChunkEnum.USAGE,
+            event="end",
+            chunk=usage.model_dump(),
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            **kwargs,
+        )
 
     @model_validator(mode="after")
     def validate_terminal(self):

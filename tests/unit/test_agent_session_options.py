@@ -211,6 +211,40 @@ async def test_claude_closes_sdk_before_unlocking_on_early_exit(make_app, monkey
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [
+        (None, None),
+        ({}, None),
+        ({"cache_read_input_tokens": 4}, None),
+        ({"input_tokens": 0, "output_tokens": 0}, {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}),
+    ],
+)
+async def test_claude_distinguishes_missing_usage_from_zero(make_app, monkeypatch, reported, expected):
+    from claude_agent_sdk import ResultMessage
+
+    async def query(*, prompt, options):
+        yield ResultMessage(
+            subtype="error_during_execution",
+            duration_ms=2,
+            duration_api_ms=1,
+            is_error=True,
+            num_turns=0,
+            session_id=options.session_id,
+            result="failed",
+            usage=reported,
+        )
+
+    monkeypatch.setattr("claude_agent_sdk.query", query)
+    wrapper = CcAgentWrapper(app_context=make_app().context, job_tools=[])
+    reply = await wrapper.reply("test")
+    assert reply["status"] == "failed" and reply["usage"] == expected
+    assert any(event["chunk_type"] == "error" for event in reply["events"])
+    snapshots = [event["chunk"] for event in reply["events"] if event["chunk_type"] == "usage"]
+    assert snapshots == ([] if expected is None else [expected])
+
+
+@pytest.mark.asyncio
 async def test_claude_native_turn_and_resume(make_app, monkeypatch):
     from claude_agent_sdk import ResultMessage, StreamEvent, SystemMessage
 
@@ -253,6 +287,8 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         nested = next(e for e in first["events"] if e["metadata"].get("parent_tool_use_id") == "tool")
         assert nested["metadata"]["native"]["session_id"] == nested_session
         assert first["usage"]["input_tokens"] == 3
+        usage = next(event for event in first["events"] if event["chunk_type"] == "usage")
+        assert usage["chunk"] == first["usage"]
         assert [event["chunk_type"] for event in first["events"]].count("reply_end") == 1
         other = CcAgentWrapper(app_context=app.context, cwd="other")
         resumed = await other.reply("second", resume=session)

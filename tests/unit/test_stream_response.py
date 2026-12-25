@@ -30,6 +30,15 @@ async def test_unicode_separators_and_single_done():
     assert data[1:] == ["[DONE]"]
 
 
+def test_claude_message_delta_only_reports_observed_counters():
+    delta = {"type": "message_delta", "delta": {"stop_reason": "end_turn"}}
+    event = raw_event_to_chunk(delta, block_states={})
+    assert event.chunk_type == "data" and event.metadata["stop_reason"] == "end_turn"
+    event = raw_event_to_chunk({**delta, "usage": {"output_tokens": 0}}, block_states={})
+    assert event.chunk_type == "usage"
+    assert event.chunk == {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+
+
 def test_claude_block_identity_is_preserved():
     blocks = {}
     start = {"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": "A"}}
