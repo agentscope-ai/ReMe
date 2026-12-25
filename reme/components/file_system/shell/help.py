@@ -57,7 +57,7 @@ _DEST = (
     "Multiple sources require a destination directory."
 )
 _NOTES = {
-    "cp": "-r copies directories. " + _DEST,
+    "cp": "-r copies directories. Existing files must be writable. " + _DEST,
     "mv": _DEST,
     "find": "Use -type f or -type d. Predicates are combined with AND. Use ! to negate and -o for OR.",
     "cat": "Use -A to show tabs, line endings and nonprinting bytes.",

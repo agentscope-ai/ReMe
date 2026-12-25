@@ -209,9 +209,9 @@ class LocalStorage(BaseStorage):
             await self._io(stack.close)
 
     @contextmanager
-    def _open_file(self, path):
+    def _open_file(self, path, *, access=os.O_RDONLY):
         with self._parent(path) as (parent, name):
-            descriptor = self._os.open(name, os.O_RDONLY | self._os.O_NOFOLLOW | self._os.O_NONBLOCK, dir_fd=parent)
+            descriptor = self._os.open(name, access | self._os.O_NOFOLLOW | self._os.O_NONBLOCK, dir_fd=parent)
             try:
                 before = self._os.fstat(descriptor)
                 if not stat.S_ISREG(before.st_mode) or getattr(before, "st_file_attributes", 0) & 0x400:
@@ -255,6 +255,10 @@ class LocalStorage(BaseStorage):
             info = None
         if info is not None and info.kind != "file":
             raise FileSystemError("is_directory", f"not a regular file: {path}")
+        if condition.kind == "writable" and info is not None:
+            # A directory may permit replacement even when the file cannot be opened for writing.
+            with self._open_file(path, access=os.O_WRONLY):
+                pass
         if condition.kind == "missing" and info is not None:
             raise FileSystemError("already_exists", f"file already exists: {path}")
         if condition.kind == "version" and (info is None or info.version != condition.version):

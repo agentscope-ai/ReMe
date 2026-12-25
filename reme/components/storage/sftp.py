@@ -100,6 +100,11 @@ class SFTPStorage(RemoteStorage):
             async with self._request():
                 await handle.close()
 
+    async def _check_writable(self, path):
+        # Request write access alone. Neither create nor truncate the remote file.
+        async with self._client.open(await self._checked(path), self._ssh.FXF_WRITE):
+            pass
+
     @asynccontextmanager
     async def _upload(self, path, data):
         async with self._request():

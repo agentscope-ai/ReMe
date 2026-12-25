@@ -20,6 +20,8 @@ remefs://project/mailer/tue.md:1:The server accepted mail 42 before the client t
 
 For example, `cp` and `mv` overwrite existing writable regular files by default. `cp` keeps the source file and `mv` moves it. If the destination is a directory, the command places the file inside it, replacing any regular file with the same name. A directory and a regular file cannot replace each other.
 
+Even when the destination directory allows new files, `cp` checks write access to each existing file it would replace. If access is denied, that file keeps its contents and permissions. This also applies when copying into a directory or using `cp -r`. `mv` follows the backend’s rename permissions.
+
 A trailing `/` requires a directory. If `approved.md` is a regular file, `mv remefs://project/draft.md remefs://project/approved.md/` fails and leaves both files intact. Only a directory source can create a missing `folder/` with `cp -r` or `mv`.
 
 The same rule applies to reads, removals and writes. `rm note.md/` leaves a regular file intact. With a trailing `/`, `touch`, `tee`, `>` and `>>` cannot create or modify a regular file.

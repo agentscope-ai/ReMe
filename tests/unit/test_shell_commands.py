@@ -1,5 +1,6 @@
 """Exercise Shell commands used by agents in isolated workspaces."""
 
+import os
 import shlex
 
 import pytest
@@ -378,6 +379,45 @@ async def test_replace_regular_files_by_default(make_app, storage, command):
         await shell(app, f"mkdir {ROOT}/src; echo first > {NOTE}; echo second > {ROOT}/src/note.txt")
         await shell(app, f"{command} {NOTE} {ROOT}/src/note.txt {folder}", 2)
         assert await shell(app, f"cat {folder}/note.txt {ROOT}/src/note.txt") == "first\nsecond\n"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"cp {ROOT}/src/note.md {ROOT}/out/src/note.md",
+        f"cp {ROOT}/src/note.md {ROOT}/out/src",
+        f"cp -r {ROOT}/src {ROOT}/out",
+    ],
+)
+async def test_cp_requires_writable_destination(make_app, tmp_path, command):
+    async with make_app() as app:
+        await shell(app, f"mkdir -p {ROOT}/src {ROOT}/out/src; echo draft > {ROOT}/src/note.md")
+        target = tmp_path / "workspace/project/out/src/note.md"
+        target.write_bytes(b"approved")
+        target.chmod(0o444)
+        try:
+            # A privileged user can still open a 0444 file for writing.
+            try:
+                fd = os.open(target, os.O_WRONLY)
+            except PermissionError:
+                writable = False
+            else:
+                os.close(fd)
+                writable = True
+            mode = target.stat().st_mode
+            result = await app.run_job("shell", cmd=command)
+            data = result.metadata["reme_shell"]
+            assert result.success == writable, data
+            if writable:
+                assert target.read_bytes() == b"draft\n"
+            else:
+                assert data["error"]["code"] == "permission_denied" and not data["changed_paths"]
+                assert target.read_bytes() == b"approved" and target.stat().st_mode == mode
+            assert await shell(app, f"cat {ROOT}/src/note.md") == "draft\n"
+        finally:
+            target.chmod(0o600)
+        await shell(app, command)
+        assert target.read_bytes() == b"draft\n"
 
 
 @pytest.mark.parametrize("storage", ["local", "sqlite"])

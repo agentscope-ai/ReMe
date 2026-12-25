@@ -106,6 +106,9 @@ class RemoteStorage(BaseStorage):
     async def _stat(self, path): ...
 
     @abstractmethod
+    async def _check_writable(self, path): ...
+
+    @abstractmethod
     def _upload(self, path, data): ...
 
     @abstractmethod
@@ -181,6 +184,9 @@ class RemoteStorage(BaseStorage):
             info = await self._check(path, expected_version=condition.version, missing=condition.kind == "missing")
             if info and info.kind != "file":
                 raise FileSystemError("is_directory", f"not a file: {path}")
+            if info and condition.kind == "writable":
+                async with self._request():
+                    await self._check_writable(path)
 
         await check()
         with self._staging_name() as name:

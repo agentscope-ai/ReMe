@@ -170,7 +170,7 @@ async def copy(files, info, target, *, recursive, depth=0):
         async for child in files.iterdir(source):
             await copy(files, child, target.child(child.path.name), recursive=True, depth=depth + 1)
     else:
-        await files.write_bytes(target, files.read_bytes(source))
+        await files.write_bytes(target, files.read_bytes(source), condition=WriteCondition("writable"))
 
 
 async def remove(files, info, recursive, *, depth=0):

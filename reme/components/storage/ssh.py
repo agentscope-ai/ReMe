@@ -115,6 +115,10 @@ class SSHStorage(RemoteStorage):
 
             yield read
 
+    async def _check_writable(self, path):
+        name = shlex.quote(self._path(path))
+        await self._run(self._guard(path) + f"test -w {name} || exit 44")
+
     @asynccontextmanager
     async def _upload(self, path, data):
         name = shlex.quote(self._path(path))
