@@ -170,6 +170,8 @@ Set `cwd` to choose the working directory for native tools. It defaults to the w
 
 `reply`, `reply_stream` and `create_session` reject per-call prompt and tool overrides. Codex keeps the original system prompt when resuming or forking a session. Start a fresh session to verify changes.
 
+Configure `output_schema` on `agent_wrapper` to set the default response format. To override it for one call, pass a JSON Schema dictionary or Pydantic model class as `output_schema` to `reply()` or `reply_stream()`. Pass `output_schema=None` to disable structured output for that call.
+
 After session cleanup, the wrapper emits one `reply_end` with the final [`AgentOutcome`](../../reme/schema/agent_reply.py) in `chunk`. Read the status from `reply_end.status` and any error from `reply_end.chunk.error`.
 
 `reply()` uses `collect_reply()` to add the ordered `events` list and return an `AgentReply`.

@@ -101,11 +101,6 @@ class BaseAgentWrapper(BaseComponent):
         """Configured environment variables for child agent processes."""
         return agent_environment(self.app_context)
 
-    def set_output_schema(self, schema: dict | type[BaseModel]) -> "BaseAgentWrapper":
-        """Set a JSON schema for structured output. Accepts dict or BaseModel class. Returns self for chaining."""
-        self.kwargs["output_schema"] = self._normalize_output_schema(schema)
-        return self
-
     @staticmethod
     def _normalize_output_schema(schema: Any) -> dict | None:
         """Return a JSON-serializable output schema shared by every backend."""
