@@ -49,6 +49,8 @@ class MailConnector(BaseMessageConnector):
 
 The [inbox](../../../reme/components/inbox/message.py) saves events and the collection cursor together. Acknowledgement is separate, so collection can continue with work pending. Page by event sequence and use the mail ID to connect failures and recoveries.
 
+Before acknowledging a batch, ReMe checks that each queue ID still holds the message the agent read. If a plugin corrects a message under the same ID, the batch stays queued for a fresh read. New arrivals and changes to queue timestamps do not interfere with acknowledgement.
+
 ## 3. Define the agent and its task
 
 Save as `src/reme_auto_mail/agent.py`. Every Context Agent must read its inputs with `read_inbox` and return `completed` before acknowledgement.

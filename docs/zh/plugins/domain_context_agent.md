@@ -49,6 +49,8 @@ class MailConnector(BaseMessageConnector):
 
 [收件箱](../../../reme/components/inbox/message.py)一起保存事件和采集位置。助手确认进度独立保存，上一批还没处理完也能继续采集。用事件流水号翻页，保留邮件编号串起故障和恢复，避免漏掉同一封邮件的新状态。
 
+确认时，ReMe 会按队列 ID 核对整批已读消息的正文。如果插件在同一 ID 下更正了正文，这批消息会留到下次重新读取。新到的消息和排队时间的变化不会影响本批确认。
+
 ## 3. 定义 Agent 和默认任务
 
 保存为 `src/reme_auto_mail/agent.py`。助手要用 `read_inbox` 读完这批消息，再返回 `completed`，ReMe 才会把它们标成已处理。

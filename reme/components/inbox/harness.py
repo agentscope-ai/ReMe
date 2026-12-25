@@ -35,8 +35,7 @@ class HarnessInbox(BatchInbox):
             raise ValueError("Expected exactly one complete turn")
 
         def receive(state):
-            done = state.get("acked", {}).get(self._key(turn), [])
-            if intervals([*done, *turn["ranges"]]) == done or any(r["item"] == turn for r in state.get("ready", [])):
+            if self.already_acked(state, turn) or any(r["item"] == turn for r in state.get("ready", [])):
                 return False
             self.enqueue(state, turn)
             return True
@@ -48,6 +47,10 @@ class HarnessInbox(BatchInbox):
     @staticmethod
     def _key(turn):
         return turn["session_key"] + "/" + turn["generation"]
+
+    def already_acked(self, state, item):
+        done = state.get("acked", {}).get(self._key(item), [])
+        return intervals([*done, *item["ranges"]]) == done
 
     def record_ack(self, state, item):
         done = state.setdefault("acked", {})

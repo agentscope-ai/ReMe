@@ -802,3 +802,22 @@ async def test_recheck_at_publication_and_ack(evidence_app, tmp_path, monkeypatc
         assert writes == ([] if phase == "disable" else [saved])
         note = await app.run_job("shell", cmd="cat remefs://session/codex/first/SUMMARY.md")
         assert note.success and note.answer.count("approved") == int(saved)
+
+
+@pytest.mark.asyncio
+async def test_missing_turn_requires_matching_receipt(evidence_app):
+    async with evidence_app as app:
+        assert (await app.run_job("watch_codex")).success
+        inbox = app.context.components["inbox"]["auto_memory"]
+        refs = (await inbox.state())["ready"]
+        await inbox.ack(refs)
+        committed = await inbox.state()
+        await inbox.ack(refs)
+        assert await inbox.state() == committed
+
+        (ref,) = refs
+        for change in ({"generation": "other"}, {"ranges": [[1, 3]]}):
+            different = {**ref, "item": {**ref["item"], **change}}
+            with pytest.raises(PermissionError, match="changed"):
+                await inbox.ack([different])
+        assert await inbox.state() == committed

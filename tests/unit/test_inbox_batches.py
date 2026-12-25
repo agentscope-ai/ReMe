@@ -243,3 +243,115 @@ async def test_pending_status_waits_for_acknowledgement(make_app, monkeypatch):
             resume.set()
             await ack
             assert not await status
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("when", ["before", "retry", "conflict"])
+async def test_correction_keeps_the_whole_batch_for_a_fresh_read(make_app, monkeypatch, storage, when):
+    from reme.components.file_system import records
+
+    original = [{"status": "first"}, {"status": "preparing"}]
+    corrected = [original[0], {"status": "cancelled"}]
+    seen = []
+
+    async def reply(query, *, injected_job_kwargs):
+        batch = await app.run_job("read_inbox", **injected_job_kwargs)
+        seen.append(batch.answer["items"])
+        return {"status": "completed"}
+
+    def correct(state):
+        state["ready"][1]["item"]["status"] = "cancelled"
+
+    async with application(make_app, storage, min_items=1) as app:
+        agent = app.context.components["context_agent"]["review"]
+        inbox = agent.inbox
+        await deliver(agent, original)
+        refs = (await inbox.state())["ready"]
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+        save = records.save
+        ack = inbox.ack
+        attempts = []
+
+        async def acknowledge(batch):
+            attempts.append(batch)
+            if len(attempts) == 1 and when != "conflict":
+                await inbox.update_state(correct)
+                if when == "retry":
+                    raise OSError("interrupted before commit")
+            await ack(batch)
+
+        async def race(files, path, data, previous):
+            if when == "conflict" and path == inbox.state_path and not data["ready"]:
+                # Another writer wins after the callback ran. update_json must
+                # validate the whole selection again against the winning version.
+                current = json.loads(previous.data)
+                correct(current)
+                await save(files, path, current, previous)
+            return await save(files, path, data, previous)
+
+        monkeypatch.setattr(inbox, "ack", acknowledge)
+        monkeypatch.setattr(records, "save", race)
+        with pytest.raises(PermissionError, match="changed"):
+            await agent.run()
+        agent.agent_wrapper.reply.assert_awaited_once()
+        assert attempts == [refs] * (2 if when == "retry" else 1)
+        with pytest.raises(ValueError, match="changed"):
+            await inbox.read(refs)
+        assert seen == [original]
+
+    async with application(make_app, storage, min_items=1) as app:
+        agent = app.context.components["context_agent"]["review"]
+        state = await agent.inbox.state()
+        assert state["cursors"] == {"test": {"id": 1}}
+        assert [r["id"] for r in state["ready"]] == [r["id"] for r in refs]
+        assert await agent.inbox.read(state["ready"]) == corrected
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+        assert await agent.run() == "completed"
+        assert seen == [original, corrected] and not await agent.inbox.has_pending()
+
+
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_ack_ignores_queue_metadata_and_other_arrivals(make_app, storage):
+    async with application(make_app, storage, min_items=1) as app:
+        agent = app.context.components["context_agent"]["review"]
+        inbox = agent.inbox
+        message = {"status": "preparing", "details": {"quantity": 1}}
+        await deliver(agent, [message])
+        refs = (await inbox.state())["ready"]
+        await deliver(agent, [{"status": "new"}], 2)
+
+        def update(state):
+            state["last_poll"] = 42
+            state["ready"][0].update(queued_at=0, admitted=True, item=dict(reversed(message.items())))
+
+        await inbox.update_state(update)
+        assert await inbox.read(refs) == [message]
+        await inbox.ack(refs)
+        state = await inbox.state()
+        assert state["last_poll"] == 42 and state["cursors"]["test"]["id"] == 2
+        assert [r["item"] for r in state["ready"]] == [{"status": "new"}]
+
+
+@pytest.mark.parametrize("change", ["missing", "duplicate", "type"])
+async def test_ambiguous_or_changed_selection_cannot_record_partial_receipts(make_app, monkeypatch, change):
+    async with application(make_app) as app:
+        agent = app.context.components["context_agent"]["review"]
+        inbox = agent.inbox
+        await deliver(agent, [{"index": 0}, {"index": 1}])
+        refs = (await inbox.state())["ready"]
+
+        def edit(state):
+            ready = state["ready"]
+            if change == "missing":
+                ready.pop()
+            elif change == "duplicate":
+                ready.append(ready[-1])
+            else:
+                ready[-1]["item"]["index"] = True
+
+        await inbox.update_state(edit)
+        before = await inbox.state()
+        monkeypatch.setattr(inbox, "record_ack", lambda *_: pytest.fail("partial receipt"))
+        with pytest.raises(PermissionError, match="changed"):
+            await inbox.ack(refs)
+        assert await inbox.state() == before

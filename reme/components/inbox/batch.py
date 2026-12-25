@@ -73,6 +73,11 @@ def encoded_items(items):
     return json.dumps({"items": items}, ensure_ascii=False, allow_nan=False).encode()
 
 
+def _payload(item):
+    # Preserve JSON types (true and 1 compare equal in Python) and ignore key order.
+    return json.dumps(item, sort_keys=True, ensure_ascii=False, allow_nan=False)
+
+
 class BatchInbox(BaseInbox):
     def __init__(self, *, min_items=5, max_wait_seconds=3600, batch_size=5, batch_max_bytes=32768, **kwargs):
         super().__init__(**kwargs)
@@ -166,12 +171,36 @@ class BatchInbox(BaseInbox):
         if batch:
             yield batch
 
+    def already_acked(self, state, item):
+        """Only a durable source receipt can explain a missing queue entry."""
+        return False
+
+    def matches_selection(self, state, refs):
+        """Compare payloads by queue ID, ignoring admission flags and queue timestamps."""
+        selected = {ref["id"]: ref["item"] for ref in refs}
+        if len(selected) != len(refs):
+            return False
+        missing = set(selected)
+        for current in state.get("ready", []):
+            key = current["id"]
+            if key not in selected:
+                continue
+            if key not in missing or _payload(current["item"]) != _payload(selected[key]):
+                return False
+            missing.remove(key)
+        return all(self.already_acked(state, selected[key]) for key in missing)
+
     async def ack(self, refs):
-        ids = {ref["id"] for ref in refs}
+        refs = tuple(refs)
 
         def commit(state):
+            # update_json can replay this callback after a version conflict. Validate
+            # the entire selection on each attempt before recording even one receipt.
+            if not self.matches_selection(state, refs):
+                raise PermissionError("Batch input changed or already released")
+            ids = {ref["id"] for ref in refs}
             ready = []
-            for ref in state["ready"]:
+            for ref in state.get("ready", []):
                 if ref["id"] in ids:
                     self.record_ack(state, ref["item"])
                 else:
