@@ -84,14 +84,12 @@ def event_to_chunks(
     turn_id, item_id = payload.get("turnId"), payload.get("itemId")
     make_chunk = partial(StreamChunk, session_id=session_id, turn_id=turn_id)
     if method == "turn/started":
-        turn_id = payload["turn"]["id"]
         return [
             make_chunk(
                 chunk_type=ChunkEnum.REPLY_START,
                 event="start",
-                turn_id=turn_id,
+                turn_id=payload["turn"]["id"],
                 status="running",
-                metadata={"turn_id": turn_id},
             ),
         ]
     if method == "item/agentMessage/delta":

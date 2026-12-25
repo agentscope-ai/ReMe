@@ -328,9 +328,5 @@ class CodexAgentWrapper(BaseAgentWrapper):
         yield self._reply_end(
             result,
             completed.id,
-            metadata={
-                "native": native_completion,
-                "turn_id": completed.id,
-                "duration_ms": completed.duration_ms,
-            },
+            metadata={"native": native_completion, "duration_ms": completed.duration_ms},
         )

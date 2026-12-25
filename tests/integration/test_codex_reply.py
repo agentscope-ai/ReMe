@@ -16,7 +16,10 @@ async def test_codex_reply_end_uses_final_status(codex, schema, status):
         wrapper = app.context.components["agent_wrapper"]["default"]
         reply = await wrapper.reply("Say done.", output_schema=schema)
 
+    (start,) = [event for event in reply["events"] if event["chunk_type"] == "reply_start"]
     (end,) = [event for event in reply["events"] if event["chunk_type"] == "reply_end"]
+    assert start["turn_id"] == end["turn_id"] == start["metadata"]["native"]["payload"]["turn"]["id"]
+    assert "turn_id" not in start["metadata"] and "turn_id" not in end["metadata"]
     assert end is reply["events"][-1]
     assert end["session_id"] == reply["session_id"]
     assert end["status"] == end["chunk"]["status"] == reply["status"] == status
