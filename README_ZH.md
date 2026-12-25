@@ -29,7 +29,7 @@
 
 **ReMe** 将聊天记忆扩展为**个人上下文层（Personal Context Layer）**。它为个人 AI 助手打下基础，也让团队和企业的 Agent 能长期积累和复用上下文。
 
-- **管理什么（[统一上下文层](https://reme.agentscope.io/zh/principles/context_agent)）** — ReMe 汇集**多个 Agent**（`Claude Code`、`Codex`、`OpenClaw` 等）的会话，通过可扩展的数据连接器接入**对话之外的信息**（会议记录、屏幕内容、新闻、日历和 GitHub 动态等），并支持**多种模态**（文本、图像和视频转写稿）。
+- **管理什么（[统一上下文层](https://reme.agentscope.io/zh/principles/context_agent)）** — ReMe 汇集来自**不同 Agent Harness** 的会话。可扩展的数据连接器还能接入**对话之外的信息**，包括会议记录、屏幕内容、新闻、日历和 GitHub 动态。ReMe 支持**多种模态**（文本、图像和视频转写稿）。
 - **如何操作（[记忆基础设施 · ReMeFS](https://reme.agentscope.io/zh/principles/memory_fs)）** — ReMe 将记忆保存为 Markdown 文件（*Memory as File*）。Agent 可以用 **[Shell](https://reme.agentscope.io/zh/guide/shell)** 命令和 **[Python](https://reme.agentscope.io/zh/guide/python)** 代码，直接查看、分析和更新 `remefs://` 路径下的记忆文件。
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe 架构图。remefs:// 路径下的存储后端可以替换，Shell 和 Python 可操作记忆文件，索引可从文件重建。数据连接器接入多种来源，Context Agent 主动更新上下文，多个 AI Agent 共享访问。">
@@ -46,7 +46,7 @@
 
 - **记忆即文件，文件即记忆。** 你可以直接编辑、备份或迁移 Agent 写的 [Markdown 笔记](https://reme.agentscope.io/zh/guide/memory_files)。把自己的笔记放进工作区，Agent 就能按[正文、标签或链接](https://reme.agentscope.io/zh/guide/memory_search)查找。所有索引都可以从文件重建。
 - **像管理代码库一样管理上下文。** 用 [Shell](https://reme.agentscope.io/zh/guide/shell) 精确定位到原文的某一行，用 [Python CodeAct](https://reme.agentscope.io/zh/guide/python) 对多份笔记的内容去重或汇总。切换[存储后端](https://reme.agentscope.io/zh/developers/plugins/storage_backend)时，仍可使用相同的 `remefs://` 路径。
-- **跨应用、跨会话共享上下文。** 在 **Claude Code、Codex、OpenClaw** 等 Agent 之间切换时，你不用重复交代背景。上次会话中记录的偏好和项目进展，可以[直接带到下次会话](https://reme.agentscope.io/zh/guide/context)。
+- **跨应用、跨会话共享上下文。** 切换工具或开启新会话时，Agent 可以[查看你的偏好和项目进展](https://reme.agentscope.io/zh/guide/context)，继续上次的工作。
 - **面向特定领域的 Context Agent。** 通过[插件接入你关心的事件](https://reme.agentscope.io/zh/developers/plugins/domain_context_agent)，例如日程安排、新闻和 GitHub 动态。以金融领域的 [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) 为例，它会跟踪市场行情、更新笔记，并[及时发送提醒](https://reme.agentscope.io/zh/guide/reminder)。
 
 ## 📰 最新动态
