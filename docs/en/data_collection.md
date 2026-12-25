@@ -24,7 +24,7 @@ Logs can contain user input, progress reports, tool events and final answers. Ea
 | --- | --- | --- |
 | [Codex](../../reme/components/connector/harness/codex.py) | Final responses and task completion events | An asynchronous question marked `final_answer` still counts as commentary |
 | [Claude Code](../../reme/components/connector/harness/claude_code.py) | An assistant reply with stop reason `end_turn` | Intermediate replies remain progress messages |
-| [OpenClaw](../../reme/components/connector/harness/openclaw.py) | Assistant `stopReason` is `stop` with no tool call | Skip side entries and internal input. Text during tool calls is progress |
+| [OpenClaw](../../reme/components/connector/harness/openclaw.py) | Assistant `stopReason` is `stop` with no tool call | Skip side entries and internal input. Text alongside `toolCall`, `toolUse` or `functionCall` is progress |
 | [Hermes](../../reme/components/connector/harness/hermes.py) | Normal or omitted finish reason with no tool calls | Exclude hidden and model-only rows, subagents and scheduled tasks |
 
 Suppose you send a picture, the assistant says “Checking” and calls a tool, then you add “Only check the right side.” The inbox receives one reference when the final answer arrives. It covers the picture, progress update, follow-up and answer. Tool results and hidden reasoning stay out of the copy.

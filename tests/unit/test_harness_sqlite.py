@@ -637,3 +637,26 @@ async def test_hermes_carried_uid_cannot_hide_an_edit(make_app, tmp_path, start)
             db.commit()
             assert (await app.run_job("watch_hermes")).answer["failed_files"] == 1
             assert await ready(app) == before
+
+
+async def test_openclaw_tool_blocks_wait_for_the_final_answer(make_app, tmp_path):
+    with openclaw(tmp_path) as db:
+        event(db, 1, "user", "question")
+        event(db, 2, "assistant", [{"type": "functionCall"}], stopReason="stop")
+        for seq, kind in enumerate(("toolCall", "toolUse", "functionCall"), 3):
+            event(db, seq, "assistant", [{"type": "text", "text": "checking"}, {"type": kind}], stopReason="stop")
+        db.commit()
+        async with application(make_app, "openclaw") as app:
+            await poll(app, "openclaw")
+            assert not await ready(app)
+        event(db, 6, "toolResult", "output")
+        event(db, 7, "assistant", "toolUse done", stopReason="stop")
+        db.commit()
+    async with application(make_app, "openclaw") as app:
+        await poll(app, "openclaw")
+        assert not (await poll(app, "openclaw"))["files"]
+        (turn,) = await ready(app)
+        assert turn["ranges"] == [[1, 5]]
+        path = tmp_path / "workspace/resource/openclaw/main.s1/messages.jsonl"
+        rows = map(json.loads, path.read_text().splitlines())
+        assert [r["content"][0]["text"] for r in rows if r.get("phase") == "final_answer"] == ["toolUse done"]

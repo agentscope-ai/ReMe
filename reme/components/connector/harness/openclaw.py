@@ -84,6 +84,6 @@ class OpenClawWatcher(BaseSQLiteWatcher):
         if reason in ("aborted", "error", "length"):
             state["active"] = False
             return None
-        tools = any(part.get("type") == "toolCall" for part in blocks(raw))
+        tools = any(part.get("type") in ("toolCall", "toolUse", "functionCall") for part in blocks(raw))
         phase = "final_answer" if reason == "stop" and not tools else "commentary"
         return message(state, role, content(raw), when, identity=identity, phase=phase)
