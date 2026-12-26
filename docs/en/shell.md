@@ -61,6 +61,8 @@ TODO trace message 42
 
 Piping the text from `cat` leaves filenames out of the matches. `uniq` merges only adjacent duplicates, so `sort` brings identical lines together first.
 
+Use `stat` to inspect the file type, size and timestamps. For scripts, `stat --json` prints one JSON object per path, including the file version. Use [apply_patch](./memory_files.md) for targeted edits. To rewrite a whole file, get its version before reading the text and pass it to `tee --expected-version` when saving.
+
 ## Which shell handles the quotes?
 
 Your terminal processes the quotes first, then passes the value of `cmd` to [ReMe Shell](./shell_engine.md) on the service. Each [call](../../reme/components/file_system/shell/executor.py) starts at the workspace root with fresh variables.

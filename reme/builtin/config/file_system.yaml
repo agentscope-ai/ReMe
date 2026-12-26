@@ -50,7 +50,7 @@ jobs:
       Use $name for variables, $(...) for command substitution and * or ? for path globs. Quote paths containing spaces. Use find or rg for recursive searches.
       Use test or [ ! -f "$p" ] with if/elif/else/fi and for/do/done. Loops support break and continue. $? is the last status. ${n:-0} defaults to 0. Use 2>&1 to merge stderr into stdout or 2>/dev/null to discard stderr.
       python and python3 share the reme python WASI sandbox, even with only Shell exposed. Pipe data to python -c 'import sys; print(len(sys.stdin.read()))'. For multiline code use python3 - <<'PY' with a closing PY on its own line. The preloaded reme object needs no import. reme.cat(path) returns text. Use reme.cat(path).splitlines() for rows or io.StringIO(reme.cat(path)) for CSV.
-      For a versioned update set p to the file URI. In one script get v=$(stat "$p" | jq -r '.version') before reading "$p". Apply only the requested changes and pipe the full updated content to tee --expected-version "$v" "$p".
+      For targeted edits use apply_patch when available. To rewrite a whole file, set p to its URI. In one script get v=$(stat --json "$p" | jq -r '.version') before reading "$p". Apply only the requested changes and pipe the full updated content to tee --expected-version "$v" "$p".
 
       - List project files `{"cmd":"ls remefs://project/mailer"}`
       - Read lines 2–4 `{"cmd":"sed -n '2,4p' remefs://project/mailer/mon.md"}`
@@ -92,7 +92,7 @@ jobs:
       支持变量 $name、命令替换 $(...)、路径通配符 * 和 ?。路径含空格时加引号，递归查找用 find 或 rg。
       用 test 或 [ ! -f "$p" ] 判断条件，配合 if/elif/else/fi 和 for/do/done。循环中可用 break、continue。$? 取上一条命令的退出码，${n:-0} 在 n 为空或未设置时取 0。用 2>&1 合并标准错误和标准输出，2>/dev/null 忽略标准错误。
       即使只开放 Shell，python 和 python3 默认也能使用 reme python 的 WASI 沙箱。管道数据交给 python -c 'import sys; print(len(sys.stdin.read()))'。多行脚本用 python3 - <<'PY' 开始，PY 单独一行结束。沙箱已预置 reme，无需导入。reme.cat(path) 返回字符串，逐行处理用 reme.cat(path).splitlines()，读取 CSV 可用 io.StringIO(reme.cat(path))。
-      带版本更新时，将 p 设为文件路径。在同一段脚本里先用 v=$(stat "$p" | jq -r '.version') 取版本，再读 "$p" 的正文。只修改用户指定的内容，把更新后的全文通过管道交给 tee --expected-version "$v" "$p"。
+      如果有 apply_patch，局部修改优先用它。改写全文时，将 p 设为文件路径。在同一段脚本里先用 v=$(stat --json "$p" | jq -r '.version') 取版本，再读 "$p" 的正文。只修改用户指定的内容，把更新后的全文通过管道交给 tee --expected-version "$v" "$p"。
 
       - 列出项目文件 `{"cmd":"ls remefs://project/mailer"}`
       - 读取第 2 到 4 行 `{"cmd":"sed -n '2,4p' remefs://project/mailer/mon.md"}`
@@ -292,7 +292,7 @@ jobs:
       Each result is a string containing standard output, including trailing newlines. Use result.splitlines() or print(result, end=""). Check result.exit_code, result.stderr and result.truncated on the original result. Empty output alone does not indicate failure. Nonzero status does not raise a Python exception. For grep and rg, exit code 1 means zero matches. For one file, r = reme.grep("-c", pattern, path) returns "0\n" in this case. Use int(r) for a complete count with status 0 or 1. Only (r.error or {}).get("code") == "not_found" indicates a missing file. Use r.strip() directly. There is no stdout attribute. For large inputs, aggregate with command flags or pipe into python -c in Shell. Print only the final result.
 
       Use reme.ls(path), reme.find(root, "-type", "f", "-name", "*.md"), reme.cat(path) or reme.head("-n", "5", path). Search a file with reme.grep("-n", pattern, path) or a directory with reme.rg("-g", "*.md", pattern, root). Get options with reme.rg("--help").
-      Write with reme.tee("--create-only", path, stdin=text) or append with reme.tee("-a", path, stdin=text). Plain tee overwrites. To update safely, read the version from json.loads(reme.stat(path))["version"] before reading the file. Pass it to reme.tee("--expected-version", version, path, stdin=text). Check changed_paths before retrying.
+      Write with reme.tee("--create-only", path, stdin=text) or append with reme.tee("-a", path, stdin=text). Plain tee overwrites. To rewrite a whole file, read the version from json.loads(reme.stat("--json", path))["version"] before reading the file. Pass it to reme.tee("--expected-version", version, path, stdin=text). Check changed_paths before retrying.
 
       - Print the first line of a note `{"code":"print(reme.head('-n', '1', 'remefs://project/mailer/mon.md').rstrip())"}`
       - Count distinct tasks in one note `{"code":"hits = reme.grep('^TODO ', 'remefs://project/mailer/mon.md')\nif hits.exit_code not in (0, 1) or hits.truncated:\n    raise RuntimeError(hits.stderr or 'Incomplete search')\nprint(len(set(hits.splitlines())))"}`
@@ -330,7 +330,7 @@ jobs:
       返回值是保留原始换行的标准输出字符串。直接用 result.splitlines() 分行，或用 print(result, end="") 原样打印。先在原始返回值上检查 result.exit_code、result.stderr 和 result.truncated。空字符串也可能表示执行成功。非零退出码不会自动抛出 Python 异常。grep 和 rg 退出码 1 表示零匹配，此时单文件 r = reme.grep("-c", pattern, path) 返回 "0\n"。计数完整且退出码为 0 或 1 时直接用 int(r)。只有 (r.error or {}).get("code") == "not_found" 才表示文件缺失。直接用 r.strip()，没有 stdout 属性。大批量统计可用命令自带的计数选项，或在 Shell 中通过管道交给 python -c。只打印最终需要的结果。
 
       用 reme.ls(path) 列目录，reme.find(root, "-type", "f", "-name", "*.md") 找文件，reme.cat(path) 读文本，reme.head("-n", "5", path) 看前五行。搜文件用 reme.grep("-n", pattern, path)，搜目录用 reme.rg("-g", "*.md", pattern, root)。用 reme.rg("--help") 查看选项。
-      用 reme.tee("--create-only", path, stdin=text) 新建文件，用 reme.tee("-a", path, stdin=text) 追加。普通 tee 默认覆盖。修改前先用 json.loads(reme.stat(path))["version"] 取版本，再读正文，用 reme.tee("--expected-version", version, path, stdin=text) 写回。重试前检查 changed_paths。
+      用 reme.tee("--create-only", path, stdin=text) 新建文件，用 reme.tee("-a", path, stdin=text) 追加。普通 tee 默认覆盖。改写全文时先用 json.loads(reme.stat("--json", path))["version"] 取版本，再读正文，用 reme.tee("--expected-version", version, path, stdin=text) 写回。重试前检查 changed_paths。
 
       - 显示笔记的第一行 `{"code":"print(reme.head('-n', '1', 'remefs://project/mailer/mon.md').rstrip())"}`
       - 统计一篇笔记中不重复的待办 `{"code":"hits = reme.grep('^TODO ', 'remefs://project/mailer/mon.md')\nif hits.exit_code not in (0, 1) or hits.truncated:\n    raise RuntimeError(hits.stderr or 'Incomplete search')\nprint(len(set(hits.splitlines())))"}`

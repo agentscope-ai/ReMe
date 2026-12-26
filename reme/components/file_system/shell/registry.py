@@ -150,7 +150,7 @@ SPECS = MappingProxyType(
             long_values=("type", "name", "iname", "maxdepth", "mmin"),
             execute=listing.find,
         ),
-        "stat": Spec("read", paths="all", minimum=1),
+        "stat": Spec("read", paths="all", long_flags=("json",), minimum=1, execute=listing.stat_entries),
         "tree": Spec("read", paths="all", flags="a", values="L"),
         "mkdir": Spec("directory", paths="all", flags="p", minimum=1),
         "rmdir": Spec("directory", paths="all", minimum=1),

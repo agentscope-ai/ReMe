@@ -144,7 +144,7 @@ reme shell cmd="sed -n '1,5p' < remefs://project/mailer/tue.md"
 
 | 场景 | 命令 |
 | --- | --- |
-| 定位和查看属性 | `ls`、`tree`、`find`、`stat`、`du` |
+| 定位和查看属性 | `ls`、`tree`、`find`、`stat`、`du`，用 `stat --json` 取版本 |
 | 读取和比较 | `cat`、`head`、`tail`、`sed`、`nl`、`diff` |
 | 搜索 | `rg` 递归查目录，`rg -o` 提取匹配片段，`grep` 查单文件 |
 | 检查字节和换行 | `od -c`、`xxd`、`base64` |
@@ -185,7 +185,7 @@ SH
 | 读取文本 | `reme.cat(path).splitlines()`、`reme.head("-n", "1", path).rstrip()` |
 | 搜索 | `reme.grep("-n", pattern, path)`、`reme.rg("-g", "*.md", pattern, root)` |
 | 安全新建 | `reme.mkdir("-p", root)`、`reme.tee("--create-only", path, stdin=text)` |
-| 更新已有文件 | 导入 `json`，读正文前取 `v = json.loads(reme.stat(path))["version"]`，写回用 `reme.tee("--expected-version", v, path, stdin=text)` |
+| 改写全文 | 导入 `json`，读正文前取 `v = json.loads(reme.stat("--json", path))["version"]`，写回用 `reme.tee("--expected-version", v, path, stdin=text)` |
 
 单文件 `grep -c` 零匹配时输出 `0`，退出码为 `1`。只有 `(result.error or {}).get('code') == 'not_found'` 表示文件缺失。命令直接返回标准输出字符串，用 `result.splitlines()` 分行。先在原始返回值上检查 `result.exit_code`、`result.stderr` 和 `result.truncated`。命令返回非零不会自动抛出异常。grep 和 rg 返回 1 表示没有匹配。普通 tee 默认覆盖，写后核对退出码和 `changed_paths`。处理大量数据时可用 `grep -c` 直接计数，或在管道预算内接入 `python -c`。
 

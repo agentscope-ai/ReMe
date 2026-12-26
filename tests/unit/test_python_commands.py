@@ -40,6 +40,7 @@ async def test_literal_argv_and_shell_results_match(make_app, storage):
         ["ls", "-a", ROOT],
         ["find", ROOT, "-type", "f", "-name", "*.md"],
         ["stat", FILE],
+        ["stat", "--json", FILE],
         ["grep", "-n", "^TODO ", FILE],
         ["grep", "-q", "absent", FILE],
         ["grep", "-c", "absent", FILE],
@@ -89,7 +90,7 @@ assert created.exit_code == 0 and created.changed_paths == [p]
 conflict = reme.tee("--create-only", p, stdin="second")
 assert conflict.exit_code == 2 and conflict.stderr and conflict == "second"
 assert not conflict.changed_paths
-version = json.loads(reme.stat(p))["version"]
+version = json.loads(reme.stat("--json", p))["version"]
 assert reme.tee("-a", p, stdin="second\\n").exit_code == 0
 stale = reme.tee("--expected-version", version, p, stdin="stale")
 assert stale.error["code"] == "file_conflict" and not stale.changed_paths

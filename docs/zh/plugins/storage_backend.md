@@ -40,7 +40,7 @@ cd catalog-example
 
 | 用户想做什么 | 后端方法 | 应该返回什么 |
 | --- | --- | --- |
-| `stat remefs://project/hello.md` | `stat` | 文件类型、大小和版本 |
+| `stat --json remefs://project/hello.md` | `stat` | 文件类型、大小和版本 |
 | `ls remefs://project` | `iterdir` | 只列出这个目录下一层的 `hello.md` |
 | `cat remefs://project/hello.md` | `read_bytes` | 按顺序读出文件内容 |
 

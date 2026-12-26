@@ -61,6 +61,8 @@ TODO trace message 42
 
 `cat` 只传文件内容，所以 `grep` 不会带上文件名。`uniq` 只合并挨在一起的重复行，所以先用 `sort` 把相同的文字排到一起。
 
+用 `stat` 查看文件类型、大小和时间。脚本要读取版本时，用 `stat --json`，每个路径输出一行 JSON。改几行内容时，优先用 [apply_patch](./memory_files.md)。改写全文时，先取版本再读正文，写回时传给 `tee --expected-version`。
+
 ## 这些引号和符号是谁在处理？
 
 本机终端先处理引号，再把 `cmd` 的值交给服务端的 [ReMe Shell](./shell_engine.md)。每次[执行](../../reme/components/file_system/shell/executor.py)都从工作区根目录开始，变量只在这一次调用中有效。

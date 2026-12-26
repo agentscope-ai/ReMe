@@ -23,6 +23,31 @@ async def shell(app, cmd, code=0, **kwargs):
     return data["stdout"]
 
 
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_stat_text_and_explicit_versions(make_app, storage):
+    options = {
+        "storage": {storage: {"backend": storage}},
+        "file_system": {"default": {"storage": storage}},
+    }
+    async with make_app(components=options) as app:
+        await shell(app, f"echo abc > {NOTE}")
+        report = await shell(app, f"stat {NOTE} {ROOT}")
+        assert report.startswith(f"  File: {NOTE}\n  Size: 4")
+        assert "regular file" in report and f"  File: {ROOT}\n" in report and "directory" in report
+        assert "Modify:" in report and "Access:" in report and "version" not in report
+        assert "--json" in await shell(app, "stat --help")
+        rows = [json.loads(row) for row in (await shell(app, f"stat --json {NOTE} {ROOT}")).splitlines()]
+        assert [(row["path"], row["kind"]) for row in rows] == [(NOTE, "file"), (ROOT, "directory")]
+        assert rows[0]["size"] == 4 and rows[0]["version"] and rows[0]["version"] not in report
+        script = f"""p={NOTE}
+v=$(stat --json "$p" | jq -r '.version')
+cat "$p" | tee --expected-version "$v" "$p"
+"""
+        assert await shell(app, script) == "abc\n"
+        for flag in ("", "--json"):
+            await shell(app, f"stat {flag} {NOTE}", 2, _allowed_paths=["global"])
+
+
 @pytest.mark.parametrize("absent", [True, False])
 async def test_only_shell_is_published(tmp_path, absent):
     cfg = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), service={"jobs": ["shell"]})
@@ -440,7 +465,7 @@ async def test_shell_output_requires_writable_destination(make_app, tmp_path, op
             try:
                 writable = can_open_for_writing(target)
                 before = target.stat().st_mode
-                version = json.loads(await shell(app, f"stat {NOTE}"))["version"]
+                version = json.loads(await shell(app, f"stat --json {NOTE}"))["version"]
                 command = operator.format(version=shlex.quote(version))
                 result = await app.run_job("shell", cmd=f"echo draft {command} {NOTE}")
                 data = result.metadata["reme_shell"]

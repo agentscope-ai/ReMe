@@ -81,7 +81,7 @@ ReMe replaces the original file when saving. It restores owner permissions only 
 
 ## Protect concurrent edits
 
-For new files, `tee --create-only` prevents overwrites. For edits, read the version first and send it with the write. See [version checks in Python](./python.md#version).
+For new files, `tee --create-only` prevents overwrites. For edits, get the version with `stat --json` before reading the file and send it with the write. See [version checks in Python](./python.md#version).
 
 On Local, if someone moves the folder containing your note during a save, ReMe stops the pending write with `file_conflict`, even if someone creates another folder at the old path. Locate the note and read its current contents and version before deciding whether to save again.
 

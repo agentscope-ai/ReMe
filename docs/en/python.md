@@ -144,7 +144,7 @@ print(reme.head("-n", "1", draft).rstrip())
 PY
 ```
 
-Get the version before reading the body. The `checked` helper checks the original result before you combine strings so a truncated read cannot replace the full note. If another writer saves first, `--expected-version` prevents overwriting their edit. Reread the file and merge the changes before retrying.
+Use [apply_patch](./memory_files.md) for targeted edits. To rewrite the whole file, get the version with `reme.stat("--json", path)` before reading the body. The `checked` helper checks the original result before you combine strings so a truncated read cannot replace the full note. If another writer saves first, `--expected-version` prevents overwriting their edit. Reread the file and merge the changes before retrying.
 
 ```bash
 reme python <<'PY'
@@ -156,7 +156,7 @@ def checked(text):
     return text
 
 path = "remefs://project/mon-practice.txt"
-version = json.loads(checked(reme.stat(path)))["version"]
+version = json.loads(checked(reme.stat("--json", path)))["version"]
 body = checked(reme.cat(path))
 if not body.startswith("# Monday\n"):
     updated = "# Monday\n\n" + body

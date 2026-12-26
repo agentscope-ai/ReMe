@@ -304,7 +304,7 @@ async def test_frontmatter_retry_preserves_shell_edit_after_rebuild(make_app):
         assert (await app.run_job("shell", cmd=f"printf '%s' '{note}' > {path}")).success
         code = f"""import json
 p = {path!r}
-print(json.loads(reme.stat(p))["version"])
+print(json.loads(reme.stat("--json", p))["version"])
 print(reme.cat(p), end="")"""
         snapshot = await app.run_job("python", code=code)
         assert snapshot.success

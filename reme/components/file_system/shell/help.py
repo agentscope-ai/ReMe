@@ -59,6 +59,7 @@ _DEST = (
 _NOTES = {
     "cp": "-r copies directories. Existing files must be writable. " + _DEST,
     "mv": _DEST,
+    "stat": "Use --json for one JSON object per path, including the version for tee --expected-version.",
     "find": "Use -type f or -type d. Predicates are combined with AND. Use ! to negate and -o for OR.",
     "cat": "Use -A to show tabs, line endings and nonprinting bytes.",
     "rg": (

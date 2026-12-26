@@ -1,5 +1,6 @@
 """Directory traversal and metadata presentation over the authorized file view."""
 
+import json
 import time
 from contextlib import aclosing
 from fnmatch import fnmatchcase
@@ -7,6 +8,30 @@ from fnmatch import fnmatchcase
 from ....schema.file_system import FileSystemError
 from ..runtime.files import ScopedFileOps
 from .parser import argument_error, integer
+
+
+def _stat_text(info):
+    kind = "regular file" if info.kind == "file" else info.kind
+    size = info.size if info.size is not None else "-"
+    blocks = f"\tBlocks: {info.allocated_bytes // 512}" if info.allocated_bytes is not None else ""
+    lines = [f"  File: {info.path}", f"  Size: {size}{blocks}\t{kind}"]
+    if info.atime is not None:
+        lines.append(f"Access: {info.atime.isoformat(' ')}")
+    if info.mtime is not None:
+        lines.append(f"Modify: {info.mtime.isoformat(' ')}")
+    return "\n".join(lines)
+
+
+async def stat_entries(command, call, stdin, emit, plan):
+    files = ScopedFileOps(call)
+    for path in command.operands:
+        info = await files.stat(path)
+        if "json" in command.options:
+            report = json.dumps(info.as_dict(), default=str, ensure_ascii=False)
+        else:
+            report = _stat_text(info)
+        await emit((report + "\n").encode())
+    return 0
 
 
 def human_size(value):

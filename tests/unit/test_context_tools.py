@@ -136,7 +136,7 @@ async def test_prepare_creates_empty_summary_once(make_app, storage):
             return result.answer["plugin"]["items"]
 
         await batch(app, review)
-        info = await app.run_job("shell", cmd=f"stat {SUMMARY}")
+        info = await app.run_job("shell", cmd=f"stat --json {SUMMARY}")
         assert info.success and json.loads(info.answer)["size"] == 0
         assert await summaries() == []
 
@@ -181,7 +181,7 @@ async def test_batch_file_writes_and_managed_summary(make_app, storage):
             await call("shell", cmd=f"echo first > {note}")
             await call("python", code=f"assert reme.tee('-a', '{note}', stdin='second').exit_code == 0")
             assert await call("shell", cmd=f"cat {note}") == "first\nsecond"
-            script = f"import json; print(json.loads(reme.stat('{note}'))['size'])"
+            script = f"import json; print(json.loads(reme.stat('--json', '{note}'))['size'])"
             assert (await call("shell", cmd=f'python -c "{script}"')).strip() == "12"
 
             for cmd in [

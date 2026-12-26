@@ -152,7 +152,7 @@ async def test_restart_keeps_citations_and_pending_turns(make_app, tmp_path, mon
         assert [row.ref async for row in inbox.deliveries(refs)] == refs
         versions = {}
         assert await inbox.read(refs, versions=versions) == [item]
-        stat = await app.run_job("shell", cmd=f"stat {item['resource_path']}")
+        stat = await app.run_job("shell", cmd=f"stat --json {item['resource_path']}")
         assert versions[item["resource_path"]] == json.loads(stat.answer)["version"]
         assert meta.read_bytes() == metadata
         assert (await inbox.state())["ready"] == refs
@@ -193,7 +193,7 @@ async def test_session_version_checks_for_precise_and_coarse_storage(make_app, t
         assert await inbox.read(refs) == [item]
 
         path.write_bytes(path.read_bytes().replace(b"question", b"modified"))
-        stat = await app.run_job("shell", cmd=f"stat {item['resource_path']}")
+        stat = await app.run_job("shell", cmd=f"stat --json {item['resource_path']}")
         record["version"] = json.loads(stat.answer)["version"]
         meta.write_text(json.dumps(record), encoding="utf-8")
         expired = await app.run_job("shell", **citation)

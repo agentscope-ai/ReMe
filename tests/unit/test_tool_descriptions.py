@@ -131,7 +131,7 @@ async def test_shell_prompt_example(make_app, tmp_path, language, read_only):
     async with make_app(language=language, components={"file_system": {"default": {"read_only": read_only}}}) as app:
         description = app.context.jobs["shell"].description
         assert "COMMAND --help" not in description
-        for hint in ("python -c", "python3 - <<'PY'", "tee --expected-version", "od -c", "2>&1", "$?"):
+        for hint in ("python -c", "python3 - <<'PY'", "stat --json", "tee --expected-version", "od -c", "2>&1", "$?"):
             assert hint in description
         for hint in (">>", "sed -i", "tee --create-only"):
             assert hint in description
@@ -163,6 +163,7 @@ async def test_python_prompt_example(make_app, tmp_path, language, read_only):
         description = app.context.jobs["python"].description
         methods = set(re.findall(r"reme\.(\w+)\(", description))
         assert {"grep", "rg", "cat", "tee", "stat"} <= methods <= PYTHON_COMMANDS
+        assert 'reme.stat("--json", path)' in description
         assert "--expected-version" in description and "exit_code" in description
         assert ".stdout" not in description and "hits.splitlines()" in description
         script = description.split("```python\n")[1].split("\n```")[0]

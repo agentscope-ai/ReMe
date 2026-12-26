@@ -88,4 +88,4 @@ The [tag index](../../../reme/components/index/tag/local.py) counts only files w
 
 ## What if another writer changes a note?
 
-Use `json.loads(reme.stat(path))["version"]` in [Python](../python.md) before reading the note. Pass `expected_version` and the entire tag list to [`update_frontmatter`](../memory_files.md#frontmatter). After `file_conflict`, fetch the version again, reread and merge the tags, then resubmit. A body edit also changes the version.
+Use `json.loads(reme.stat("--json", path))["version"]` in [Python](../python.md) before reading the note. Pass `expected_version` and the entire tag list to [`update_frontmatter`](../memory_files.md#frontmatter). After `file_conflict`, fetch the version again, reread and merge the tags, then resubmit. A body edit also changes the version.

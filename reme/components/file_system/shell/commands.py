@@ -1,7 +1,6 @@
 """File and utility commands using the current authorized file view."""
 
 import asyncio
-import json
 import math
 import operator
 import re
@@ -106,11 +105,6 @@ async def execute(command, call, stdin, emit, plan):
             else:
                 await files.rename(source, target, overwrite=True)
             written.add(target)
-        return 0
-    if name == "stat":
-        for path in args:
-            info = await files.stat(path)
-            await emit((json.dumps(info.as_dict(), default=str, ensure_ascii=False) + "\n").encode())
         return 0
     if name == "tree":
         depth = integer(opts["L"]) if "L" in opts else None

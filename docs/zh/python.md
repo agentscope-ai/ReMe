@@ -144,7 +144,7 @@ print(reme.head("-n", "1", draft).rstrip())
 PY
 ```
 
-先查版本，再读取正文。`checked` 在拼接字符串之前检查执行状态，避免把截断的正文写回文件。如果有人抢先保存，`--expected-version` 会阻止覆盖。这时重新读文件，合并改动后再提交。
+局部修改优先用 [apply_patch](./memory_files.md)。需要改写全文时，先用 `reme.stat("--json", path)` 取版本，再读正文。`checked` 在拼接字符串之前检查执行状态，避免把截断的正文写回文件。如果有人抢先保存，`--expected-version` 会阻止覆盖。这时重新读文件，合并改动后再提交。
 
 ```bash
 reme python <<'PY'
@@ -156,7 +156,7 @@ def checked(text):
     return text
 
 path = "remefs://project/mon-practice.txt"
-version = json.loads(checked(reme.stat(path)))["version"]
+version = json.loads(checked(reme.stat("--json", path)))["version"]
 body = checked(reme.cat(path))
 if not body.startswith("# Monday\n"):
     updated = "# Monday\n\n" + body

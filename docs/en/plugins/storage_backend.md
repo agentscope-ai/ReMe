@@ -40,7 +40,7 @@ Implement these three methods in `catalog_demo/__init__.py`.
 
 | User action | Method | Expected result |
 | --- | --- | --- |
-| `stat remefs://project/hello.md` | `stat` | File type, size and version |
+| `stat --json remefs://project/hello.md` | `stat` | File type, size and version |
 | `ls remefs://project` | `iterdir` | Only the direct child `hello.md` |
 | `cat remefs://project/hello.md` | `read_bytes` | File bytes, in order |
 

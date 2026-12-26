@@ -144,7 +144,7 @@ reme shell cmd="sed -n '1,5p' < remefs://project/mailer/tue.md"
 
 | Task | Commands |
 | --- | --- |
-| Locate and inspect | `ls`, `tree`, `find`, `stat`, `du` |
+| Locate and inspect | `ls`, `tree`, `find`, `stat`, `du`. Use `stat --json` for the version |
 | Read and compare | `cat`, `head`, `tail`, `sed`, `nl`, `diff` |
 | Search | `rg` recursively, `rg -o` for matching parts, `grep` per file |
 | Inspect bytes and line endings | `od -c`, `xxd`, `base64` |
@@ -185,7 +185,7 @@ Inside WASI, use the preloaded `reme` object. Each method executes one authorize
 | Read text | `reme.cat(path).splitlines()`, `reme.head("-n", "1", path).rstrip()` |
 | Search | `reme.grep("-n", pattern, path)`, `reme.rg("-g", "*.md", pattern, root)` |
 | Create safely | `reme.mkdir("-p", root)`, `reme.tee("--create-only", path, stdin=text)` |
-| Update | Import `json`, get `v = json.loads(reme.stat(path))["version"]` before reading, then use `reme.tee("--expected-version", v, path, stdin=text)` |
+| Rewrite a file | Import `json`, get `v = json.loads(reme.stat("--json", path))["version"]` before reading, then use `reme.tee("--expected-version", v, path, stdin=text)` |
 
 For one file, `grep -c` prints `0` with status `1` on zero matches. Only `(result.error or {}).get('code') == 'not_found'` indicates a missing file. The result is a string containing standard output. Check `result.exit_code`, `result.stderr` and `result.truncated` on the original result before using `result.splitlines()`. A nonzero exit does not raise. For grep and rg, 1 means no match. Plain tee overwrites. Verify writes with the status and `changed_paths`. For large inputs, aggregate with `grep -c` or pipe to `python -c` within the pipe budget.
 

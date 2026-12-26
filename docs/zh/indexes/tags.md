@@ -88,4 +88,4 @@ reme search query=mail 'tags=["retry"]' path=remefs://project/mail-tags limit=1 
 
 ## 两个人同时改标签怎么办
 
-先用 [Python](../python.md) 的 `json.loads(reme.stat(path))["version"]` 取版本，再读取笔记。调用 [`update_frontmatter`](../memory_files.md#frontmatter) 时传入 `expected_version` 和完整标签数组。发生 `file_conflict` 后，重新获取版本、读取并合并已有标签，再提交。修改正文也会改变版本。
+先用 [Python](../python.md) 的 `json.loads(reme.stat("--json", path))["version"]` 取版本，再读取笔记。调用 [`update_frontmatter`](../memory_files.md#frontmatter) 时传入 `expected_version` 和完整标签数组。发生 `file_conflict` 后，重新获取版本、读取并合并已有标签，再提交。修改正文也会改变版本。
