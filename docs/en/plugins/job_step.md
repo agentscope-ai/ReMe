@@ -77,7 +77,6 @@ application_defaults:
   jobs:
     mail_status:
       backend: base
-      exposure: tool
       description: Look up one mail delivery status by numeric ID.
       description_zh: 按邮件编号查询投递状态。
       parameters:
@@ -137,15 +136,14 @@ reme mail_status mail_id=43
 
 ## Who can call it? {#visibility}
 
-Change `exposure` in `mail_status/plugin.yaml`. Adjust `service.jobs` in `status.yaml` as shown, then restart the service.
+Change `expose` in `mail_status/plugin.yaml`. Adjust `service.jobs` in `status.yaml` as shown, then restart the service.
 
-| `exposure` | `service.jobs` | [HTTP](../../../reme/services/http/routes.py) and default CLI | [MCP](../../../reme/services/mcp/tools.py) |
+| `expose` | `service.jobs` | [HTTP](../../../reme/services/http/routes.py) and default CLI | [MCP](../../../reme/services/mcp/tools.py) |
 | --- | --- | --- | --- |
-| `internal` | `[health_check]` | Hidden | Hidden |
-| `http` | `[health_check, mail_status]` | Available | Hidden |
-| `tool` | `[health_check, mail_status]` | Available | Available |
+| `false` | `[health_check]` | Hidden | Hidden |
+| `true` | `[health_check, mail_status]` | Available | Available |
 
-Leaving `mail_status` in the list with `internal` causes [startup validation](../../../reme/core/job_scope.py) to fail. This table covers ordinary jobs. See [service permissions](../runtime.md) for other types. For a real mailbox, also check that the caller may read the requested message.
+Leaving `mail_status` in the list with `expose: false` causes [startup validation](../../../reme/core/job_scope.py) to fail. This table covers ordinary jobs. See [service permissions](../runtime.md) for other types. For a real mailbox, also check that the caller may read the requested message.
 
 ## How do steps work together? {#dependencies}
 

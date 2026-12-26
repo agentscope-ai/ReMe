@@ -22,11 +22,7 @@ async def local_mcp_server(
     async with HttpClient(host=host, port=port) as http:
         for action in await http.list_actions():
             name = action["action"]
-            if (
-                name in FILE_TRANSFER_JOBS
-                and action.get("method") == "POST"
-                and action.get("x-reme-exposure") == "tool"
-            ):
+            if name in FILE_TRANSFER_JOBS and action.get("method") == "POST" and action.get("x-reme-expose") is True:
                 add_mcp_job(
                     server,
                     TransferTool(

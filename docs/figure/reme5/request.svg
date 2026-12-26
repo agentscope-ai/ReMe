@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 348" role="img" aria-labelledby="title desc">
 <title id="title">From a public request to a file</title>
-<desc id="desc">CLI requests reach the HTTP service. HTTP and MCP are filtered by exposure and permissions. A configured job selects a step, which uses the shared file system.</desc>
+<desc id="desc">CLI requests reach the HTTP service. HTTP and MCP check the Job’s expose flag and service permissions. A configured job selects a step, which uses the shared file system.</desc>
 <defs><style>
 :root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
 @media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}

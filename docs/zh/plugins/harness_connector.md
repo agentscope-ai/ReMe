@@ -106,13 +106,15 @@ mail_plugin = ["plugin.yaml"]
 ```yaml
 extends: default
 plugins: [mail-plugin]
+jobs:
+  watch_mail: {expose: true}
 components:
   resource_store:
     harness:
       sources: [codex, claude_code, openclaw, hermes, mail_log]
 ```
 
-`job=watch_mail` 在本地只执行一次采集，不启动其他定时任务，也不会调用模型。先设置样例路径，再校验和安装。
+定时 Job 默认仅供内部调用。这里用 `expose: true` 允许本地 CLI 执行 `watch_mail`。`job=watch_mail` 只执行一次采集，不启动其他定时任务，也不会调用模型。先设置样例路径，再校验和安装。
 
 ```bash
 export MAIL_SAMPLE_ROOT="$PWD"

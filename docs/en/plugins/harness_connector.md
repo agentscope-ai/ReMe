@@ -106,13 +106,15 @@ Save the following as `mail.yaml`. Include `mail_log` in the shared store’s so
 ```yaml
 extends: default
 plugins: [mail-plugin]
+jobs:
+  watch_mail: {expose: true}
 components:
   resource_store:
     harness:
       sources: [codex, claude_code, openclaw, hermes, mail_log]
 ```
 
-With `job=watch_mail`, the CLI runs a single local poll with other schedules off and no model calls. Set the sample root before validating and installing.
+Cron Jobs default to internal use. Here `expose: true` lets the local CLI invoke `watch_mail`. With `job=watch_mail`, the CLI runs a single local poll with other schedules off and no model calls. Set the sample root before validating and installing.
 
 ```bash
 export MAIL_SAMPLE_ROOT="$PWD"

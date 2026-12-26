@@ -103,6 +103,12 @@ class LaunchArgs(BaseModel):
         return result
 
 
+class RestartRequest(LaunchArgs):
+    """An optional precondition applies to this restart only."""
+
+    expected_run_id: StrictStr | None = Field(default=None, description="Current worker ID from health_check")
+
+
 _SECRET_KEYS = {
     "api_key",
     "app_secret",

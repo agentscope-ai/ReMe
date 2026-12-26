@@ -17,7 +17,7 @@ class DownloadRequest(BaseModel):
 
 def register_transfer(api, job, registered_names, injected):
     # The local MCP bridge discovers transfers from HTTP, outside the server's MCP catalog.
-    extra = {"x-reme-exposure": job.exposure, "x-reme-language": job.language}
+    extra = {"x-reme-expose": job.expose, "x-reme-language": job.language}
 
     async def run(channel, **arguments):
         with service_tool_scope(registered_names):

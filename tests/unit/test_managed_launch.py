@@ -3,7 +3,7 @@
 import asyncio
 import json
 import socket
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -13,15 +13,67 @@ from reme.daemon.worker import managed_server
 from reme.schema.launch import LaunchArgs, LaunchRejected
 
 
-def _manager(root):
+def _manager(root, **overrides):
     args = {
         "config": "file_system",
         "workspace_dir": str(root),
         "service": {"mcp_enabled": False},
         "log_to_file": False,
         "enable_logo": False,
+        **overrides,
     }
     return LaunchManagement({"cli_args": args, "env": {}}, {}, {}, {})
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"service": {"jobs": []}},
+        {"jobs": {"restart_service": {"expose": False}}},
+        {"jobs": {"restart_service": {"enabled": False}}},
+    ],
+)
+def test_restart_uses_normal_job_visibility(tmp_path, overrides):
+    from reme.core.job_scope import visible_jobs
+
+    manager = _manager(tmp_path / "workspace", **overrides)
+    server = managed_server(manager, "", AsyncMock())
+    assert "/restart_service" not in server.config.app.openapi()["paths"]
+    assert "restart_service" not in visible_jobs(manager.app.context, allow_streams=False)
+
+
+def test_restart_flags_require_a_worker_and_cannot_replace_the_step(tmp_path):
+    from reme.config.prepare import prepare_context
+
+    overrides = {"restart_service": {"expose": True}}
+    assert not prepare_context({"jobs": overrides}).app_config.jobs
+    with pytest.raises(ValueError, match="reserved"):
+        _manager(tmp_path, jobs={"restart_service": {"steps": []}})
+    with pytest.raises(ValueError, match="reserved"):
+        _manager(tmp_path, jobs={"alias": {"steps": [{"backend": "restart_service_step"}]}})
+
+
+@pytest.mark.asyncio
+async def test_agent_restart_uses_the_managed_job(tmp_path):
+    from reme.components.agent.agent_wrapper import CodexAgentWrapper
+    from reme.core.job_scope import invoke_tool
+
+    # The agent may only restart, while the replacement must still serve the entire allowlist.
+    manager = _manager(tmp_path / "workspace", service={"mcp_enabled": False, "jobs": ["restart_service", "help"]})
+    handoff = AsyncMock()
+    managed_server(manager, "", handoff)
+    wrapper = CodexAgentWrapper(app_context=manager.app.context)
+    (job,) = wrapper._resolve_job_tools(["restart_service"])
+    args = {**manager.launch, "expected_run_id": manager.run_id}
+    for restricted in [{"_allowed_paths": []}, {"_context_agent": "reader"}]:
+        denied = await invoke_tool(job, args, restricted, [job.name])
+        assert not denied.success and manager.pending is None
+    with pytest.raises(ValueError, match="Private"):
+        await invoke_tool(job, {**args, "_defer_restart": True}, {}, [job.name])
+    receipt = await invoke_tool(job, args, {}, [job.name])
+    assert receipt.success and receipt.answer["accepted"]
+    handoff.assert_awaited_once()
+    assert handoff.await_args.args[2] == receipt.answer["run_id"]
 
 
 @pytest.mark.asyncio
@@ -91,6 +143,33 @@ async def test_handoff_requires_a_delivered_acknowledgement(tmp_path):
         await request("success")
         run_id = manager.pending[2]
         assert events == [("ack", run_id), ("handoff", run_id)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("receipt", [True, False])
+async def test_mcp_handoff_requires_the_reserved_receipt(receipt):
+    from reme.services.http.launch import RestartHandoff
+
+    controller = Mock(acknowledge=AsyncMock())
+    handoff = AsyncMock()
+
+    async def respond(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200})
+        scope["reme.defer_restart"]("next-worker")
+        # Both an MCP failure and a successful reply can end with an empty frame and HTTP 200.
+        body = b'data: {"result":{"run_id":"next-worker"}}' if receipt else b'data: {"error":{"code":-32603}}'
+        await send({"type": "http.response.body", "body": body, "more_body": True})
+        controller.acknowledge.assert_not_awaited()
+        await send({"type": "http.response.body", "body": b""})
+
+    scope = {"type": "http", "method": "POST", "path": "/tools"}
+    await RestartHandoff(respond, controller, handoff, "/tools")(scope, AsyncMock(), AsyncMock())
+    if receipt:
+        controller.acknowledge.assert_awaited_once_with("next-worker", handoff)
+        controller.cancel.assert_not_called()
+    else:
+        controller.acknowledge.assert_not_awaited()
+        controller.cancel.assert_called_once_with("next-worker")
 
 
 def test_startup_deadline_and_owner_stop():

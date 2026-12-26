@@ -99,12 +99,14 @@ class JobConfig(ComponentConfig):
         description="Cron Steps run once at startup before waiting for triggers.",
     )
     lock_group: str | None = Field(default=None, pattern=r"\S", description="Serialize runs in this application group")
-    exposure: Literal["internal", "http", "tool"] = Field(
-        default_factory=lambda data: {"background": "internal", "cron": "internal", "stream": "http"}.get(
-            data.get("backend"), "tool"
-        )
+    expose: bool = Field(
+        default_factory=lambda data: data.get("backend") not in {"background", "cron"},
+        strict=True,
+        description="Allow external calls through supported interfaces. Cron and background Jobs default to false.",
     )
-    enabled: bool = Field(default=True, description="Whether to start, serve, and allow execution of this job")
+    enabled: bool = Field(
+        default=True, strict=True, description="Whether to start, serve, and allow execution of this job"
+    )
     track_execution: bool | None = Field(
         default=None,
         description="Record execution and step status in memory; defaults on for background/cron, off otherwise",
@@ -127,10 +129,8 @@ class JobConfig(ComponentConfig):
                     raise ValueError(f"{key} must be a string")
             elif allowed is not None and key not in allowed:
                 raise ValueError(f"Unknown {self.backend} Job setting: {key}")
-        if self.backend == "background" and self.exposure != "internal":
-            raise ValueError("Background Jobs require internal exposure")
-        if self.backend == "stream" and self.exposure == "tool":
-            raise ValueError("Stream Jobs cannot have tool exposure")
+        if self.backend == "background" and self.expose:
+            raise ValueError("Background Jobs require expose=false")
         if self.init_steps and self.backend != "cron":
             raise ValueError("Only cron Jobs support init_steps")
         return self
@@ -221,6 +221,8 @@ class ApplicationConfig(WorkspaceDirectories):
 
         for name, job in jobs.items():
             tool_name(name)
+            if name != "restart_service" and any(step.backend == "restart_service_step" for step in job.all_steps):
+                raise ValueError("restart_service_step is reserved for the managed restart_service Job")
             if name in FILE_TRANSFER_JOBS and job.defaults:
                 raise ValueError(f"Transfer arguments are set by the client. Job {name!r} cannot specify defaults")
         return jobs

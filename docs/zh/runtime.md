@@ -86,13 +86,15 @@ reme shell port=2444 cmd="python -c 'print(42)'"
 
 | 检查项 | 对调用的影响 |
 | --- | --- |
-| 预设与 `enabled` | `file_system` 提供 `list_context`，`default` 额外加载 `manage_agent`。已加载但禁用的 Job 不执行，也不发布 |
-| `exposure` | `internal` 仅内部使用，`http` 可走 HTTP，`tool` 还可作为工具。后台 Job 仅内部，定时 Job 默认内部，流式 Job 不作为 MCP 工具 |
+| 预设与 `enabled` | `file_system` 提供 `list_context`，`default` 额外加载 `manage_agent`。`enabled` 默认为 `true`，设为 `false` 后停止执行和发布 |
+| `expose` | `false` 仅供内部调用，`true` 允许通过 HTTP、MCP 和 CLI 调用。普通和流式 Job 默认开放，定时 Job 默认内部使用，后台 Job 始终内部使用。MCP 和 Agent 跳过流式 Job |
 | [`commands`](./configuration.md#commands) | 文件系统为 Shell 和 Python 设置同一份命令白名单。各自的 Step 和当前任务只能进一步收窄范围 |
 | `service.jobs` | 只选择已启用且可发布的原始 Job 名。空列表不发布 Job。嵌套调用只能进一步收窄范围 |
 | `service.injected_job_kwargs` | MCP 按固定值计算工具参数。例如给 `list_context` 固定 `type: project` 后，调用方只需传 `project_name`。HTTP 和 MCP 都拒绝覆盖固定值。 |
 | 传输方式 | 网络 MCP 不直接操作客户端的本机路径。上传和下载见[本机传输目录](./integration.md#file-transfers) |
 | 批次和路径 | [Context Agent](./context_agent.md) 的 `read_inbox` 属于当前批次。读完清单里所有必需材料后，Shell 和 Python 才能在授权的目标目录内写入。更改工具描述不会扩大授权 |
+
+通过 `reme start job=version` 发起的本地调用也要检查 `expose`。例如，设置 `jobs.version.expose=false` 后，`reme start job=version` 会被拒绝，应用内部仍能用 `app.run_job("version")`。`service.jobs` 只限制服务发布的 Job。
 
 ## 嵌入应用时谁负责资源
 
@@ -102,6 +104,6 @@ reme shell port=2444 cmd="python -c 'print(42)'"
 
 合法的定时计划没有后续日期时，Job 会等待 `wake_on` 事件或停机。事件只触发常规步骤，不重复执行 `init_steps`。
 
-只有受监督的 worker 加载私有管理 Job。重启时先保留重启请求，等 HTTP 确认后再交接。要长期运行服务，见[部署服务](./deployment.md)。命令参数见 [Job API](./reference/jobs.md)。
+只有受监督的 worker 加载 [`restart_service`](./http_api.md#restart)。它默认对外开放。若配置了 `service.jobs`，需要把 `restart_service` 列入其中才能远程重启。设置 `jobs.restart_service.expose=false` 可关闭所有外部入口。要长期运行服务，见[部署服务](./deployment.md)。命令参数见 [Job API](./reference/jobs.md)。
 
 如果候选进程启动失败，监督进程会用上一次健康运行时保存在内存里的配置尝试恢复一次。即使 YAML 已经改过，恢复时也不会因此切到其他工作区。恢复后请重新核对运行编号。

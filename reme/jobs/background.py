@@ -96,7 +96,7 @@ class BackgroundJob(SupervisedJob):
     """Run an internal async task and restart it on uncaught exceptions."""
 
     def __init__(self, **kwargs):
-        kwargs["exposure"] = "internal"
+        kwargs["expose"] = False
         super().__init__(**kwargs)
 
     async def _run_background(self) -> None:

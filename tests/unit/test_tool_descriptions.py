@@ -31,7 +31,7 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
     paths = service.api.openapi()["paths"]
     tools = {t.name: t for t in await service.mcp_server.list_tools()}
     jobs = app.context.jobs
-    public = set(visible_jobs(app.context, tools_only=True))
+    public = set(visible_jobs(app.context, allow_streams=False))
     assert len(public) == 17 and {"list_frontmatter", "manage_agent"} <= public
     assert set(tools) == {"reme_" + name for name in public - {"upload", "download"}}
     recipient = tools["reme_manage_reminder"].parameters
@@ -91,7 +91,7 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
         route = paths["/" + name]["post"]
         assert route["description"] == text
         if local:
-            assert route["x-reme-exposure"] == "tool"
+            assert route["x-reme-expose"] is True
             bridge = TransferTool(name, tmp_path, description=route["description"], language=route["x-reme-language"])
             assert local.description == bridge.description
             assert text in local.description and str(tmp_path) in local.description
@@ -437,8 +437,7 @@ def test_invalid_job_translation(make_app):
     "field,value",
     [
         ("enabled", False),
-        ("exposure", "http"),
-        ("exposure", "internal"),
+        ("expose", False),
         ("backend", "stream"),
         ("backend", "background"),
     ],
@@ -462,17 +461,17 @@ async def test_local_transfer_keeps_the_job_visibility_rules(make_app, tmp_path,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("exposure", [None, False, "false", "http", "internal", "tool"])
-async def test_transfer_bridge_requires_explicit_tool_exposure(tmp_path, exposure):
+@pytest.mark.parametrize("expose", [None, False, "false", "true", 1, True])
+async def test_transfer_bridge_requires_explicit_expose_flag(tmp_path, expose):
     from fastmcp import FastMCP
 
     action = {"action": "download", "method": "POST", "x-reme-language": "en"}
-    if exposure is not None:
-        action["x-reme-exposure"] = exposure
+    if expose is not None:
+        action["x-reme-expose"] = expose
     with (
         patch("fastmcp.server.create_proxy", return_value=FastMCP("test")),
         patch.object(HttpClient, "list_actions", AsyncMock(return_value=[action])),
     ):
         async with local_mcp_server(transfer_dir=str(tmp_path)) as proxy:
             names = [tool.name for tool in await proxy.list_tools()]
-            assert names == (["reme_download"] if exposure == "tool" else [])
+            assert names == (["reme_download"] if expose is True else [])

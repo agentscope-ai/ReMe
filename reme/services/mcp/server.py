@@ -13,7 +13,7 @@ from ...constants import (
     REME_DEFAULT_HOST,
     REME_DEFAULT_PORT,
 )
-from ...core.job_scope import configured_job_arguments, is_tool_job
+from ...core.job_scope import configured_job_arguments
 from ...core.registry import R
 from ...jobs import BaseJob
 from ..access import ApiAccess, validate_python_listener
@@ -98,7 +98,7 @@ class MCPService(BaseService):
 
     def add_job(self, job: BaseJob) -> bool:
         """Register a non-stream job as an MCP tool; StreamJobs are unsupported."""
-        if job.name in FILE_TRANSFER_JOBS and self.transfer_dir and is_tool_job(job):
+        if job.name in FILE_TRANSFER_JOBS and self.transfer_dir:
             job = TransferTool(job.name, self.transfer_dir, job=job)
         return add_mcp_job(
             self.mcp_server,

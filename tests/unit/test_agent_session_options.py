@@ -174,7 +174,7 @@ def test_codex_rollout_only_defers_an_unfinished_tail(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "options,count,error",
-    [({"enabled": False}, 1, ValueError), ({"exposure": "http"}, 1, TypeError), ({}, 2, ValueError)],
+    [({"enabled": False}, 1, ValueError), ({"expose": False}, 1, TypeError), ({}, 2, ValueError)],
 )
 async def test_codex_rejects_invalid_tools_before_connecting(make_app, monkeypatch, options, count, error):
     from reme.components.agent.codex_app_server.sdk import SdkCodexAppServer

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { codeToTokens } from "shiki";
 import { parse as parseYaml } from "yaml";
 import { defaultLanguage, format, languages, messages, validateMessages } from "../../docs/.vitepress/i18n/index.mjs";
-import { agentReference, jobParameters, localizedText, mergeConfig, referenceMarkdown } from "./agent-reference.mjs";
+import { agentReference, isExposedJob, jobParameters, localizedText, mergeConfig, referenceMarkdown } from "./agent-reference.mjs";
 
 validateMessages(messages);
 
@@ -159,8 +159,7 @@ function buildJobReference(config, language, baseJobs, tools, guide) {
   const jobs = Object.keys(config.jobs || {}).filter(name => {
     const job = config.jobs[name];
     if (allowed && !allowed.includes(name)) return false;
-    if (job.enabled === false || job.backend === "background") return false;
-    return (job.exposure ?? (job.backend === "cron" ? "internal" : "tool")) !== "internal";
+    return isExposedJob(job);
   });
   const lines = [
     "---", `title: ${labels.title}`, `description: ${labels.description}`, "---", "",
@@ -194,7 +193,7 @@ function buildJobReference(config, language, baseJobs, tools, guide) {
         .join("");
       lines.push(`### \`${name}\``, "", description, "", preset, "");
       lines.push("```bash", ...cliExamples(name, job), "```", "");
-      if (job.backend !== "stream" && (job.exposure ?? "tool") === "tool" && !["upload", "download"].includes(name)) {
+      if (job.backend !== "stream" && !["upload", "download"].includes(name)) {
         lines.push("MCP · `reme_" + name + "`", "");
       }
       if (name === "upload" || name === "download") lines.push(labels.transfer, "");

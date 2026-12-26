@@ -48,6 +48,11 @@ export function localizedParameters(schema, lang) {
   return result;
 }
 
+export function isExposedJob(job) {
+  if (job.enabled === false || job.backend === "background") return false;
+  return job.expose ?? (job.backend !== "cron");
+}
+
 export function jobParameters(job, lang, stepParameters = {}) {
   const parameters = localizedParameters(mergeConfig(stepParameters, job.parameters ?? {}), lang);
   for (const [key, value] of Object.entries(job.defaults ?? {})) {
@@ -165,10 +170,9 @@ export async function agentReference(root, lang, skillNames, defaults) {
   // Include private batch tools as well as ordinary tools that no Context Agent binds.
   const bound = new Set(Object.values(agents).flatMap(agent => agent.tools));
   for (const [name, job] of Object.entries(defaults.jobs)) {
-    const exposure = job.exposure ?? (job.backend === "cron" ? "internal" : "tool");
-    const published = exposure === "tool" && (!defaults.service.jobs || defaults.service.jobs.includes(name));
-    if (!published && !bound.has(name)) continue;
-    if (job.enabled === false || ["background", "stream"].includes(job.backend)) continue;
+    if (job.backend === "stream") continue;
+    const published = isExposedJob(job) && (!defaults.service.jobs || defaults.service.jobs.includes(name));
+    if (!published && !(name === "read_inbox" && job.enabled !== false && bound.has(name))) continue;
     const configured = localizedText(job, "description", lang);
     const dynamic = !configured;
     const description = dynamic ? local(stepDefinitions, name + "_description") : configured.trim();

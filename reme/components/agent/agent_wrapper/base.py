@@ -116,7 +116,7 @@ class BaseAgentWrapper(BaseComponent):
             return []
         if self.app_context is None:
             raise RuntimeError("Cannot resolve job_tools without an app_context")
-        visible = set(visible_jobs(self.app_context, tools_only=True))
+        visible = set(visible_jobs(self.app_context, allow_streams=False))
         private = private_job()
         if private and private.enabled and self.app_context.jobs.get(private.name) is private:
             visible.add(private.name)

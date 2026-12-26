@@ -77,7 +77,6 @@ application_defaults:
   jobs:
     mail_status:
       backend: base
-      exposure: tool
       description: Look up one mail delivery status by numeric ID.
       description_zh: 按邮件编号查询投递状态。
       parameters:
@@ -137,15 +136,14 @@ reme mail_status mail_id=43
 
 ## 谁能调用？ {#visibility}
 
-在 `mail_status/plugin.yaml` 切换 `exposure`，按下表同步修改 `status.yaml` 的 `service.jobs`，再重启服务。
+在 `mail_status/plugin.yaml` 切换 `expose`，按下表同步修改 `status.yaml` 的 `service.jobs`，再重启服务。
 
-| `exposure` | `service.jobs` | [HTTP](../../../reme/services/http/routes.py) 和默认 CLI | [MCP](../../../reme/services/mcp/tools.py) |
+| `expose` | `service.jobs` | [HTTP](../../../reme/services/http/routes.py) 和默认 CLI | [MCP](../../../reme/services/mcp/tools.py) |
 | --- | --- | --- | --- |
-| `internal` | `[health_check]` | 不开放 | 不开放 |
-| `http` | `[health_check, mail_status]` | 可用 | 不开放 |
-| `tool` | `[health_check, mail_status]` | 可用 | 可用 |
+| `false` | `[health_check]` | 不开放 | 不开放 |
+| `true` | `[health_check, mail_status]` | 可用 | 可用 |
 
-`internal` 时若仍在列表里保留 `mail_status`，[服务启动检查](../../../reme/core/job_scope.py)会拒绝这份配置。表中只列普通 Job，其他类型见[服务权限](../runtime.md)。接真实邮箱前，还要检查调用者是否有权读取该邮件。
+`expose: false` 时若仍在列表里保留 `mail_status`，[服务启动检查](../../../reme/core/job_scope.py)会拒绝这份配置。表中只列普通 Job，其他类型见[服务权限](../runtime.md)。接真实邮箱前，还要检查调用者是否有权读取该邮件。
 
 ## 多个步骤怎么配合？ {#dependencies}
 

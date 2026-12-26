@@ -5,7 +5,7 @@ from typing import Any
 from ...components.client.transfer import TransferTool
 from ...constants import FILE_TRANSFER_JOBS
 from ...core.job_scope import (
-    is_tool_job,
+    is_exposed_job,
     invoke_tool,
     tool_name,
     tool_parameters,
@@ -49,12 +49,25 @@ def make_mcp_job_tool(
     from fastmcp.exceptions import ToolError
     from fastmcp.tools import FunctionTool, ToolResult
 
-    if not is_tool_job(job) or (job.name in FILE_TRANSFER_JOBS and not isinstance(job, TransferTool)):
+    if not is_exposed_job(job, allow_streams=False):
+        return None
+    if job.name in FILE_TRANSFER_JOBS and not isinstance(job, TransferTool):
         return None
 
     async def execute_tool(**kwargs):
+        injected = injected_job_kwargs
+        if job.name == "restart_service" and "launch.restart" in job.app_context.metadata:
+            from fastmcp.server.dependencies import get_http_request
+
+            # A stateful MCP session serves several HTTP requests on the same task.
+            try:
+                request = get_http_request()
+            except RuntimeError:
+                pass  # In-process FastMCP client.
+            else:
+                injected = {**injected, "_defer_restart": request.scope["reme.defer_restart"]}
         try:
-            response = await invoke_tool(job, kwargs, injected_job_kwargs, registered_names, owner="the MCP server")
+            response = await invoke_tool(job, kwargs, injected, registered_names, owner="the MCP server")
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
         image_result = job.result_kind == "image"

@@ -14,19 +14,20 @@ from reme.services.cli.local import _local_job
 @pytest.mark.parametrize(
     "options",
     [
-        {"exposur": "internal"},
+        {"exposure": "internal"},
         {"defaults": {"_allowed_path": ["global"]}},
         {"defaults": {"_context_agent": "demo"}},
         {"allowed_paths": [""]},
         {"backend": "cron", "close_timout": 5},
-        {"backend": "background", "exposure": "http"},
-        {"backend": "stream", "exposure": "tool"},
+        {"backend": "background", "expose": True},
+        {"expose": "false"},
+        {"enabled": "false"},
         {"init_steps": [{"backend": "setup"}]},
     ],
 )
 def test_invalid_job_configuration(options):
     with pytest.raises(
-        ValueError, match="Unknown .* Job setting|exposure|init_steps|Reserved Job defaults|allowed_paths"
+        ValueError, match="Unknown .* Job setting|expose|enabled|init_steps|Reserved Job defaults|allowed_paths"
     ):
         JobConfig(**options)
 
@@ -130,17 +131,26 @@ def test_worker_preparation_does_not_start_resources(tmp_path, make_app):
     manager = LaunchManagement({"cli_args": args, "env": {}}, {}, {}, {})
     assert not root.exists()
     assert manager.listener["port"] == 29001
-    assert manager.app.context.jobs["restart_service"].exposure == "internal"
-    assert "restart_service" not in visible_jobs(manager.app.context)
+    assert manager.app.context.jobs["restart_service"].expose
+    assert "restart_service" in visible_jobs(manager.app.context, allow_streams=False)
 
 
 def test_job_visibility_and_nested_scopes(make_app):
     app = make_app(
-        jobs={"version": {"exposure": "http"}, "help": {"exposure": "internal"}},
+        jobs={
+            "version": {"expose": False},
+            "events": {"backend": "stream"},
+            "poll": {"backend": "cron", "cron": "* * * * *", "expose": True},
+            "private_poll": {"backend": "cron", "cron": "* * * * *"},
+            "worker": {"backend": "background"},
+        },
     )
-    assert "version" in visible_jobs(app.context)
-    assert "version" not in visible_jobs(app.context, tools_only=True)
-    assert "help" not in visible_jobs(app.context)
+    exposed = set(visible_jobs(app.context))
+    tools = set(visible_jobs(app.context, allow_streams=False))
+    assert {"help", "poll", "events"} <= exposed
+    assert {"help", "poll"} <= tools
+    assert "events" not in tools
+    assert {"version", "private_poll", "worker"}.isdisjoint(exposed)
     with service_tool_scope(["search", "list_tags"]), service_tool_scope(["list_tags", "version"]):
         assert list(visible_jobs(app.context)) == ["list_tags"]
 
@@ -235,6 +245,16 @@ async def test_job_owns_input_and_each_step_is_fresh(make_app, monkeypatch):
         assert instances[0] is not instances[1]
         assert [step.context["history"] for step in instances] == [["default"], ["hello"]]
         assert all(step.kwargs["options"]["labels"] == ["custom"] for step in instances)
+
+
+@pytest.mark.asyncio
+async def test_internal_job_is_available_to_application_but_not_local_cli(make_app):
+    app = make_app(jobs={"version": {"expose": False}})
+    with pytest.raises(ValueError, match="internal"):
+        async with _local_job(app, "version"):
+            pytest.fail("An internal job must not start through the CLI")
+    async with app:
+        assert (await app.run_job("version")).success
 
 
 @pytest.mark.asyncio

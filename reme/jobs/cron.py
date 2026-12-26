@@ -20,14 +20,14 @@ class CronJob(SupervisedJob):
         cron: str,
         *,
         init_steps: list[ComponentConfig] | None = None,
-        exposure: str = "internal",
+        expose: bool = False,
         wake_on: str | None = None,
         coalesce_seconds: float = 0,
         **kwargs,
     ):
         from croniter import croniter
 
-        super().__init__(exposure=exposure, **kwargs)
+        super().__init__(expose=expose, **kwargs)
         if not isinstance(cron, str) or not croniter.is_valid(cron):
             raise ValueError(f"Invalid cron expression: {cron}")
         self.init_steps = self._prepare(init_steps)

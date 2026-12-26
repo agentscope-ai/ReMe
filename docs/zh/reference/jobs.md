@@ -9,6 +9,8 @@ reme list_context type=project project_name=mailer
 
 `project_name` 需要搭配 `type=project`。查询成功但 `project.items` 为空时，说明没有找到可读的摘要。使用其他客户端时，见[三种调用方式](../guide.md#choose)。
 
+托管服务还会加载 [`restart_service`](../http_api.md#restart)。用 `reme help job=restart_service` 查看当前服务的重启参数。
+
 ## 复制命令前先看这里 {#examples}
 
 按需要选一条命令试就行。建议用演示工作区，下面的写入和上传会保留在服务里。
