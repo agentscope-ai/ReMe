@@ -85,29 +85,29 @@ class HarnessInbox(BatchInbox):
                 for delivery in rows:
                     yield delivery
 
-    async def read(self, refs, *, versions=None, image_digests=None, call=None):
+    async def read(self, refs, *, tokens=None, image_digests=None, call=None):
         items = []
         start = 0
         while start < len(refs):
             rows, count = await self._expand(
-                refs[start : start + self.batch_size], versions=versions, image_digests=image_digests, call=call
+                refs[start : start + self.batch_size], tokens=tokens, image_digests=image_digests, call=call
             )
             items.extend(item for row in rows for item in row.items)
             start += count
         return items
 
-    async def unchanged(self, versions, call):
+    async def unchanged(self, tokens, call):
         """Check both halves of each verified session while publication is serialized."""
-        async with self.file_system.files(scope=CallScope(list(versions)), parent=call) as files:
-            for path, version in versions.items():
-                if not version or files.capabilities(path).coarse_file_versions:
+        async with self.file_system.files(scope=CallScope(list(tokens)), parent=call) as files:
+            for path, token in tokens.items():
+                if not token:
                     return False
                 info = await files.exists(path)
-                if not info or info.version != version:
+                if not info or info.change_token != token:
                     return False
         return True
 
-    async def _expand(self, refs, *, versions=None, image_digests=None, expired=None, blocked=None, call=None):
+    async def _expand(self, refs, *, tokens=None, image_digests=None, expired=None, blocked=None, call=None):
         # Leave headroom for the agent's tool result limit even with a larger Shell budget.
         max_bytes = min(self.file_system.limits.display_bytes, 32 * 1024)
         sources = {r["item"]["session_key"]: Session(*r["item"]["session_key"].split("/")) for r in refs}
@@ -124,7 +124,7 @@ class HarnessInbox(BatchInbox):
                     if index and call is None and not await self._fits(files, session):
                         return result, index
                     try:
-                        records[key] = await transcript(files, self.resource, session, versions=versions)
+                        records[key] = await transcript(files, self.resource, session, tokens=tokens)
                     except PendingAppend:
                         # Keep the reference queued. Only journal replay may accept the tail.
                         if expired is None:

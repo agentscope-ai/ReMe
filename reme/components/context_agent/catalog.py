@@ -74,13 +74,12 @@ class SkillCatalog(BaseComponent):
         previous = self._entries.get(path)
         name = path.parent.name
         if path.is_within(BUILTIN):
-            blob = FileBlob(self.prompt.load_skill(name), None, None)
+            blob = FileBlob.from_bytes(path, self.prompt.load_skill(name))
         elif path.is_within(CUSTOM):
             scope = CallScope([PathGrant(path, recursive=False)])
             async with self.file_system.files(scope=scope) as files:
-                reliable = not files.capabilities(path).coarse_file_versions
-                version = previous.blob.version if previous and reliable else None
-                blob = await files.read_blob(path, if_changed_since=version)
+                token = previous.blob.stat.change_token if previous else None
+                blob = await files.read_blob(path, if_changed_since=token)
                 if blob is None or previous and blob == previous.blob:
                     return previous
         else:

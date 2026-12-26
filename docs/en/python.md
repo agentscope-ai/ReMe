@@ -103,13 +103,20 @@ TODO (2)
   remefs://project/mailer/tue.md:3
 ```
 
-`TODO (2)` counts distinct tasks. The first appeared twice. Use the file paths and line numbers to check both mentions. The script prints up to five tasks and three references per task. To save the distinct tasks, append the following code to the same script.
+`TODO (2)` counts distinct tasks. The report shows up to five tasks and three references per task. To save just the task list to a new file, run this complete script. Python prints the tasks and the enclosing shell protects the destination with `set -C`.
 
-```python
-report = "\n".join(sorted(sources)) + "\n"
-saved = reme.tee("--create-only", root + "/todos.txt", stdin=report)
-if saved.exit_code:
-    raise RuntimeError(saved.stderr)
+```bash
+reme shell <<'SH'
+dir=remefs://project/mailer
+set -C && python3 - <<'PY' > "$dir/todos.txt"
+root = "remefs://project/mailer"
+hits = reme.rg("-I", "-g", "*.md", "^TODO ", root)
+if hits.exit_code not in (0, 1) or hits.truncated:
+    raise RuntimeError(hits.stderr or "Incomplete search")
+for task in sorted({row[5:].strip() for row in hits.splitlines() if row[5:].strip()}):
+    print(task)
+PY
+SH
 ```
 
 ## Work with large results
@@ -129,45 +136,37 @@ SH
 
 The default pipe input limit is 8 MiB. Split larger tasks into batches. Use `reme download` to get original binary files. For small files, `reme.base64("-w", "0", path)` also works. Check that the output is complete and the command succeeded before decoding it in Python. The `cat` command converts text encodings.
 
-## Update an existing note {#version}
+## Edit an existing note {#edits}
 
-Work on a copy to preserve Monday’s original note. By default, `cp` protects existing destinations. If the copy already exists, choose a new filename in both snippets.
+Start with a practice copy. Since `cp` can replace existing files, use a protected redirect. **If creation fails, stop before editing any existing file.**
 
 ```bash
+reme shell <<'SH'
+set -C && cat remefs://project/mailer/mon.md > remefs://project/mon-practice.txt
+SH
+```
+
+Use [apply_patch](./memory_files.md#patch) to match and change one line. Then use Python to check the byte count. If the line has changed, reread the note before editing.
+
+```bash
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Update File: remefs://project/mon-practice.txt
+@@
+-TODO trace message 42
++DONE trace message 42
+*** End Patch
+PATCH
 reme python <<'PY'
-source = "remefs://project/mailer/mon.md"
-draft = "remefs://project/mon-practice.txt"
-copied = reme.cp(source, draft)
-if copied.exit_code:
-    raise RuntimeError(copied.stderr)
-print(reme.head("-n", "1", draft).rstrip())
+p = "remefs://project/mon-practice.txt"
+size = reme.stat("-c", "%s", p)
+if size.exit_code or size.truncated:
+    raise RuntimeError(size.stderr or "Incomplete stat")
+print(int(size))
 PY
 ```
 
-Use [apply_patch](./memory_files.md) for targeted edits. To rewrite the whole file, get the version with `reme.stat("--json", path)` before reading the body. The `checked` helper checks the original result before you combine strings so a truncated read cannot replace the full note. If another writer saves first, `--expected-version` prevents overwriting their edit. Reread the file and merge the changes before retrying.
-
-```bash
-reme python <<'PY'
-import json
-
-def checked(text):
-    if text.exit_code or text.truncated:
-        raise RuntimeError(text.stderr or "Incomplete output")
-    return text
-
-path = "remefs://project/mon-practice.txt"
-version = json.loads(checked(reme.stat("--json", path)))["version"]
-body = checked(reme.cat(path))
-if not body.startswith("# Monday\n"):
-    updated = "# Monday\n\n" + body
-    saved = reme.tee("--expected-version", version, path, stdin=updated)
-    if saved.exit_code:
-        raise RuntimeError(saved.stderr)
-print(checked(reme.head("-n", "1", path)).rstrip())
-PY
-```
-
-Plain `tee` overwrites by default. Use `--create-only` for a new file and `-a` to append. Check `exit_code` and `changed_paths` after writing. Even a failed write can echo its input. For patches and image previews use the separate `reme apply_patch` and `reme view_image` commands.
+`reme.tee(path, stdin=text)` overwrites the target. `reme.tee("-a", path, stdin=text)` appends. Check `exit_code` and `changed_paths` for both. To create without overwriting, use the shell redirect above or Add File in a patch.
 
 ## Recover from an error
 

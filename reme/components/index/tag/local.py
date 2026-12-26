@@ -66,14 +66,13 @@ class LocalTagIndex(BaseTagIndex):
         fields = blob.fields
         return {
             "path": path.relative,
-            "version": blob.version,
             "header_hash": blob.header_hash,
             "tags": self.normalize_tags((fields.model_extra or {}).get(self.tag_key)),
         }
 
     def update_record(self, path, blob, previous):
         if previous["header_hash"] == blob.header_hash:
-            return {**previous, "version": blob.version}
+            return previous.copy()
         return self.make_record(path, blob)
 
     def prepare_record(self, row):

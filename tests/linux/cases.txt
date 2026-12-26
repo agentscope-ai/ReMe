@@ -1,0 +1,459 @@
+# Listings and traversal
+ls @
+ls -1 @
+ls -p @
+ls -d @/d
+ls @/a @/b
+ls -T 4 @
+ls -T @/a
+ls -t @/a
+ls -l @/a | awk '{print $NF}'
+ls -lh @/a | awk '{print $NF}'
+ls -h @/a
+echo hidden > @/.secret; ls -a @ | grep secret
+ls -1p @
+ls -- @/a
+ls @/missing
+find @ | sort
+find @ -type f | sort
+find @ -type d | sort
+find @ -name a
+find @ -iname A
+find @ -maxdepth 0
+find @ -maxdepth 1 -name b
+find @ -name z
+find @ -type f ! -name a
+find @ -name a -o -name b | sort
+find @ -name a -o -name b -print0 | xargs -0 -n 1 echo | sort
+find @ -type f -mmin -5 | sort
+find @ -name a -print0
+find @ --name a
+find @ -name=a
+stat -c %s @/a
+stat -c %s @/no @/b
+stat -c %Q @/a
+stat -c '%s %F %% %n' @/a
+stat -c %F @/d
+stat -c %Y @/a | grep -E '^[0-9]+$' -c
+stat --format=%n @/a @/b
+stat --format '%s' @/b
+touch @/empty; stat -c %F @/empty
+stat @/a | head -n 1
+echo x > @/.hidden; tree -a @ | grep -c hidden
+tree -L 1 @ | head -n 1
+du -b @/a
+du --apparent-size @/a
+du -b @/a @/b
+du -s -b @/a
+du -a -b @/a
+du -l -b @/a
+du -d 0 -b @/a
+# Mutations
+mkdir @/new
+mkdir @/new @/other
+mkdir -p @/d
+mkdir -p @/d/sub
+mkdir -p @/one/two/three
+mkdir '@/a dir'
+rmdir @/d
+mkdir @/empty; rmdir @/d @/empty
+touch @/empty
+touch @/one @/two
+touch -a @/new
+touch -m @/new
+touch -c @/missing
+touch @/a
+touch -a @/b
+touch -m @/a
+touch @/a; cat @/a
+cp @/a @/copy
+cp @/a @/b
+cp -f @/a @/b
+cp @/a @/d
+cp @/a @/b @/d
+cp -r @/d @/tree
+mv @/a @/new
+mv @/a @/b
+mv -f @/a @/b
+mv @/a @/d
+mv @/d @/newdir
+mv @/a @/b @/d
+rm @/b
+rm @/a @/b
+rm @/no @/b
+rm -f @/no
+rm -r @/d
+rm -rf @/d @/no
+# File streams
+cat @/a
+cat @/a @/b
+cat @/a @/a
+cat -n @/a
+cat -A @/a
+cat -nA @/b
+cat -- @/a
+cat @/no @/b
+cat @/no | wc -l
+cat @/no @/a | wc -l
+cat < @/a
+echo hi | cat
+echo hi | cat -
+printf 'first\tsecond\n' | cat -A
+head @/a
+head -1 @/a
+head -n 2 @/a
+head -n -1 @/a
+head -n 0 @/a
+head -c 3 @/a
+head -c -2 @/a
+head -n 1 @/a @/b
+seq 10 | head -n 3
+tail @/a
+tail -1 @/a
+tail -n 2 @/a
+tail -n +2 @/a
+tail -n 0 @/a
+tail -c +2 @/b
+tail -c 2 @/b
+tail -n 1 @/a @/b
+seq 5 | tail -n 2
+nl @/a
+nl -b a @/a
+nl -b t @/a
+nl -v 4 @/b
+nl -i 2 @/a
+nl -w 2 @/a
+nl -s : @/a
+printf 'a\n\nb\n' | nl -ba -w1 -s :
+diff @/a @/a
+diff @/a @/b
+diff -q @/a @/b
+diff -q @/a @/a
+diff -u @/a @/b | tail -n +3
+diff -r @/d @/d
+diff -r -x '*.txt' @/d @/d
+diff -x a @/a @/b
+# Search
+grep a @/a
+grep absent @/a
+grep -c absent @/a
+grep absent @/a | wc -l
+grep -c a @/a @/a
+grep -q old @/no @/b
+grep -q a @/a
+grep -q missing @/a
+grep -n a @/a
+grep -i A @/a
+grep -F old @/b
+grep -l a @/a @/b
+grep -r old @
+grep -v a @/a
+grep -E '^(a|b)$' @/a
+grep -x a @/a
+grep -h a @/a @/b
+grep -o l @/b
+grep -e a -e b @/a
+grep -C 1 b @/a
+grep -A 1 b @/a
+grep -m 1 a @/a
+grep -B 1 b @/a
+grep --fixed-strings a @/a
+grep --line-regexp a @/a
+grep --no-filename old @/a @/b
+grep --only-matching ld @/b
+grep -in A @/a | head -n 1
+grep -- a @/a
+printf 'red\nblue\n' | grep '^b'
+rg a @/a
+rg absent @/a
+rg -n a @/a
+rg -i A @/a
+rg -F old @/b
+rg -l old @
+rg -v a @/a
+rg -c a @/a
+rg -q old @/b
+rg -0 -l old @
+rg -o ld @/b
+rg -I old @/a @/b
+rg -x b @/a
+rg -e a -e b @/a
+rg -C 1 b @/a
+rg -g a a @
+rg -A 1 b @/a
+rg -m 1 a @/a
+rg -B 1 b @/a
+rg --files @ | sort
+echo secret > @/.note; rg --hidden secret @
+rg --no-heading old @
+rg --no-filename old @
+rg --line-regexp a @/a
+rg --files-with-matches a @/a @/b
+rg --fixed-strings b @/a
+rg --count a @/a
+rg --count --include-zero b @/a @/b | sort
+rg --only-matching ld @/b
+rg --glob b old @
+rg --glob='b' old @
+rg -g '*' -g '!b' --files @ | sort
+printf 'a\nb\n' | rg a
+# Editing, counting and sorting
+sed 's/a/z/' @/a
+sed -n '1,2p' @/a
+sed -E 's/(a|b)/[\1]/' @/a
+sed -e 's/a/x/' -e 's/b/y/' @/a
+sed -i 's/a/new/g' @/a
+sed --in-place 's/old/new/' @/b
+sed '2d' @/a
+printf 'hello\n' | sed 's/hello/world/'
+wc @/a
+wc -l @/a
+wc -w @/a
+wc -c @/a
+wc -lwc @/a
+printf 'one two\nthree' | wc -w
+cat @/b | wc -c
+sort @/a
+sort -u @/a
+sort -r @/a
+sort @/a @/b
+printf '9\n12\n3\n' | sort -n
+printf '2M\n1K\n' | sort -h
+printf 'x 2\ny 1\n' | sort -k 2
+printf 'b:2\na:1\n' | sort -t : -k 2
+printf 'a 2\na 1\n' | sort -k 1,1 -k 2,2
+uniq @/a
+sort @/a | uniq
+sort @/a | uniq -d
+sort @/a | uniq -u
+sort @/a | uniq -c
+cut -c 1-2 @/b
+cut -c 2- @/b
+cut -c 1,3 @/b
+printf 'one:two\n' | cut -d : -f 2
+printf 'a:b\nno\n' | cut -s -d : -f 1
+printf 'a\tb\n' | cut -f 2
+cat @/a | tr a A
+printf 'hello' | tr -d l
+printf 'aaab' | tr -s a
+printf 'ab12' | tr -c 0-9 _
+printf 'ab12' | tr -cd 0-9
+printf 'abc' | tr 'a-z' 'A-Z'
+paste @/a @/b
+paste -s @/a
+paste -d : @/a @/b
+paste -sd , @/a
+comm @/b @/b
+comm -1 @/b @/b
+comm -2 @/b @/b
+comm -3 @/b @/b
+comm -12 @/b @/b
+# Output and utility commands
+echo
+echo 'hello world'
+echo -n hi
+echo -n -n hi
+echo '# note'
+echo "*.md"
+echo '猫'
+printf '%s\n' hello world
+printf '%s=%d\n' count 7
+printf '%s\t%s\n' a b
+printf 'hello\n'
+printf '%03d\n' 8
+printf '%s\n' 'a b' '' 'c'
+printf 'x\n' | tee
+echo hi | tee @/b
+echo hi | tee -a @/b
+echo hi | tee @/b @/out
+echo hi | tee
+echo hi | tee --append @/b
+echo hi | tee @/a @/d @/b
+cat @/a | tee @/copy | wc -l
+printf '' | tee @/b
+printf hello | tee -- @/new
+seq 3
+seq 2 4
+seq 1 2 6
+seq 3 -1 1
+seq -s , 3
+seq 5 1
+basename @/a
+basename @/a a
+basename @/d/note.md .md
+basename @/d/
+basename '@/two words.md'
+dirname @/a
+dirname @/d/note.md
+dirname '@/two words.md'
+dirname @/d/
+date -u +%Z
+date --utc +%z
+date --universal +%Z
+date '+hello%%'
+date +%s | grep -cE '^[0-9]+$'
+sleep 0
+sleep 0s
+sleep 0.001
+sleep 0 0
+true
+true ignored
+true && echo yes
+false
+false ignored
+false || echo no
+true && false || echo recovered
+# Structured text
+echo '{"x":42}' | jq .x
+echo '{"x":"hello"}' | jq -r .x
+echo '[1,2]' | jq -c .
+jq -n '1+2'
+jq -n --arg word hello '$word'
+jq -n --argjson n 3 '$n+1'
+jq -nr --arg a x --arg b y '$a+$b'
+jq -ne false
+jq -n -e true
+printf '1\n2\n' | jq -s add
+printf '1\n2\n' | jq --slurp -c .
+echo '[{"n":1},{"n":2}]' | jq -c 'map(.n)'
+awk '{print $1}' @/a
+awk 'NR==2 {print}' @/a
+awk '/a/ {print NR, $0}' @/a
+awk -v name=world 'BEGIN {print name}'
+printf 'a:b\nc:d\n' | awk -F : '{print $2}'
+printf '2\n3\n' | awk '{s+=$1} END {print s}'
+awk 'END {print NR}' @/a
+awk -v a=1 -v b=2 'BEGIN {print a+b}'
+# Encodings, hashes and byte dumps
+base64 @/a
+base64 -w 0 @/a
+base64 -w 4 @/a
+echo aGVsbG8= | base64 -d
+printf 'hello' | base64 | base64 -d
+xxd @/a
+xxd -p @/a
+xxd -c 4 @/a
+xxd -g 1 @/a
+xxd -l 3 @/a
+xxd -s 2 @/a
+echo 6869 | xxd -r -p
+xxd -p @/b | xxd -r -p
+md5sum @/a
+md5sum @/a @/b
+printf abc | md5sum
+printf '' | md5sum
+sha256sum @/a
+sha256sum @/a @/b
+printf abc | sha256sum
+printf '' | sha256sum
+od -c @/b
+od -v -c @/a
+printf 'a\tb\n' | od -c
+# Argument lists and conditions
+echo 'one two' | xargs echo
+seq 4 | xargs -n 2 echo
+printf 'a\0b\0' | xargs -0 echo
+printf '' | xargs -r echo hello
+printf '' | xargs echo hello
+printf 'a b\nc\n' | xargs -I '{}' echo 'name={}'
+printf 'one\ntwo\n' | xargs -n 1 echo prefix
+test -e @/a
+test -e @/missing
+test -f @/a
+test -d @/d
+test -s @/a
+test -z ''
+test -n x
+test 1 -eq 1
+test 1 -ne 2
+test 1 -lt 2
+test 1 -le 1
+test 2 -gt 1
+test 3 -ge 2
+test foo = foo
+test foo != bar
+test ! -e @/no
+test -f @/d || echo directory
+[ -f @/a ]
+[ -d @/a ]
+[ -e @/b ]
+[ ! -f @/missing ]
+[ -s @/b ] && echo ok
+[ -n 'a b' ]
+[ -z '' ]
+[ 3 -gt 2 ]
+[ hello = hello ]
+# Python executes scripts inside the sandbox
+python -c 'print(6 * 7)'
+python3 -c 'print("hello")'
+printf abc | python -c 'import sys; print(sys.stdin.read().upper())'
+python -c 'print("abc")' | wc -l
+python3 -c 'import sys; sys.exit(3)'
+# Shell syntax
+echo old > @/out
+echo next >> @/b
+echo hi > @/b
+set -C; echo hi > @/new
+set -C; echo hi 2>/dev/null > @/b
+set -C; echo hi > @/b 2>/dev/null
+set -C; echo hi >| @/b
+set -C; set +C; echo hi > @/b
+set -C; echo hi >> @/b
+set -C; echo x > @/b || echo blocked
+cat @/missing 2>/dev/null || echo missing
+printf '%s\n' @/a @/b
+v='two words'; echo "$v"
+n=4; echo "$n"
+x=$(cat @/b); echo "$x"
+echo "$(basename @/a)"
+if test -f @/a; then echo yes; else echo no; fi
+if [ -f @/no ]; then echo no; else echo ok; fi
+for x in a b; do echo "$x"; done
+for x in a b; do echo "$x"; done > @/out
+for x in a b; do echo "$x"; break; done
+for x in a b; do test "$x" = a && continue; echo "$x"; done
+cat @/a | grep a | sort | uniq | wc -l
+printf 'x\nx\ny\n' | sort -u | tee @/out
+# Path expansion, quoting and empty data
+touch '@/d/a b'; cat '@/d/a b'
+echo hello > '@/d/file with spaces'; cat '@/d/file with spaces'
+echo ok > @/d/-n; cat -- @/d/-n
+cat @/[ab]
+cat @/a*
+cat @/d/*.missing
+echo one > @/d/1.txt; echo two > @/d/2.txt; cat @/d/*.txt
+touch @/empty; wc -c @/empty
+printf '' | grep -c x
+printf 'last' | wc -l
+printf '猫\n' | wc -c
+printf 'no newline' > @/b; tail -n 1 @/b
+echo value > @/d/file; cp -r @/d @/copy
+echo value > @/d/file; rm -r @/d
+set -C | cat; echo x > @/a
+set -C; echo x | tee @/a
+set -C; echo x > @/b && echo bad >> @/b
+# File sizes and repeated operands
+du -h --apparent-size @/a
+du -b @/a @/a
+du -b -l @/a @/a
+printf '%01025d' 1 > @/big; du -h --apparent-size @/big
+# Errors on one operand must not hide the remaining operands
+mkdir @/a
+rmdir @/no
+rmdir @/a
+rm @/d
+cp @/no @/a @/d
+mv @/no @/a @/d
+rm @/d @/b
+mkdir @/a @/new
+rmdir @/a @/d
+echo hi | tee @/a/ @/b
+cat @/a/ @/b
+stat -c %s @/a/ @/b
+touch @/a/ @/new
+touch @/missing/ @/new
+mkdir @/new @/new @/extra
+rmdir @/no @/d
+printf '%s\n' @/no @/b | xargs -n 1 cat
+printf '%s\n' @/no @/b | xargs -n 1 ls
+mkdir @/src @/d/src; touch @/d/src/file; mv @/src @/d

@@ -147,36 +147,34 @@ async def _active_metadata(files, meta_path):
         meta = json.loads(info.data)
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ExpiredSession("Invalid session metadata") from exc
-    if not isinstance(meta, dict) or not meta.get("generation") or not meta.get("version"):
+    if not isinstance(meta, dict) or not meta.get("generation") or not meta.get("change_token"):
         raise ExpiredSession("Invalid or retired session metadata")
-    return meta, info.version
+    return meta, info.change_token
 
 
 def matches_content(meta, data):
     return len(data) == meta.get("size") and sha256(data).hexdigest() == meta.get("digest")
 
 
-async def matches_copy(files, info, meta):
-    """Verify active files by version and check the bytes for coarse versions and pending cleanup."""
-    if not info or not info.version or info.kind != "file" or info.size != meta.get("size"):
-        return False
-    if meta.get("version") and not files.capabilities(info.path).coarse_file_versions:
-        return info.version == meta["version"]
+async def verified_token(files, info, meta):
+    """Return a deletion condition only for the transcript we actually verified."""
+    if info.kind != "file" or info.size != meta.get("size"):
+        return None
+    token = meta.get("change_token") or meta.get("retired_token")
+    if token and info.change_token is not None:
+        return token if info.change_token == token else None
     blob = await files.read_blob(info.path)
-    return blob.version == info.version and matches_content(meta, blob.data)
+    return blob.change_token if matches_content(meta, blob.data) else None
 
 
 async def _verified_blob(files, path, meta):
     raw = await existing(files, path)
-    if not raw or not raw.version:
+    if not raw or not raw.change_token:
         raise ExpiredSession("Missing session transcript")
     size = meta.get("size")
     if isinstance(size, int) and 0 < size < len(raw.data) and matches_content(meta, memoryview(raw.data)[:size]):
         raise PendingAppend("Session append awaiting verification")
-    if files.capabilities(path).coarse_file_versions:
-        # SFTP revisions are instance-local. Always verify the bytes after a restart.
-        meta["version"] = raw.version
-    if raw.version != meta["version"] or not matches_content(meta, raw.data):
+    if raw.change_token != meta["change_token"] or not matches_content(meta, raw.data):
         raise ExpiredSession("Session changed or expired")
     return raw
 
@@ -205,12 +203,12 @@ async def check_generation(file_system, path, generation, *, turns=()):
             raise FileSystemError("source_expired", "The cited session source expired or changed") from exc
 
 
-async def transcript(files, root, session: Session, *, versions=None):
+async def transcript(files, root, session: Session, *, tokens=None):
     path = session.path(root)
     meta_path = session.path(root, "meta.json")
-    meta, version = await _active_metadata(files, meta_path)
+    meta, token = await _active_metadata(files, meta_path)
     raw = await _verified_blob(files, path, meta)
-    if versions is not None:
-        versions[str(path)] = raw.version
-        versions[str(meta_path)] = version
+    if tokens is not None:
+        tokens[str(path)] = raw.change_token
+        tokens[str(meta_path)] = token
     return _decode(session, path, meta, raw)

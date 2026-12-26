@@ -19,18 +19,20 @@ reme health_check
 ```bash
 reme shell <<'SH'
 dir=remefs://project/mailer
-mkdir -p "$dir"
-[ -f "$dir/mon.md" ] || printf '%s\n' \
-  'Mail 42 arrived twice after a timeout.' \
-  'TODO trace message 42' | tee --create-only "$dir/mon.md"
-[ -f "$dir/tue.md" ] || printf '%s\n' \
-  'The server accepted mail 42 before the client timed out.' \
-  'TODO trace message 42' \
-  'TODO test retry with the same message ID' | tee --create-only "$dir/tue.md"
+mkdir -p "$dir" && set -C &&
+if [ ! -f "$dir/mon.md" ]; then
+  printf '%s\n' 'Mail 42 arrived twice after a timeout.' \
+    'TODO trace message 42' > "$dir/mon.md"
+fi &&
+if [ ! -f "$dir/tue.md" ]; then
+  printf '%s\n' 'The server accepted mail 42 before the client timed out.' \
+    'TODO trace message 42' \
+    'TODO test retry with the same message ID' > "$dir/tue.md"
+fi
 SH
 ```
 
-文件已存在时跳过写入，`tee --create-only` 也会拒绝覆盖同名文件。重复运行没有新输出是正常的。要修改已有笔记，见[用 `reme apply_patch` 只改一行](./memory_files.md#patch)。
+已有的笔记会跳过。`set -C` 还能防止写入时覆盖别人刚建的文件。要用 `reme apply_patch` 修改已有笔记，见[用补丁只改一行](./memory_files.md#patch)。
 
 读回周二的笔记。如果内容不同，请换一个空的演示工作区再试。
 
@@ -98,6 +100,11 @@ tasks = set()
 for day in ("mon", "tue"):
     p = f"{root}/{day}.md"
     hits = reme.grep("^TODO ", p)
+    ok = hits.exit_code in (0, 1)
+    if not ok or hits.truncated:
+        raise RuntimeError(
+            "Incomplete search"
+        )
     for row in hits.splitlines():
         tasks.add(row.strip())
 print(len(tasks))
@@ -153,8 +160,7 @@ reme list_context type=project project_name=mailer
 reme shell <<'SH'
 dir=remefs://project/mailer
 if [ ! -f "$dir/SUMMARY.md" ]; then
-  echo 'Keep one retry until we test deduplication. See [evidence](tue.md).' |
-    tee --create-only "$dir/SUMMARY.md"
+  set -C && echo 'Keep one retry until we test deduplication. See [evidence](tue.md).' > "$dir/SUMMARY.md"
 fi
 SH
 ```

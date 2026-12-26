@@ -184,7 +184,7 @@ function buildJobReference(config, language, baseJobs, tools, guide) {
       // Use the same formatted panel as the explorer for a public call.
       const panels = tool?.panels;
       const summary = panels
-        ? (panels.description ?? panels.recipient).source
+        ? (panels.description ?? panels.writable ?? panels.recipient).source
         : localizedText(job, "description", language);
       const preset = name in baseJobs ? "file_system · default" : "default";
       // Keep newlines in scripts and literal pipes and redirects in inline JSON.

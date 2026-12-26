@@ -66,44 +66,57 @@ reme start config=file_system
 
 ### 5 分钟 ReMe Demo
 
-在**终端二**把周一和周二的待办去重，写成一份会话摘要。前两步成功时没有输出，第三步会显示结果。
+**同一封邮件，客户收到了两次。** 你和 Agent 排查了两天。周三换个 Agent 接手，它怎么知道还有哪些事要做？
 
-**1. 用 [`reme shell`](https://reme.agentscope.io/zh/guide/reference/jobs#shell) 写两份笔记**
+在**终端二**依次运行下面三段命令，复制时包括末尾的 `SH` 和 `PY`。
 
-用管道 `|` 把第一项待办传给 `tee`，写入 `mon.md`，再用 `>` 把同一项写入 `tue.md`。用 `>>` 给周二追加一项。
+**1. 周一和周二，记下两天的待办**
+
+周一，你记下「查 42 号邮件的日志」。周二，日志还没查完，你把它抄到新笔记里，又加了一项「测试超时后的重试」。
 
 ```bash
 reme shell <<'SH'
 dir=remefs://session/demo/mail-42
-if [ ! -d "$dir" ]; then
-  mkdir -p "$dir"
-  echo 'TODO trace mail 42' | tee "$dir/mon.md" > "$dir/tue.md"
-  echo 'TODO test retries' >> "$dir/tue.md"
-fi
+mkdir -p "$dir"
+set -C
+
+check='Check the logs for mail 42'
+retry='Test retries after a timeout'
+test -f "$dir/mon.md" || echo "$check" > "$dir/mon.md"
+test -f "$dir/tue.md" || printf '%s\n' "$check" "$retry" > "$dir/tue.md"
 SH
 ```
 
-**2. 用 [`reme python`](https://reme.agentscope.io/zh/guide/reference/jobs#python) 去重并写入会话摘要**
+**2. 周二下班前，留一份交接清单**
 
-`--create-only` 只新建 `SUMMARY.md`，重复运行时保留已有摘要。
+两份笔记里有三行待办。用 [`reme python`](https://reme.agentscope.io/zh/guide/python) 里的 `reme.sort("-u", ...)` 去重，再用 `reme.tee` 把两项任务写进会话摘要 `SUMMARY.md`。
 
 ```bash
 reme python <<'PY'
 root = "remefs://session/demo/mail-42"
-notes = reme.cat(f"{root}/mon.md", f"{root}/tue.md")
-tasks = sorted(set(notes.splitlines()))
-summary = "\n".join(f"- {task}" for task in tasks)
-reme.tee("--create-only", f"{root}/SUMMARY.md", stdin=summary)
+tasks = reme.sort("-u", f"{root}/mon.md", f"{root}/tue.md")
+if tasks.exit_code or tasks.truncated:
+    raise RuntimeError("Incomplete notes")
+
+summary = f"{root}/SUMMARY.md"
+if reme.test("-e", summary).exit_code == 1:
+    saved = reme.tee(summary, stdin=tasks)
+    if saved.exit_code or summary not in saved.changed_paths:
+        raise RuntimeError(saved.stderr)
 PY
 ```
 
-**3. 用 [`reme list_context`](https://reme.agentscope.io/zh/guide/reference/jobs#list-context) 读回摘要**
+前两步成功时没有输出。重复运行会跳过已有的笔记和摘要。
+
+**3. 周三，换个 Agent 接着做**
+
+新 Agent 连接同一个 ReMe 服务后，用 [`reme list_context`](https://reme.agentscope.io/zh/guide/reference/jobs#list-context) 就能读到昨天留下的清单。
 
 ```bash
 reme list_context
 ```
 
-**返回的会话列表（`session.items`，以空工作区为例）**
+在新工作区里，`session.items` 会列出这次会话。如果列表暂时为空，等几秒再查一次。
 
 ```json
 [
@@ -111,12 +124,12 @@ reme list_context
     "harness": "demo",
     "session_id": "mail-42",
     "path": "remefs://session/demo/mail-42",
-    "summary": "- TODO test retries\n- TODO trace mail 42"
+    "summary": "Check the logs for mail 42\nTest retries after a timeout"
   }
 ]
 ```
 
-如果列表暂时为空，等索引刷新后再查一次。
+接手的 Agent 现在知道要查哪封邮件、测哪种情况。想继续排查？[用 Shell 和 Python 查出邮件为什么发了两次](https://reme.agentscope.io/zh/start/quick_start)。
 
 如需自动整理新会话，先停止文件服务，再按指南[配置模型并选择允许读取的日志](https://reme.agentscope.io/zh/start/quick_start_context)。
 

@@ -314,6 +314,7 @@ test("links the launch article and the shipped Skills in both languages", async 
 
 test("each prompt panel renders and exports its own complete source", async () => {
   const variants = {
+    shell: ["writable", "readonly"], python: ["writable", "readonly"],
     read_inbox: ["harness", "message"], manage_reminder: ["recipient", "sender"],
   };
   for (const lang of ["zh", "en"]) {
@@ -338,18 +339,23 @@ test("each prompt panel renders and exports its own complete source", async () =
       assert.deepEqual(Object.keys(panels), expected);
       for (const flag of flags ?? []) {
         const { source, html } = panels[flag];
-        assert.equal(source, formatPrompt(panels.template.source, [flag]));
-        assert.doesNotMatch(source + html, /\[(harness|message|recipient|sender)\]/);
+        const active = name === "shell" ? [flag, "python"] : [flag];
+        assert.equal(source, formatPrompt(panels.template.source, active));
+        assert.doesNotMatch(source + html, /\[(harness|message|recipient|sender|writable|readonly)\]/);
         assert.match(html, /<p>/);
         assert.equal(html.match(/<[uo]l>/g)?.length, 1, "common and conditional items form one list");
       }
     }
     for (const name of ["shell", "python"]) {
-      const { description } = tools[name].panels;
-      assert.equal(tools[name].dynamic, false);
-      assert.match(description.source, /tee --create-only|reme\.tee\(/);
-      assert.match(description.html, /<pre\b/);
-      assert.equal(description.html.match(/<[uo]l>/g)?.length, 1);
+      const { writable, readonly } = tools[name].panels;
+      assert.equal(tools[name].dynamic, true);
+      assert.match(writable.source, /set -C|reme\.tee\(/);
+      assert.doesNotMatch(readonly.source, /set -C|reme\.tee\(/);
+      for (const panel of [writable, readonly]) {
+        assert.match(panel.html, /<pre\b/);
+        assert.doesNotMatch(panel.source, /\[python\]/);
+        if (name === "shell") assert.match(panel.source, /python3 -/);
+      }
     }
     const { recipient, sender } = tools.manage_reminder.panels;
     assert.match(recipient.html, /<ol>/);
@@ -416,7 +422,8 @@ test("the memory tutorial saves a project decision and a second client can trace
     const summary = (await read("quick_start")).split("{#summary}")[1];
     const parts = summary.split(query);
     assert.equal(parts.length, 3);
-    assert.ok(parts[1].includes('tee --create-only "$dir/SUMMARY.md"'));
+    assert.ok(parts[1].includes('set -C && echo '));
+    assert.ok(parts[1].includes('> "$dir/SUMMARY.md"'));
     const item = JSON.parse(parts[2].match(/^```json\n([\s\S]*?)\n```$/m)[1]);
     assert.equal(item.project_name, "mailer");
     assert.equal(item.path, "remefs://project/mailer");
@@ -564,9 +571,10 @@ test("the prompt explorer assembles each localized agent and includes its tools 
   const manage = await yaml("reme/steps/context_agent/manage.yaml");
   const simple = [
     "list_context", "manage_agent", "help", "version", "health_check", "upload", "download",
-    "shell", "python", "apply_patch", "view_image", "list_frontmatter", "update_frontmatter", "list_tags", "search", "traverse",
+    "apply_patch", "view_image", "list_frontmatter", "update_frontmatter", "list_tags", "search", "traverse",
   ];
   const steps = {
+    shell: "file_system/execution", python: "file_system/execution",
     read_inbox: "inbox/read_inbox", manage_reminder: "inbox/manage_reminder",
   };
   const plugin = await yaml("plugins/auto-finance/src/reme_auto_finance/plugin.yaml");
@@ -624,7 +632,7 @@ test("the prompt explorer assembles each localized agent and includes its tools 
       for (const line of lines) assert.equal(reference.includes(line.slice(tag.length + 3)), tag === "recipient");
     }
     for (const [name, syntax, delimiter] of [["shell", "sh", "SH"], ["python", "python", "PY"]]) {
-      const description = data.tools[name].panels.description.source;
+      const description = data.tools[name].panels.writable.source;
       assert.doesNotMatch(description, /^\[\w+\]|\{directory\}/m);
       const script = description.split("```" + syntax + "\n")[1].split("\n```")[0];
       assert.ok(reference.includes(script));
@@ -642,7 +650,8 @@ test("the prompt explorer assembles each localized agent and includes its tools 
     assert.ok(reference.includes(data.tools.manage_agent.panels.description.source));
     for (const name of ["shell", "python", "view_image", "list_context", "manage_agent", "list_frontmatter", "update_frontmatter"]) {
       const section = reference.split("### `" + name + "`")[1].split("\n##")[0];
-      const { description } = data.tools[name].panels;
+      const panels = data.tools[name].panels;
+      const description = panels.writable ?? panels.description;
       const samples = [...description.source.matchAll(/`(\{[^`\n]*\})`/g)];
       assert.ok(samples.length > 0, name);
       for (const [, sample] of samples) {
@@ -738,8 +747,8 @@ test("tool parameter views preserve types, defaults, nested fields and action ru
 
 test("the home page and guides share one two-command quick start", async () => {
   const { start, notes } = JSON.parse(await readFile(path.join(generatedDir, ".vitepress/project-setup.json"), "utf8"));
-  for (const day of ["mon", "tue"]) assert.ok(notes.includes(`tee --create-only "$dir/${day}.md"`));
-  assert.doesNotMatch(notes, />/);
+  for (const day of ["mon", "tue"]) assert.ok(notes.includes(`> "$dir/${day}.md"`));
+  assert.match(notes, /set -C/);
   assert.equal(start, 'pip install "reme-ai[core]>=0.5"\nreme start config=file_system');
   for (const lang of ["en", "zh"]) {
     for (const guide of ["overview", "installation", "quick_start_agent", "deployment"]) {
@@ -753,26 +762,29 @@ test("the home page and guides share one two-command quick start", async () => {
   }
 });
 
-test("the README demo writes both notes and prints one session summary", async () => {
+test("the README demo hands off two Shell notes through Python to list_context", async () => {
   for (const lang of ["en", "zh"]) {
     const overview = await readFile(path.join(generatedDir, lang, "overview.md"), "utf8");
-    const demo = overview.match(/^reme shell <<'SH'\n[\s\S]+?^SH$/m)[0];
+    const notes = overview.match(/^reme shell <<'SH'\n[\s\S]+?^SH$/m)[0];
+    const handoff = overview.match(/^reme python <<'PY'\n[\s\S]+?^PY$/m)[0];
     const sessionDir = "remefs://session/demo/mail-42";
-    assert.ok(demo.includes(`dir=${sessionDir}`));
-    assert.ok(demo.includes('if [ ! -d "$dir" ]; then'));
-    assert.ok(demo.includes(`echo 'TODO trace mail 42' | tee "$dir/mon.md" > "$dir/tue.md"`));
-    assert.ok(demo.includes(`echo 'TODO test retries' >> "$dir/tue.md"`));
-    assert.ok(overview.includes(`root = "${sessionDir}"`));
-    assert.ok(overview.includes('reme.cat(f"{root}/mon.md", f"{root}/tue.md")'));
-    assert.ok(overview.includes("sorted(set(notes.splitlines()))"));
-    assert.ok(overview.includes('reme.tee("--create-only", f"{root}/SUMMARY.md", stdin=summary)'));
+    assert.ok(notes.includes(`dir=${sessionDir}`));
+    assert.match(notes, /set -C/);
+    assert.ok(handoff.includes(`root = "${sessionDir}"`));
+    for (const day of ["mon", "tue"]) {
+      assert.ok(notes.includes(`> "$dir/${day}.md"`));
+      assert.ok(handoff.includes(`f"{root}/${day}.md"`));
+    }
+    assert.ok(handoff.includes('reme.sort("-u",'));
+    assert.ok(handoff.includes('f"{root}/SUMMARY.md"'));
+    assert.ok(handoff.includes("reme.tee(summary, stdin=tasks)"));
     assert.deepEqual(overview.match(/^reme list_context\b.*$/gm), ["reme list_context"]);
     const sessions = JSON.parse(overview.match(/^```json\n([\s\S]+?)\n```$/m)[1]);
     assert.deepEqual(sessions, [{
       harness: "demo",
       session_id: "mail-42",
       path: sessionDir,
-      summary: "- TODO test retries\n- TODO trace mail 42",
+      summary: "Check the logs for mail 42\nTest retries after a timeout",
     }]);
   }
 });

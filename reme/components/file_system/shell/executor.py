@@ -14,9 +14,10 @@ from ..runtime.engine import (
     consumes_all,
 )
 from ..runtime.files import ScopedFileOps
+from ..runtime.operations import OperandFailure
 from . import xargs
-from .parser import Assignment, Command, Control, For, If, Parser, Pipeline, Stderr
-from .paths import check_trailing_slash, expand_pattern
+from .parser import Assignment, Command, Control, For, If, Noclobber, Parser, Pipeline, Stderr
+from .paths import PER_OPERAND, check_trailing_slash, expand_pattern
 from .preflight import Preflight
 from .registry import CommandRegistry, help_text
 from .words import DYNAMIC, HereDocument, Part, Word, assign, syntax
@@ -39,7 +40,7 @@ class Status:
 
 @dataclass(frozen=True)
 class Stage:
-    command: list[str] | For | If
+    command: list[str] | Noclobber | For | If
     source: str | bytes | None = None
     stderr: Stderr = None
     drains_stdin: bool = False
@@ -262,13 +263,16 @@ class Executor:
         call.consume("max_commands")
         command, plan = await self.validate_argv(argv, call)
         if command.help_requested:
-            await emit(help_text(command.name).encode())
+            await emit(help_text(command.name, writable=bool(call.scope.write_paths)).encode())
             return 0
         for index in command.path_positions(plan):
-            if argv[index] != "-" or not self.allows_stdin(command, plan):
-                path = RemePath.parse(argv[index])
-                if argv[index].endswith("/"):
-                    await check_trailing_slash(ScopedFileOps(call), path, command, index)
+            if argv[index] == "-" and self.allows_stdin(command, plan):
+                continue
+            path = RemePath.parse(argv[index])
+            if command.writes_path(index):
+                call.scope.require(path, write=True)
+            if command.name not in PER_OPERAND and argv[index].endswith("/"):
+                await check_trailing_slash(ScopedFileOps(call), path, command, index)
         if has_input and command.name == "rg" and not plan.paths and "files" not in command.options:
             # A cached plan is shared across invocations with different input sources.
             plan = replace(plan, paths=("-",))
@@ -324,7 +328,7 @@ class Executor:
                 name = command.words[0].text
                 kind = call.invocation.command_kinds[command]
             else:
-                name = "for" if isinstance(command, For) else "if"
+                name = "set" if isinstance(command, Noclobber) else "for" if isinstance(command, For) else "if"
                 kind = "control"
             stages.append({"command": name, "op_kind": kind, "exit_code": None, "early_closed": False})
         last_writer = max((i for i, stage in enumerate(stages) if stage["op_kind"] != "read"), default=-1)
@@ -336,9 +340,30 @@ class Executor:
             executor = self.for_writer() if index <= last_writer else self
             commands.append(await executor.stage(command, call, variables))
         output = node.commands[-1].output
+
+        async def noclobber_error(exc):
+            # Only redirections preceding > are active when opening the target fails.
+            stderr = commands[-1].stderr
+            message = (exc.message + "\n").encode()
+            if stderr == "original":
+                await emit(message)
+            elif stderr != "discard":
+                await call.write_stderr(message)
+            error = exc.as_dict()
+            stages[-1].update(exit_code=1, error=error)
+            return Status(1, error)
+
         if output is not None:
             operator, word = output
             target = await self.redirection(word, call, variables, write=True)
+            mode = "append" if operator == ">>" else "replace"
+            if operator == ">" and variables.get("-") == "C":
+                mode = "create"
+                if await ScopedFileOps(call).exists(target):
+                    call.consume("max_commands")
+                    call.invocation.stages.append(stages[-1])
+                    exc = FileSystemError("already_exists", f"cannot overwrite existing file: {target}")
+                    return await noclobber_error(exc)
         pipes = []
         consume_all = consumes_all(emit)
         for stage in reversed(commands[1:]):
@@ -369,7 +394,7 @@ class Executor:
                 stdin = bytes_source(source or b"")
             original = pipes[index] if index < len(pipes) else emit
             writer = redirect_output if output is not None and index == len(pipes) else original
-            if stage.stderr == "discard":
+            if stage.stderr in ("discard", "discard_after_output"):
                 call.redirect_stderr(None)
             elif stage.stderr:
                 call.redirect_stderr(writer if stage.stderr == "stdout" else original)
@@ -386,8 +411,15 @@ class Executor:
                     # Only a pipe isolates assignments. A redirected block stays in the current scope.
                     scope = variables.copy() if pipes else variables
                     executor = self.for_writer() if index < last_writer else self
-                    statuses[index] = await executor.block(stage.command, call, writer, scope)
+                    if isinstance(stage.command, Noclobber):
+                        call.consume("max_commands")
+                        scope["-"] = "C" if stage.command.enabled else ""
+                    else:
+                        statuses[index] = await executor.block(stage.command, call, writer, scope)
                 stages[index]["exit_code"] = statuses[index].code
+            except OperandFailure as exc:
+                statuses[index] = Status(exc.status, exc.error)
+                stages[index].update(exit_code=exc.status, error=exc.error)
             except SubstitutionFailure as exc:
                 statuses[index] = exc.status
                 stages[index]["exit_code"] = exc.status.code
@@ -427,6 +459,10 @@ class Executor:
                 await close_source(stdin)
             # On cancellation or a fatal error, TaskGroup stops the readers instead.
             if index < len(pipes):
+                # After an early close, upstream may still be reporting a failed operand.
+                # A later tee must only see EOF once those stages have succeeded.
+                if index and index < last_writer:
+                    await asyncio.wait(workers[:index])
                 try:
                     await pipes[index].finish()
                 except EarlyClose:
@@ -448,8 +484,12 @@ class Executor:
         if failure is not None:
             return failure
         if output is not None:
-            mode = "append" if operator == ">>" else "replace"
-            await self.fs.operations.write_bytes(target, bytes(staged), call, mode=mode)
+            try:
+                await self.fs.operations.write_bytes(target, bytes(staged), call, mode=mode)
+            except FileSystemError as exc:
+                if mode != "create" or exc.code != "already_exists":
+                    raise
+                return await noclobber_error(exc)
         if control is not None:
             raise control
         return statuses[-1]

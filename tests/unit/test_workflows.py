@@ -431,7 +431,7 @@ async def test_public_job_defaults_match_execution(make_app):
         assert (await app.run_job("shell", cmd="echo explicit")).answer == "explicit\n"
         assert not (await app.run_job("shell", cmd="")).success
         for path in ("a.md", "b.md"):
-            cmd = f"echo findme | tee --create-only remefs://global/{path}"
+            cmd = f"set -C && echo findme > remefs://global/{path}"
             assert (await app.run_job("shell", cmd=cmd)).success
         assert (await app.run_job("search")).answer.count("findme") == 1
         assert (await app.run_job("search", limit=2)).answer.count("findme") == 2

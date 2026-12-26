@@ -161,7 +161,7 @@ class Lexer:
                 if self.index < len(self.source) and self.source[self.index] not in " \t\r\n;|&<>)":
                     raise syntax("unsupported descriptor redirection")
                 tokens.append("2>&1")
-            elif pair in ("&&", "||", ">>", "2>"):
+            elif pair in ("&&", "||", ">>", ">|", "2>"):
                 tokens.append(pair)
                 self.index += 2
             elif char in ";|<>":

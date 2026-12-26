@@ -19,18 +19,20 @@ In the `mailer` project, Monday’s note records the recipient’s report. Tuesd
 ```bash
 reme shell <<'SH'
 dir=remefs://project/mailer
-mkdir -p "$dir"
-[ -f "$dir/mon.md" ] || printf '%s\n' \
-  'Mail 42 arrived twice after a timeout.' \
-  'TODO trace message 42' | tee --create-only "$dir/mon.md"
-[ -f "$dir/tue.md" ] || printf '%s\n' \
-  'The server accepted mail 42 before the client timed out.' \
-  'TODO trace message 42' \
-  'TODO test retry with the same message ID' | tee --create-only "$dir/tue.md"
+mkdir -p "$dir" && set -C &&
+if [ ! -f "$dir/mon.md" ]; then
+  printf '%s\n' 'Mail 42 arrived twice after a timeout.' \
+    'TODO trace message 42' > "$dir/mon.md"
+fi &&
+if [ ! -f "$dir/tue.md" ]; then
+  printf '%s\n' 'The server accepted mail 42 before the client timed out.' \
+    'TODO trace message 42' \
+    'TODO test retry with the same message ID' > "$dir/tue.md"
+fi
 SH
 ```
 
-The script skips existing files, and `tee --create-only` also refuses to overwrite a file. A repeat run can be silent. To edit a note, see [change one line with `reme apply_patch`](./memory_files.md#patch).
+Existing notes are skipped. With `set -C`, a file created by someone else during the run is safe too. To edit a note with `reme apply_patch`, see [change one line with a patch](./memory_files.md#patch).
 
 Read Tuesday’s note back. If the contents differ, use a fresh demo workspace.
 
@@ -98,6 +100,11 @@ tasks = set()
 for day in ("mon", "tue"):
     p = f"{root}/{day}.md"
     hits = reme.grep("^TODO ", p)
+    ok = hits.exit_code in (0, 1)
+    if not ok or hits.truncated:
+        raise RuntimeError(
+            "Incomplete search"
+        )
     for row in hits.splitlines():
         tasks.add(row.strip())
 print(len(tasks))
@@ -153,8 +160,7 @@ Create `SUMMARY.md` in the project directory with a relative link to Tuesday’s
 reme shell <<'SH'
 dir=remefs://project/mailer
 if [ ! -f "$dir/SUMMARY.md" ]; then
-  echo 'Keep one retry until we test deduplication. See [evidence](tue.md).' |
-    tee --create-only "$dir/SUMMARY.md"
+  set -C && echo 'Keep one retry until we test deduplication. See [evidence](tue.md).' > "$dir/SUMMARY.md"
 fi
 SH
 ```

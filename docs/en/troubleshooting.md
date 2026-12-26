@@ -83,7 +83,7 @@ reme search query=timeout path=remefs://project/mailer
 | `Index rebuilding` | Inspect `metadata.health.components.keyword_index.default.index_ready` in the health response. Use `grep` while waiting |
 | Only `grep` finds it | Check [coverage and refresh](./memory_search.md#refresh). Session copies in `resource/` are outside default note search |
 | Missing reference | Check for a [Markdown link](./memory_search.md#links) to an indexed file |
-| Write conflict | Read the latest version, merge and retry. Check which files were already written first |
+| Write conflict | Check `changed_paths`, reread the files, merge edits and retry only unfinished changes |
 
 <a id="session"></a>
 

@@ -1,6 +1,5 @@
 """Exercise Shell commands used by agents in isolated workspaces."""
 
-import json
 import os
 import shlex
 
@@ -24,7 +23,7 @@ async def shell(app, cmd, code=0, **kwargs):
 
 
 @pytest.mark.parametrize("storage", ["local", "sqlite"])
-async def test_stat_text_and_explicit_versions(make_app, storage):
+async def test_stat_text_and_formats(make_app, storage):
     options = {
         "storage": {storage: {"backend": storage}},
         "file_system": {"default": {"storage": storage}},
@@ -35,16 +34,11 @@ async def test_stat_text_and_explicit_versions(make_app, storage):
         assert report.startswith(f"  File: {NOTE}\n  Size: 4")
         assert "regular file" in report and f"  File: {ROOT}\n" in report and "directory" in report
         assert "Modify:" in report and "Access:" in report and "version" not in report
-        assert "--json" in await shell(app, "stat --help")
-        rows = [json.loads(row) for row in (await shell(app, f"stat --json {NOTE} {ROOT}")).splitlines()]
-        assert [(row["path"], row["kind"]) for row in rows] == [(NOTE, "file"), (ROOT, "directory")]
-        assert rows[0]["size"] == 4 and rows[0]["version"] and rows[0]["version"] not in report
-        script = f"""p={NOTE}
-v=$(stat --json "$p" | jq -r '.version')
-cat "$p" | tee --expected-version "$v" "$p"
-"""
-        assert await shell(app, script) == "abc\n"
-        for flag in ("", "--json"):
+        assert "-c VALUE" in await shell(app, "stat --help")
+        assert await shell(app, f"stat -c '%s %F %% %n' {NOTE}") == f"4 regular file % {NOTE}\n"
+        assert (await shell(app, f"stat --format=%Y {NOTE}")).strip().isdecimal()
+        assert await shell(app, f"stat -c %F {NOTE} {ROOT}") == "regular file\ndirectory\n"
+        for flag in ("", "-c %s"):
             await shell(app, f"stat {flag} {NOTE}", 2, _allowed_paths=["global"])
 
 
@@ -192,14 +186,14 @@ async def test_block_output_preserves_files_on_failure(make_app, storage):
     async with make_app(components=components) as app:
         await shell(app, f"echo original > {NOTE}")
         for cmd, code in [
-            (f"for n in note.txt missing note.txt; do cat {ROOT}/$n; done > {NOTE}", 2),
-            (f"if true; then echo partial; cat {ROOT}/missing; fi >> {NOTE}", 2),
-            (f"if true; then cat {ROOT}/missing | cat; echo later; fi > {NOTE}", 2),
-            (f'if true; then echo "$(cat {ROOT}/missing)"; echo later; fi > {NOTE}', 2),
-            (f'if true; then v=$(cat {ROOT}/missing; echo partial); echo "$v"; fi >> {NOTE}', 2),
-            (f'for f in $(cat {ROOT}/missing); do echo "$f"; done > {NOTE}', 2),
-            (f'echo "$(cat {ROOT}/missing)" > {NOTE}', 2),
-            (f"echo bad > $(cat {ROOT}/missing; echo {NOTE})", 2),
+            (f"for n in note.txt missing note.txt; do cat {ROOT}/$n; done > {NOTE}", 1),
+            (f"if true; then echo partial; cat {ROOT}/missing; fi >> {NOTE}", 1),
+            (f"if true; then cat {ROOT}/missing | cat; echo later; fi > {NOTE}", 1),
+            (f'if true; then echo "$(cat {ROOT}/missing)"; echo later; fi > {NOTE}', 1),
+            (f'if true; then v=$(cat {ROOT}/missing; echo partial); echo "$v"; fi >> {NOTE}', 1),
+            (f'for f in $(cat {ROOT}/missing); do echo "$f"; done > {NOTE}', 1),
+            (f'echo "$(cat {ROOT}/missing)" > {NOTE}', 1),
+            (f"echo bad > $(cat {ROOT}/missing; echo {NOTE})", 1),
             (f"""for n in x; do python -c 'print("partial"); raise SystemExit(7)'; done > {NOTE}""", 7),
         ]:
             result = await app.run_job("shell", cmd=cmd)
@@ -260,15 +254,15 @@ async def test_tee_requires_complete_command_substitutions(make_app, storage):
         missing = f"cat {ROOT}/missing"
         partial = """python -c 'print("partial"); raise SystemExit(7)'"""
         for cmd, code in [
-            (f"""printf '%s' "$({missing})" | tee {NOTE}""", 2),
-            (f'echo "$({missing} | cat)" | tee {NOTE}', 2),
-            (f'echo replacement | tee "{NOTE}$({missing})"', 2),
+            (f"""printf '%s' "$({missing})" | tee {NOTE}""", 1),
+            (f'echo "$({missing} | cat)" | tee {NOTE}', 1),
+            (f'echo replacement | tee "{NOTE}$({missing})"', 1),
             (f"""printf '%s' "$({partial})" | tee {NOTE}""", 7),
             (f'echo "$({partial})" | cat | tee -a {NOTE}', 7),
         ]:
             data = (await app.run_job("shell", cmd=cmd)).metadata["reme_shell"]
             assert data["exit_code"] == code and not data["changed_paths"], data
-            if code == 2:
+            if code == 1:
                 assert data["error"]["code"] == "not_found"
             assert await shell(app, f"cat {NOTE}") == "original\n"
 
@@ -317,7 +311,7 @@ async def test_stderr_redirection_order_and_nested_rpc(make_app):
     async with make_app() as app:
         assert await shell(app, f"cat {NOTE} 2>&1 | head -n 0") == ""
         assert await shell(app, f"cat {NOTE} 2>&1 | grep -c 'not found'") == "1\n"
-        assert await shell(app, f"cat {NOTE} 2>/dev/null; echo $?") == "2\n"
+        assert await shell(app, f"cat {NOTE} 2>/dev/null; echo $?") == "1\n"
         code = "import sys; print('out',flush=True); print('err',file=sys.stderr,flush=True)"
         cmd = shlex.join(["python3", "-c", code])
         assert await shell(app, cmd + " 2>&1 | cat") == "out\nerr\n"
@@ -328,7 +322,7 @@ async def test_stderr_redirection_order_and_nested_rpc(make_app):
         assert await shell(app, f"{block} 2>&1 > {NOTE}; cat {NOTE}") == "err\nout\n"
         assert await shell(app, f"for i in x; do {cmd}; done 2>/dev/null | cat") == "out\n"
         code = "r=reme.cat('remefs://project/gone'); print(r.exit_code, bool(r.stderr))"
-        assert await shell(app, shlex.join(["python", "-c", code]) + " 2>&1") == "2 True\n"
+        assert await shell(app, shlex.join(["python", "-c", code]) + " 2>&1") == "1 True\n"
         for bad in ["2>&2", "2>&10", "2>&1 2>/dev/null", "2>remefs://project/x"]:
             await shell(app, "echo bad " + bad, 2)
 
@@ -454,7 +448,7 @@ def can_open_for_writing(path):
 
 @pytest.mark.parametrize(
     "operator",
-    [">", ">>", "| tee", "| tee -a", "| tee --expected-version {version}", "| tee -a --expected-version {version}"],
+    [">", ">>", "| tee", "| tee -a", "| tee --append"],
 )
 async def test_shell_output_requires_writable_destination(make_app, tmp_path, operator):
     async with make_app() as app:
@@ -465,13 +459,11 @@ async def test_shell_output_requires_writable_destination(make_app, tmp_path, op
             try:
                 writable = can_open_for_writing(target)
                 before = target.stat().st_mode
-                version = json.loads(await shell(app, f"stat --json {NOTE}"))["version"]
-                command = operator.format(version=shlex.quote(version))
-                result = await app.run_job("shell", cmd=f"echo draft {command} {NOTE}")
+                result = await app.run_job("shell", cmd=f"echo draft {operator} {NOTE}")
                 data = result.metadata["reme_shell"]
                 assert result.success == writable, data
                 if writable:
-                    append = operator == ">>" or " -a" in operator
+                    append = operator in (">>", "| tee -a", "| tee --append")
                     assert target.read_bytes() == (b"approved\ndraft\n" if append else b"draft\n")
                     assert data["changed_paths"] == [NOTE]
                 else:
@@ -599,7 +591,7 @@ async def test_recursive_copy_replaces_files_and_preserves_other_children(make_a
         await shell(app, f"echo old > {dest}/src/a; echo keep > {dest}/src/b")
         await shell(app, f"cp -r {src} {dest}")
         assert await shell(app, f"cat {src}/a {dest}/src/a {dest}/src/b") == "new\nnew\nkeep\n"
-        await shell(app, f"mv {src} {dest}", 2)
+        await shell(app, f"mv {src} {dest}", 1)
         assert await shell(app, f"cat {src}/a {dest}/src/b") == "new\nkeep\n"
 
 
@@ -632,3 +624,27 @@ assert reme.rg("--fixed-strings", "A.B", stdin="A.B\nAxB\n")=="A.B\n"
     async with make_app() as app:
         result = await app.run_job("python", code=code)
         assert result.success, result.answer
+
+
+@pytest.mark.parametrize("storage_workspace", ["local", "sftp"], indirect=True)
+async def test_note_edits_require_writable_destination(storage_workspace):
+    start, project = storage_workspace
+    uri = f"{ROOT}/note.md"
+    async with start() as app:
+        target = project / "note.md"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"approved\n")
+        target.chmod(0o444)
+        try:
+            if can_open_for_writing(target):
+                pytest.skip("current account can write files with mode 0444")
+            patch = f"*** Begin Patch\n*** Update File: {uri}\n@@\n-approved\n+draft\n*** End Patch"
+            for job, arguments in (
+                ("apply_patch", dict(patch=patch)),
+                ("update_frontmatter", dict(path=uri, key="title", value="draft")),
+            ):
+                result = await app.run_job(job, **arguments)
+                assert not result.success and result.metadata["file_system"]["error"]["code"] == "permission_denied"
+                assert target.read_bytes() == b"approved\n"
+        finally:
+            target.chmod(0o600)

@@ -10,6 +10,20 @@ from ....schema.file_path import RemePath, decode_part
 from ....schema.file_system import FileSystemError
 from .words import literal_glob
 
+# These commands report ordinary path errors in operand order and continue.
+PER_OPERAND = frozenset({"cat", "stat", "mkdir", "rmdir", "touch", "rm", "tee"})
+
+
+async def checked_operands(command, files, errors):
+    for path in command.operands:
+        if path.endswith("/"):
+            try:
+                await check_trailing_slash(files, RemePath.parse(path), command)
+            except FileSystemError as exc:
+                await errors.report(exc)
+                continue
+        yield path
+
 
 async def check_trailing_slash(files, path, command=None, index=None):
     """Check the directory requirement lost when RemePath normalizes an operand."""

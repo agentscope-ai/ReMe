@@ -123,12 +123,16 @@ class BM25Index(BaseKeywordIndex):
             path = RemePath.parse(uri)
             if not self.accepts(path) or str(path) != uri:
                 raise InvalidSnapshot("invalid source URI")
-            version, total, offset, indexed, body_hash, checksum = raw
+            token, total, offset, indexed, body_hash, content_hash, byte_count = raw
             if (
-                not isinstance(version, str)
+                token is not None
+                and not isinstance(token, str)
                 or not isinstance(body_hash, str)
                 or len(body_hash) != 64
-                or (checksum is not None and (not isinstance(checksum, str) or len(checksum) != 64))
+                or not isinstance(content_hash, str)
+                or len(content_hash) != 64
+                or type(byte_count) is not int
+                or byte_count < 0
                 or type(total) is not int
                 or type(offset) is not int
                 or not 0 <= offset <= total
@@ -137,7 +141,7 @@ class BM25Index(BaseKeywordIndex):
                 and offset == total
             ):
                 raise InvalidSnapshot("invalid BM25 source record")
-            group[uri] = Source(version, total, offset, indexed, body_hash, checksum)
+            group[uri] = Source(token, total, offset, indexed, body_hash, content_hash, byte_count)
         update = target.prepare_update([], [postings])
         keys = {uri for uri, record in group.items() if record.indexed}
         if keys != set(update.document_ids()):
@@ -147,11 +151,11 @@ class BM25Index(BaseKeywordIndex):
 
     async def load(self):
         async with self._writer:
-            previous = self.snapshot.version, self.snapshot.manifest_pages
+            previous = self.snapshot.change_token, self.snapshot.manifest_pages
             try:
                 await self._load()
             except BaseException:
-                self.snapshot.version, self.snapshot.manifest_pages = previous
+                self.snapshot.change_token, self.snapshot.manifest_pages = previous
                 raise
 
     async def _load(self):
@@ -170,14 +174,14 @@ class BM25Index(BaseKeywordIndex):
             for bucket, pages in (buckets or {}).items():
                 records, postings = await self.snapshot.read_bucket(pages)
                 groups[bucket] = await asyncio.to_thread(self._decode, bucket, records, postings, target)
-            if self.snapshot.version != await self.snapshot.current_version():
+            if self.snapshot.change_token != await self.snapshot.current_token():
                 return False
         except (ValueError, TypeError, RemeEngineError, FileSystemError) as exc:
             if isinstance(exc, FileSystemError) and exc.code == "file_conflict":
                 return False
             if isinstance(exc, FileSystemError) and exc.code != "invalid_path":
                 raise
-            if self.snapshot.version != await self.snapshot.current_version():
+            if self.snapshot.change_token != await self.snapshot.current_token():
                 return False
             self.logger.warning(f"BM25 requires a source rebuild: {exc}")
             target = await asyncio.to_thread(self._new_index)
@@ -194,8 +198,8 @@ class BM25Index(BaseKeywordIndex):
         if not self.source_snapshot_valid:
             raise FileSystemError("index_rebuilding", "BM25 is rebuilding from source files")
 
-    async def ranked_files(self, query, limit, *, scope, matches=None, source_versions=None, min_score=0.0):
-        """Select files and capture their versions and strongest evidence in the same index generation."""
+    async def ranked_files(self, query, limit, *, scope, matches=None, source_hashes=None, min_score=0.0):
+        """Select files and capture their source hashes and strongest evidence in the same index generation."""
         async with self._gate:
             self._ready()
             if limit <= 0 or not self.n_docs or not query.strip():
@@ -204,11 +208,9 @@ class BM25Index(BaseKeywordIndex):
 
             def rank():
                 allowed = None
-                if source_versions is not None or matches or scope != self.source_scope:
+                if source_hashes is not None or matches or scope != self.source_scope:
                     candidates = (
-                        sources.items()
-                        if source_versions is None
-                        else ((uri, sources.get(uri)) for uri in source_versions)
+                        sources.items() if source_hashes is None else ((uri, sources.get(uri)) for uri in source_hashes)
                     )
                     allowed = [
                         uri
@@ -216,10 +218,7 @@ class BM25Index(BaseKeywordIndex):
                         if record is not None
                         and record.indexed
                         and scope.allows(uri)
-                        and (
-                            source_versions is None
-                            or source_versions.get(uri) == (record.version, record.pending_checksum)
-                        )
+                        and (source_hashes is None or source_hashes.get(uri) == record.content_hash)
                         and (matches is None or matches(uri))
                     ]
                 hits = native.search(
@@ -238,7 +237,7 @@ class BM25Index(BaseKeywordIndex):
 
             return await complete_in_thread(rank)
 
-    async def search_passages(self, query, limit, *, scope, context_lines, matches=None, source_versions=None):
+    async def search_passages(self, query, limit, *, scope, context_lines, matches=None, source_hashes=None):
         """Expand the ranking only when stale hits leave room for more live results."""
         if type(context_lines) is not int or context_lines < 0:
             raise ValueError("context_lines must be a nonnegative integer")
@@ -246,7 +245,7 @@ class BM25Index(BaseKeywordIndex):
         remaining = self.file_system.limits.display_bytes
         window = limit
         while len(results) < limit and remaining > 0:
-            rows = await self.ranked_files(query, window, scope=scope, matches=matches, source_versions=source_versions)
+            rows = await self.ranked_files(query, window, scope=scope, matches=matches, source_hashes=source_hashes)
             for row in rows:
                 if row.path in seen:
                     continue
@@ -322,14 +321,13 @@ class BM25Index(BaseKeywordIndex):
                 if record is not None:
                     updates[uri] = None
                 continue
-            if blob.version is None:
-                raise FileSystemError("unsupported_operation", "BM25 source needs version tokens")
             if record and record.body_hash == blob.body_hash:
                 metadata[uri] = record._replace(
-                    version=blob.version,
+                    change_token=blob.change_token,
                     total=blob.lines,
                     body_offset=blob.offset,
-                    pending_checksum=blob.pending_checksum,
+                    content_hash=blob.content_hash,
+                    byte_count=blob.byte_count,
                 )
                 continue
             if delta is None:

@@ -32,6 +32,23 @@ The same rule applies to reads, removals and writes. `rm note.md/` leaves a regu
 
 When copying directories, `cp -r` keeps files that exist only at the destination. If two sources in one `cp` or `mv` command map to the same path, the second write fails and the first one stands. Run `reme shell cmd="mv --help"` to see the supported options.
 
+These common options work within the workspace grants. `-f` cannot bypass access checks or make `cp` replace a read-only file.
+
+| Command | Result |
+| --- | --- |
+| `ls`, `ls -p`, `ls -T 4` | One name per line by default. `-p` adds `/` to directory names. `-T` takes a tab width, usually invisible in a single column |
+| `du -b FILE`, `du --apparent-size FILE` | Bytes with `-b`, rounded up to 1 KiB units by default with `--apparent-size`. Directory sizes and allocation depend on storage |
+| `find DIR -name '*.md'` | Use a single dash and a separate quoted pattern. `-print0` only emits paths that reach that action |
+| `head -n -1 FILE`, `tail -c +2 FILE` | Omit the last line or start at the second byte |
+| `diff A B`, `diff -u A B` | Normal and unified format, respectively. Equal files return 0 and differences return 1 |
+| `cp -f A B`, `mv -f A B` | Overwrite regular files within the granted scope. Same-file checks still apply |
+
+ReMe checks static paths against the required read or write grants before starting a script. For example, `cp` needs read access to its source and write access to its destination. `mv` needs write access to both.
+
+A missing file or a file used as a directory can affect just one operand. Commands such as `cat`, `stat`, `rm` and `tee` report the error, continue with the other paths and return 1. For example, `cp MISSING NOTE DIR` can still copy `NOTE` to an existing directory. Check stderr and `changed_paths` before retrying. With `xargs -n 1 cat`, a missing file leaves later batches runnable and the final status is 123.
+
+For `cat MISSING > FILE`, ReMe preserves the original file. Bash can truncate it before reading starts. In `cat MISSING FILE | head -n 1 > OUT`, an early exit by `head` preserves the earlier error and leaves `OUT` unchanged. See the [offline tests](../../tests/unit/test_shell_linux.py) and the [live GNU/Linux comparison](../../tests/linux/test_shell.py).
+
 ## Locate source lines
 
 ```bash
@@ -61,7 +78,7 @@ TODO trace message 42
 
 Piping the text from `cat` leaves filenames out of the matches. `uniq` merges only adjacent duplicates, so `sort` brings identical lines together first.
 
-Use `stat` to inspect the file type, size and timestamps. For scripts, `stat --json` prints one JSON object per path, including the file version. Use [apply_patch](./memory_files.md) for targeted edits. To rewrite a whole file, get its version before reading the text and pass it to `tee --expected-version` when saving.
+Use `stat FILE` to inspect a file. In scripts, `stat -c '%s %Y %n' FILE` prints the byte count, modification time in Unix seconds and name. `%F` gives the file type and `%%` prints a percent sign. For targeted edits, use [apply_patch](./memory_files.md#patch).
 
 ## Which shell handles the quotes?
 
@@ -73,7 +90,7 @@ Your terminal processes the quotes first, then passes the value of `cmd` to [ReM
 | `reme shell cmd="echo hello > remefs://project/out.txt"` | ReMe handles the redirect inside the quotes and writes to the workspace |
 | `reme shell < report.sh` | The local terminal reads the script and ReMe runs it |
 
-For existing files, `>` and `tee` overwrite the contents, while `>>` and `tee -a` append. All four require write access to the file. Even if the version matches, `tee --expected-version` fails on an unwritable file and leaves its contents and permissions intact. Use `tee --create-only` to create a new file without overwriting an existing one.
+`>` and `tee FILE` replace writable files. `>>`, `tee -a FILE` and `tee --append FILE` append. With no file arguments, `tee` copies input to stdout. To create without overwriting, use `set -C && echo hello > "$p"`. This protects only `>` in the current call. It leaves `tee`, appends, `cp` and `mv` unchanged. Use `>|` to allow one overwrite or `set +C` to restore the default. With noclobber enabled and an existing file, `2>/dev/null > FILE` hides the overwrite error, while `> FILE 2>/dev/null` shows it.
 
 Send commands together if they share variables.
 
@@ -109,7 +126,7 @@ The outer `<<'SH'` passes the script unchanged to ReMe. When calling the tool di
 
 To save the entire loop’s output in a writable directory, change the last line to `done > "$dir/todos.txt"`. Use `done >> "$dir/todos.txt"` to append. A conditional also accepts `fi > file` and `fi >> file`. ReMe resolves the destination before the loop or condition runs. Ordinary variable assignments in the block remain visible afterward.
 
-If a successful block produces no output, `>` empties an existing file. To create a file only if it is missing, use `done | tee --create-only "$dir/todos.txt"`.
+A successful block with no output empties its target with ordinary `>`. To protect an existing target, run `set -C` before the loop and end with `done > "$dir/todos.txt"`.
 
 ## Run Python with just the Shell tool
 

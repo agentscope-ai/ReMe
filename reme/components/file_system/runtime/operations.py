@@ -7,15 +7,45 @@ from functools import partial
 from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError, WriteCondition
 from ....schema.shell import MutationResult, ViewImageResult
+from .engine import EarlyClose
 from .files import ScopedFileOps
 from .patterns import FileGlobs
 from .text import text_files
 
 
-def version_condition(version, *, require_writable=False):
-    if version is None:
-        raise FileSystemError("unsupported_operation", "this backend cannot safely update an existing file")
-    return WriteCondition("version", version, require_writable=require_writable)
+class OperandFailure(Exception):
+    """Diagnostics have already been emitted in operand order."""
+
+    def __init__(self, error, status):
+        self.error = error
+        self.status = status
+
+
+class OperandErrors:
+    """Continue past ordinary path errors only. Limits, conflicts and authorization remain fatal."""
+
+    def __init__(self, call, *, status=1):
+        self.call = call
+        self.status = status
+        self.first = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, exc, traceback):
+        # A downstream head may stop reading after an earlier operand already failed.
+        if self.first is not None and kind in (None, EarlyClose):
+            raise OperandFailure(self.first, self.status) from None
+
+    async def report(self, exc):
+        if isinstance(exc, OperandFailure):
+            # A nested command (xargs) has already written its diagnostic.
+            self.first = self.first or exc.error
+            return
+        if exc.code not in {"not_found", "not_directory", "is_directory", "already_exists", "not_empty"}:
+            raise exc
+        self.first = self.first or exc.as_dict()
+        await self.call.write_stderr((exc.message + "\n").encode())
 
 
 def patch_path(uri: str) -> RemePath:
@@ -28,29 +58,27 @@ class Operations:
     def __init__(self, fs):
         self.fs = fs
 
-    async def write_bytes(self, path, data, call, *, mode, expected_version=None):
+    async def write_bytes(self, path, data, call, *, mode):
         """Commit staged shell output and Python bytes under the same per-file lock."""
-        if mode not in {"create", "replace", "append"} or mode == "create" and expected_version is not None:
-            raise FileSystemError("invalid_arguments", "Invalid write mode or version")
+        if mode not in {"create", "replace", "append"}:
+            raise FileSystemError("invalid_arguments", "Invalid write mode")
         files = ScopedFileOps(call)
         path = call.scope.require(path, write=True)
         async with self.fs.mutation_guard(call, path), self.fs.storage.update_locks.setdefault(path, asyncio.Lock()):
             if mode == "replace":
-                condition = (
-                    version_condition(expected_version, require_writable=True)
-                    if expected_version is not None
-                    else WriteCondition(require_writable=True)
-                )
-                return await files.write_bytes(path, data, condition=condition)
+                return await files.write_bytes(path, data, condition=WriteCondition(require_writable=True))
             if mode == "create":
                 return await files.write_bytes(path, data, condition=WriteCondition("missing"))
             previous = await files.exists(path)
-            if expected_version is not None and (previous is None or previous.version != expected_version):
-                raise FileSystemError("file_conflict", f"file version changed: {path}")
             if previous is None:
                 condition = WriteCondition("missing")
             else:
-                condition = version_condition(previous.version, require_writable=True)
+                if previous.change_token is None:
+                    blob = await files.read_blob(path)
+                    return await files.write_bytes(
+                        path, blob.data + data, condition=WriteCondition.match(blob.change_token, require_writable=True)
+                    )
+                condition = WriteCondition.match(previous.change_token, require_writable=True)
                 if (previous.size or 0) + len(data) > call.limits.max_file_bytes:
                     raise FileSystemError("limit_exceeded", "max_file_bytes exceeded")
                 if self.fs.storage.capabilities.native_append and previous.size is not None:
@@ -100,11 +128,10 @@ class Operations:
 
         for edit, source, target in plan:
             if edit.kind == "delete":
-                await files.unlink(source, version=version_condition((await files.stat(source)).version).version)
+                await files.unlink(source, expected_token=await files.token_for(await files.stat(source)))
                 continue
-            before = await files.exists(target)
-            condition = version_condition(before.version) if before else WriteCondition("missing")
-            if body_only and before and (edit.kind == "add" or edit.destination):
+            condition = WriteCondition("missing")
+            if body_only and (edit.kind == "add" or edit.destination) and await files.exists(target):
                 raise FileSystemError("invalid_patch", "Use *** Update File to edit an existing note in place")
             original = prefix = ""
             if edit.kind == "update":
@@ -113,9 +140,8 @@ class Operations:
                     original = blob.data.decode("utf-8")
                 except UnicodeError as exc:
                     raise FileSystemError("invalid_encoding", f"patch requires UTF-8: {source}") from exc
-                source_condition = version_condition(blob.version)
                 if target == source:
-                    condition = source_condition
+                    condition = WriteCondition.match(blob.change_token, require_writable=True)
                 if body_only and source != summary:
                     prefix, original = split_patch_body(original)
             try:
@@ -138,7 +164,7 @@ class Operations:
                 await files.mkdir(target.parent, parents=True)
             await files.write_bytes(target, (prefix + text).encode(), condition=condition)
             if source != target:
-                await files.unlink(source, version=source_condition.version)
+                await files.unlink(source, expected_token=blob.change_token)
         return MutationResult(changed_paths=list(call.changed_paths), atomic=False)
 
     async def view_image(self, request, call):
@@ -182,19 +208,19 @@ async def remove(files, info, recursive, *, depth=0):
     files.protect_root(path)
     if info.kind == "directory":
         if not recursive:
-            raise FileSystemError("invalid_arguments", "recursive removal is required")
+            raise FileSystemError("is_directory", f"is a directory: {path}")
         async for child in files.iterdir(path):
             await remove(files, child, recursive, depth=depth + 1)
         await files.rmdir(path)
     else:
-        await files.unlink(path, version=info.version)
+        await files.unlink(path, expected_token=info.change_token)
 
 
 class SearchOperation:
     def __init__(self, fs):
         self.fs = fs
 
-    async def candidates(self, paths, call, *, recursive=True, globs=(), hidden=False):
+    async def candidates(self, paths, call, *, recursive=True, globs=(), hidden=False, errors=None):
         files = ScopedFileOps(call)
         rules = globs if isinstance(globs, FileGlobs) else FileGlobs(globs)
         seen = set()
@@ -202,14 +228,18 @@ class SearchOperation:
             if path == "-":
                 yield "-", False
                 continue
-            info = await files.stat(path, navigation=True)
-            if info.kind != "directory":
-                if info.path not in seen:
-                    seen.add(info.path)
-                    yield info.path, False
+            try:
+                info = await files.stat(path, navigation=True)
+                if info.kind == "directory" and not recursive:
+                    raise FileSystemError("is_directory", f"is a directory: {path}")
+            except FileSystemError as exc:
+                if errors is None:
+                    raise
+                await errors.report(exc)
                 continue
-            if not recursive:
-                raise FileSystemError("invalid_arguments", f"directory requires recursive search: {path}")
+            if info.kind != "directory":
+                yield info.path, False
+                continue
             # A positive file glob may select a dotfile without entering hidden directories.
             walk = files.walk(path, hidden=hidden, hidden_files=rules.has_includes)
             async with aclosing(walk) as entries:
@@ -221,7 +251,9 @@ class SearchOperation:
     async def files(self, paths, call, stdin=None, *, batch=False, **selection):
         checked = False
         async with aclosing(self.candidates(paths, call, **selection)) as candidates:
-            async with aclosing(text_files(candidates, call, stdin, batch=batch)) as files:
+            async with aclosing(
+                text_files(candidates, call, stdin, batch=batch, errors=selection.get("errors"))
+            ) as files:
                 async for item in files:
                     checked = True
                     yield item

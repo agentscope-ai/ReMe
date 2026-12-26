@@ -19,21 +19,23 @@ The [built-in configuration](../../../reme/builtin/config/file_system.yaml) poin
 
 1. **Queue the path.** When ReMe saves `project/mailer/tue.md`, the [file system](../../../reme/components/file_system/service.py) notifies affected [indexes](../../../reme/components/index/base.py). Each queues the path once and skips internal files.
 2. **Batch changes.** `index.changes` wakes `refresh_indexes`. The default coalescing window is 0.25 seconds. The [maintenance step](../../../reme/steps/index/maintenance.py) processes indexes in sequence and can reuse file lists and content. Queueing and reading take additional time.
-3. **Update changed parts.** The [reader](../../../reme/components/index/source.py) tracks the body offset and compares separate hashes for the header and body. A tag edit can reuse existing links. Indexes may briefly disagree.
+3. **Update changed parts.** Within a batch and access scope, indexes share [reads and parsing](../../../reme/components/index/source.py) up to a memory limit. A hash covers the entire file. Tag-only edits reuse body postings and links. Indexes publish independently and can briefly disagree.
+
+For example, `touch` changes timestamps. If a file has the same size but a different change token, queries check its contents. A matching hash keeps the result visible. A read conflict during a rebuild preserves the last published snapshot and schedules a retry.
 
 ## Refresh, reconcile or rebuild?
 
 | Operation | Trigger | Work involved |
 | --- | --- | --- |
 | Refresh | Writes, moves, removals or metadata updates through ReMe | Update or remove records for queued paths |
-| Reconcile | Startup, scheduled checks, subtree changes or queue overflow | Compare the inventory against indexed versions to discover additions, changes and deletions |
+| Reconcile | Startup, scheduled checks, subtree changes or queue overflow | Skip reads only for unchanged reliable tokens. Otherwise check the bytes. Infer deletions from missing paths only after a complete scan |
 | Rebuild | Missing or invalid snapshot | Regenerate the affected index from source files |
 
 Direct edits to Local files may bypass notifications. By default `reconcile_indexes` checks files at startup and daily at 03:00. A queue exceeding 8,192 paths also triggers reconciliation.
 
 Source scans skip symbolic links and special files. If a link replaces an indexed note, reconciliation removes the old record without reading the target. Shell still rejects access through the link.
 
-If a name contains a backslash or newline, or its encoded URI exceeds 4,096 bytes, the scan logs and skips that entry. Ordinary file operations still enforce the same path rules. If a directory cannot be read completely, the index keeps its previous snapshot and reports the error.
+If a name contains a backslash or newline, or its encoded URI exceeds 4,096 bytes, the scan logs and skips that entry. Ordinary file operations still enforce the same path rules. A file larger than `max_file_bytes` is skipped. If a directory read is incomplete or the shared read budget runs out, the index reports the failure and keeps the previous snapshot for a retry.
 
 Startup tries to restore [snapshots](../../../reme/components/index/snapshot.py) and [Rust postings](../../../reme/components/index/keyword/snapshot.py). Rebuilding reads source files without calling a model.
 

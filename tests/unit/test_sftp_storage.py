@@ -1,7 +1,6 @@
 """SFTP operations against an isolated loopback server with no shell access."""
 
 import asyncio
-import json
 import os
 import stat
 from contextlib import asynccontextmanager
@@ -10,6 +9,7 @@ import asyncssh
 import pytest
 import pytest_asyncio
 
+from reme.components.file_system import CallScope
 from reme.schema.file_path import BackendPath
 from reme.schema.file_system_error import FileSystemError
 from reme.schema.storage import WriteCondition
@@ -24,7 +24,7 @@ async def sftp_app(storage_workspace):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cached", [False, True])
-async def test_sftp_directory_moves_invalidate_nested_versions(sftp_app, cached):
+async def test_sftp_directory_moves_check_actual_content(sftp_app, cached):
     app, project = sftp_app
     root = "remefs://project"
     path = f"{root}/work/nested/note.md"
@@ -46,15 +46,19 @@ async def test_sftp_directory_moves_invalidate_nested_versions(sftp_app, cached)
 
     other = f"{root}/other/nested/note.md"
     incoming = f"{root}/next/nested/note.md"
-    unchanged = json.loads(await shell(f"stat --json {other}"))["version"]
-    moved = json.loads(await shell(f"stat --json {incoming}"))["version"]
-    old = json.loads(await shell(f"stat --json {path}"))["version"]
+    fs = app.context.components["file_system"]["default"]
+    scope = CallScope([root], [root])
+    async with fs.files(scope=scope) as files:
+        assert (await files.stat(path)).change_token is None
+        unchanged = (await files.read_blob(other)).change_token
+        moved = (await files.read_blob(incoming)).change_token
+        old = (await files.read_blob(path)).change_token
     await shell(f"mv {root}/work {root}/prev")
     await shell(f"mv {root}/next {root}/work")
-    rejected = await app.run_job("shell", cmd=f"echo stale | tee --expected-version '{old}' {path}")
-    assert not rejected.success
-    assert rejected.metadata["reme_shell"]["error"]["code"] == "file_conflict"
-    assert not rejected.metadata["reme_shell"]["changed_paths"]
+    async with fs.files(scope=scope) as files:
+        with pytest.raises(FileSystemError) as conflict:
+            await files.write_bytes(path, b"stale", condition=WriteCondition.match(old))
+        assert conflict.value.code == "file_conflict" and not conflict.value.details.get("changed_paths")
     assert await shell(f"cat {path}") == "NEW\n"
     assert await shell(f"cat {root}/prev/nested/note.md") == "OLD\n"
     # Reuse the source name without a second ReMe rename or write to change its revision.
@@ -62,11 +66,12 @@ async def test_sftp_directory_moves_invalidate_nested_versions(sftp_app, cached)
     replacement.parent.mkdir(parents=True)
     replacement.write_bytes(b"ALT\n")
     os.utime(replacement, (1700000000, 1700000000))
-    assert json.loads(await shell(f"stat --json {incoming}"))["version"] != moved
-    current = json.loads(await shell(f"stat --json {path}"))["version"]
-    assert current != old
-    await shell(f"echo fresh | tee --expected-version '{current}' {path}")
-    await shell(f"echo valid | tee --expected-version '{unchanged}' {other}")
+    async with fs.files(scope=scope) as files:
+        assert (await files.read_blob(incoming)).change_token != moved
+        current = (await files.read_blob(path)).change_token
+        assert current != old
+        await files.write_bytes(path, b"fresh\n", condition=WriteCondition.match(current))
+        await files.write_bytes(other, b"valid\n", condition=WriteCondition.match(unchanged))
 
 
 @pytest.mark.asyncio
@@ -97,8 +102,7 @@ async def test_sftp_closes_source_before_rename(sftp_app, monkeypatch, mode):
     monkeypatch.setattr(server, "open", track_handle)
     monkeypatch.setattr(server, "posix_rename", rename_closed)
     path = "remefs://project/note.md"
-    version = json.loads((await app.run_job("shell", cmd=f"stat --json {path}")).answer)["version"]
-    result = await app.run_job("shell", cmd=f"echo fresh | tee --expected-version '{version}' {path}")
+    result = await app.run_job("shell", cmd=f"sed -i 's/old/fresh/' {path}")
     assert result.success, result.answer
     assert note.read_bytes() == b"fresh\n"
     if os.name != "nt":
@@ -269,3 +273,68 @@ async def test_failed_sftp_cleanup_keeps_only_the_draft_private(sftp_app, monkey
     assert not (await app.run_job("shell", cmd=f"cat {root}/moved/{draft.name}")).success
     assert not (await app.run_job("shell", cmd=f"cat {root}/moved/{draft.name}/data")).success
     assert (await app.run_job("shell", cmd=f"cat {root}/moved/.reme-notes")).answer == "user file"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["blob", "cp", "redirect"])
+async def test_same_size_rewrite_during_sftp_read(sftp_app, monkeypatch, operation):
+    app, project = sftp_app
+    fs = app.context.components["file_system"]["default"]
+    source = project / "source.md"
+    target = project / "copy.md"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"keep")
+    uri = "remefs://project/source.md"
+    dest = "remefs://project/copy.md"
+
+    def write(value):
+        source.write_bytes(value * 131072)
+        os.utime(source, (1700000000, 1700000000))
+
+    write(b"A")
+    reader = fs.storage._reader
+    switched = False
+
+    @asynccontextmanager
+    async def replace_after_first_chunk(path):
+        async with reader(path) as read:
+
+            async def changing_read(size):
+                nonlocal switched
+                chunk = await read(size)
+                if not switched and path.parts[-1] == source.name and chunk:
+                    switched = True
+                    write(b"B")
+                return chunk
+
+            yield changing_read
+
+    monkeypatch.setattr(fs.storage, "_reader", replace_after_first_chunk)
+    if operation == "blob":
+        async with fs.files(scope=CallScope([uri])) as files:
+            with pytest.raises(FileSystemError) as failure:
+                await files.read_blob(uri)
+            assert failure.value.code == "file_conflict"
+    else:
+        command = f"cp {uri} {dest}" if operation == "cp" else f"cat {uri} > {dest}"
+        result = await app.run_job("shell", cmd=command)
+        assert not result.success and result.metadata["reme_shell"]["error"]["code"] == "file_conflict"
+        assert not result.metadata["reme_shell"]["changed_paths"]
+    assert switched and target.read_bytes() == b"keep"
+
+
+@pytest.mark.asyncio
+async def test_sftp_verification_shares_read_budget(sftp_app, monkeypatch):
+    app, project = sftp_app
+    fs = app.context.components["file_system"]["default"]
+    project.mkdir(parents=True, exist_ok=True)
+    note = project / "note.md"
+    note.write_bytes(b"original\n")
+    cmd = "sed -i s/original/changed/ remefs://project/note.md"
+    # Enough for reading once, then for a verified read, but not the conditional write.
+    for limit in (9, 18):
+        monkeypatch.setattr(fs, "limits", fs.limits.model_copy(update={"max_total_read_bytes": limit}))
+        result = await app.run_job("shell", cmd=cmd)
+        assert not result.success and result.metadata["reme_shell"]["error"]["code"] == "limit_exceeded"
+        assert not result.metadata["reme_shell"]["changed_paths"]
+        assert note.read_bytes() == b"original\n"

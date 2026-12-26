@@ -66,44 +66,57 @@ The service stores notes in `.reme` under the current directory. See [installati
 
 ### 5-Minute ReMe Demo
 
-In **terminal 2**, combine Monday’s and Tuesday’s tasks into one summary. The first two commands write files silently. The third prints the result.
+**A customer received the same email twice.** You and your agent spend two days investigating. When a new agent takes over on Wednesday, how will it know what's left to do?
 
-**1. Write two notes with [`reme shell`](https://reme.agentscope.io/en/guide/reference/jobs#shell)**
+In **terminal 2**, run each block in full, including the closing `SH` or `PY`.
 
-Pipe the first task to `tee` with `|` to write `mon.md`. Redirect the same task to `tue.md` with `>`, then append Tuesday’s extra task with `>>`.
+**1. Monday and Tuesday · Keep a daily task list**
+
+On Monday, you make a note to check the logs for mail 42. On Tuesday, you carry that task forward and add a test for retries after a timeout.
 
 ```bash
 reme shell <<'SH'
 dir=remefs://session/demo/mail-42
-if [ ! -d "$dir" ]; then
-  mkdir -p "$dir"
-  echo 'TODO trace mail 42' | tee "$dir/mon.md" > "$dir/tue.md"
-  echo 'TODO test retries' >> "$dir/tue.md"
-fi
+mkdir -p "$dir"
+set -C
+
+check='Check the logs for mail 42'
+retry='Test retries after a timeout'
+test -f "$dir/mon.md" || echo "$check" > "$dir/mon.md"
+test -f "$dir/tue.md" || printf '%s\n' "$check" "$retry" > "$dir/tue.md"
 SH
 ```
 
-**2. Remove duplicates and save a session summary with [`reme python`](https://reme.agentscope.io/en/guide/reference/jobs#python)**
+**2. Tuesday evening · Leave a handoff**
 
-The `--create-only` flag keeps an existing `SUMMARY.md` intact if you run the demo again.
+The two notes contain three lines. In [`reme python`](https://reme.agentscope.io/en/guide/python), use `reme.sort("-u", ...)` to remove the duplicate and `reme.tee` to save the two tasks in the session summary, `SUMMARY.md`.
 
 ```bash
 reme python <<'PY'
 root = "remefs://session/demo/mail-42"
-notes = reme.cat(f"{root}/mon.md", f"{root}/tue.md")
-tasks = sorted(set(notes.splitlines()))
-summary = "\n".join(f"- {task}" for task in tasks)
-reme.tee("--create-only", f"{root}/SUMMARY.md", stdin=summary)
+tasks = reme.sort("-u", f"{root}/mon.md", f"{root}/tue.md")
+if tasks.exit_code or tasks.truncated:
+    raise RuntimeError("Incomplete notes")
+
+summary = f"{root}/SUMMARY.md"
+if reme.test("-e", summary).exit_code == 1:
+    saved = reme.tee(summary, stdin=tasks)
+    if saved.exit_code or summary not in saved.changed_paths:
+        raise RuntimeError(saved.stderr)
 PY
 ```
 
-**3. Read the summary with [`reme list_context`](https://reme.agentscope.io/en/guide/reference/jobs#list-context)**
+The first two steps run silently. Rerunning them skips existing notes and summaries.
+
+**3. Wednesday · Pick up where you left off**
+
+A new agent connected to the same ReMe service can read yesterday's list with [`reme list_context`](https://reme.agentscope.io/en/guide/reference/jobs#list-context).
 
 ```bash
 reme list_context
 ```
 
-**Returned session list (`session.items` in a fresh workspace)**
+In a fresh workspace, look for this session in `session.items`. If the list is empty, wait a few seconds and try again.
 
 ```json
 [
@@ -111,12 +124,12 @@ reme list_context
     "harness": "demo",
     "session_id": "mail-42",
     "path": "remefs://session/demo/mail-42",
-    "summary": "- TODO test retries\n- TODO trace mail 42"
+    "summary": "Check the logs for mail 42\nTest retries after a timeout"
   }
 ]
 ```
 
-If the list is empty, wait for the index to refresh and try again.
+The next agent knows which email to trace and what to test. [Use Shell and Python to find out why the email arrived twice](https://reme.agentscope.io/en/start/quick_start).
 
 To summarize new conversations, stop the file service and [set up a model and choose which logs to share](https://reme.agentscope.io/en/start/quick_start_context).
 

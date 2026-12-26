@@ -80,27 +80,15 @@ class UpdateFrontmatterStep(FileSystemStep):
         ):
             raise ValueError("SUMMARY.md has no frontmatter. Edit the Markdown body with apply_patch.")
         index = self.tag_index
-        decoded = False
         if index and index.file_system is self.file_system and key == index.tag_key and index.accepts(path):
             decoded = isinstance(value, str) and ContextRun.current(self) is not None
             value = _tag_array(index, value, decode=decoded)
         async with self.file_system.files(scope=scope) as files:
             blob = await files.read_blob(path)
-            version = self.context.get("expected_version")
-            if version is not None and version != blob.version:
-                raise FileSystemError(
-                    "file_conflict",
-                    "File version changed. Check the latest note before retrying the field update.",
-                    expected_version=version,
-                    current_version=blob.version,
-                )
             fields, body = editable_frontmatter(blob.data.decode())
             changed = key not in fields or not _same_value(fields[key], value)
-            version = blob.version
             if changed:
                 fields[key] = value
-                version = await save(files, path, render_markdown(fields, body), blob)
-        self.context.response.answer = {"path": str(path), "version": version, "changed": changed}
-        if decoded:
-            self.context.response.answer["decoded_tags"] = value
+                await save(files, path, render_markdown(fields, body), blob)
+        self.context.response.answer = {"path": str(path), "changed": changed}
         return self.context.response

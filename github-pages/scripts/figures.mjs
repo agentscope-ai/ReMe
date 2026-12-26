@@ -385,7 +385,7 @@ draw(
   pair(780, 242, "db", "SQLite", "Database", "teal"),
   rule("M25 306H935"),
   cap(25, 351, "SNAPSHOTS", "amber"),
-  t(222, 351, "Exclusive create  ·  Atomic replace  ·  Version checks", "sub", "ink", "start"),
+  t(222, 351, "Exclusive create  ·  Atomic replace  ·  Conditional writes", "sub", "ink", "start"),
 );
 
 draw(
@@ -605,7 +605,7 @@ draw(
 draw(
   "reme5/full_text",
   "From a term to a passage",
-  "Rust finds candidate files in the inverted index and ranks them. Python verifies the file version and reads the original line.",
+  "Rust finds candidate files in the inverted index and ranks them. Python checks the source bytes and reads the original line.",
   376,
   cap(28, 39, "QUERY"),
   cap(363, 39, "RUST  /  RANK", "teal", "middle"),
@@ -618,7 +618,7 @@ draw(
   t(363, 205, "Coverage + BM25", "mono", "teal"),
   t(363, 236, "Top candidates", "sub"),
   node(610, 128, "logs", "tue.md", "Candidate", "teal"),
-  node(835, 128, "shield", "Verify version", "Read passage"),
+  node(835, 128, "shield", "Verify content", "Read passage"),
   line("M147 128H204"),
   line("M521 128H560", "teal"),
   line("M659 128H785", "teal"),

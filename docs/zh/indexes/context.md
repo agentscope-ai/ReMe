@@ -35,11 +35,11 @@ reme list_context type=project project_name=mailer
 | 全局 | `global/SUMMARY.md` | 无附加字段 |
 | 插件 | `plugin/auto-finance/SUMMARY.md` | `agent_name` |
 
-把摘要放进 `project/mailer/notes/SUMMARY.md` 会多出一层目录。即使正文相同，也不能作为 `mailer` 的项目摘要。[索引组件](../../../reme/components/index/context/local.py)会保留空文件的版本信息，方便下次核对，但只有去掉首尾空白后仍有正文、且不带 YAML 文件头的摘要才进入查询结果。标签和描述可以写在同目录的主题笔记里。
+把摘要放进 `project/mailer/notes/SUMMARY.md` 会多出一层目录。即使正文相同，也不能作为 `mailer` 的项目摘要。[索引组件](../../../reme/components/index/context/local.py)会保留空文件的来源摘要，方便下次核对，但只有去掉首尾空白后仍有正文、且不带 YAML 文件头的摘要才进入查询结果。标签和描述可以写在同目录的主题笔记里。
 
 ## 查询时如何筛选和翻页？
 
-[查询步骤](../../../reme/steps/context/list_context.py)检查参数和阅读权限。[索引](../../../reme/components/index/context/local.py)核对文件版本，跳过已删除或已变化的摘要并安排刷新。
+[查询步骤](../../../reme/steps/context/list_context.py)检查参数与读取权限。[索引](../../../reme/components/index/context/local.py)用可靠标识或原文摘要核对候选，跳过已删除或已变化的摘要并安排刷新。
 
 - 会话按摘要修改时间从新到旧排列，时间相同再按路径排列。其他范围按路径排列。
 - `group_by=harness` 先统计可见会话数，再对来源分组分页。此时 `total` 是来源数量，`session_count` 才是每个来源的会话数。

@@ -3,6 +3,7 @@
 import os
 import time
 from dataclasses import replace
+from functools import partial
 from unittest.mock import Mock
 
 import pytest
@@ -113,8 +114,6 @@ async def test_link_never_becomes_a_source(storage_workspace, monkeypatch):
         assert not await run(app, "search", query="yesterday")
         await run(app, "refresh_indexes")
         await check_b(app)
-        reader = indexes(app)[0].source_reader
-        assert all(key[0] != A or key[2] is not None for key in reader.cache)
 
         # Persist a tagged note and replace it while the service is stopped.
         a.unlink()
@@ -169,11 +168,15 @@ async def test_uncertain_read_is_not_a_removal(storage_workspace, monkeypatch, s
 
         monkeypatch.setattr(ScopedFileOps, "stat", fail)
         # A failed refresh must keep both the record and the queued retry.
-        for code in ("invalid_path", "permission_denied", "io_error"):
+        for code in ("invalid_path", "permission_denied", "io_error", "limit_exceeded"):
             with subtests.test(code=code):
                 result = await app.run_job("refresh_indexes")
                 assert not result.success and all(kind in result.answer for kind in KINDS)
                 assert all(A in index.sources for index in indexes(app))
+        monkeypatch.setattr(ScopedFileOps, "stat", stat)
+        a.write_text("updated")
+        await run(app, "refresh_indexes")
+        assert all(index.sources[A].byte_count == len("updated") for index in indexes(app))
 
 
 @workspaces
@@ -261,7 +264,7 @@ async def test_incomplete_listing_preserves_every_snapshot(storage_workspace, mo
     a, _ = prepare_notes(project)
     async with start() as app:
         await run(app, "reconcile_indexes")
-        versions = [index.snapshot.version for index in indexes(app)]
+        tokens = [index.snapshot.change_token for index in indexes(app)]
         storage = app.context.components["file_system"]["default"].storage
         iterdir = storage.iterdir
 
@@ -282,7 +285,7 @@ async def test_incomplete_listing_preserves_every_snapshot(storage_workspace, mo
                 with subtests.test(code=code):
                     result = await app.run_job("reconcile_indexes")
                     assert not result.success and all(kind in result.answer for kind in KINDS)
-                    assert [index.snapshot.version for index in indexes(app)] == versions
+                    assert [index.snapshot.change_token for index in indexes(app)] == tokens
                     assert all(set(index.sources) == {A, B} for index in indexes(app))
         await run(app, "reconcile_indexes")
         await check_b(app)
@@ -385,16 +388,16 @@ async def test_keyword_hit_preserves_read_errors(make_app, tmp_path, monkeypatch
         assert not index._pending
 
 
-async def test_record_indexes_verify_files_without_version_tokens(make_app, tmp_path, monkeypatch):
+async def test_record_indexes_verify_files_without_stat_tokens(make_app, tmp_path, monkeypatch):
     note, summary = prepare_notes(tmp_path / "workspace/project")
     note.write_text("---\nmemory_tags: [old]\n---\nyesterday")
     info = ScopedFileOps._info
 
-    def unversioned(self, *args, **kwargs):
+    def without_token(self, *args, **kwargs):
         entry = info(self, *args, **kwargs)
-        return replace(entry, version=None) if str(entry.path) in {A, B} else entry
+        return replace(entry, change_token=None) if str(entry.path) in {A, B} else entry
 
-    monkeypatch.setattr(ScopedFileOps, "_info", unversioned)
+    monkeypatch.setattr(ScopedFileOps, "_info", without_token)
     async with make_app() as app:
         app.context.schedule_cron = True
         _, tags, _, context = indexes(app)
@@ -428,8 +431,8 @@ async def test_combined_search_filters_mismatched_checksums_before_ranking(stora
         write("new")
         await tags.reconcile()
         uri = "remefs://project/note.md"
-        assert tags.sources[uri].version == keyword.sources[uri].version
-        assert tags.sources[uri].pending_checksum != keyword.sources[uri].pending_checksum
+        assert tags.sources[uri].change_token == keyword.sources[uri].change_token
+        assert tags.sources[uri].content_hash != keyword.sources[uri].content_hash
         assert await tags.paths_for_tags(["new"]) == ["project/note.md"]
 
         result = await app.run_job("search", query="blueberry", tags=["new"])
@@ -438,28 +441,80 @@ async def test_combined_search_filters_mismatched_checksums_before_ranking(stora
         assert await run(app, "search", query="blueberry", tags=["new"])
 
 
-async def test_keyword_hit_rechecks_same_version_content_on_sftp(storage_workspace):
+async def test_indexes_recheck_same_size_and_mtime_on_sftp(storage_workspace):
     start, project = storage_workspace
-    _, b = prepare_notes(project)
-    # Force a shared SFTP timestamp in the window that requires content verification.
-    stamp = int(time.time()) + 30
-    os.utime(b, (stamp, stamp))
+    a, b = prepare_notes(project)
+    stamp = 1700000000
+
+    def write(tag, text):
+        a.write_text(f"---\nmemory_tags: [{tag}]\n---\n[{tag}](../B/SUMMARY.md)")
+        b.write_text(text)
+        for path in (a, b):
+            os.utime(path, (stamp, stamp))
+
+    async def check_updated(app):
+        app.context.schedule_cron = True
+        assert not await run(app, "search", query="blueberry")
+        assert await run(app, "search", query="cranberry") == f"{B}\n[1-1] cranberry"
+        assert (await run(app, "search", tags=["new"]))["total_files"] == 1
+        assert (await run(app, "list_context", type="project"))["project"]["items"][0]["summary"] == "cranberry"
+        graph = indexes(app)[2]
+        assert len(await graph.get_inlinks("project/B/SUMMARY.md")) == 1
+
+    write("old", "blueberry")
     async with start() as app:
         app.context.schedule_cron = True
         await run(app, "reconcile_indexes")
-        index = app.context.components["keyword_index"]["default"]
-        source = index.sources[B]
-        assert source.pending_checksum
-        b.write_text("cranberry")
-        os.utime(b, (stamp, stamp))
-        async with index.file_system.files(scope=index.source_scope) as files:
-            assert (await files.stat(B)).version == source.version
+        keyword, tags, graph, context = indexes(app)
+        assert all(index.sources[B].change_token is None for index in (keyword, tags, graph, context))
+        assert len(await graph.get_inlinks("project/B/SUMMARY.md")) == 1
+        write("new", "cranberry")
         assert not await run(app, "search", query="blueberry")
-        await run(app, "refresh_indexes")
-        assert await run(app, "search", query="cranberry") == f"{B}\n[1-1] cranberry"
+        assert not (await run(app, "search", tags=["old"]))["total_files"]
+        assert not (await run(app, "list_context", type="project"))["project"]["total"]
+        assert not await graph.get_inlinks("project/B/SUMMARY.md")
+        assert not await graph.get_outlinks("project/A/SUMMARY.md")
+        assert not await graph.get_nodes()
+        await run(app, "reconcile_indexes")
+        await check_updated(app)
+    async with start() as app:
+        await check_updated(app)
+        for index in indexes(app):
+            await index.clear()
+            await index.rebuild()
+        await check_updated(app)
 
 
-async def test_pending_checksums_skip_oversized_replacements(storage_workspace):
+@pytest.mark.parametrize("backend", ["local", "sqlite", "sftp"])
+async def test_shared_source_reads(storage_workspace, make_app, backend, monkeypatch):
+    start, _ = storage_workspace
+    if backend != "sftp":
+        start = partial(
+            make_app,
+            components={"storage": {backend: {"backend": backend}}, "file_system": {"default": {"storage": backend}}},
+        )
+    original = ScopedFileOps.read_blob
+    reads = []
+
+    async def count(self, raw, **kwargs):
+        blob = await original(self, raw, **kwargs)
+        if str(raw) == B and blob is not None:
+            reads.append(len(blob.data))
+        return blob
+
+    async with start() as app:
+        app.context.schedule_cron = True
+        await run(app, "shell", cmd=f"mkdir -p remefs://project/B && echo blueberry > {B}")
+        monkeypatch.setattr(ScopedFileOps, "read_blob", count)
+        await run(app, "reconcile_indexes")
+        assert reads == [10]
+        assert all(B in index.sources for index in indexes(app))
+        reads.clear()
+        await run(app, "reconcile_indexes")
+        assert reads == ([10] if backend == "sftp" else [])
+
+
+async def test_content_hashes_skip_oversized_replacements(storage_workspace):
     start, project = storage_workspace
     a, b = prepare_notes(project)
     note = project / "a.md"
@@ -472,7 +527,7 @@ async def test_pending_checksums_skip_oversized_replacements(storage_workspace):
         app.context.schedule_cron = True
         await run(app, "reconcile_indexes")
         _, tags, _, context = indexes(app)
-        assert tags.sources["remefs://project/a.md"].pending_checksum and context.sources[A].pending_checksum
+        assert tags.sources["remefs://project/a.md"].content_hash and context.sources[A].content_hash
         assert (await run(app, "list_context", type="project"))["project"]["total"] == 2
         for path in (note, a):
             path.write_bytes(b"x" * (tags.file_system.limits.max_file_bytes + 1))
@@ -480,3 +535,117 @@ async def test_pending_checksums_skip_oversized_replacements(storage_workspace):
         assert (await run(app, "list_tags"))["items"] == [("shared", 1)]
         (summary,) = (await run(app, "list_context", type="project"))["project"]["items"]
         assert summary["project_name"] == "B"
+
+
+async def test_local_content_guard_without_precise_metadata(make_app, tmp_path, monkeypatch):
+    from reme.schema.storage import WriteCondition
+
+    async with make_app() as app:
+        app.context.schedule_cron = True
+        fs = indexes(app)[0].file_system
+        backend_info = fs.storage._info
+
+        def without_token(*args, **kwargs):
+            return replace(backend_info(*args, **kwargs), change_token=None)
+
+        monkeypatch.setattr(fs.storage, "_info", without_token)
+        async with fs.files(scope=CallScope([B], [B])) as files:
+            note = tmp_path / "workspace/project/B/SUMMARY.md"
+            note.parent.mkdir(parents=True)
+            first = await files.write_bytes(B, b"one")
+            assert first.change_token and first.change_token == (await files.read_blob(B)).change_token
+            second = await files.write_bytes(B, b"two", condition=WriteCondition.match(first.change_token))
+            note.write_bytes(b"new")
+            with pytest.raises(FileSystemError) as error:
+                await files.write_bytes(B, b"old", condition=WriteCondition.match(second.change_token))
+            assert error.value.code == "file_conflict"
+            with pytest.raises(FileSystemError) as error:
+                await files.unlink(B, expected_token=second.change_token)
+            assert error.value.code == "file_conflict" and note.read_bytes() == b"new"
+
+
+@pytest.mark.parametrize("backend", ["local", "sqlite"])
+async def test_touch_keeps_same_content_visible_before_refresh(make_app, backend):
+    components = {"storage": {backend: {"backend": backend}}, "file_system": {"default": {"storage": backend}}}
+    async with make_app(components=components) as app:
+        app.context.schedule_cron = True
+        await run(app, "shell", cmd=f"mkdir -p remefs://project/A && echo blueberry > {A}")
+        note = "remefs://project/A/note.md"
+        await run(app, "shell", cmd=f"echo blueberry > {note}")
+        await run(app, "update_frontmatter", path=note, key="memory_tags", value=["fruit"])
+        await run(app, "reconcile_indexes")
+
+        async def results():
+            return (
+                await run(app, "search", query="blueberry"),
+                await run(app, "search", tags=["fruit"]),
+                await run(app, "list_context", type="project"),
+                [node.path for node in await indexes(app)[2].get_nodes()],
+            )
+
+        original = await results()
+        assert original[0] and original[1]["total_files"] == 1 and original[2]["project"]["items"]
+        assert len(original[3]) == 2
+        await run(app, "shell", cmd=f"touch {A} {note}")
+        assert await results() == original
+
+
+async def test_conflicted_rebuild_keeps_published_snapshots(make_app, tmp_path, monkeypatch):
+    prepare_notes(tmp_path / "workspace/project")
+    async with make_app() as app:
+        app.context.schedule_cron = True
+        await run(app, "reconcile_indexes")
+        read = ScopedFileOps.read_blob
+
+        async def conflict(self, path, **kwargs):
+            if str(path) == A:
+                raise FileSystemError("file_conflict", "concurrent update")
+            return await read(self, path, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ScopedFileOps, "read_blob", conflict)
+            for index in indexes(app):
+                with pytest.raises(FileSystemError) as failure:
+                    await index.rebuild()
+                assert failure.value.code == "file_conflict"
+                assert set(index.sources) == {A, B} and index._needs_rebuild
+        assert "yesterday" in await run(app, "search", query="yesterday")
+        await run(app, "refresh_indexes")
+        assert all(set(index.sources) == {A, B} and not index._needs_rebuild for index in indexes(app))
+
+
+async def test_coarse_local_checks_share_budget_without_rereading_writes(make_app, tmp_path, monkeypatch):
+    from reme.schema.storage import WriteCondition
+
+    async with make_app() as app:
+        fs = indexes(app)[0].file_system
+        original = fs.storage._info
+        monkeypatch.setattr(
+            fs.storage, "_info", lambda *args, **kwargs: replace(original(*args, **kwargs), change_token=None)
+        )
+        path = tmp_path / "workspace/project/B/SUMMARY.md"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"old")
+        monkeypatch.setattr(fs, "limits", fs.limits.model_copy(update={"max_total_read_bytes": 3}))
+        scope = CallScope([B], [B])
+        for operation in ("replace", "unlink", "touch"):
+            async with fs.files(scope=scope) as files:
+                token = (await files.read_blob(B)).change_token
+                with pytest.raises(FileSystemError) as error:
+                    if operation == "replace":
+                        await files.write_bytes(B, b"new", condition=WriteCondition.match(token))
+                    elif operation == "unlink":
+                        await files.unlink(B, expected_token=token)
+                    else:
+                        await files.set_times(B, mtime_ns=1, expected_token=token)
+                assert error.value.code == "limit_exceeded" and path.read_bytes() == b"old"
+
+        async def chunks():
+            yield b"n"
+            yield b"ew"
+
+        async with fs.files(scope=scope) as files:
+            receipt = await files.write_bytes(B, chunks())
+            assert receipt.change_token == (await files.read_blob(B)).change_token
+            await files.set_times(B, atime_ns=1_000_000_000)
+            assert path.stat().st_atime_ns == 1_000_000_000

@@ -106,13 +106,15 @@ export async function agentReference(root, lang, skillNames, defaults) {
   });
   const panel = (label, source) => ({ label, source, html: markdown.render(source) });
   function toolPanels(description, dynamic) {
-    // Each built-in Step selects one of its flags. Keep their first appearance order.
+    // Python availability applies to both Shell access modes in the shipped preset.
     const flags = dynamic ? new Set(Array.from(description.matchAll(/^\[(\w+)\]/gm), m => m[1])) : new Set();
     if (!flags.size) return { description: panel(common.description, description) };
+    const active = [];
+    if (flags.delete("python") && defaults.jobs.python?.enabled !== false) active.push("python");
     const panels = {};
     for (const flag of flags) {
       if (!Object.hasOwn(prompt.flags, flag)) throw new Error(`Missing ${lang} label for [${flag}]`);
-      panels[flag] = panel(prompt.flags[flag], formatPrompt(description, [flag]));
+      panels[flag] = panel(prompt.flags[flag], formatPrompt(description, [flag, ...active]));
     }
     panels.template = panel(prompt.template, description);
     return panels;

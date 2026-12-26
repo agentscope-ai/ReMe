@@ -13,7 +13,7 @@ mon.md → mail          mail  → mon.md, tue.md
 tue.md → mail, retry   retry → tue.md
 ```
 
-删掉周二的 `retry` 标签时，只需更新这条关联。只改正文时，保留标签并更新版本。
+从周二的笔记删除 `retry` 只会解除这一条关联。只改正文会更新内容摘要，复用原来的标签。
 
 [默认上限](../../../reme/components/index/tag/base.py)是每个标签 64 个字符、每篇笔记 20 个标签。直接编辑文件时索引取前 20 个有效且不同的标签。通过 `update_frontmatter` 写入时，规范化并去重后仍超限会被拒绝。
 
@@ -82,10 +82,10 @@ reme list_tags path=remefs://project/mail-tags/tue.md
 reme search query=mail 'tags=["retry"]' path=remefs://project/mail-tags limit=1 context_lines=0
 ```
 
-[组合检索](../../../reme/steps/index/search.py)要求标签与全文索引使用同一存储。它先按标签把候选集合缩小到 `tue.md`，再交给[全文索引](./full_text.md)排名。若标签已经更新、全文索引仍持有旧版本，组合查询会暂时跳过版本不一致的文件。稍后重查即可。添加文件头后，请以返回的实际行号为准。
+[联合搜索](../../../reme/steps/index/search.py)要求两个索引使用同一存储。按可读路径筛选后，只有标签与正文的原文摘要一致的文件才参加[全文排名](./full_text.md)。这里仅有 `tue.md` 符合要求。如果两个索引暂时不同步，请等待刷新后重试。
 
 [标签索引](../../../reme/components/index/tag/local.py)只统计指定路径下、调用者可读且内容仍与索引一致的文件。两名权限不同的调用者即使查询同一个目录，看到的标签数也可能不同。
 
 ## 两个人同时改标签怎么办
 
-先用 [Python](../python.md) 的 `json.loads(reme.stat("--json", path))["version"]` 取版本，再读取笔记。调用 [`update_frontmatter`](../memory_files.md#frontmatter) 时传入 `expected_version` 和完整标签数组。发生 `file_conflict` 后，重新获取版本、读取并合并已有标签，再提交。修改正文也会改变版本。
+先用 `list_frontmatter` 读取现有标签，合并修改，再将 `path`、`key=tags` 和完整数组 `value` 传给 [`update_frontmatter`](../memory_files.md)。它会保护本次读改写。两次命令之间不会锁定文件，多人协作时请核对保存结果。

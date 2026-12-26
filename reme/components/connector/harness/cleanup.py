@@ -5,7 +5,7 @@ import json
 from ....schema.file_system import WriteCondition
 from ...file_system.records import existing, save
 from ..store import cutoff_time
-from .sessions import encode, matches_copy
+from .sessions import encode, verified_token
 
 
 class HarnessCleanup:
@@ -27,11 +27,14 @@ class HarnessCleanup:
         meta_path = folder.child("meta.json")
         async with self._files() as files:
             raw = await files.exists(path)
-            expired = self.sessions is not None and raw and raw.mtime and raw.mtime.timestamp() < self.sessions
+            expired = (
+                self.sessions is not None and raw and raw.mtime_ns is not None and raw.mtime_ns < self.sessions * 10**9
+            )
             if expired:
-                if not await matches_copy(files, raw, meta):
+                token = await verified_token(files, raw, meta)
+                if token is None:
                     return
-                await files.unlink(path, version=raw.version)
+                await files.unlink(path, expected_token=token)
                 self.deleted.append(str(path))
 
         images = meta.get("images", {})
@@ -44,7 +47,7 @@ class HarnessCleanup:
                 owner = {key: progress[key] for key in ("root", "path", "cursor")}
                 await save(files, meta_path, owner, blob)
             else:
-                await files.unlink(meta_path, version=blob.version)
+                await files.unlink(meta_path, expected_token=blob.change_token)
 
     async def _retire(self, session, progress, checkpoint):
         folder = session.folder(self.store.resource)
@@ -66,7 +69,7 @@ class HarnessCleanup:
                 return
         if not progress and meta.get("pending_first") is not True:
             return
-        if not progress or not meta.get("version"):
+        if not progress or not meta.get("change_token"):
             if meta.get("creation") == f"{session.key}/{meta['generation']}":
                 await self._discard_first(session, progress, meta, blob)
                 return
@@ -74,18 +77,15 @@ class HarnessCleanup:
             return
         async with self._files() as files:
             raw = await files.exists(path)
-            retired = meta.get("retired_version")
-            if raw and not await matches_copy(files, raw, meta):
+            retired = meta.get("retired_token")
+            token = await verified_token(files, raw, meta) if raw else None
+            if raw and token is None:
                 return
-            if retired:
-                # matches_copy checked the full digest of the retired bytes. A coarse
-                # version is connection-local, so unlink against the verified live token.
-                if raw and raw.version != retired and not files.capabilities(path).coarse_file_versions:
+            if not retired:
+                if not raw or not meta.get("change_token"):
                     return
-            elif not raw or not meta.get("version"):
-                return
-            elif self.sessions is not None and raw.mtime and raw.mtime.timestamp() < self.sessions:
-                retired = raw.version
+                if self.sessions is not None and raw.mtime_ns is not None and raw.mtime_ns < self.sessions * 10**9:
+                    retired = token
 
         # A failed image deletion must leave its owner intact, even if collection resumes first.
         images = meta.get("images", {})
@@ -105,12 +105,12 @@ class HarnessCleanup:
                 await save(files, folder.child("cursor.json"), progress, checkpoint)
             # Invalidate citations before removing the transcript.
             meta.pop("creation", None)
-            meta.update(version=None, retired_version=retired)
-            version = await save(files, meta_path, meta, blob)
+            meta.update(change_token=None, retired_token=retired)
+            meta_token = await save(files, meta_path, meta, blob)
             if raw:
-                await files.unlink(path, version=raw.version)
+                await files.unlink(path, expected_token=token)
                 self.deleted.append(str(path))
-            self.retired[f"{session.key}/{meta['generation']}"] = (meta_path, version, owner)
+            self.retired[f"{session.key}/{meta['generation']}"] = (meta_path, meta_token, owner)
 
     async def _forget(self):
         if not self.retired:
@@ -118,9 +118,9 @@ class HarnessCleanup:
         # Keep the generation on disk until every inbox has acknowledged its removal.
         for box in self.store.inboxes:
             await box.forget_retired(self.retired.keys())
-        for meta_path, version, owner in self.retired.values():
+        for meta_path, token, owner in self.retired.values():
             async with self._files() as files:
-                await files.write_bytes(meta_path, encode(owner), condition=WriteCondition("version", version))
+                await files.write_bytes(meta_path, encode(owner), condition=WriteCondition.match(token))
 
     async def run(self):
         if self.sessions is None and self.images is None:

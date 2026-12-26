@@ -230,7 +230,7 @@ async def _install(files, root, items, read, overwrite, progress):
                 continue
             if not overwrite:
                 raise ValueError(f"Destination already exists: {target}")
-            condition = WriteCondition("version", existing.version)
+            condition = WriteCondition.match(existing.change_token, require_writable=True)
         targets.append((target, payload, condition))
     for target, payload, condition in targets:
         progress["path"] = str(target)

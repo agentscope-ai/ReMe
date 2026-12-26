@@ -35,11 +35,11 @@ The [identity rules](../../../reme/schema/context.py) check for `SUMMARY.md` and
 | Global | `global/SUMMARY.md` | No additional fields |
 | Plugin | `plugin/auto-finance/SUMMARY.md` | `agent_name` |
 
-A file at `project/mailer/notes/SUMMARY.md` sits one level too deep to identify the `mailer` project. The [index](../../../reme/components/index/context/local.py) keeps version information even for empty files to speed up future checks. A visible summary must have text after trimming and no YAML frontmatter. Store tags and descriptions in topic notes beside the summary.
+A file at `project/mailer/notes/SUMMARY.md` sits one level too deep to identify the `mailer` project. The [index](../../../reme/components/index/context/local.py) keeps the source hash even for empty files to speed up future checks. A visible summary must have text after trimming and no YAML frontmatter. Store tags and descriptions in topic notes beside the summary.
 
 ## How are results filtered and paged?
 
-The [query step](../../../reme/steps/context/list_context.py) checks parameters and read access. The [index](../../../reme/components/index/context/local.py) verifies file versions, skips deleted or changed summaries and queues a refresh.
+The [query step](../../../reme/steps/context/list_context.py) checks parameters and read access. The [index](../../../reme/components/index/context/local.py) checks each source using a reliable token or its content hash, skips deleted or changed summaries and queues a refresh.
 
 - Sessions appear most recently modified first, with path as a tie breaker. Other types use path order.
 - `group_by=harness` counts visible sessions before paging the harness groups. In this mode, `total` counts harnesses and `session_count` counts sessions per harness.

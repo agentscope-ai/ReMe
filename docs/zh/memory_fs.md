@@ -46,8 +46,8 @@ The server accepted mail 42 before the client timed out.
 
 两个助手先后修改同一份笔记时，要区分两种风险。
 
-- **读到一半。** Local 在同目录写完临时文件，再原子替换原文件。读取后会核对打开的文件和当前路径，版本变动时报告 `file_conflict`。
-- **覆盖新内容。** 原子替换仍可能写入过时的结论。传入读取时的 `expected_version`，Local 会在写入和发布前各检查一次。冲突后先重读再合并。只允许新建时用 `create_only`。
+- **读写完整性。** Local 在同一目录写完临时文件再原子替换。读取时核对打开的文件和当前路径，发现变动就报告 `file_conflict`。
+- **避免误覆盖。** 用 `set -C` 和 `>` 独占创建。普通覆盖不检查你上次读到的内容。用补丁匹配原文，发生冲突时重读、合并。SFTP 的检查和提交之间仍可能有其他进程写入。
 
 这种保护是按文件生效的。比如脚本要改三份笔记，改第三份时出错了，前两份可能已经保存。实现见 [LocalStorage](../../reme/components/storage/local.py) 的 `_read_small`、`_verify_read` 和 `write_bytes`，以及[文件写入逻辑](../../reme/components/file_system/runtime/operations.py)。
 

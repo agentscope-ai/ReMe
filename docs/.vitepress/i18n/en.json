@@ -310,6 +310,8 @@
       "finance": "Finance plugin",
       "harness": "Session records",
       "message": "Messages",
+      "writable": "Read and write",
+      "readonly": "Read only",
       "recipient": "Recipient",
       "sender": "Sender"
     },

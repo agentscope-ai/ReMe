@@ -1,4 +1,4 @@
-"""Small versioned workspace records shared by consumers of a scoped file view."""
+"""Conditionally updated workspace records shared by consumers of a scoped file view."""
 
 import json
 
@@ -28,12 +28,14 @@ def encode_record(data):
 
 
 async def save(files, path, data, previous):
-    condition = WriteCondition("version", previous.version) if previous else WriteCondition("missing")
+    condition = (
+        WriteCondition.match(previous.change_token, require_writable=True) if previous else WriteCondition("missing")
+    )
     if not isinstance(data, bytes):
         data = encode_record(data)
     if previous and previous.data == data:
-        return previous.version
-    return (await files.write_bytes(path, data, condition=condition)).version
+        return previous.change_token
+    return (await files.write_bytes(path, data, condition=condition)).change_token
 
 
 async def update_json(files, path, change):

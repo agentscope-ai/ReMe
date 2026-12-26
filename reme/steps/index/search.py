@@ -73,7 +73,7 @@ class SearchStep(IndexQueryStep):
             indexes["tag_index"] = self.tag_index
         if not await require_indexes(response, **indexes):
             return response
-        versions = None
+        hashes = None
         if tags:
             index = self.tag_index
             tag_scope = await self.query_scope(index, request.path)
@@ -92,12 +92,14 @@ class SearchStep(IndexQueryStep):
                 return response
             if index.file_system.storage is not self.keyword_index.file_system.storage:
                 raise ValueError("Combined search requires a common storage")
-            # Match immutable tag versions inside BM25's ranking lock, before top-k.
+            # Match immutable tag hashes inside BM25's ranking lock, before top-k.
             # The keyword index verifies the live source again before returning text.
-            versions = {str(path): source for path, source in index.scoped_sources(candidates, scope=tag_scope)}
+            hashes = {
+                str(path): source.content_hash for path, source in index.scoped_sources(candidates, scope=tag_scope)
+            }
         scope = await self.query_scope(self.keyword_index, request.path)
         examined, hits = await self.keyword_index.search_passages(
-            query, request.limit, scope=scope, context_lines=request.context_lines, source_versions=versions
+            query, request.limit, scope=scope, context_lines=request.context_lines, source_hashes=hashes
         )
         response.metadata["results"] = [asdict(hit) for hit in hits]
         response.metadata["counts"] = {"keyword": examined, "returned": len(hits)}

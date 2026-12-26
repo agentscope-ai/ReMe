@@ -27,6 +27,40 @@ async def _different(left, right, limit):
         a, b = a[size:], b[size:]
 
 
+def _range(value):
+    start, _, count = value[1:].partition(b",")
+    length = int(count or b"1")
+    if length > 1:
+        start += b"," + str(int(start) + length - 1).encode()
+    return start, length
+
+
+async def _normal_diff(chunks, emit):
+    """Render the engine's zero-context hunks in normal diff notation."""
+    buf = bytearray()
+    in_hunk = separator = False
+    async for chunk in chunks:
+        buf.extend(chunk)
+        start = 0
+        while (end := buf.find(b"\n", start)) >= 0:
+            line = bytes(buf[start : end + 1])
+            start = end + 1
+            if line.startswith(b"@@ "):
+                _, old, new, _ = line.split()
+                left, removed = _range(old)
+                right, added = _range(new)
+                op = b"c" if removed and added else b"d" if removed else b"a"
+                await emit(left + op + right + b"\n")
+                in_hunk, separator = True, op == b"c"
+            elif in_hunk:
+                if separator and line.startswith(b"+"):
+                    await emit(b"---\n")
+                    separator = False
+                prefix = {b"-": b"< ", b"+": b"> "}.get(line[:1])
+                await emit(prefix + line[1:] if prefix else line)
+        del buf[:start]
+
+
 async def diff(command, call, stdin, emit, plan):
     files, opts = ScopedFileOps(call), command.options
 
@@ -45,8 +79,11 @@ async def diff(command, call, stdin, emit, plan):
             sources=[source(path, call, stdin, text=True) for path in paths],
         )
         async with aclosing(run.output()) as chunks:
-            async for chunk in chunks:
-                await emit(chunk)
+            if "u" in opts:
+                async for chunk in chunks:
+                    await emit(chunk)
+            else:
+                await _normal_diff(chunks, emit)
         return run.status
 
     async def children(root):

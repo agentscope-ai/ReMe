@@ -2,9 +2,8 @@
 
 from .application_config import ApplicationConfig, ComponentConfig, JobConfig, ServiceConfig
 from .file_path import BackendPath, RemePath, RemeUri
-from .storage import BackendFileInfo, BackendMutationReceipt, StorageOperations
+from .storage import FileStat, BackendMutationReceipt, StorageOperations
 from .file_system import (
-    FileInfo,
     FileSystemError,
     MutationReceipt,
     WriteCondition,
@@ -33,12 +32,11 @@ __all__ = [
     "AgentOutcome",
     "AgentReply",
     "ApplicationConfig",
-    "BackendFileInfo",
+    "FileStat",
     "BackendMutationReceipt",
     "BackendPath",
     "ComponentConfig",
     "FileFrontMatter",
-    "FileInfo",
     "FileLink",
     "FileNode",
     "FileSystemError",

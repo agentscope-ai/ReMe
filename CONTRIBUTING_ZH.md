@@ -35,7 +35,7 @@ reme start config=file_system workspace_dir=.reme-shell-demo/contributing
 ```bash
 reme health_check
 reme shell cmd="mkdir -p remefs://project/demo"
-reme shell cmd="echo hello > remefs://project/demo/note.md"
+reme shell cmd="set -C && echo hello > remefs://project/demo/note.md"
 reme shell cmd="cat remefs://project/demo/note.md"
 ```
 
@@ -48,8 +48,8 @@ reme shell cmd="cat remefs://project/demo/note.md"
 | 改动方向 | 代码入口 | 怎么验证 |
 | --- | --- | --- |
 | CLI、HTTP、MCP 或 Job | `reme/services/`、`reme/jobs/`、`reme/core/` | 在 [test_file_system.py](tests/unit/test_file_system.py) 比较 HTTP 与 MCP 的访问权限。在 [test_stream_response.py](tests/unit/test_stream_response.py) 检查错误报告和结束事件。 |
-| 存储与文件操作 | [Storage 接口](reme/components/storage/base.py)、`reme/steps/file_system/` | 尝试用旧版本覆盖文件，再访问未授权路径，确认原文件保持不变。 |
-| Shell 和 Python | [Shell 指南](docs/zh/shell.md)、[Python 指南](docs/zh/python.md) | 在 [test_shell_batching.py](tests/unit/test_shell_batching.py) 验证 Local 和 SQLite 的管道能否提前结束。检查嵌套 Python 调用是否保留上层限制。 |
+| 存储与文件操作 | [Storage 接口](reme/components/storage/base.py)、`reme/steps/file_system/` | 模拟读取后被别人修改的文件，再尝试提交补丁，再访问未授权路径，确认原文件保持不变。 |
+| Shell 和 Python | [Shell 指南](docs/zh/shell.md)、[Python 指南](docs/zh/python.md) | 在 [test_shell_batching.py](tests/unit/test_shell_batching.py) 验证 Local 和 SQLite 的管道能否提前结束。检查嵌套 Python 调用是否保留上层限制。 参照 [Linux 命令测试](tests/unit/test_shell_linux.py) 检查输出、退出码和文件内容。 |
 | [记忆检索](docs/zh/memory_search.md) | `reme/components/index/` | 用两篇笔记复现漏检。重启、重建索引后再核对原文和行号。工作区文件是事实来源。 |
 | 性能评测 | [Shell 用例](benchmark/performance/shell/cases.py)、[已发布的实测结果](benchmark/performance/README_ZH.md) | 先对照 Bash、Local 和 SQLite 的输出、退出码及文件变化，再报告环境、重复次数、中位数和 P95。 |
 
@@ -133,6 +133,11 @@ python -m pytest tests/unit tests/integration tests/docker -q --tb=short
 pre-commit run --all-files
 git diff --check
 ```
+
+改动 Shell 时，各平台先跑[离线单测](tests/unit/test_shell_linux.py)。[GNU/Linux 工作流](.github/workflows/ci-shell.yml)会在 Ubuntu 24.04 和 Python 3.11 上单独跑[实时对照](tests/linux/test_shell.py)。
+本地复现时，按工作流安装命令行工具，再运行 `python -m pytest tests/linux -q --tb=short`。
+在 [cases.txt](tests/linux/cases.txt) 中每行加一条 Bash 脚本，用 `@` 表示测试项目。每条脚本都在全新的 Bash、Local 和 SQLite 工作区运行，比较退出码、标准输出、是否有标准错误，以及执行后的目录和文件内容。
+已知差异放在 `DIFFERENCES` 中，分别写明两边的预期结果。行为一致后，把脚本移回直接对照组。
 
 将工作分支推送到自己的 Fork，向 `agentscope-ai/ReMe` 的 `main` 分支发起 Pull Request。按 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md)说明以下内容。
 

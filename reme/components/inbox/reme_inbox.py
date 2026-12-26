@@ -50,10 +50,10 @@ class ReMeInbox(BaseInbox):
 
     async def _pending(self, files):
         blob = await existing(files, self.state_path)
-        return (json.loads(blob.data), blob.version) if blob else ({}, None)
+        return (json.loads(blob.data), blob.change_token) if blob else ({}, None)
 
-    async def _write_pending(self, rows, version, *, closed=None):
-        condition = WriteCondition("version", version) if version is not None else WriteCondition("missing")
+    async def _write_pending(self, rows, token, *, closed=None):
+        condition = WriteCondition.match(token) if token is not None else WriteCondition("missing")
         data = json.dumps(rows, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
         # A full inbox must still fit after all pending reminders receive their receipts.
         missing = sum(row[field] is None for row in rows.values() if row["status"] == "pending" for field in _RECEIPTS)
@@ -61,21 +61,21 @@ class ReMeInbox(BaseInbox):
             raise FileSystemError("limit_exceeded", "Pending reminders exceed the inbox capacity")
         async with self.files() as files:
             saved = await files.write_bytes(self.state_path, data, condition=condition)
-        await index_reads(self, version, saved.version, closed)
-        return saved.version
+        await index_reads(self, token, saved.change_token, closed)
+        return saved.change_token
 
-    async def _finish(self, rows, key, version):
+    async def _finish(self, rows, key, token):
         entry = await ArchiveEntry.load(self, key)
         if entry.row is None:
             await entry.append(self, rows[key])
         closed = rows.pop(key)
-        await self._write_pending(rows, version, closed=closed)
+        await self._write_pending(rows, token, closed=closed)
 
     async def _change(self, key, change, *, source=None):
         self._validate_id(key)
         async with self.mutex:
             async with self.files() as files:
-                rows, version = await self._pending(files)
+                rows, token = await self._pending(files)
             entry = None if key in rows else await ArchiveEntry.load(self, key)
             row = entry.row if entry else rows[key]
             if row is None or (source is not None and row["source"] != source):
@@ -84,7 +84,7 @@ class ReMeInbox(BaseInbox):
 
             # Retry an interrupted close only after validating a write to this same reminder.
             if key in rows and row["status"] != "pending":
-                await self._finish(rows, key, version)
+                await self._finish(rows, key, token)
                 if row != changed:
                     entry = await ArchiveEntry.load(self, key)
             if row == changed:
@@ -96,9 +96,9 @@ class ReMeInbox(BaseInbox):
                 return changed
 
             rows[key] = changed
-            version = await self._write_pending(rows, version)
+            token = await self._write_pending(rows, token)
             if changed["status"] != "pending":
-                await self._finish(rows, key, version)
+                await self._finish(rows, key, token)
             return changed
 
     async def record_receipt(self, notice_id, kind):
@@ -140,7 +140,7 @@ class ReMeInbox(BaseInbox):
 
         async with self.mutex:
             async with self.files() as files:
-                rows, version = await self._pending(files)
+                rows, token = await self._pending(files)
                 if notice_id is None and status != "pending":
                     rows.update(await history(files, self.records_dir))
             if notice_id:
@@ -150,7 +150,7 @@ class ReMeInbox(BaseInbox):
                 rows = {notice_id: row} if row else {}
             if include_read_hours:
                 since = self._now() - timedelta(hours=include_read_hours)
-                rows.update(await recent_reads(self, version, source, since))
+                rows.update(await recent_reads(self, token, source, since))
 
         def matches(row):
             if source is not None and row["source"] != source:
@@ -171,7 +171,7 @@ class ReMeInbox(BaseInbox):
             now = self._now()
             since = now - RECENT_WINDOW
             async with self.files() as files:
-                rows, version = await self._pending(files)
+                rows, token = await self._pending(files)
             for row in rows.values():
                 if row["source"] != source or row["content"] != notice.content:
                     continue
@@ -190,7 +190,7 @@ class ReMeInbox(BaseInbox):
                 "user_read_at": None,
                 **notice.model_dump(),
             }
-            await self._write_pending(rows, version)
+            await self._write_pending(rows, token)
             self.wake()
             return rows[key]
 

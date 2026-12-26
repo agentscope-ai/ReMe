@@ -78,7 +78,7 @@ reme list_context type=project project_name=mailer
 | --- | --- |
 | Search misses a new note | [Compare the source with the search result](./troubleshooting.md#search-check) and check [index readiness](./memory_search.md#refresh) |
 | Search finds notes but the project summary is empty | Read `remefs://project/mailer/SUMMARY.md`. For automatic updates, [check the working directory and processing status](./project_memory.md#verify) |
-| A summary survives but a citation fails | [Check the citation](./context.md#evidence) for the version, line range and read permissions |
+| A summary survives but a citation fails | [Check the citation](./context.md#evidence) for the session generation, line range and read permissions |
 
 ## What can be rebuilt
 

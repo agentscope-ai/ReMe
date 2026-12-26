@@ -13,7 +13,7 @@ mon.md → mail          mail  → mon.md, tue.md
 tue.md → mail, retry   retry → tue.md
 ```
 
-Removing `retry` from Tuesday drops just that association. A body-only edit updates the version and reuses existing tags.
+Removing `retry` from Tuesday drops just that association. A body-only edit updates the content hash and reuses existing tags.
 
 [Defaults](../../../reme/components/index/tag/base.py) allow 64 characters per tag and 20 tags per note. For direct file edits the index takes the first 20 valid distinct tags. `update_frontmatter` rejects a list still over the limit after normalization and deduplication.
 
@@ -82,10 +82,10 @@ Both bodies contain `mail`, but only Tuesday has the `retry` tag. Ask for a sing
 reme search query=mail 'tags=["retry"]' path=remefs://project/mail-tags limit=1 context_lines=0
 ```
 
-[Combined search](../../../reme/steps/index/search.py) requires both indexes to use the same storage. Only `tue.md` qualifies for [full-text ranking](./full_text.md) after tag filtering. If its tags have refreshed while the full-text index still holds the previous version, the combined query temporarily skips that file. Retry after refresh. Adding frontmatter also shifts the reported line numbers.
+[Combined search](../../../reme/steps/index/search.py) requires both indexes to use the same storage. Only readable paths with matching source hashes in both indexes enter [full-text ranking](./full_text.md). Here, only `tue.md` qualifies. Retry after refresh if the indexes are temporarily out of sync.
 
 The [tag index](../../../reme/components/index/tag/local.py) counts only files within the requested path that the caller can read and whose contents still match the index. Two callers with different permissions may see different counts in the same directory.
 
 ## What if another writer changes a note?
 
-Use `json.loads(reme.stat("--json", path))["version"]` in [Python](../python.md) before reading the note. Pass `expected_version` and the entire tag list to [`update_frontmatter`](../memory_files.md#frontmatter). After `file_conflict`, fetch the version again, reread and merge the tags, then resubmit. A body edit also changes the version.
+Read existing tags with `list_frontmatter`, merge your edits and pass `path`, `key=tags` and the full array as `value` to [`update_frontmatter`](../memory_files.md). The update protects its own read and write. No lock spans both calls, so check the result when collaborating.

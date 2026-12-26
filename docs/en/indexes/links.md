@@ -18,7 +18,7 @@ When `links.md` switches to `mon.md`, the next refresh moves that backlink from 
 
 ## Query the same link from both ends
 
-Create the two notes in the [demo directory](../quick_start.md#notes). Check for existing files with the same names first.
+Create both notes in the [demo directory](../quick_start.md#notes). `Add File` rejects an existing destination. If the second creation fails, check `changed_paths` and add only the missing file.
 
 ```bash
 reme apply_patch <<'PATCH'

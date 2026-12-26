@@ -33,7 +33,7 @@ USAGE = {
     "date": ("[+FORMAT]", "date -u +%Y-%m-%d"),
     "sleep": ("DURATION ...", "sleep 0.1"),
     "printf": ("FORMAT [ARG ...]", r"printf '%s\n' hello"),
-    "tee": ("FILE ...", "tee --create-only remefs://project/new.txt < remefs://project/note.md"),
+    "tee": ("[FILE ...]", "printf hello | tee -a remefs://project/note.md"),
     "seq": ("[FIRST [STEP]] LAST", "seq 1 3"),
     "basename": ("PATH [SUFFIX]", "basename remefs://project/note.md .md"),
     "dirname": ("PATH", "dirname remefs://project/note.md"),
@@ -59,7 +59,7 @@ _DEST = (
 _NOTES = {
     "cp": "-r copies directories. Existing files must be writable. " + _DEST,
     "mv": _DEST,
-    "stat": "Use --json for one JSON object per path, including the version for tee --expected-version.",
+    "stat": "Use -c FORMAT for %s (bytes), %Y (mtime in seconds), %F (type), %n (path) and %%.",
     "find": "Use -type f or -type d. Predicates are combined with AND. Use ! to negate and -o for OR.",
     "cat": "Use -A to show tabs, line endings and nonprinting bytes.",
     "rg": (
@@ -72,7 +72,7 @@ _NOTES = {
     "grep": "Use -r for directories, -h to omit filenames and -x for whole lines. No matches exit with 1.",
     "diff": "Exit status 1 means the files differ.",
     "sed": "Use -n for selected lines. -i edits writable files separately, without stdin or a backup suffix.",
-    "tee": "Use -a to append. --create-only excludes -a and --expected-version. A version needs one target.",
+    "tee": "Copy stdin to stdout and each file. Use -a or --append to append instead of overwriting.",
     "comm": "Both inputs must be sorted.",
     "uniq": "Only adjacent equal lines are grouped.",
     "python": "python and python3 run the same WASI sandbox. Use -c with piped data or a literal here-document. "
@@ -84,13 +84,19 @@ _NOTES = {
 }
 
 
-def command_help(name, spec):
+def command_help(name, spec, *, writable):
     arguments, example = USAGE[name]
     prefix = "-" if name == "find" else "--"
     options = [*(f"-{k}" for k in spec.flags), *(f"-{k} VALUE" for k in spec.values)]
     options.extend(prefix + k for k in spec.long_flags)
     options.extend(prefix + k + (" NAME VALUE" if name == "jq" else " VALUE") for k in spec.long_values)
     note = _NOTES.get(name)
+    if not writable and name == "sed":
+        options = [option for option in options if option not in ("-i", "--in-place")]
+        note = "Use -n for selected lines."
+    if not writable and name == "tee":
+        arguments, example = "", "tee < remefs://project/note.md"
+        options, note = [], "Copy stdin to stdout."
     if name == "find":
         options.extend(["!", "-o"])
     if name in ("head", "tail"):
@@ -98,7 +104,7 @@ def command_help(name, spec):
     prefix = "[OPTIONS] " if options and name not in ("find", "python", "od") else ""
     usage = f"{name} {prefix}{arguments}".rstrip()
     lines = ["Usage: " + usage, "Options: " + " ".join([*options, "--help"])]
-    if "[FILE ...]" in arguments:
+    if "[FILE ...]" in arguments and name != "tee":
         lines.append("Use remefs:// paths or pass stdin from a pipe or < when no file is given.")
     if note:
         lines.append(note)

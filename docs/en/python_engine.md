@@ -60,4 +60,4 @@ When `grep` finds no match, `result.exit_code` is 1 and `result == ""`. The scri
 
 - **Truncation.** Check `truncated` separately for the command and the outer script. Each display has a default 64 KiB shared by stdout and stderr. Use `grep -c` to count first or pipe data into `python -c` in Shell. Python buffers the pipe input up to a default of 8 MiB.
 - **Shared limits.** Commands in one script share a deadline, read and write budgets and command count. The [Python defaults](../../reme/schema/python_execution.py) allow 256 MiB of memory and 1,000 host calls. [Command and pipe limits](../../reme/schema/shell.py) apply across calls.
-- **Writes.** Each command’s `changed_paths` covers its own writes. The outer script reports committed changes even if later code fails. Check the files before retrying and use [version checks](./python.md#version) when updating an existing note.
+- **Writes.** Each command’s `changed_paths` covers its own writes. The outer script reports committed changes even if later code fails. Read the files before retrying. See [editing examples](./python.md#edits).

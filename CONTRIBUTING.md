@@ -35,7 +35,7 @@ Open terminal two in the same checkout.
 ```bash
 reme health_check
 reme shell cmd="mkdir -p remefs://project/demo"
-reme shell cmd="echo hello > remefs://project/demo/note.md"
+reme shell cmd="set -C && echo hello > remefs://project/demo/note.md"
 reme shell cmd="cat remefs://project/demo/note.md"
 ```
 
@@ -49,7 +49,7 @@ Trace the `cat` command above. The [file system preset](reme/builtin/config/file
 | --- | --- | --- |
 | CLI, HTTP, MCP or Jobs | `reme/services/`, `reme/jobs/` and `reme/core/` | Compare HTTP and MCP access in [test_file_system.py](tests/unit/test_file_system.py). Check error reporting and final events in [test_stream_response.py](tests/unit/test_stream_response.py). |
 | Storage and file operations | [Storage contract](reme/components/storage/base.py) and `reme/steps/file_system/` | Try a stale write and an unauthorized path. Check that the original file survives. |
-| Shell and Python | [Shell](docs/en/shell.md) and [Python](docs/en/python.md) | Check early pipeline termination on Local and SQLite in [test_shell_batching.py](tests/unit/test_shell_batching.py). Verify nested Python calls retain the caller’s limits. |
+| Shell and Python | [Shell](docs/en/shell.md) and [Python](docs/en/python.md) | Check early pipeline termination on Local and SQLite in [test_shell_batching.py](tests/unit/test_shell_batching.py). Verify nested Python calls retain the caller’s limits. Compare output, status and files in [Linux command tests](tests/unit/test_shell_linux.py). |
 | [Memory search](docs/en/memory_search.md) | `reme/components/index/` | Reproduce a missed match with two notes. Verify text and line numbers after restarting and rebuilding. Workspace files remain the source of truth. |
 | Benchmarks | [Shell cases](benchmark/performance/shell/cases.py) and [published measurements](benchmark/performance/README.md) | Compare output, exit status and changed files across Bash, Local and SQLite before reporting timings. Include environment, repetitions, median and P95. |
 
@@ -133,6 +133,14 @@ python -m pytest tests/unit tests/integration tests/docker -q --tb=short
 pre-commit run --all-files
 git diff --check
 ```
+
+For Shell changes, keep the [offline tests](tests/unit/test_shell_linux.py) fast on every platform. The
+[GNU/Linux workflow](.github/workflows/ci-shell.yml) runs the [live comparison](tests/linux/test_shell.py)
+separately on Ubuntu 24.04 with Python 3.11. Install the reference tools listed in the workflow and run
+`python -m pytest tests/linux -q --tb=short`. Add one Bash script per line to [cases.txt](tests/linux/cases.txt).
+`@` stands for the test project. Each script runs in fresh Bash, Local and SQLite workspaces. Compare the
+exit code, stdout, presence of stderr and resulting file tree. Keep known differences in `DIFFERENCES`
+with explicit expectations for both sides. Move a script back to the direct comparison when it matches.
 
 Push your branch to your fork and open a pull request against `agentscope-ai/ReMe` on `main`. Follow the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
 

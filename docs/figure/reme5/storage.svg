@@ -39,5 +39,5 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
 <g class="teal" transform="translate(780 242) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-18-12a18 7 0 1 0 36 0 18 7 0 1 0-36 0M-18-12v24a18 7 0 0 0 36 0v-24M-18 0a18 7 0 0 0 36 0"/></g><text x="830" y="239" class=" ink" style="text-anchor:start">SQLite</text><text x="830" y="268" class="sub teal" style="text-anchor:start">Database</text>
 <path d="M25 306H935" class="rule"/>
 <text x="25" y="351" class="cap amber" style="text-anchor:start">SNAPSHOTS</text>
-<text x="222" y="351" class="sub ink" style="text-anchor:start">Exclusive create  ·  Atomic replace  ·  Version checks</text>
+<text x="222" y="351" class="sub ink" style="text-anchor:start">Exclusive create  ·  Atomic replace  ·  Conditional writes</text>
 </svg>

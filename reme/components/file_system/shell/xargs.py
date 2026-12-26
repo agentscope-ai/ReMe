@@ -4,6 +4,7 @@ import codecs
 
 from ....schema.file_system import FileSystemError
 from ..runtime.engine import bytes_source
+from ..runtime.operations import OperandErrors, OperandFailure
 from .parser import argument_error, integer
 from .words import DYNAMIC, check_dynamic_option
 
@@ -53,13 +54,19 @@ def argv(command, items, limits):
 
 async def execute(command, call, stdin, emit, plan):
     status = 0
-    async for batch in _batches(command, stdin, call):
-        target = argv(command, batch, call.limits)
-        code = await call.fs.executor.run_argv(target, call, bytes_source(b""), emit)
-        if code == 255:
-            return 124
-        if code:
-            status = 123
+    with OperandErrors(call, status=123) as errors:
+        async for batch in _batches(command, stdin, call):
+            target = argv(command, batch, call.limits)
+            try:
+                code = await call.fs.executor.run_argv(target, call, bytes_source(b""), emit)
+            except (OperandFailure, FileSystemError) as exc:
+                await errors.report(exc)
+                continue
+            if code == 255:
+                errors.first = None
+                return 124
+            if code:
+                status = 123
     return status
 
 

@@ -103,13 +103,20 @@ TODO (2)
   remefs://project/mailer/tue.md:3
 ```
 
-`TODO (2)` 表示共有两项不同的待办。第一项出现了两次，可以根据路径和行号回到原文。脚本只打印前五项，每项最多列三处出处。若要把去重后的待办保存到新文件，将下面的代码追加到同一段脚本中。
+`TODO (2)` 代表两项不同的任务。脚本最多显示五项，每项最多列三处出处。要把纯任务清单保存到新文件，运行下面的完整脚本。Python 打印清单，外层 Shell 用 `set -C` 保护已有文件。
 
-```python
-report = "\n".join(sorted(sources)) + "\n"
-saved = reme.tee("--create-only", root + "/todos.txt", stdin=report)
-if saved.exit_code:
-    raise RuntimeError(saved.stderr)
+```bash
+reme shell <<'SH'
+dir=remefs://project/mailer
+set -C && python3 - <<'PY' > "$dir/todos.txt"
+root = "remefs://project/mailer"
+hits = reme.rg("-I", "-g", "*.md", "^TODO ", root)
+if hits.exit_code not in (0, 1) or hits.truncated:
+    raise RuntimeError(hits.stderr or "Incomplete search")
+for task in sorted({row[5:].strip() for row in hits.splitlines() if row[5:].strip()}):
+    print(task)
+PY
+SH
 ```
 
 ## 处理大量结果
@@ -129,45 +136,37 @@ SH
 
 管道的输入上限默认为 8 MiB。更大的任务要分批处理。读取二进制原件可用 `reme download`。对小文件还可以用 `reme.base64("-w", "0", path)`，确认命令成功、输出完整后再用 Python 解码。`cat` 会做文本转码。
 
-## 修改已有文件 {#version}
+## 修改已有笔记 {#edits}
 
-先复制周一的笔记，保留原件。默认的 `cp` 会保护已有目标，遇到同名文件请换个文件名，两段代码一起改。
+先准备一份练习副本。`cp` 默认可以覆盖已有文件，这里用独占重定向保护同名文件。**如果创建失败，请停止，不要继续修改原有文件。**
 
 ```bash
+reme shell <<'SH'
+set -C && cat remefs://project/mailer/mon.md > remefs://project/mon-practice.txt
+SH
+```
+
+用 [apply_patch](./memory_files.md#patch) 匹配原文并修改一行，再用 Python 查看新文件的字节数。如果原文已变，重新读取后再决定如何改。
+
+```bash
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Update File: remefs://project/mon-practice.txt
+@@
+-TODO trace message 42
++DONE trace message 42
+*** End Patch
+PATCH
 reme python <<'PY'
-source = "remefs://project/mailer/mon.md"
-draft = "remefs://project/mon-practice.txt"
-copied = reme.cp(source, draft)
-if copied.exit_code:
-    raise RuntimeError(copied.stderr)
-print(reme.head("-n", "1", draft).rstrip())
+p = "remefs://project/mon-practice.txt"
+size = reme.stat("-c", "%s", p)
+if size.exit_code or size.truncated:
+    raise RuntimeError(size.stderr or "Incomplete stat")
+print(int(size))
 PY
 ```
 
-局部修改优先用 [apply_patch](./memory_files.md)。需要改写全文时，先用 `reme.stat("--json", path)` 取版本，再读正文。`checked` 在拼接字符串之前检查执行状态，避免把截断的正文写回文件。如果有人抢先保存，`--expected-version` 会阻止覆盖。这时重新读文件，合并改动后再提交。
-
-```bash
-reme python <<'PY'
-import json
-
-def checked(text):
-    if text.exit_code or text.truncated:
-        raise RuntimeError(text.stderr or "Incomplete output")
-    return text
-
-path = "remefs://project/mon-practice.txt"
-version = json.loads(checked(reme.stat("--json", path)))["version"]
-body = checked(reme.cat(path))
-if not body.startswith("# Monday\n"):
-    updated = "# Monday\n\n" + body
-    saved = reme.tee("--expected-version", version, path, stdin=updated)
-    if saved.exit_code:
-        raise RuntimeError(saved.stderr)
-print(checked(reme.head("-n", "1", path)).rstrip())
-PY
-```
-
-普通 `tee` 默认覆盖。只新建用 `--create-only`，追加用 `-a`。写入时要看 `exit_code` 和 `changed_paths`，即使写入失败也可能已有回显。补丁和图片预览分别使用独立的 `reme apply_patch` 和 `reme view_image`。
+`reme.tee(path, stdin=text)` 会覆盖目标，`reme.tee("-a", path, stdin=text)` 用于追加。两个调用都要检查 `exit_code` 和 `changed_paths`。要仅新建文件，可用上面的 Shell 重定向或补丁的 Add File。
 
 ## 出错后怎么继续？
 

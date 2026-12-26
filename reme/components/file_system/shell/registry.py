@@ -116,6 +116,18 @@ class ParsedCommand:
     def in_place(self):
         return self.name == "sed" and "i" in self.options
 
+    @property
+    def op_kind(self):
+        if self.help_requested or self.name == "tee" and not self.operands:
+            return "read"
+        return "content" if self.in_place else self.spec.op_kind
+
+    def writes_path(self, position):
+        """cp reads its sources. mv also removes them."""
+        if self.name == "cp":
+            return position == self.operand_positions[-1]
+        return self.in_place or self.name == "tee" or self.name in WRITE_COMMANDS
+
     def path_positions(self, plan):
         """Preflight, glob expansion and execution consume exactly the same roles."""
         if self.help_requested:
@@ -142,7 +154,7 @@ def _search(**options):
 
 SPECS = MappingProxyType(
     {
-        "ls": Spec("read", paths="all", flags="aldth1psiT", execute=listing.list_entries),
+        "ls": Spec("read", paths="all", flags="aldth1psi", values="T", execute=listing.list_entries),
         "find": Spec(
             "read",
             paths="all",
@@ -150,13 +162,22 @@ SPECS = MappingProxyType(
             long_values=("type", "name", "iname", "maxdepth", "mmin"),
             execute=listing.find,
         ),
-        "stat": Spec("read", paths="all", long_flags=("json",), minimum=1, execute=listing.stat_entries),
+        "stat": Spec(
+            "read",
+            paths="all",
+            values="c",
+            long_values=("format",),
+            aliases=(("format", "c"),),
+            minimum=1,
+            prepare=listing.validate_stat,
+            execute=listing.stat_entries,
+        ),
         "tree": Spec("read", paths="all", flags="a", values="L"),
         "mkdir": Spec("directory", paths="all", flags="p", minimum=1),
         "rmdir": Spec("directory", paths="all", minimum=1),
         "touch": Spec("composite", paths="all", flags="amc", minimum=1),
-        "cp": Spec("composite", paths="all", flags="r", minimum=2),
-        "mv": Spec("move", paths="all", minimum=2),
+        "cp": Spec("composite", paths="all", flags="rf", minimum=2),
+        "mv": Spec("move", paths="all", flags="f", minimum=2),
         "rm": Spec("composite", paths="all", flags="rf", minimum=1),
         "du": Spec("read", paths="all", flags="shalb", values="d", long_flags=("apparent-size",)),
         "cat": Spec("read", native="nl", execute=compute.cat, paths="all", flags="nA"),
@@ -224,9 +245,7 @@ SPECS = MappingProxyType(
         "date": Spec("read", flags="u", long_flags=("utc", "universal"), maximum=1),
         "sleep": Spec("read", minimum=1),
         "printf": _native("format", minimum=1, stop_at_operand=True),
-        "tee": Spec(
-            "content", paths="all", flags="a", long_flags=("create-only",), long_values=("expected-version",), minimum=1
-        ),
+        "tee": Spec("content", paths="all", flags="a", long_flags=("append",), aliases=(("append", "a"),)),
         "seq": _native("sequence", values="s", minimum=1, maximum=3, numeric_operands=True),
         "basename": Spec("read", paths="first", minimum=1, maximum=2),
         "dirname": Spec("read", paths="all", minimum=1, maximum=1),
@@ -256,6 +275,7 @@ SPECS = MappingProxyType(
 
 
 # "[" is the alternate spelling of test. A sandbox cannot start another sandbox.
+WRITE_COMMANDS = frozenset({"mkdir", "rmdir", "touch", "cp", "mv", "rm"})
 PYTHON_COMMANDS = frozenset(SPECS) - {"[", "python"}
 
 
@@ -332,11 +352,11 @@ def parse_command(name, argv):
     return SPECS[name].parse(name, argv, positions)
 
 
-def help_text(name):
+def help_text(name, *, writable):
     from .help import command_help
 
     name = command_name(name)
-    return command_help(name, SPECS[name])
+    return command_help(name, SPECS[name], writable=writable)
 
 
 class CommandRegistry:
@@ -355,14 +375,18 @@ class CommandRegistry:
             raise FileSystemError("permission_denied", f"command is not allowed: {name}")
         if name == "python":
             scope.require_python()
-        if not scope.write_paths and name in {"mkdir", "rmdir", "touch", "cp", "mv", "rm", "tee"}:
+        if not scope.write_paths and name in WRITE_COMMANDS:
             raise FileSystemError("permission_denied", f"command requires write access: {name}")
 
     def parse(self, name, argv, scope):
         self.require(name, scope)
         try:
-            return parse_command(name, argv)
+            command = parse_command(name, argv)
+            if command.name == "tee" and command.operands and not scope.write_paths:
+                raise FileSystemError("permission_denied", "command requires write access: tee")
+            return command
         except FileSystemError as exc:
             if exc.code != "invalid_arguments":
                 raise
-            raise argument_error(f"{exc.message}. Try '{name} --help'.") from exc
+            message = f"{exc.message}. Try '{name} --help'."
+            raise FileSystemError("invalid_arguments", message, exit_code=1 if name == "find" else 2) from exc

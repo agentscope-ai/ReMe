@@ -7,7 +7,6 @@ from ..base import RecordIndex
 from ...file_system import CallScope
 from ....constants import DEFAULT_MEMORY_TAG_KEY
 from ....enumeration import ComponentEnum
-from ....schema.file_path import RemePath
 
 TagOrderBy = Literal["tag", "file_count"]
 TagOrder = Literal["asc", "desc"]
@@ -83,23 +82,6 @@ class BaseTagIndex(RecordIndex):
     @abstractmethod
     async def tags_for_path(self, path: str) -> list[str]:
         """Return normalized tags for one workspace-relative path."""
-
-    def scoped_sources(self, names, *, scope):
-        """Resolve authorized tag matches to their indexed source versions."""
-        for name in names:
-            path = RemePath.from_relative(name)
-            if scope.allows(path) and (source := self.sources.get(str(path))):
-                yield path, source
-
-    async def live_paths(self, names, *, scope):
-        # Capture one generation before I/O and drop records replaced during the checks.
-        selected = list(self.scoped_sources(names, scope=scope))
-        visible = []
-        async with self.file_system.files(scope=scope) as files:
-            for path, source in selected:
-                if await self.source_is_current(files, path, source):
-                    visible.append((path, source))
-        return [path for path, source in visible if self.sources.get(str(path)) is source]
 
     @abstractmethod
     async def list_tags(

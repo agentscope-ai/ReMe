@@ -150,7 +150,7 @@ async def test_four_summary_roots_and_isolated_filters(make_app, storage, preset
 async def test_project_routing_is_independent_of_session_visibility(make_app, tmp_path):
     root = tmp_path / "workspace/resource/codex"
     (root / "unwritten").mkdir(parents=True)
-    (root / "unwritten/meta.json").write_text('{"version":"v"}')
+    (root / "unwritten/meta.json").write_text('{"change_token":"v"}')
     async with make_app("default") as app:
         for name, path in (("mailer", "/work/mailer"), ("admin", "/work/mailer/admin")):
             bound = await app.run_job("manage_agent", action="bind", project_name=name, paths=[path])
@@ -482,11 +482,11 @@ async def test_recent_reminders_recover_from_missing_or_invalid_index(make_app, 
         index = tmp_path / "workspace/agents/remy/recent.json"
         notice = await box.manage("add", source="news", priority="P1", content="Mail failed")
         read = await box.manage("mark_read", notice_id=notice["notice_id"])
-        version = json.loads(index.read_text())["version"]
+        version = json.loads(index.read_text())["change_token"]
         index.unlink()
         assert await box.manage(source="news", include_read_hours=24) == [read]
         assert not index.exists()
-        for cache in ({"version": "old", "reads": {}}, {"version": version, "reads": {"bad": []}}):
+        for cache in ({"change_token": "old", "reads": {}}, {"change_token": version, "reads": {"bad": []}}):
             index.write_text(json.dumps(cache))
             assert await box.manage(source="news", include_read_hours=24) == [read]
             assert json.loads(index.read_text()) == cache

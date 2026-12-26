@@ -58,7 +58,7 @@ class ContextRun:
         self.inbox_read = False
         self.model_completed = False
         self.parts = InboxParts(self.agent, self.run_id, self.inputs, self.long_lines)
-        self.versions = {}
+        self.tokens = {}
         blobs = {skill.path: skill.blob for skill in self.skills}
         self.skill_files = ReadOnlyTree(self.agent.file_system.storage, SKILL_ROOT, blobs) if blobs else None
         self.skill_paths = tuple(PathGrant(path, recursive=False) for path in blobs)
@@ -138,9 +138,9 @@ class ContextRun:
     async def _refresh(self):
         # Do not read between a watcher's transcript and metadata commits.
         async with self.agent.file_system.guard_resources():
-            versions = {}
-            await self._check_inputs(versions=versions)
-            self.versions = versions
+            tokens = {}
+            await self._check_inputs(tokens=tokens)
+            self.tokens = tokens
 
     async def prepare_write(self, scope):
         """Resolve the selected turns before executing the tool, without locking it."""
@@ -159,8 +159,8 @@ class ContextRun:
         if call is None:
             await self._refresh()
         async with self.agent.file_system.guard_resources():
-            # A new version may be a harmless append. Coarse versions always need a reread.
-            if not await self.agent.inbox.unchanged(self.versions, call):
+            # A new token may be a harmless append. Coarse tokens always need a reread.
+            if not await self.agent.inbox.unchanged(self.tokens, call):
                 await self._check_inputs(call=call)
             await self._check_images(call)
             self.validate()
@@ -282,7 +282,7 @@ class ContextAgent(BaseComponent):
                 await save(files, path, task.encode(), previous)
                 return {"source": "workspace", "task": task}
             if action == "reset_task" and previous is not None:
-                await files.unlink(path, version=previous.version)
+                await files.unlink(path, expected_token=previous.change_token)
         return {"source": "default", "task": self.prompt.get_prompt("task")}
 
     async def _close(self):

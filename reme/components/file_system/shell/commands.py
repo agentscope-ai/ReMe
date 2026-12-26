@@ -12,8 +12,9 @@ from ....schema.file_system import FileSystemError, WriteCondition
 from ....utils.timezone import resolve_timezone
 from ..runtime.engine import EarlyClose
 from ..runtime.files import ScopedFileOps
-from ..runtime.operations import copy, remove
+from ..runtime.operations import OperandErrors, copy, remove
 from .listing import human_size
+from .paths import checked_operands
 from .parser import argument_error, integer
 
 COMPARISONS = {
@@ -42,52 +43,55 @@ def validate(command):
         raise argument_error("Use python -c CODE or a literal here-document")
     if name == "od" and "c" not in opts:
         raise argument_error("od requires -c for character output")
-    if name == "tee":
-        if "create-only" in opts and ("a" in opts or "expected-version" in opts):
-            raise argument_error("tee --create-only cannot be combined with -a or --expected-version")
-        if "expected-version" in opts and (len(command.operands) != 1 or not opts["expected-version"]):
-            raise argument_error("tee --expected-version requires a version and one target")
+    if name == "ls" and "T" in opts:
+        integer(opts["T"])
 
 
 async def run_python(command, call, stdin, emit, plan):
     return await call.fs._python_runner.run(command.options["c"], call, stdin=stdin, emit=emit)
 
 
+async def _touch(files, path, opts):
+    info = await files.exists(path)
+    if info is None:
+        if "c" in opts:
+            return
+        try:
+            await files.write_bytes(path, b"", condition=WriteCondition("missing"))
+            return
+        except FileSystemError as exc:
+            if exc.code != "already_exists":
+                raise
+        info = await files.stat(path)
+    now = time.time_ns()
+    await files.set_times(
+        path,
+        atime_ns=now if "a" in opts or "m" not in opts else None,
+        mtime_ns=now if "m" in opts or "a" not in opts else None,
+        expected_token=info.change_token,
+    )
+
+
 async def execute(command, call, stdin, emit, plan):
     name, args, opts = command.name, command.operands, command.options
     files = ScopedFileOps(call)
     if name in ("mkdir", "rmdir", "touch", "rm"):
-        for path in args:
-            if name == "mkdir":
-                await files.mkdir(path, parents="p" in opts)
-            elif name == "rmdir":
-                await files.rmdir(path)
-            elif name == "touch":
-                info = await files.exists(path)
-                if info is None:
-                    if "c" in opts:
-                        continue
-                    try:
-                        await files.write_bytes(path, b"", condition=WriteCondition("missing"))
-                        continue
-                    except FileSystemError as exc:
-                        if exc.code != "already_exists":
-                            raise
-                    info = await files.stat(path)
-                now = time.time_ns()
-                await files.set_times(
-                    path,
-                    atime_ns=now if "a" in opts or "m" not in opts else None,
-                    mtime_ns=now if "m" in opts or "a" not in opts else None,
-                    expected_version=info.version,
-                )
-            else:
+        with OperandErrors(call) as errors:
+            async for path in checked_operands(command, files, errors):
                 try:
-                    files.resolve(path, write=True)
-                    await remove(files, await files.stat(path), "r" in opts)
+                    if name == "mkdir":
+                        await files.mkdir(path, parents="p" in opts)
+                    elif name == "rmdir":
+                        await files.rmdir(path)
+                    elif name == "touch":
+                        await _touch(files, path, opts)
+                    else:
+                        files.resolve(path, write=True)
+                        await remove(files, await files.stat(path), "r" in opts)
                 except FileSystemError as exc:
-                    if exc.code != "not_found" or "f" not in opts:
-                        raise
+                    if name == "rm" and "f" in opts and exc.code == "not_found":
+                        continue
+                    await errors.report(exc)
         return 0
     if name in ("cp", "mv"):
         sources, destination = args[:-1], RemePath.parse(args[-1])
@@ -96,15 +100,19 @@ async def execute(command, call, stdin, emit, plan):
         if len(sources) > 1 and not target_directory:
             raise argument_error("multiple sources require an existing destination directory")
         written = set()
-        for source in sources:
-            target = destination.child(RemePath.parse(source).name) if target_directory else destination
-            if target in written:
-                raise argument_error(f"cannot overwrite a destination just created by {name}: {target}")
-            if name == "cp":
-                await copy(files, await files.stat(source), target, recursive="r" in opts)
-            else:
-                await files.rename(source, target, overwrite=True)
-            written.add(target)
+        with OperandErrors(call) as errors:
+            for source in sources:
+                target = destination.child(RemePath.parse(source).name) if target_directory else destination
+                if target in written:
+                    raise argument_error(f"cannot overwrite a destination just created by {name}: {target}")
+                try:
+                    if name == "cp":
+                        await copy(files, await files.stat(source), target, recursive="r" in opts)
+                    else:
+                        await files.rename(source, target, overwrite=True)
+                    written.add(target)
+                except FileSystemError as exc:
+                    await errors.report(exc)
         return 0
     if name == "tree":
         depth = integer(opts["L"]) if "L" in opts else None
@@ -124,21 +132,24 @@ async def execute(command, call, stdin, emit, plan):
                 raise FileSystemError("unsupported_operation", "backend does not provide physical allocation sizes")
             entries = [entry async for entry in files.walk(root, hidden=True)]
             totals = {}
-            for info in reversed(entries):
+            for info in entries:
                 if not apparent and (info.allocated_bytes is None or info.file_id is None):
                     info = await files.stat(info.path)
                 value = info.size if apparent else info.allocated_bytes
                 if value is None or not apparent and info.file_id is None:
                     raise FileSystemError("unsupported_operation", "backend does not provide allocation metadata")
-                identity = info.file_id
-                if info.file_id is not None and "l" not in opts and identity in seen:
-                    value = 0
-                seen.add(identity)
-                totals[info.path] = totals.get(info.path, 0) + value
-                parent = info.path.parent
-                if parent != info.path:
-                    totals[parent] = totals.get(parent, 0) + totals[info.path]
+                if "l" not in opts and info.kind == "file":
+                    identity = info.file_id or info.path
+                    if identity in seen:
+                        continue
+                    seen.add(identity)
+                totals[info.path] = value
+            for info in reversed(entries):
+                if info.path != root and info.path in totals and info.path.parent in totals:
+                    totals[info.path.parent] += totals[info.path]
             for info in entries:
+                if info.path not in totals:
+                    continue
                 if (
                     "s" in opts
                     and info.path != root
@@ -150,7 +161,7 @@ async def execute(command, call, stdin, emit, plan):
                 if "d" in opts and len(info.path.relative_to(root)) > integer(opts["d"]):
                     continue
                 value = totals[info.path]
-                display = str(value if apparent else (value + 1023) // 1024)
+                display = str(value if "b" in opts else (value + 1023) // 1024)
                 if "h" in opts:
                     display = human_size(value)
                 await emit(f"{display}\t{info.path}\n".encode())
@@ -189,7 +200,7 @@ async def execute(command, call, stdin, emit, plan):
     if name in ("basename", "dirname"):
         path = RemePath.parse(args[0])
         value = path.name if name == "basename" else str(path.parent)
-        if name == "basename" and len(args) == 2 and args[1] and value.endswith(args[1]):
+        if name == "basename" and len(args) == 2 and args[1] and value != args[1] and value.endswith(args[1]):
             value = value[: -len(args[1])]
         await emit((value + "\n").encode())
         return 0
@@ -222,8 +233,10 @@ async def execute(command, call, stdin, emit, plan):
             result = not result
         return int(not result)
     if name == "tee":
-        for path in args:
-            call.scope.require(path, write=True)
+        if not args:
+            async for chunk in stdin:
+                await emit(chunk)
+            return 0
         data = bytearray()
         async for chunk in stdin:
             if len(data) + len(chunk) > call.limits.max_redirect_bytes:
@@ -233,16 +246,16 @@ async def execute(command, call, stdin, emit, plan):
                 try:
                     await emit(chunk)
                 except EarlyClose:
-                    if not args:
-                        raise
                     # The file targets still need complete input, even after head exits.
                     emit = None
-        mode = "append" if "a" in opts else "create" if "create-only" in opts else "replace"
+        mode = "append" if "a" in opts else "replace"
         content = bytes(data)
-        for path in args:
-            await call.fs.operations.write_bytes(
-                path, content, call, mode=mode, expected_version=opts.get("expected-version")
-            )
+        with OperandErrors(call) as errors:
+            async for path in checked_operands(command, files, errors):
+                try:
+                    await call.fs.operations.write_bytes(path, content, call, mode=mode)
+                except FileSystemError as exc:
+                    await errors.report(exc)
         return 0
     raise argument_error(f"no command handler for {name}")
 

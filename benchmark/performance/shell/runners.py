@@ -139,7 +139,7 @@ class Runner:
 
     async def load(self, notes):
         for entry in [item async for item in self.storage.iterdir(ROOT)]:
-            await self.storage.unlink(entry.path, expected_version=entry.version)
+            await self.storage.unlink(entry.path, expected_token=entry.change_token)
         for name, text in notes.items():
             await self.storage.write_bytes(ROOT.child(name), text.encode(), condition=WriteCondition("missing"))
 

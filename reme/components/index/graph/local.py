@@ -30,12 +30,11 @@ class LocalFileGraph(BaseFileGraph):
         links = file_links(blob.body, path.relative, short_links=short)
         node = FileNode(
             path=path.relative,
-            st_mtime=blob.mtime.timestamp() if blob.mtime else None,
+            st_mtime=blob.mtime_ns / 10**9 if blob.mtime_ns is not None else None,
             front_matter=blob.fields,
             links=links,
         )
         return {
-            "version": blob.version,
             "body_hash": blob.body_hash,
             "node": node.model_dump(mode="json"),
             "short": [link.model_dump() for link in short],
@@ -46,10 +45,10 @@ class LocalFileGraph(BaseFileGraph):
             return self.make_record(path, blob)
         node = {
             **previous["node"],
-            "st_mtime": blob.mtime.timestamp() if blob.mtime else None,
+            "st_mtime": blob.mtime_ns / 10**9 if blob.mtime_ns is not None else None,
             "front_matter": blob.fields.model_dump(mode="json"),
         }
-        return {**previous, "version": blob.version, "node": node}
+        return {**previous, "node": node}
 
     def record_path(self, record):
         return record["node"]["path"]
@@ -114,10 +113,12 @@ class LocalFileGraph(BaseFileGraph):
 
     async def get_nodes(self, paths=None, *, readable=None):
         result = []
-        for path in self.nodes if paths is None else paths:
-            if self._can_read(path, readable) and (node := self.nodes.get(path)):
+        names = self.nodes if paths is None else paths
+        for uri in await self.live_paths(names, scope=readable or self.source_scope):
+            path = uri.relative
+            if node := self.nodes.get(path):
                 if readable is not None or path in self.short_links:
-                    node = node.model_copy(update={"links": await self.get_outlinks(path, "all", readable=readable)})
+                    node = node.model_copy(update={"links": self._outlinks(node, "all", readable)})
                 result.append(node)
         return result
 
@@ -125,9 +126,12 @@ class LocalFileGraph(BaseFileGraph):
         return scope == "all" or (scope == "real") == (target in self.nodes)
 
     async def get_outlinks(self, path, scope="real", *, readable=None):
-        node = self.nodes.get(path)
-        if not node or not self._can_read(path, readable):
+        if not await self.live_paths([path], scope=readable or self.source_scope):
             return []
+        return self._outlinks(self.nodes[path], scope, readable)
+
+    def _outlinks(self, node, scope, readable):
+        path = node.path
         links = {(link.target_path, link.target_anchor): link for link in node.links}
         for short in self.short_links.get(path, ()):
             if target := self.resolve_name(short.target_path, readable):
@@ -154,4 +158,6 @@ class LocalFileGraph(BaseFileGraph):
                 if basename(short.target_path) == basename(path):
                     if self.resolve_name(short.target_path, readable) == path:
                         links[source, short.target_anchor] = short.model_copy(update={"target_path": path})
-        return list(links.values())
+        sources = dict.fromkeys(link.source_path for link in links.values())
+        current = {p.relative for p in await self.live_paths(sources, scope=readable or self.source_scope)}
+        return [link for link in links.values() if link.source_path in current]

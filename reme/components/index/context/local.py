@@ -37,11 +37,9 @@ class LocalContextIndex(BaseContextIndex):
         return path.name == SUMMARY and super().accepts(path) and summary_identity(self.config, path) is not None
 
     def make_record(self, path, blob):
-        # Keep the version even for an empty entry so reconciliation can skip it.
+        # Keep the source even for an empty entry so reconciliation can skip it.
         return {
             "path": path.relative,
-            "version": blob.version,
-            "mtime": blob.mtime.timestamp() if blob.mtime else 0,
             "summary": "" if blob.offset or starts_frontmatter(blob.body) else blob.body.strip(),
         }
 
@@ -53,7 +51,7 @@ class LocalContextIndex(BaseContextIndex):
             raise ValueError("Invalid summary record")
         kind, fields = summary_identity(self.config, path)
         item = {**fields, "path": str(path.parent), "summary": row["summary"]}
-        order = (-row["mtime"] if kind == "session" else 0, path.parts)
+        order = (-(row["mtime_ns"] or 0) if kind == "session" else 0, path.parts)
         return kind, (order, path, item)
 
     def project(self, updates, *, replace):

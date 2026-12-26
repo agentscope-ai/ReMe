@@ -3,9 +3,11 @@
 import asyncio
 from abc import abstractmethod
 from collections.abc import AsyncIterator
-from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
+from dataclasses import replace
 from functools import partial
+from hashlib import sha256
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
@@ -16,35 +18,41 @@ from ...schema.file_path import BackendPath, portable_filename_key
 from ...schema.file_system_error import FileSystemError
 from ...schema.storage import (
     MUTATION_KINDS,
-    BackendFileInfo,
+    FileStat,
     BackendMutationReceipt,
     ByteSource,
     StorageOperations,
     UnsupportedEntry,
     WriteCondition,
+    content_token,
 )
 from ...schema.storage_config import StorageConfig
 from ...utils.concurrency import finish_cleanup
 
 
-@dataclass(frozen=True, kw_only=True)
-class PosixFileInfo(BackendFileInfo):
-    """Keep ownership details inside storage when replacing a regular file."""
+class WriteContent:
+    """Derive a receipt from the bytes sent to storage, never by reopening a published path."""
 
-    mode: int | None
-    uid: int | None
-    gid: int | None
+    def __init__(self, data: ByteSource):
+        self.data = data
+        self.size = 0
+        self.digest = None
+
+    async def __aiter__(self):
+        if isinstance(self.data, bytes):
+            yield self.data
+            return
+        self.digest = sha256()
+        async for chunk in self.data:
+            self.size += len(chunk)
+            self.digest.update(chunk)
+            yield chunk
 
     @property
-    def needs_mode_restore(self):
-        return self.uid is not None and self.mode is not None and self.mode & 0o777 != 0o600
-
-    def replacement_mode(self, uid, gid):
-        if self.mode is None or self.uid is None or self.uid != uid:
-            return None
-        # Never transfer special bits or grant access to a different group.
-        mask = 0o777 if self.gid is not None and self.gid == gid else 0o700
-        return self.mode & mask
+    def token(self):
+        if isinstance(self.data, bytes):
+            return content_token(len(self.data), sha256(self.data).hexdigest())
+        return content_token(self.size, self.digest.hexdigest())
 
 
 class BaseStorage(BaseComponent):
@@ -60,6 +68,7 @@ class BaseStorage(BaseComponent):
         self._capabilities = replace(self.guarantees, supported=supported)
         self.config = self.config_model.model_validate(settings)
         self._io_slots = asyncio.Semaphore(self.config.max_concurrent_operations)
+        self._verification_budget = ContextVar("verification_budget", default=None)
         self._executor = None
         self.update_locks = WeakValueDictionary()
         self.subscriptions = set()
@@ -86,6 +95,15 @@ class BaseStorage(BaseComponent):
     @property
     def capabilities(self) -> StorageOperations:
         return self._capabilities
+
+    @asynccontextmanager
+    async def verification_budget(self, charge):
+        """Charge backend verification reads to the caller, including in child tasks."""
+        token = self._verification_budget.set(charge)
+        try:
+            yield
+        finally:
+            self._verification_budget.reset(token)
 
     async def map_workspace_paths(self, allowed):
         return None if allowed is None else ()
@@ -122,11 +140,11 @@ class BaseStorage(BaseComponent):
             raise
 
     @abstractmethod
-    async def stat(self, path: BackendPath) -> BackendFileInfo:
+    async def stat(self, path: BackendPath) -> FileStat[BackendPath]:
         raise NotImplementedError
 
     @abstractmethod
-    def iterdir(self, path: BackendPath) -> AsyncIterator[BackendFileInfo | UnsupportedEntry]:
+    def iterdir(self, path: BackendPath) -> AsyncIterator[FileStat[BackendPath] | UnsupportedEntry]:
         raise NotImplementedError
 
     @abstractmethod
@@ -180,7 +198,7 @@ class BaseStorage(BaseComponent):
     async def rename(self, src: BackendPath, dst: BackendPath, *, overwrite=False) -> BackendMutationReceipt:
         raise FileSystemError("unsupported_operation", "storage does not support this operation")
 
-    async def unlink(self, path: BackendPath, *, expected_version=None) -> BackendMutationReceipt:
+    async def unlink(self, path: BackendPath, *, expected_token=None) -> BackendMutationReceipt:
         raise FileSystemError("unsupported_operation", "storage does not support this operation")
 
     async def rmdir(self, path: BackendPath) -> BackendMutationReceipt:

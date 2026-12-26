@@ -67,10 +67,10 @@ async def test_recent_reads_survive_empty_inbox_removal(make_app, components, mo
             empty = await files.read_blob(box.state_path)
             assert json.loads(empty.data) == {}
             if remove in ("inbox", "both"):
-                await files.unlink(box.state_path, version=empty.version)
+                await files.unlink(box.state_path, expected_token=empty.change_token)
             if remove in ("recent", "both"):
                 recent = await files.read_blob(box.recent_path)
-                await files.unlink(box.recent_path, version=recent.version)
+                await files.unlink(box.recent_path, expected_token=recent.change_token)
 
     async with make_app("default", components=components) as app:
         box = app.context.components["inbox"]["remy"]
@@ -94,7 +94,7 @@ async def test_failed_index_rebuild_never_publishes_empty_window(make_app, compo
         read = await box.manage("mark_read", notice_id=note["notice_id"])
         async with box.files() as files:
             blob = await files.read_blob(box.state_path)
-            await files.unlink(box.state_path, version=blob.version)
+            await files.unlink(box.state_path, expected_token=blob.change_token)
 
         async def fail(*args):
             raise OSError("archive unavailable")

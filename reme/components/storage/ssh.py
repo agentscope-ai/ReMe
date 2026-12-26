@@ -1,6 +1,7 @@
 """SSH exec backend for POSIX hosts with a shell and GNU or BSD utilities."""
 
 import asyncio
+import re
 import shlex
 import stat
 from contextlib import asynccontextmanager
@@ -8,9 +9,8 @@ from datetime import datetime, timezone
 
 from ...core.registry import R
 from ...schema.file_system_error import FileSystemError
-from ...schema.storage import UnsupportedEntry, listed_child
-from ._remote import RemoteStorage, chunks
-from .base import PosixFileInfo
+from ...schema.storage import FileStat, UnsupportedEntry, listed_child
+from ._remote import RemoteStorage
 
 _STATUS = {40: "invalid_path", 41: "not_found", 42: "already_exists", 43: "not_directory", 44: "permission_denied"}
 
@@ -24,7 +24,9 @@ class SSHStorage(RemoteStorage):
         system = await self._run("uname -s")
         self._gnu = system.strip() == b"Linux"
         self._format = (
-            "stat -c '%f %s %Y %X %d %i %u %g %y %z'" if self._gnu else "stat -f '%p %z %m %a %d %i %u %g %Fm %Fc'"
+            "stat -c '%f %s %Y %X %d %i %u %g %Z %h %b %y %x %z'"
+            if self._gnu
+            else "stat -f '%p %z %m %a %d %i %u %g %c %l %b %.9Fm %.9Fa %.9Fc'"
         )
 
     def _guard(self, path, *, directory=False):
@@ -52,18 +54,32 @@ class SSHStorage(RemoteStorage):
         return result.stdout
 
     def _info(self, path, raw):
-        mode, size, mtime, atime, device, inode, uid, gid, stamp = raw.strip().split(maxsplit=8)
+        mode, size, mtime, atime, device, inode, uid, gid, ctime, links, blocks, stamp = raw.strip().split(maxsplit=11)
+        fractions = re.findall(rb"\.(\d+)", stamp)
+
+        def nanos(seconds, index):
+            fraction = fractions[index] if len(fractions) == 3 else b""
+            return int(seconds) * 10**9 + int(fraction[:9].ljust(9, b"0"))
+
+        modified = nanos(mtime, 0)
+        changed = nanos(ctime, 2)
         bits = int(mode, 16 if self._gnu else 8)
         kind = "directory" if stat.S_ISDIR(bits) else "file" if stat.S_ISREG(bits) else "special"
         if stat.S_ISLNK(bits):
             kind = "symlink"
-        return PosixFileInfo(
+        return FileStat(
             path,
             kind,
             int(size),
-            datetime.fromtimestamp(int(mtime), timezone.utc),
-            f"{inode.decode()}:{int(size)}:{stamp.decode()}",
-            datetime.fromtimestamp(int(atime), timezone.utc),
+            mtime_ns=modified,
+            atime_ns=nanos(atime, 1),
+            ctime_ns=changed,
+            change_token=(
+                f"{device.decode()}:{inode.decode()}:{int(size)}:{modified}:{changed}" if changed % 10**9 else None
+            ),
+            inode=int(inode),
+            nlink=int(links),
+            allocated_bytes=int(blocks) * 512,
             file_id=f"{device.decode()}:{inode.decode()}",
             mode=bits,
             uid=int(uid),
@@ -140,7 +156,7 @@ class SSHStorage(RemoteStorage):
                 if await process.stdout.readline() != b"ready\n":
                     raise FileSystemError("io_error", "cannot create SSH temporary file")
             async with self._temporary(path):
-                async for chunk in chunks(data):
+                async for chunk in data:
                     async with self._request():
                         process.stdin.write(chunk)
                         await process.stdin.drain()

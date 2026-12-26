@@ -13,7 +13,7 @@ remefs://project/mailer/tue.md
 [1-1] The server accepted mail 42 before the client timed out.
 ```
 
-![Rust ranks files matching accepted. Python checks the version and reads the matching line from Tuesday’s note.](../../figure/reme5/full_text.svg)
+![Rust ranks files matching accepted. Python checks the source bytes and reads the matching line from Tuesday’s note.](../../figure/reme5/full_text.svg)
 
 ## From text to postings
 
@@ -35,9 +35,9 @@ reme search 'query=mail accepted' path=remefs://project/mailer limit=2 context_l
 
 ## How Rust ranks files
 
-1. **Filter candidates.** The [search step](../../../reme/steps/index/search.py) restricts readable paths and checks [tags](./tags.md) and file versions when filtering by tag. The [full-text index](../../../reme/components/index/keyword/bm25.py) looks up candidates by term.
+1. **Filter candidates.** The [search step](../../../reme/steps/index/search.py) restricts readable paths and checks that [tags](./tags.md) and text come from the same bytes when filtering by tag. The [full-text index](../../../reme/components/index/keyword/bm25.py) looks up candidates by term.
 2. **Rank matches.** [Rust](../../../rust/src/fulltext/search.rs) scores term coverage over eight consecutive lines by default. Each term counts once per window, with higher weights for rarer terms. The best window in each file determines rank. Whole-file BM25 breaks ties using frequency, rarity and document length.
-3. **Verify versions.** Python checks each candidate’s file type and version before reading it, then verifies the bytes it read. If a file was replaced, even by one over the file size limit (8 MiB by default), search skips the stale hit, queues a refresh and looks for another match. Permission errors and exhausted read budgets still fail the search.
+3. **Verify content.** Python verifies the full file hash using the same bytes it reads for the passage. If a file was replaced, even by one over the file size limit (8 MiB by default), search skips the stale hit, queues a refresh and looks for another match. Permission errors and exhausted read budgets still fail the search.
 
 ## Why read the file again?
 

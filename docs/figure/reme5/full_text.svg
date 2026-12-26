@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 376" role="img" aria-labelledby="title desc">
 <title id="title">From a term to a passage</title>
-<desc id="desc">Rust finds candidate files in the inverted index and ranks them. Python verifies the file version and reads the original line.</desc>
+<desc id="desc">Rust finds candidate files in the inverted index and ranks them. Python checks the source bytes and reads the original line.</desc>
 <defs><style>
 :root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
 @media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
@@ -30,7 +30,7 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
 <text x="363" y="205" class="mono teal" style="text-anchor:middle">Coverage + BM25</text>
 <text x="363" y="236" class="sub ink" style="text-anchor:middle">Top candidates</text>
 <g class="teal" transform="translate(610 128) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-17-19H8l9 9v29h-34z M8-19v10h9M-9-2h17M-9 6H4M-9 13H8"/></g><text x="610" y="203" class=" ink" style="text-anchor:middle">tue.md</text><text x="610" y="233" class="sub teal" style="text-anchor:middle">Candidate</text>
-<g class="blue" transform="translate(835 128) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M0-20l18 7v10q0 15-18 23-18-8-18-23v-10zM-8-1l6 6L9-6"/></g><text x="835" y="203" class=" ink" style="text-anchor:middle">Verify version</text><text x="835" y="233" class="sub blue" style="text-anchor:middle">Read passage</text>
+<g class="blue" transform="translate(835 128) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M0-20l18 7v10q0 15-18 23-18-8-18-23v-10zM-8-1l6 6L9-6"/></g><text x="835" y="203" class=" ink" style="text-anchor:middle">Verify content</text><text x="835" y="233" class="sub blue" style="text-anchor:middle">Read passage</text>
 <path class="wire" d="M147 128H204"/><path class="signal blue" pathLength="100" d="M147 128H204"/>
 <path class="wire" d="M521 128H560"/><path class="signal teal" pathLength="100" d="M521 128H560"/>
 <path class="wire" d="M659 128H785"/><path class="signal teal" pathLength="100" d="M659 128H785"/>

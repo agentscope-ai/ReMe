@@ -83,17 +83,17 @@ for name, *args in {cases!r}:
 @pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_input_output_and_write_receipts(make_app, storage):
     code = f"""
-import json
 p = {FILE!r}
-created = reme.tee("--create-only", p, stdin="first\\n")
+created = reme.tee(p, stdin="first\\n")
 assert created.exit_code == 0 and created.changed_paths == [p]
-conflict = reme.tee("--create-only", p, stdin="second")
-assert conflict.exit_code == 2 and conflict.stderr and conflict == "second"
-assert not conflict.changed_paths
-version = json.loads(reme.stat("--json", p))["version"]
-assert reme.tee("-a", p, stdin="second\\n").exit_code == 0
-stale = reme.tee("--expected-version", version, p, stdin="stale")
-assert stale.error["code"] == "file_conflict" and not stale.changed_paths
+assert reme.stat("-c", "%s", p) == "6\\n"
+assert reme.tee("--append", p, stdin="second\\n").exit_code == 0
+for result in [
+    reme.stat("--json", p),
+    reme.tee("--create-only", p, stdin="stale"),
+    reme.tee("--expected-version", "old", p, stdin="stale"),
+]:
+    assert result.error["code"] == "invalid_arguments" and not result.changed_paths
 read = reme.cat(p)
 assert read == "first\\nsecond\\n" and not read.stderr and not read.changed_paths
 assert len(read.stages) == 1 and read.stages[0]["command"] == "cat"
@@ -128,7 +128,7 @@ missing = reme.grep("absent", stdin=text)
 failed = reme.cat("remefs://project/absent.md")
 assert quiet == missing == failed == ""
 assert quiet.exit_code == 0 and missing.exit_code == 1
-assert failed.exit_code == 2 and failed.stderr and failed.error
+assert failed.exit_code == 1 and failed.stderr and failed.error
 print(text, end="")
 """
     async with make_app() as app:
@@ -265,9 +265,9 @@ async def test_invalid_step_grants_fail_closed(make_app, job, settings, message)
 
 async def test_inner_diagnostics_and_writes_survive_an_outer_script_error(make_app):
     code = f"""
-created = reme.tee("--create-only", "{FILE}", stdin="one")
+created = reme.tee("{FILE}", stdin="one")
 assert created.exit_code == 0
-denied = reme.tee("--create-only", "{FILE}", stdin="two")
+denied = reme.tee("--unknown", "{FILE}", stdin="two")
 assert denied.stderr and denied.exit_code == 2
 print(reme.cat("{FILE}"))
 raise SystemExit(7)

@@ -47,13 +47,13 @@ class Journal:
         self.baseline_path = self.folder.child("baseline.json")
         self.baseline = {}
         self.waiting_since_ns = None
-        self.baseline_version = None
+        self.baseline_token = None
         self._saved_sources = 0
         self._pages = {}
 
     @property
     def needs_baseline(self):
-        return self.watcher.start_at == "end" and self.baseline_version is None
+        return self.watcher.start_at == "end" and self.baseline_token is None
 
     async def restore(self, scope):
         async with self.fs.files(scope=scope) as files:
@@ -74,12 +74,12 @@ class Journal:
                         page = await files.read_blob(path)
                     if sha256(page.data).hexdigest() != digest:
                         raise ValueError("Invalid baseline page")
-                    self._pages[path] = page.version
+                    self._pages[path] = page.change_token
                     data.extend(page.data)
                 checkpoint = json.loads(data)
             if checkpoint["root"] != self.root:
                 raise ValueError("Session baseline belongs to another root")
-            self.baseline_version = baseline.version
+            self.baseline_token = baseline.change_token
             self.baseline = checkpoint["sources"]
             self.waiting_since_ns = checkpoint["waiting_since_ns"]
             self._saved_sources = len(self.baseline)
@@ -105,16 +105,16 @@ class Journal:
                     pages[path] = await save(files, path, chunk, previous)
             data = encode({"pages": digests})
         async with self.fs.files(scope=scope) as files:
-            version = self.baseline_version
-            condition = WriteCondition("version", version) if version else WriteCondition("missing")
-            self.baseline_version = (await files.write_bytes(self.baseline_path, data, condition=condition)).version
+            token = self.baseline_token
+            condition = WriteCondition.match(token) if token else WriteCondition("missing")
+            self.baseline_token = (await files.write_bytes(self.baseline_path, data, condition=condition)).change_token
         self.baseline = sources
         self._saved_sources = len(sources)
         self.waiting_since_ns = waiting_since_ns
         retired, self._pages = self._pages, pages
         for path in retired.keys() - pages.keys():
             async with self.fs.files(scope=scope) as files:
-                await files.unlink(path, version=retired[path])
+                await files.unlink(path, expected_token=retired[path])
 
     async def finish_baseline(self, scope):
         # Even when the final session has finished, the source remains initialized.
@@ -177,7 +177,7 @@ class Journal:
                     raise ValueError("Conflicting session owner")
             if progress.get("cursor") != batch.previous:
                 raise ValueError("Session cursor moved")
-            if meta.get("retired_version"):
+            if meta.get("retired_token"):
                 # Only cleanup may remove receipts across all inboxes.
                 raise ValueError("Session retirement is incomplete")
             if old and not previous and meta.get("pending_first") is not True:
@@ -201,11 +201,11 @@ class Journal:
                 source, old = await self.store.append(
                     files, session, meta, messages, self.watcher.max_message_chars, old=old
                 )
-            elif meta.get("creation") and not meta.get("version"):
+            elif meta.get("creation") and not meta.get("change_token"):
                 raise ValueError("Expected the uncommitted session input")
             if previous:
                 meta.pop("creation", None)
-            meta_version = await save(files, meta_path, meta, old)
+            meta_token = await save(files, meta_path, meta, old)
 
         if messages:
             await self._deliver(source, messages)
@@ -220,4 +220,4 @@ class Journal:
             if not previous:
                 meta.pop("pending_first")
                 meta.pop("creation", None)
-                await files.write_bytes(meta_path, encode(meta), condition=WriteCondition("version", meta_version))
+                await files.write_bytes(meta_path, encode(meta), condition=WriteCondition.match(meta_token))

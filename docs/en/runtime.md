@@ -70,11 +70,11 @@ reme help port=2444
 reme shell port=2444 cmd="ls remefs://project"
 ```
 
-Run the next three commands individually. **All three should fail.** They test reading sessions, writing project files and starting Python. The write uses `--create-only` to protect existing files even if you reach the wrong service.
+Run the commands separately. **All three should fail.** Check session reads, project writes and Python execution. Use an unused `check.md` path and verify the write fails for lack of permission and creates no file. Even on the wrong service, `set -C` protects existing files.
 
 ```bash
 reme shell port=2444 cmd="ls remefs://session"
-reme shell port=2444 cmd="echo test | tee --create-only remefs://project/check.md"
+reme shell port=2444 cmd="set -C && echo test > remefs://project/check.md"
 reme shell port=2444 cmd="python -c 'print(42)'"
 ```
 

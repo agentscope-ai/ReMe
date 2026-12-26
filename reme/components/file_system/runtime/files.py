@@ -3,11 +3,12 @@
 import asyncio
 from contextlib import aclosing
 from hashlib import sha256
+from dataclasses import replace
 
-from ....schema.storage import BackendFileInfo, MUTATION_KINDS, UnsupportedEntry, listed_child
+from ....schema.storage import MUTATION_KINDS, UnsupportedEntry, listed_child
 from ....schema.file_path import BackendPath, RemePath
 from ....schema.file_system_error import UnsupportedFileType
-from ....schema.file_system import FileInfo, FileSystemError, MutationReceipt, WriteCondition
+from ....schema.file_system import FileBlob, FileStat, FileSystemError, MutationReceipt, WriteCondition
 
 SMALL_FILE_COUNT = 32
 SMALL_FILE_BYTES = 65536
@@ -45,10 +46,10 @@ class ReadOnlyTree:
                 raise ValueError(f"Invalid snapshot path: {path}")
             key = BackendPath(path.parts)
             self.contents[key] = blob.data
-            self.entries[key] = BackendFileInfo(key, "file", len(blob.data), blob.mtime, blob.version)
+            self.entries[key] = replace(blob.stat, path=key)
             for depth in range(len(root.parts), len(key.parts)):
                 parent = BackendPath(key.parts[:depth])
-                self.entries[parent] = BackendFileInfo(parent, "directory", None, None, None)
+                self.entries[parent] = FileStat(parent, "directory")
 
     def _contains(self, path):
         return path.parts[: len(self.root.parts)] == self.root.parts
@@ -124,7 +125,7 @@ class ScopedFileOps:
         details = dict(exc.details)
         if "changed_paths" in details:
             details["changed_paths"] = [self._bind(item) for item in details["changed_paths"]]
-        message = {"file_conflict": "file version changed", "already_exists": "file already exists"}.get(
+        message = {"file_conflict": "file changed", "already_exists": "file already exists"}.get(
             exc.code, exc.code.replace("_", " ")
         )
         error = UnsupportedFileType if isinstance(exc, UnsupportedFileType) else FileSystemError
@@ -134,10 +135,8 @@ class ScopedFileOps:
         if path is None:
             path = self._bind(info.path)
         if not self.scope.allows(path):
-            return FileInfo(path, info.kind, None, None, None)
-        return FileInfo(
-            path, info.kind, info.size, info.mtime, info.version, info.atime, info.allocated_bytes, info.file_id
-        )
+            return FileStat(path, info.kind)
+        return replace(info, path=path)
 
     async def stat(self, raw, *, navigation=False):
         path, relative = self.resolve(raw, navigation=navigation)
@@ -244,7 +243,7 @@ class ScopedFileOps:
                     size += len(chunk)
                     if size > self.call.limits.max_file_bytes:
                         raise FileSystemError("limit_exceeded", "max_file_bytes exceeded", limit="max_file_bytes")
-                    self.call.consume("max_total_read_bytes", len(chunk))
+                    self.call.charge_read(len(chunk))
                     yield chunk
         except FileSystemError as exc:
             raise self._error(exc, path) from None
@@ -280,7 +279,7 @@ class ScopedFileOps:
                 if not isinstance(data, bytes) or len(data) > min(limit, remaining):
                     raise FileSystemError("storage_protocol", "invalid small file result")
                 remaining -= len(data)
-                call.consume("max_total_read_bytes", len(data))
+                call.charge_read(len(data))
         return results
 
     async def collect(self, path):
@@ -296,15 +295,19 @@ class ScopedFileOps:
         return data
 
     async def read_blob(self, raw, *, if_changed_since=None):
-        from ....schema.file_system import FileBlob
-
         before = await self.stat(raw)
-        if if_changed_since is not None and before.version == if_changed_since:
+        if if_changed_since is not None and before.change_token == if_changed_since:
             return None
         data = await self.collect(raw)
-        if (await self.stat(raw)).version != before.version:
+        if not before.same_observation(await self.stat(raw)) or (before.size is not None and before.size != len(data)):
             raise FileSystemError("file_conflict", f"file changed while reading: {raw}")
-        return FileBlob(data, before.version, before.mtime)
+        return FileBlob(before, data)
+
+    async def token_for(self, info):
+        """Read a file only when the backend cannot establish a condition from stat."""
+        if info.change_token is not None:
+            return info.change_token
+        return (await self.read_blob(info.path)).change_token
 
     async def mutate(self, path, method, *args, subtree=False, **kwargs):
         path = RemePath.parse(path)
@@ -320,22 +323,19 @@ class ScopedFileOps:
         caps = self.fs.storage.capabilities
         if method not in caps.supported:
             raise FileSystemError("unsupported_operation", f"storage does not support {method}")
-        version = kwargs.get("expected_version")
+        token = kwargs.get("expected_token")
         condition = kwargs.get("condition")
         if condition is not None and condition.kind == "missing" and not self.fs.storage.capabilities.exclusive_create:
             raise FileSystemError("unsupported_operation", f"exclusive create is unavailable: {path}")
-        if version is not None or condition is not None and condition.kind == "version":
-            strength = {"unlink": caps.unlink_version_check, "set_times": caps.time_version_check}.get(
-                method, caps.version_check
-            )
-            if strength == "none":
-                raise FileSystemError("unsupported_operation", f"version checks are unavailable: {path}")
+        if token is not None or condition is not None and condition.kind == "match":
+            if caps.condition_check == "none":
+                raise FileSystemError("unsupported_operation", f"conditional writes are unavailable: {path}")
         try:
             receipt = await getattr(self.fs.storage, method)(relative, *args, **kwargs)
         except FileSystemError as exc:
             raise self._error(exc, path) from None
         return MutationReceipt(
-            tuple(self._bind(item) for item in receipt.changed_paths), receipt.version, receipt.atomic
+            tuple(self._bind(item) for item in receipt.changed_paths), receipt.change_token, receipt.atomic
         )
 
     async def write_bytes(self, raw, source, *, condition=WriteCondition()):
@@ -383,10 +383,10 @@ class ScopedFileOps:
                 changed.extend(receipt.changed_paths)
         return MutationReceipt(tuple(changed), atomic=len(changed) == 1)
 
-    async def unlink(self, raw, *, version=None):
+    async def unlink(self, raw, *, expected_token=None):
         path = self.resolve(raw, write=True)[0]
         self.protect_root(path)
-        return await self.mutate(path, "unlink", expected_version=version)
+        return await self.mutate(path, "unlink", expected_token=expected_token)
 
     async def rmdir(self, raw):
         path = self.resolve(raw, write=True)[0]

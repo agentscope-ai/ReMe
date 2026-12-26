@@ -43,7 +43,6 @@ class ShellRequest(StrictModel):
 
 class MutationResult(StrictModel):
     changed_paths: list[RemeUri]
-    version: str | None = None
     atomic: bool = False
 
 

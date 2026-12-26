@@ -8,8 +8,8 @@ from ....schema.file_system import FileSystemError
 from ....schema.shell import command_name
 from .words import DYNAMIC, HereDocument, Lexer, Part, Word, syntax
 
-Stderr = Literal["discard", "stdout", "original"] | None
-_OUTPUT_OPERATORS = (">", ">>", "2>", "2>&1")
+Stderr = Literal["discard", "discard_after_output", "stdout", "original"] | None
+_OUTPUT_OPERATORS = (">", ">>", ">|", "2>", "2>&1")
 
 
 def argument_error(message):
@@ -42,6 +42,11 @@ class Command(Redirectable):
 
 
 @dataclass(frozen=True)
+class Noclobber(Redirectable):
+    enabled: bool
+
+
+@dataclass(frozen=True)
 class For(Redirectable):
     name: str
     values: tuple[Word, ...]
@@ -67,7 +72,7 @@ class Control:
 
 @dataclass(frozen=True)
 class Pipeline:
-    commands: tuple[Command | For | If, ...]
+    commands: tuple[Command | Noclobber | For | If, ...]
 
 
 class Parser:
@@ -171,7 +176,7 @@ class _Parser:
             first = self.command()
             if isinstance(first, Assignment):
                 return first
-        if not isinstance(first, Command):
+        if not isinstance(first, (Command, Noclobber)):
             while self.peek() in _OUTPUT_OPERATORS:
                 first = self.redirect(first, self.pop())
             if self.peek() != "|" and first.output is None and first.stderr is None:
@@ -188,7 +193,7 @@ class _Parser:
         return Pipeline(tuple(commands))
 
     def redirect(self, node, token):
-        if token in (">", ">>"):
+        if token in (">", ">>", ">|"):
             if node.output is not None:
                 raise syntax("duplicate output redirection")
             return replace(node, output=(token, self.path()))
@@ -200,7 +205,7 @@ class _Parser:
         sink = self.path()
         if sink.dynamic or sink.text != "/dev/null":
             raise syntax("expected 2>/dev/null or 2>&1")
-        return replace(node, stderr="discard")
+        return replace(node, stderr="discard_after_output" if node.output else "discard")
 
     def command(self):
         words, source = [], None
@@ -227,6 +232,10 @@ class _Parser:
             return Assignment(match[1], Word((value, *rest)))
         if words[0].text in ("if", "then", "else", "elif", "fi", "while", "function", "do", "done", "in"):
             raise syntax("unexpected control keyword")
+        if words[0].text == "set" and not words[0].dynamic:
+            if len(words) != 2 or words[1].dynamic or words[1].text not in ("-C", "+C") or source is not None:
+                raise syntax("only set -C and set +C are supported")
+            return Noclobber(words[1].text == "-C", output=command.output, stderr=command.stderr)
         # A literal here-document is another spelling of -c. Never interpret
         # pipe data, file contents, or command substitutions as Python source.
         if command_name(words[0].text) == "python" and isinstance(source, HereDocument):

@@ -40,7 +40,7 @@ Implement these three methods in `catalog_demo/__init__.py`.
 
 | User action | Method | Expected result |
 | --- | --- | --- |
-| `stat --json remefs://project/hello.md` | `stat` | File type, size and version |
+| `stat -c '%F %s' remefs://project/hello.md` | `stat` | File type and byte count |
 | `ls remefs://project` | `iterdir` | Only the direct child `hello.md` |
 | `cat remefs://project/hello.md` | `read_bytes` | File bytes, in order |
 
@@ -48,7 +48,7 @@ Implement these three methods in `catalog_demo/__init__.py`.
 from reme.components.storage import BaseStorage
 from reme.schema.file_path import BackendPath
 from reme.schema.file_system_error import FileSystemError
-from reme.schema.storage import BackendFileInfo
+from reme.schema.storage import FileStat
 
 ROOT = BackendPath()
 PROJECT = ROOT.child("project")
@@ -59,9 +59,9 @@ CONTENT = b"Hello from storage\n"
 class CatalogStorage(BaseStorage):
     async def stat(self, path):
         if path in (ROOT, PROJECT):
-            return BackendFileInfo(path, "directory", None, None, None)
+            return FileStat(path, "directory")
         if path == NOTE:
-            return BackendFileInfo(path, "file", len(CONTENT), None, "v1")
+            return FileStat(path, "file", size=len(CONTENT))
         raise FileSystemError("not_found", str(path))
 
     async def iterdir(self, path):
@@ -75,7 +75,7 @@ class CatalogStorage(BaseStorage):
         yield CONTENT
 ```
 
-Use a constant `v1` only for immutable data. Change the version whenever content changes. A `BackendPath` is relative to the storage root. Keep symlinks and object key mappings within that root, and release connections and cursors on cancellation.
+`FileStat[BackendPath]` uses a storage-relative path. Use integer nanoseconds for times and `None` for unknown attributes. Provide `change_token` only if it reliably detects changes. Otherwise readers compare content. Report `file_conflict` if the file changes during a read. Contain symlinks and object keys within the root and release connections and cursors on cancellation.
 
 For names from external storage, use `listed_child(parent, name)` from `reme.schema.storage` in `iterdir`. If it returns an `UnsupportedEntry`, yield that item and continue. This lets index scans skip a single name while ordinary listings report a path error. Let directory read errors propagate.
 
@@ -160,16 +160,18 @@ If listing works but reading fails, check the file type reported by `stat` and t
 
 ## What changes when you allow writes? {#snapshots}
 
-Two people open version 1. One saves version 2. The other tries to save against version 1 and should see a conflict. Removing `read_only` alone cannot prevent lost updates. For an atomic conditional write, no one may change the file between the check and the write.
+Two editors read the same file. One saves first. A protected write using the earlier token must detect the conflict. Claim atomic conditional writes only when the check and commit form one indivisible operation.
 
 An index snapshot speeds up startup. Treat `head.bin` as the table of contents. Write pages first and publish the table last. Even after a crash, the original files must suffice to rebuild the index. Check the [snapshot implementation](../../../reme/components/index/snapshot.py) and [file system tests](../../../tests/unit/test_file_system.py).
 
 | Goal | Contract | Verify |
 | --- | --- | --- |
 | Writable workspace | Startup needs `mkdir`. Implement `write_bytes`, `rename`, `unlink`, `rmdir`, `append_bytes` and `set_times` as needed. | Start with an empty directory. Check create conflicts, concurrent edits and reads after cancellation. |
-| Conditional writes | Handle `WriteCondition` modes `any`, `missing` and `version`. With `require_writable=True`, also check write access before replacing an existing file. For example, `WriteCondition("version", token, require_writable=True)` requires both checks. Return changed paths, version and atomicity in a `BackendMutationReceipt`. | A stale version leaves the original intact. Refresh both paths after a move. |
-| Snapshots | Write the data pages, then create `head.bin` exclusively the first time. Later publications replace it atomically with a version condition. Cleanup deletes old pages by version. | Test consecutive publications, competing writers, restart recovery and rebuilds after a missing page. |
+| Conditional writes | Support `any`, `missing` and `match` in `WriteCondition`. `WriteCondition.match(token, require_writable=True)` also checks write access. Return changed paths, an optional token and atomicity in `BackendMutationReceipt`. | Verify exclusive creation and stale writes preserve existing files. Check both paths after a move. |
+| Snapshots | Write pages first, then exclusively create `head.bin`. Check the old token and atomically replace the head on later publications. Confirm pages are obsolete before cleanup. | Test consecutive publications, competing writers, restart recovery and rebuilds after a missing page. |
 
-[BaseStorage](../../../reme/components/storage/base.py) infers supported operations from the methods you override. Declare actual guarantees in [StorageOperations](../../../reme/schema/storage.py). Local checks versions optimistically. SQLite can check them atomically in a transaction. Atomic replacement alone does not make the version check and write a single transaction.
+[BaseStorage](../../../reme/components/storage/base.py) infers available operations from your methods. Declare `exclusive_create`, `atomic_replace` and `condition_check` separately in [StorageOperations](../../../reme/schema/storage.py). Local uses `optimistic` checks and SQLite transactions use `atomic`. Use `none` for unsupported checks.
+
+For conditional writes, return a token for the bytes you committed. If the backend cannot supply a reliable token from metadata, use [WriteContent](../../../reme/components/storage/base.py) to compute a content token while consuming the input. Reopening a path after publication may read a later writer’s data.
 
 Once these checks pass, consider batching small reads. Preserve order and byte limits. Fall back to `read_bytes` when a batch cannot be served. See the [SQLite implementation](../../../reme/components/storage/sqlite.py) and [index refresh](../memory_search.md#refresh).

@@ -60,4 +60,4 @@ Shell 的 `python`、`python3` 和独立的 `reme python` 共用同一个执行�
 
 - **截断。** 单条命令和外层脚本分别检查 `truncated`。每次展示默认最多 64 KiB，由标准输出和标准错误共用。用 `grep -c` 先计数，或者通过 Shell 管道将数据传给 `python -c`。Python 会先缓冲管道输入，默认上限为 8 MiB。
 - **共享限制。** 同一次脚本的命令共用超时、读写额度和命令数。[默认设置](../../reme/schema/python_execution.py)给沙箱 256 MiB 内存、最多 1,000 次宿主调用，另有[命令及管道限制](../../reme/schema/shell.py)。每次方法调用都不会重置这些限制。
-- **文件改动。** 命令的 `changed_paths` 仅记录本次写入。脚本的 `changed_paths` 汇总已提交的更改，即使后续代码失败也可能保留。重试前先检查内容，修改已有文件时使用[版本检查](./python.md#version)。
+- **写入。** 每条命令的 `changed_paths` 只记录本次改动。即使脚本随后失败，外层回执也会列出已提交的路径。重试前先读回文件，参见[编辑示例](./python.md#edits)。

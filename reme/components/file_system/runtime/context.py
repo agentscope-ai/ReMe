@@ -142,7 +142,7 @@ class Invocation:
         )
 
     def failure(self, exc):
-        code = {"timeout": 124, "cancelled": 130}.get(exc.code, 2)
+        code = {"timeout": 124, "cancelled": 130}.get(exc.code, exc.details.get("exit_code", 2))
         return self.result(code, exc.as_dict(), message=exc.message)
 
 
@@ -208,6 +208,9 @@ class ExecutionContext:
         if value > limit:
             raise FileSystemError("limit_exceeded", f"{key} exceeded")
         self.counts[key] = value
+
+    def charge_read(self, size):
+        self.consume("max_total_read_bytes", size)
 
     @property
     def invocation(self) -> Invocation:

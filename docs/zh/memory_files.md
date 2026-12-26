@@ -10,14 +10,14 @@
 reme shell <<'SH'
 dir=remefs://project/mail-practice
 mkdir -p "$dir"
-cat <<'NOTE' | tee --create-only "$dir/draft.md"
+set -C && cat <<'NOTE' > "$dir/draft.md"
 Mail 42 arrived twice.
 TODO check the server log
 NOTE
 SH
 ```
 
-`mkdir -p` 准备目录。`tee` 一边显示正文，一边把它写进文件。`--create-only` 表示只新建。**如果提示文件已存在，先停在这里**，检查内容或换个空目录，别接着修改和删除原来的文件。
+`mkdir -p` 准备目录，`set -C` 让 `>` 只创建新文件。写入成功时没有输出，下一条 `cat` 会读回草稿。**如果文件已存在，请停在这一步。** 先检查原文，或换一个空目录。
 
 ```bash
 reme shell cmd="cat remefs://project/mail-practice/draft.md"
@@ -60,7 +60,7 @@ reme update_frontmatter path=remefs://project/mail-practice/draft.md \
   key=review 'value={"done":true,"attempts":2}'
 ```
 
-[`update_frontmatter`](../../reme/steps/file_system/update_frontmatter.py) 每次更新已有文件的一个顶层字段，保留其他字段的名称、值和正文。缺少文件头时会自动添加。再次提交相同的值时，ReMe 返回 `changed=false`，文件版本 `version` 保持不变。
+[`update_frontmatter`](../../reme/steps/file_system/update_frontmatter.py) 每次更新已有文件的一个顶层字段，保留其他字段的名称、值和正文。缺少文件头时会自动添加。回执包含 `path` 和 `changed`。重复提交相同的值会返回 `changed=false`，不会重写文件。
 
 | 想做什么 | 注意什么 |
 | --- | --- |
@@ -95,7 +95,7 @@ reme list_frontmatter path=remefs://project/mail-practice
 reme shell cmd="ls remefs://project/mail-practice"
 ```
 
-想把草稿改成正式记录，先确认目录里没有 `incident.md`。普通文件补丁可能覆盖目标文件。下面在改名的同时把第一句话写得更明确。
+`Move to` 改名时，如果新路径已存在，操作就会失败。这个例子还改写了第一句话。
 
 ```bash
 reme apply_patch <<'PATCH'
@@ -131,7 +131,7 @@ reme shell cmd="ls remefs://project/mail-practice"
 
 ::: details 可选 · 更新一份笔记，同时新建另一份
 
-这里用[工具说明](https://reme.agentscope.io/zh/prompts#tool/apply_patch)里的补丁，把路径换到独立的练习目录。先从[快速开始](./quick_start.md#notes)复制周一的笔记。目录已经存在或复制失败时，请停在这一步。下一步的 `Add File` 可能覆盖同名文件。
+这里用[工具说明](https://reme.agentscope.io/zh/prompts#tool/apply_patch)里的补丁，把路径换到独立的练习目录。先从[快速开始](./quick_start.md#notes)复制周一的笔记。目录已经存在或复制失败时，请停在这一步。`Add File` 要求目标不存在。
 
 ```bash
 reme shell <<'SH'
@@ -160,6 +160,6 @@ PATCH
 
 :::
 
-[补丁按顺序执行](../../reme/components/file_system/runtime/operations.py)。如果第二个文件没改成功，第一个可能已经保存。先读回相关文件，只重试还没完成的部分。多人同时编辑时，建议用 [Python 检查版本](./python.md#version)。
+[补丁按顺序执行](../../reme/components/file_system/runtime/operations.py)。若第二个文件修改失败，第一个可能已经保存。先检查 `changed_paths`，读回相关文件，合并后只重试未完成的改动。另见 [Python 编辑示例](./python.md#edits)。
 
 后台 [Context Agent](./context_agent.md) 使用补丁时只改 Markdown 正文。它可以更新已有的 `SUMMARY.md`，新增或移动主题笔记时目标必须不存在。

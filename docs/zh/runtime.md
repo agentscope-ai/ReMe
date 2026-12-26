@@ -70,11 +70,11 @@ reme help port=2444
 reme shell port=2444 cmd="ls remefs://project"
 ```
 
-下面三条逐条执行，**都应该失败**。依次检查读取会话、写入项目和启动 Python。写入测试用 `--create-only`，即使连错服务也不会覆盖已有文件。
+分别运行下面三条命令，**三条都应失败**。它们检查会话读取、项目写入和 Python 执行权限。请用不存在的 `check.md` 验证写入因权限被拒绝，确认没有创建文件。即使连错服务，`set -C` 也会保护已有文件。
 
 ```bash
 reme shell port=2444 cmd="ls remefs://session"
-reme shell port=2444 cmd="echo test | tee --create-only remefs://project/check.md"
+reme shell port=2444 cmd="set -C && echo test > remefs://project/check.md"
 reme shell port=2444 cmd="python -c 'print(42)'"
 ```
 

@@ -46,8 +46,8 @@ The same path shares data only when it points to the same storage. Switching bac
 
 Two agents editing the same note face two different risks.
 
-- **Partial reads.** Local finishes a temporary file in the same directory, then atomically replaces the original. After a read, it checks the open file against the current path and reports `file_conflict` on a version change.
-- **Stale edits.** An atomic replacement can still overwrite a newer decision. Pass the original `expected_version` for checks before writing and publishing. On conflict, read again and merge. Use `create_only` for new files.
+- **Complete reads and writes.** Local finishes a temporary file in the same directory and atomically replaces the original. It checks the open file against the path and reports `file_conflict` if they diverge during a read.
+- **Concurrent edits.** Use `set -C` and `>` for exclusive creation. An ordinary overwrite ignores earlier reads. Match the original text in a patch and reread and merge on conflict. On SFTP, other processes can write between the check and commit.
 
 This is optimistic concurrency control for one file. Earlier writes can survive a later failure in the same script. See `_read_small`, `_verify_read` and `write_bytes` in [LocalStorage](../../reme/components/storage/local.py) and the [write operations](../../reme/components/file_system/runtime/operations.py).
 

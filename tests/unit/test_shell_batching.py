@@ -42,7 +42,7 @@ async def test_snapshot_accepts_plain_storage_iterators(tmp_path, monkeypatch):
             monkeypatch.setattr(fs.storage, method, lambda path, read=read: PlainIterator(read(path)))
         root = RemePath.parse("remefs://project/pinned")
         note = root.child("note")
-        snapshot = ReadOnlyTree(fs.storage, root, {note: FileBlob(b"pinned", "v1", None)})
+        snapshot = ReadOnlyTree(fs.storage, root, {note: FileBlob.from_bytes(note, b"pinned", "v1")})
         async with fs.files(scope=CallScope(read_paths=scope.read_paths, snapshot=snapshot)) as files:
             assert [item.path.name async for item in files.iterdir(root.parent)] == ["note", "pinned"]
             assert await files.collect(root.parent.child("note")) == b"live"

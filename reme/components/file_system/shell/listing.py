@@ -1,13 +1,55 @@
 """Directory traversal and metadata presentation over the authorized file view."""
 
-import json
+import re
 import time
 from contextlib import aclosing
+from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 
 from ....schema.file_system import FileSystemError
 from ..runtime.files import ScopedFileOps
+from ..runtime.operations import OperandErrors
+from .paths import checked_operands
 from .parser import argument_error, integer
+
+
+def _timestamp(ns):
+    seconds, fraction = divmod(ns, 10**9)
+    return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%d %H:%M:%S") + f".{fraction:09d} +0000"
+
+
+_DIRECTIVE = re.compile(r"%(.?)", re.DOTALL)
+
+
+def validate_stat(command):
+    """Reject unsupported GNU conversions during preflight, before any writes."""
+    for match in _DIRECTIVE.finditer(command.options.get("c", "")):
+        key = match[1]
+        if key and key in "aAbBCdDHLfgGhimNorRtTuUwWxXyzZ#0-+.'123456789":
+            raise argument_error(f"unsupported stat directive: %{key}")
+
+
+def _stat_format(info, template):
+    kind = info.kind
+    if kind == "file":
+        kind = "regular empty file" if info.size == 0 else "regular file"
+    values = {
+        "n": str(info.path),
+        "s": info.size,
+        "F": kind,
+        "%": "%",
+        "Y": info.mtime_ns // 10**9 if info.mtime_ns is not None else None,
+    }
+
+    def field(match):
+        key = match[1]
+        if not key:
+            return "%"
+        if key not in values:
+            return "?"
+        return str(values[key]) if values[key] is not None else "-"
+
+    return _DIRECTIVE.sub(field, template)
 
 
 def _stat_text(info):
@@ -15,38 +57,52 @@ def _stat_text(info):
     size = info.size if info.size is not None else "-"
     blocks = f"\tBlocks: {info.allocated_bytes // 512}" if info.allocated_bytes is not None else ""
     lines = [f"  File: {info.path}", f"  Size: {size}{blocks}\t{kind}"]
-    if info.atime is not None:
-        lines.append(f"Access: {info.atime.isoformat(' ')}")
-    if info.mtime is not None:
-        lines.append(f"Modify: {info.mtime.isoformat(' ')}")
+    for label, stamp in (
+        ("Access", info.atime_ns),
+        ("Modify", info.mtime_ns),
+        ("Change", info.ctime_ns),
+        ("Birth", info.btime_ns),
+    ):
+        if stamp is not None:
+            lines.append(f"{label}: {_timestamp(stamp)}")
     return "\n".join(lines)
 
 
 async def stat_entries(command, call, stdin, emit, plan):
     files = ScopedFileOps(call)
-    for path in command.operands:
-        info = await files.stat(path)
-        if "json" in command.options:
-            report = json.dumps(info.as_dict(), default=str, ensure_ascii=False)
-        else:
-            report = _stat_text(info)
-        await emit((report + "\n").encode())
+    template = command.options.get("c")
+    with OperandErrors(call) as errors:
+        async for path in checked_operands(command, files, errors):
+            try:
+                info = await files.stat(path)
+            except FileSystemError as exc:
+                await errors.report(exc)
+                continue
+            report = _stat_text(info) if template is None else _stat_format(info, template)
+            await emit((report + "\n").encode())
     return 0
 
 
 def human_size(value):
-    size = float(value)
-    for unit in "BKMGTPE":
-        if size < 1024 or unit == "E":
-            return f"{size:.1f}{unit}"
-        size /= 1024
+    if value < 1024:
+        return str(value)
+    scale = 1
+    for unit in "KMGTPE":
+        scale *= 1024
+        # GNU rounds up and shows tenths only for values below ten.
+        tenths = (value * 10 + scale - 1) // scale
+        if tenths < 100:
+            return f"{tenths // 10}.{tenths % 10}{unit}"
+        whole = (value + scale - 1) // scale
+        if whole < 1024 or unit == "E":
+            return f"{whole}{unit}"
 
 
 def _columns(info, opts):
     if "i" in opts:
-        if info.file_id is None:
+        if info.inode is None:
             raise FileSystemError("unsupported_operation", "backend does not provide file identifiers")
-        yield info.file_id
+        yield str(info.inode)
     if "s" in opts:
         if info.allocated_bytes is None:
             raise FileSystemError("unsupported_operation", "backend does not provide allocation sizes")
@@ -55,26 +111,27 @@ def _columns(info, opts):
         yield "d" if info.kind == "directory" else "-"
         size = human_size(info.size or 0) if "h" in opts else str(info.size or 0)
         yield size.rjust(8)
-        if "T" in opts or "t" in opts:
-            yield info.mtime.isoformat() if info.mtime else "-"
+        yield _timestamp(info.mtime_ns) if info.mtime_ns is not None else "-"
 
 
 async def list_entries(command, call, stdin, emit, plan):
     files, opts = ScopedFileOps(call), command.options
     roots = command.operands or (call.fs.default_root,)
     entries = []
+    explicit = set()
     for root in roots:
         info = await files.stat(root, navigation="d" not in opts)
         if info.kind == "directory" and "d" not in opts:
             entries.extend([child async for child in files.iterdir(root, hidden="a" in opts)])
         else:
             entries.append(info)
+            explicit.add(info.path)
     entries.sort(key=lambda item: item.path)
     if "t" in opts:
-        entries.sort(key=lambda item: item.mtime.timestamp() if item.mtime else float("-inf"), reverse=True)
-    mark_dirs = "p" in opts or ("d" not in opts and "1" not in opts)
+        entries.sort(key=lambda item: item.mtime_ns if item.mtime_ns is not None else float("-inf"), reverse=True)
+    mark_dirs = "p" in opts
     for entry in entries:
-        name = str(entry.path) if "d" in opts else entry.path.name
+        name = str(entry.path) if entry.path in explicit else entry.path.name
         if entry.kind == "directory" and mark_dirs and not name.endswith("/"):
             name += "/"
         await emit((" ".join([*_columns(entry, opts), name]) + "\n").encode())
@@ -99,19 +156,18 @@ def parse_find(argv, spec):
                 raise argument_error("find -o needs a left predicate")
             groups.append([])
             continue
-        key, separator, value = (word[2:] if word.startswith("--") else word[1:]).partition("=")
+        key = word[1:]
         if not word.startswith("-") or key not in (*spec.long_values, *spec.long_flags):
             raise argument_error(f"unsupported find expression: {word}")
         if key in spec.long_flags:
-            if negate or separator:
-                raise argument_error(f"invalid find action: {word}")
             options[key] = True
+            groups[-1].append((key, None, negate))
+            negate = False
             continue
-        if not separator:
-            if index == len(argv):
-                raise argument_error(f"find {word} needs a value")
-            value = argv[index]
-            index += 1
+        if index == len(argv):
+            raise argument_error(f"find {word} needs a value")
+        value = argv[index]
+        index += 1
         if key == "maxdepth":
             if negate:
                 raise argument_error("find cannot negate -maxdepth")
@@ -136,9 +192,9 @@ def _matches(info, key, value, now):
     if key == "type":
         return info.kind == ("file" if value == "f" else "directory")
     if key == "mmin":
-        if info.mtime is None:
+        if info.mtime_ns is None:
             raise FileSystemError("unsupported_operation", "backend does not provide modification times")
-        age = (now - info.mtime.timestamp()) // 60
+        age = (now - info.mtime_ns / 10**9) // 60
         sign, minutes = value
         return age > minutes if sign == "+" else age < minutes if sign == "-" else age == minutes
     if key == "iname":
@@ -149,12 +205,20 @@ def _matches(info, key, value, now):
 async def find(command, call, stdin, emit, plan):
     files, opts = ScopedFileOps(call), command.options
     now = time.time()
-    separator = b"\0" if "print0" in opts else b"\n"
     for root in command.operands or (call.fs.default_root,):
         async with aclosing(files.walk(root, hidden=True, maxdepth=opts.get("maxdepth"))) as entries:
             async for info in entries:
-                if any(
-                    all(_matches(info, k, v, now) != negate for k, v, negate in group) for group in opts["predicates"]
-                ):
-                    await emit(str(info.path).encode() + separator)
+                for group in opts["predicates"]:
+                    for key, value, negate in group:
+                        if key == "print0":
+                            await emit(str(info.path).encode() + b"\0")
+                            result = True
+                        else:
+                            result = _matches(info, key, value, now)
+                        if result == negate:
+                            break
+                    else:
+                        if "print0" not in opts:
+                            await emit(str(info.path).encode() + b"\n")
+                        break
     return 0

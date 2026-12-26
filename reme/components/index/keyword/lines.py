@@ -1,4 +1,4 @@
-"""Versioned file hits and original-line evidence read through the bound FileSystem."""
+"""File hits and original-line evidence read through the bound FileSystem."""
 
 import re
 from dataclasses import dataclass
@@ -8,12 +8,13 @@ from ..source import decode
 
 
 class Source(NamedTuple):
-    version: str
+    change_token: str | None
     total: int
     body_offset: int
     indexed: bool
     body_hash: str
-    pending_checksum: str | None
+    content_hash: str
+    byte_count: int
 
 
 class RankedFile(NamedTuple):
@@ -36,7 +37,6 @@ class Passage:
 @dataclass(frozen=True)
 class FileHit:
     path: str
-    version: str
     score: float
     coverage: float
     passages: list[Passage]
@@ -45,7 +45,9 @@ class FileHit:
 
 def index_source(native, uri, blob):
     native.upsert(uri, blob.body)
-    return Source(blob.version, blob.lines, blob.offset, uri in native, blob.body_hash, blob.pending_checksum)
+    return Source(
+        blob.change_token, blob.lines, blob.offset, uri in native, blob.body_hash, blob.content_hash, blob.byte_count
+    )
 
 
 def source_passages(row, blob, radius, budget):
@@ -90,4 +92,4 @@ def source_passages(row, blob, radius, budget):
             truncated |= len(passages) < len(groups)
             break
     passages.sort(key=lambda item: item.start_line)
-    return FileHit(row.path, blob.version, row.score, row.coverage, passages, truncated)
+    return FileHit(row.path, row.score, row.coverage, passages, truncated)

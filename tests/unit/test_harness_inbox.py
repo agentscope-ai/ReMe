@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from reme.components.file_system import CallScope
 from reme.components.file_system.runtime.files import ScopedFileOps
 from reme.schema.file_system_error import FileSystemError
 
@@ -150,10 +151,11 @@ async def test_restart_keeps_citations_and_pending_turns(make_app, tmp_path, mon
         assert (await app.run_job("watch_codex")).success
         inbox = app.context.components["inbox"]["auto_memory"]
         assert [row.ref async for row in inbox.deliveries(refs)] == refs
-        versions = {}
-        assert await inbox.read(refs, versions=versions) == [item]
-        stat = await app.run_job("shell", cmd=f"stat --json {item['resource_path']}")
-        assert versions[item["resource_path"]] == json.loads(stat.answer)["version"]
+        tokens = {}
+        assert await inbox.read(refs, tokens=tokens) == [item]
+        uri = item["resource_path"]
+        async with inbox.file_system.files(scope=CallScope([uri])) as files:
+            assert tokens[uri] == (await files.stat(uri)).change_token
         assert meta.read_bytes() == metadata
         assert (await inbox.state())["ready"] == refs
 
@@ -169,7 +171,7 @@ async def test_restart_keeps_citations_and_pending_turns(make_app, tmp_path, mon
 
 
 @pytest.mark.asyncio
-async def test_session_version_checks_for_precise_and_coarse_storage(make_app, tmp_path, monkeypatch):
+async def test_session_checks_identity_and_digest(make_app, tmp_path, monkeypatch):
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
         assert (await app.run_job("watch_codex")).success
@@ -181,20 +183,30 @@ async def test_session_version_checks_for_precise_and_coarse_storage(make_app, t
         path = tmp_path / "workspace/resource/codex/first/messages.jsonl"
         meta = path.with_name("meta.json")
         record = json.loads(meta.read_bytes())
-        record["version"] = "previous-instance"
+        record["change_token"] = "previous-instance"
         meta.write_text(json.dumps(record), encoding="utf-8")
         expired = await app.run_job("shell", **citation)
         assert not expired.success and expired.metadata["file_system"]["error"]["code"] == "source_expired"
         with pytest.raises(ValueError, match="Session changed or expired"):
             await inbox.read(refs)
 
-        monkeypatch.setattr(storage, "_capabilities", replace(storage.capabilities, coarse_file_versions=True))
+        stat = storage.stat
+
+        async def no_token(path):
+            return replace(await stat(path), change_token=None)
+
+        monkeypatch.setattr(storage, "stat", no_token)
+        from reme.schema.file_path import BackendPath
+
+        source = BackendPath(("resource", "codex", "first", "messages.jsonl"))
+        record["change_token"] = f"sha256:{path.stat().st_size}:{sha256(path.read_bytes()).hexdigest()}"
+        meta.write_text(json.dumps(record), encoding="utf-8")
         assert (await app.run_job("shell", **citation)).success
         assert await inbox.read(refs) == [item]
+        monkeypatch.setattr(storage, "stat", stat)
 
         path.write_bytes(path.read_bytes().replace(b"question", b"modified"))
-        stat = await app.run_job("shell", cmd=f"stat --json {item['resource_path']}")
-        record["version"] = json.loads(stat.answer)["version"]
+        record["change_token"] = (await storage.stat(source)).change_token
         meta.write_text(json.dumps(record), encoding="utf-8")
         expired = await app.run_job("shell", **citation)
         assert expired.metadata["file_system"]["error"]["code"] == "source_expired"
@@ -583,7 +595,7 @@ async def test_revalidate_read_turn_before_writes_and_ack(make_app, tmp_path, ch
                 assert (await app.run_job("watch_codex")).success
             elif change == "retire":
                 meta = tmp_path / "workspace/resource/codex/first/meta.json"
-                meta.write_text(json.dumps({**json.loads(meta.read_bytes()), "version": None}), encoding="utf-8")
+                meta.write_text(json.dumps({**json.loads(meta.read_bytes()), "change_token": None}), encoding="utf-8")
             else:
                 result = await app.run_job(
                     "shell", cmd="sed -i 's/question/modified/' remefs://resource/codex/first/messages.jsonl"
@@ -681,10 +693,10 @@ async def test_interrupted_retirement_resumes_without_replaying_messages(make_ap
     monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
     unlink = ScopedFileOps.unlink
 
-    async def interrupt(files, path, *, version):
+    async def interrupt(files, path, *, expected_token):
         assert path.name == "messages.jsonl"
         if after_unlink:
-            await unlink(files, path, version=version)
+            await unlink(files, path, expected_token=expected_token)
         raise OSError("interrupted cleanup")
 
     async with make_app("default", components=immediate_inboxes()) as app:
@@ -693,7 +705,7 @@ async def test_interrupted_retirement_resumes_without_replaying_messages(make_ap
         with monkeypatch.context() as m:
             m.setattr(ScopedFileOps, "unlink", interrupt)
             assert not (await app.run_job("cleanup_resources")).success
-        assert json.loads((folder / "meta.json").read_text())["retired_version"]
+        assert json.loads((folder / "meta.json").read_text())["retired_token"]
         assert (folder / "messages.jsonl").exists() != after_unlink
 
     async with make_app("default", components=immediate_inboxes()) as app:
@@ -1081,7 +1093,7 @@ async def test_first_collection_ownership(first_collection, tmp_path, monkeypatc
     async def interrupt(files, target, data, **options):
         stop = target == boundary
         if stop and target == meta:
-            stop = ("version" in json.loads(data)) == (failure != "reserve")
+            stop = ("change_token" in json.loads(data)) == (failure != "reserve")
         if stop:
             interrupted.append(target)
             if failure == "published":
@@ -1160,12 +1172,12 @@ async def test_first_collection_does_not_adopt_user_files(first_collection, monk
         store = app.context.components["resource_store"]["harness"]
         async with store.file_system.files(scope=store.scope) as files:
             await files.mkdir(path.parent, parents=True)
-            version = (await files.write_bytes(user_file, data)).version
+            version = (await files.write_bytes(user_file, data)).change_token
         assert (await app.run_job("watch_codex")).answer["failed_files"] == 1
         monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
         assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
         async with store.file_system.files(scope=store.scope) as files:
-            assert (await files.stat(user_file)).version == version
+            assert (await files.stat(user_file)).change_token == version
             assert not await files.exists(first) and not await files.exists(second)
 
 
@@ -1199,7 +1211,7 @@ async def test_retirement_survives_interrupted_receipt_cleanup(
         store = app.context.components["resource_store"]["harness"]
         async with store.file_system.files(scope=store.scope) as files:
             assert not await files.exists(path)
-            assert json.loads(await files.collect(path.parent.child("meta.json")))["retired_version"]
+            assert json.loads(await files.collect(path.parent.child("meta.json")))["retired_token"]
 
     async with start() as app:
         write_session(tmp_path, "draft", turn="next")

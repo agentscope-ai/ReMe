@@ -16,7 +16,7 @@ class TextSnapshot:
     text: str
     encoding: str
     bom: bytes
-    version: str | None
+    change_token: str | None
 
     def encode(self, text):
         try:
@@ -33,7 +33,7 @@ async def snapshot(files, path):
         text = data[len(bom) :].decode(encoding)
     except UnicodeError as exc:
         raise FileSystemError("invalid_encoding", f"invalid file encoding: {path}") from exc
-    return TextSnapshot(text, encoding, bom, blob.version)
+    return TextSnapshot(text, encoding, bom, blob.change_token)
 
 
 async def utf8(source, *, metadata=None, skip_binary=False):
@@ -92,11 +92,16 @@ async def source(path, call, stdin, *, text=False):
                 yield chunk
 
 
-async def joined(paths, call, stdin, *, text=False):
+async def joined(paths, call, stdin, *, text=False, errors=None):
     for path in paths or ("-",):
-        async with aclosing(source(path, call, stdin, text=text)) as chunks:
-            async for chunk in chunks:
-                yield chunk
+        try:
+            async with aclosing(source(path, call, stdin, text=text)) as chunks:
+                async for chunk in chunks:
+                    yield chunk
+        except FileSystemError as exc:
+            if errors is None:
+                raise
+            await errors.report(exc)
 
 
 async def named(paths, call, stdin):
@@ -142,7 +147,7 @@ async def _decode_file(data, discovered):
     return None if metadata.get("binary") else result
 
 
-async def text_files(candidates, call, stdin, *, batch):
+async def text_files(candidates, call, stdin, *, batch, errors=None):
     """Preserve file boundaries, including empty files, and skip discovered binaries."""
     view = ScopedFileOps(call)
     async for group in _groups(candidates, batch):
@@ -157,7 +162,13 @@ async def text_files(candidates, call, stdin, *, batch):
                     try:
                         for (path, discovered), data in zip(group, results):
                             if isinstance(data, FileSystemError):
-                                raise data
+                                if errors is None:
+                                    raise data
+                                if entries:
+                                    yield FileBatch(entries)
+                                    entries = []
+                                await errors.report(data)
+                                continue
                             text = await _decode_file(data, discovered)
                             if text is not None:
                                 entries.append((str(path), text))
@@ -171,18 +182,23 @@ async def text_files(candidates, call, stdin, *, batch):
                     continue
             path, discovered = group.pop(0)
             metadata = {}
-            async with aclosing(utf8(view.read_bytes(path), metadata=metadata, skip_binary=discovered)) as stream:
-                first = await anext(stream, None)
-                if not metadata.get("binary"):
-                    yield str(path), _prefixed(first, stream)
+            try:
+                async with aclosing(utf8(view.read_bytes(path), metadata=metadata, skip_binary=discovered)) as stream:
+                    first = await anext(stream, None)
+                    if not metadata.get("binary"):
+                        yield str(path), _prefixed(first, stream)
+            except FileSystemError as exc:
+                if errors is None:
+                    raise
+                await errors.report(exc)
 
 
-async def joined_files(paths, call, stdin):
+async def joined_files(paths, call, stdin, errors):
     async def candidates():
         for path in paths:
             yield path, False
 
-    async with aclosing(text_files(candidates(), call, stdin, batch=True)) as files:
+    async with aclosing(text_files(candidates(), call, stdin, batch=True, errors=errors)) as files:
         async for item in files:
             if isinstance(item, FileBatch):
                 yield b"".join(data for _, data in item.entries)

@@ -83,7 +83,7 @@ reme search query=timeout path=remefs://project/mailer
 | `Index rebuilding` | 查看健康检查的 `metadata.health.components.keyword_index.default.index_ready`。等待期间用 `grep` |
 | 只能用 `grep` 找到 | 核对[索引范围和刷新状态](./memory_search.md#refresh)。默认检索不含 `resource/` 里的会话副本 |
 | 缺少引用关系 | 检查是否有指向可索引文件的 [Markdown 链接](./memory_search.md#links) |
-| 写入时版本冲突 | 重读最新版本，合并后重试。多文件操作先核实哪些写入已完成 |
+| 写入冲突 | 先检查 `changed_paths`，读回原文并合并，只重试未完成的改动 |
 
 <a id="session"></a>
 

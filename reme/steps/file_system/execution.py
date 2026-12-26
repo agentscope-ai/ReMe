@@ -6,6 +6,7 @@ from dataclasses import replace
 from ...components.connector.harness.sessions import check_generation
 from ...components.context_agent import ContextRun
 from ...components.file_system import CallScope, ReadOnlyTree
+from ...components.file_system.shell.registry import SPECS, WRITE_COMMANDS, PYTHON_COMMANDS
 from ...schema.file_path import PathGrant, RemePath
 from ...schema.file_system import FileSystemError
 
@@ -14,8 +15,45 @@ from ...core.registry import R
 from ._base import FileSystemStep, session_roots
 
 
+class ExecutionStep(FileSystemStep):
+    def allows_nested_python(self):
+        # A hidden Python job still constrains Shell. A standalone Shell needs no second job.
+        job = self.app_context.jobs.get("python") if self.app_context else None
+        if job is None:
+            return True
+        step = job.single_step if type(job) is SequentialJob else None
+        return (
+            job.enabled
+            and step is not None
+            and step.implementation is PythonStep
+            and step.options.get("file_system", "default") == self.file_system.name
+        )
+
+    def get_description(self, scope=None):
+        if scope is not None:
+            # A configured Job description overrides the default for every caller.
+            return ""
+        fs = self.file_system
+        grant = self.configured_scope(self.kwargs)
+        writable = bool(grant.write_paths) and not fs.read_only
+        available = grant.allowed_commands(fs.command_names)
+        expected = PYTHON_COMMANDS if self.operation == "python" else SPECS.keys()
+        python = self.operation == "shell" and "python" in available and self.allows_nested_python()
+        if not python:
+            expected = expected - {"python"}
+        if not writable:
+            expected = expected - WRITE_COMMANDS
+        if not available.issuperset(expected):
+            summary = self.prompt.get_prompt(self.operation + "_description").splitlines()[0]
+            allowed = ", ".join(sorted(available & expected))
+            return summary + "\n" + self.prompt.prompt_format("allowed_commands", commands=allowed or "∅")
+        return self.prompt.prompt_format(
+            self.operation + "_description", writable=writable, readonly=not writable, python=python
+        )
+
+
 @R.register("fs_shell_step")
-class ShellStep(FileSystemStep):
+class ShellStep(ExecutionStep):
     config_keys = FileSystemStep.config_keys | {"commands", "session_sources", "skill_roots"}
     operation = "shell"
 
@@ -96,25 +134,17 @@ class ShellStep(FileSystemStep):
         shell = await self.restrict(scope, allowed_paths)
         if not self.app_context or "python" not in shell.commands:
             return shell
+        if not self.allows_nested_python():
+            return replace(shell, commands=shell.commands - {"python"}, python_enabled=False)
         job = self.app_context.jobs.get("python")
-        # Publishing a second Job is optional. If configured, its restrictions
-        # apply even when Python is hidden from the transport or the agent.
         if job is None:
             return shell
-        step = job.single_step if type(job) is SequentialJob else None
-        if (
-            job.enabled
-            and step
-            and step.implementation is PythonStep
-            and step.options.get("file_system", "default") == self.file_system.name
-        ):
-            scope = PythonStep.configured_scope(step.options)
-            nested = await self.restrict(scope, job.allowed_paths)
-            return replace(shell, nested_python=nested)
-        return replace(shell, commands=shell.commands - {"python"}, python_enabled=False)
+        scope = PythonStep.configured_scope(job.single_step.options)
+        nested = await self.restrict(scope, job.allowed_paths)
+        return replace(shell, nested_python=nested)
 
 
 @R.register("fs_python_step")
-class PythonStep(FileSystemStep):
+class PythonStep(ExecutionStep):
     config_keys = FileSystemStep.config_keys | {"commands"}
     operation = "python"

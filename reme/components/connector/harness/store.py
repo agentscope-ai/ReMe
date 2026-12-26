@@ -161,7 +161,7 @@ class HarnessStore(BaseResourceStore):
         data = raw.data if raw else b""
         # A crash may leave the latest append on disk without its metadata.
         # Only replay an uncommitted tail over the exact previous prefix.
-        if meta.get("version"):
+        if meta.get("change_token"):
             prefix = data[: meta["size"]]
             if not raw or not matches_content(meta, prefix):
                 raise ValueError("Original transcript changed or disappeared")
@@ -185,7 +185,7 @@ class HarnessStore(BaseResourceStore):
         replay = prefix + b"".join(encode(row) + b"\n" for row in added)
         if len(data) > len(prefix) and (not data.endswith(b"\n") or not replay.startswith(data)):
             raise ValueError("Unexpected transcript tail")
-        if meta.get("creation") and not meta.get("version") and not matches_content(meta, replay[: meta["size"]]):
+        if meta.get("creation") and not meta.get("change_token") and not matches_content(meta, replay[: meta["size"]]):
             raise ValueError("First collection no longer matches the original input")
         check_writes(files, len(replay))
         missing = {}
@@ -203,9 +203,9 @@ class HarnessStore(BaseResourceStore):
                 seen[image_path.name] = time()
         meta.update(size=len(replay), digest=sha256(replay).hexdigest())
         # Reserve new files before publication. An append must leave the committed
-        # cursor, transcript digest and version untouched until replay succeeds.
+        # cursor, transcript digest and token untouched until replay succeeds.
         reservation = None
-        if not meta.get("version"):
+        if not meta.get("change_token"):
             meta["creation"] = f"{session.key}/{meta['generation']}"
             reservation = encode(meta)
         elif missing:
@@ -216,7 +216,7 @@ class HarnessStore(BaseResourceStore):
         check_writes(
             files,
             len(reservation) if reservation and (not old or reservation != old.data) else 0,
-            len(encode({**meta, "version": ""})),  # the storage token is not known yet
+            len(encode({**meta, "change_token": ""})),  # the storage token is not known yet
             len(replay) if not raw or raw.data != replay else 0,
             *(len(data) for data in missing.values()),
         )
@@ -229,5 +229,5 @@ class HarnessStore(BaseResourceStore):
             for image_path in missing:
                 if image_path.name not in created:
                     seen.pop(image_path.name, None)
-        meta["version"] = await save(files, path, replay, raw)
+        meta["change_token"] = await save(files, path, replay, raw)
         return Transcript(session, path, meta, rows + added), old

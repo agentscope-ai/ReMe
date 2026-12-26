@@ -6,17 +6,16 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import datetime, timezone
 
 from ...core.registry import R
 from ...schema.file_path import BackendPath, validate_portable_filename
 from ...schema.file_system_error import FileSystemError
-from ...schema.storage import BackendFileInfo, BackendMutationReceipt, StorageOperations, UnsupportedEntry, listed_child
+from ...schema.storage import FileStat, BackendMutationReceipt, StorageOperations, UnsupportedEntry, listed_child
 from ...utils.concurrency import finish_cleanup
 from .base import BaseStorage
 
 APPLICATION_ID = 0x524D4653
-COLUMNS = "id, parent, name, kind, size, mtime, atime, revision"
+COLUMNS = "id, parent, name, kind, size, mtime, atime, btime, ctime, revision"
 
 
 @R.register("sqlite")
@@ -25,9 +24,7 @@ class SQLiteStorage(BaseStorage):
         exclusive_create=True,
         atomic_replace=True,
         atomic_rename=True,
-        version_check="atomic",
-        unlink_version_check="atomic",
-        time_version_check="atomic",
+        condition_check="atomic",
     )
 
     def __init__(self, *, name="sqlite_default", backend="sqlite", **kwargs):
@@ -84,7 +81,7 @@ class SQLiteStorage(BaseStorage):
             for row in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
         }
         if application == APPLICATION_ID:
-            if db.execute("PRAGMA user_version").fetchone()[0] != 1 or tables != {"entries", "metadata"}:
+            if db.execute("PRAGMA user_version").fetchone()[0] != 2 or tables != {"entries", "metadata"}:
                 raise FileSystemError("invalid_storage", "unsupported or damaged SQLite filesystem")
         elif application != 0 or tables:
             raise FileSystemError("invalid_storage", "database is not a ReMe filesystem")
@@ -104,15 +101,17 @@ class SQLiteStorage(BaseStorage):
                     "id INTEGER PRIMARY KEY AUTOINCREMENT, parent INTEGER REFERENCES entries(id), "
                     "name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('file','directory')), "
                     "content BLOB, size INTEGER NOT NULL DEFAULT 0, mtime INTEGER NOT NULL, atime INTEGER NOT NULL, "
-                    "revision INTEGER NOT NULL DEFAULT 1, UNIQUE(parent, name))"
+                    "btime INTEGER NOT NULL, ctime INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1, "
+                    "UNIQUE(parent, name))"
                 )
                 now = time.time_ns()
                 db.execute(
-                    "INSERT OR IGNORE INTO entries(id,parent,name,kind,mtime,atime) VALUES (1,NULL,'','directory',?,?)",
-                    (now, now),
+                    "INSERT OR IGNORE INTO entries(id,parent,name,kind,mtime,atime,btime,ctime) "
+                    "VALUES (1,NULL,'','directory',?,?,?,?)",
+                    (now, now, now, now),
                 )
                 db.execute(f"PRAGMA application_id={APPLICATION_ID}")
-                db.execute("PRAGMA user_version=1")
+                db.execute("PRAGMA user_version=2")
         self._database_id = db.execute("SELECT value FROM metadata WHERE key='id'").fetchone()[0]
 
     @contextmanager
@@ -150,22 +149,28 @@ class SQLiteStorage(BaseStorage):
             raise FileSystemError("not_directory", "parent is not a directory")
         return parent
 
-    def _version(self, entry):
+    def _token(self, entry):
         return f"{self._database_id}:{entry['id']}:{entry['revision']}"
 
     def _info(self, path, entry):
-        return BackendFileInfo(
+        return FileStat(
             path,
             entry["kind"],
             entry["size"],
-            datetime.fromtimestamp(entry["mtime"] / 1e9, timezone.utc),
-            self._version(entry),
-            datetime.fromtimestamp(entry["atime"] / 1e9, timezone.utc),
+            entry["mtime"],
+            self._token(entry),
+            entry["atime"],
             file_id=str(entry["id"]),
+            btime_ns=entry["btime"],
+            ctime_ns=entry["ctime"],
+            nlink=1,
         )
 
     def _touch(self, parent):
-        self._connection.execute("UPDATE entries SET mtime=?,revision=revision+1 WHERE id=?", (time.time_ns(), parent))
+        self._connection.execute(
+            "UPDATE entries SET mtime=?,ctime=?,revision=revision+1 WHERE id=?",
+            (time.time_ns(), time.time_ns(), parent),
+        )
 
     async def stat(self, path):
         return self._info(path, await self._io(self._entry, path))
@@ -233,7 +238,7 @@ class SQLiteStorage(BaseStorage):
             data = await self._io(chunk)
             yield data
             offset += len(data)
-        if (await self.stat(path)).version != self._version(before):
+        if (await self.stat(path)).change_token != self._token(before):
             raise FileSystemError("file_conflict", "file changed while reading")
 
     async def write_bytes(self, path, data, *, condition):
@@ -250,22 +255,23 @@ class SQLiteStorage(BaseStorage):
                     self._check_distinct_files(condition.source_file_id, str(previous["id"]))
                 if condition.kind == "missing" and previous is not None:
                     raise FileSystemError("already_exists", "file already exists")
-                if condition.kind == "version" and (previous is None or self._version(previous) != condition.version):
-                    raise FileSystemError("file_conflict", "file version changed")
+                if condition.kind == "match" and (previous is None or self._token(previous) != condition.change_token):
+                    raise FileSystemError("file_conflict", "file changed")
                 now = time.time_ns()
                 if previous is None:
                     self._connection.execute(
-                        "INSERT INTO entries(parent,name,kind,content,size,mtime,atime) VALUES (?,?,'file',?,?,?,?)",
-                        (parent["id"], path.parts[-1], data, len(data), now, now),
+                        "INSERT INTO entries(parent,name,kind,content,size,mtime,atime,btime,ctime) "
+                        "VALUES (?,?,'file',?,?,?,?,?,?)",
+                        (parent["id"], path.parts[-1], data, len(data), now, now, now, now),
                     )
                 else:
                     self._connection.execute(
-                        "UPDATE entries SET content=?,size=?,mtime=?,revision=revision+1 WHERE id=?",
-                        (data, len(data), now, previous["id"]),
+                        "UPDATE entries SET content=?,size=?,mtime=?,ctime=?,revision=revision+1 WHERE id=?",
+                        (data, len(data), now, now, previous["id"]),
                     )
                 self._touch(parent["id"])
-                version = self._version(self._entry(path))
-            return BackendMutationReceipt((path,), version, True)
+                change_token = self._token(self._entry(path))
+            return BackendMutationReceipt((path,), change_token, True)
 
         return await self._io(write)
 
@@ -277,15 +283,15 @@ class SQLiteStorage(BaseStorage):
                     raise FileSystemError("is_directory", "not a regular file")
                 if condition.kind == "missing":
                     raise FileSystemError("already_exists", "file already exists")
-                if condition.kind == "version" and self._version(entry) != condition.version:
-                    raise FileSystemError("file_conflict", "file version changed")
+                if condition.kind == "match" and self._token(entry) != condition.change_token:
+                    raise FileSystemError("file_conflict", "file changed")
                 self._connection.execute(
                     "UPDATE entries SET content=CAST(content || ? AS BLOB), size=size+?, "
-                    "mtime=?, revision=revision+1 WHERE id=?",
-                    (data, len(data), time.time_ns(), entry["id"]),
+                    "mtime=?, ctime=?, revision=revision+1 WHERE id=?",
+                    (data, len(data), time.time_ns(), time.time_ns(), entry["id"]),
                 )
                 self._touch(entry["parent"])
-                return BackendMutationReceipt((path,), self._version(self._entry(path)), True)
+                return BackendMutationReceipt((path,), self._token(self._entry(path)), True)
 
         return await self._io(append)
 
@@ -297,8 +303,8 @@ class SQLiteStorage(BaseStorage):
                     raise FileSystemError("already_exists", "path already exists")
                 now = time.time_ns()
                 self._connection.execute(
-                    "INSERT INTO entries(parent,name,kind,mtime,atime) VALUES (?,?,'directory',?,?)",
-                    (parent["id"], path.parts[-1], now, now),
+                    "INSERT INTO entries(parent,name,kind,mtime,atime,btime,ctime) " "VALUES (?,?,'directory',?,?,?,?)",
+                    (parent["id"], path.parts[-1], now, now, now, now),
                 )
                 self._touch(parent["id"])
             return BackendMutationReceipt((path,), atomic=True)
@@ -318,31 +324,31 @@ class SQLiteStorage(BaseStorage):
                     self._check_rename_target(self._info(src, entry), self._info(dst, target), overwrite=overwrite)
                     self._connection.execute("DELETE FROM entries WHERE id=?", (target["id"],))
                 self._connection.execute(
-                    "UPDATE entries SET parent=?,name=?,mtime=?,revision=revision+1 WHERE id=?",
+                    "UPDATE entries SET parent=?,name=?,ctime=?,revision=revision+1 WHERE id=?",
                     (parent["id"], dst.parts[-1], time.time_ns(), entry["id"]),
                 )
                 for parent_id in {entry["parent"], parent["id"]}:
                     self._touch(parent_id)
-                version = self._version(self._entry(dst))
-            return BackendMutationReceipt((src, dst), version, True)
+                change_token = self._token(self._entry(dst))
+            return BackendMutationReceipt((src, dst), change_token, True)
 
         return await self._io(move)
 
-    async def unlink(self, path, *, expected_version=None):
-        return await self._delete(path, directory=False, expected_version=expected_version)
+    async def unlink(self, path, *, expected_token=None):
+        return await self._delete(path, directory=False, expected_token=expected_token)
 
     async def rmdir(self, path):
         return await self._delete(path, directory=True)
 
-    async def _delete(self, path, *, directory, expected_version=None):
+    async def _delete(self, path, *, directory, expected_token=None):
         def remove():
             with self._transaction():
                 self._parent(path)
                 entry = self._entry(path)
                 if (entry["kind"] == "directory") != directory:
                     raise FileSystemError("not_directory" if directory else "is_directory", "unexpected file kind")
-                if expected_version is not None and expected_version != self._version(entry):
-                    raise FileSystemError("file_conflict", "file version changed")
+                if expected_token is not None and expected_token != self._token(entry):
+                    raise FileSystemError("file_conflict", "file changed")
                 if self._connection.execute("SELECT 1 FROM entries WHERE parent=? LIMIT 1", (entry["id"],)).fetchone():
                     raise FileSystemError("not_empty", "directory is not empty")
                 self._connection.execute("DELETE FROM entries WHERE id=?", (entry["id"],))
@@ -351,21 +357,22 @@ class SQLiteStorage(BaseStorage):
 
         return await self._io(remove)
 
-    async def set_times(self, path, *, atime_ns=None, mtime_ns=None, expected_version=None):
+    async def set_times(self, path, *, atime_ns=None, mtime_ns=None, expected_token=None):
         def update():
             with self._transaction():
                 entry = self._entry(path)
-                if expected_version is not None and expected_version != self._version(entry):
-                    raise FileSystemError("file_conflict", "file version changed")
+                if expected_token is not None and expected_token != self._token(entry):
+                    raise FileSystemError("file_conflict", "file changed")
                 self._connection.execute(
-                    "UPDATE entries SET atime=?,mtime=?,revision=revision+1 WHERE id=?",
+                    "UPDATE entries SET atime=?,mtime=?,ctime=?,revision=revision+1 WHERE id=?",
                     (
                         entry["atime"] if atime_ns is None else atime_ns,
                         entry["mtime"] if mtime_ns is None else mtime_ns,
+                        time.time_ns(),
                         entry["id"],
                     ),
                 )
-                version = self._version(self._entry(path))
-            return BackendMutationReceipt((path,), version, True)
+                change_token = self._token(self._entry(path))
+            return BackendMutationReceipt((path,), change_token, True)
 
         return await self._io(update)

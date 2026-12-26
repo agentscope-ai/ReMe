@@ -97,7 +97,7 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
     assert "not authorized" in str(outputs[3]) and "not authorized" in str(outputs[4])
     assert not (tmp_path / "workspace/resource/other.md").exists()
     request = json.dumps(requests[0], ensure_ascii=False)
-    assert "tee --create-only" in request and "reme.tee(" in request
+    assert "set -C" in request and "reme.tee(" in request
     assert "expected_generation" not in request and "reme health_check" not in request
 
 

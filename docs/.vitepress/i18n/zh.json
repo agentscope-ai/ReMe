@@ -310,6 +310,8 @@
       "finance": "金融插件",
       "harness": "会话记录",
       "message": "业务消息",
+      "writable": "可读写",
+      "readonly": "只读",
       "recipient": "接收方",
       "sender": "发送方"
     },

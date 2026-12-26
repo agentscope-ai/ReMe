@@ -34,8 +34,8 @@ def check_writes(files, *sizes):
 
 async def publish_images(files, checkpoint, previous, reservation, missing, *, field):
     """Record cleanup ownership before publication, without advancing the reader."""
-    version = await save(files, checkpoint, reservation, previous)
-    previous = FileBlob(reservation, version, None)
+    token = await save(files, checkpoint, reservation, previous)
+    previous = FileBlob.from_bytes(checkpoint, reservation, token)
     unclaimed = set(missing)
     try:
         for path, data in missing.items():
@@ -57,8 +57,8 @@ async def publish_images(files, checkpoint, previous, reservation, missing, *, f
             for path in unclaimed:
                 record[field].pop(path.name, None)
             data = encode_record(record)
-            version = await save(files, checkpoint, data, previous)
-            previous = FileBlob(data, version, None)
+            token = await save(files, checkpoint, data, previous)
+            previous = FileBlob.from_bytes(checkpoint, data, token)
     return previous, {path.name for path in missing.keys() - unclaimed}
 
 
@@ -84,9 +84,9 @@ class BaseResourceStore(BaseComponent, ABC):
             async with self.file_system.files(scope=scope) as files:
                 blob = await existing(files, path)
                 if blob:
-                    if not blob.version or sha256(blob.data).hexdigest() != name.split(".")[0]:
+                    if not blob.change_token or sha256(blob.data).hexdigest() != name.split(".")[0]:
                         continue
-                    await files.unlink(path, version=blob.version)
+                    await files.unlink(path, expected_token=blob.change_token)
                     deleted.append(str(path))
             del seen[name]
         return deleted

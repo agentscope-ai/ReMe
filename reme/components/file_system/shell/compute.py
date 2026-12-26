@@ -6,13 +6,14 @@ from contextlib import aclosing
 from dataclasses import dataclass
 
 from ....schema.file_path import RemePath
-from ....schema.file_system import FileSystemError
+from ....schema.file_system import FileSystemError, WriteCondition
 from ..runtime.engine import bytes_source, consumes_all
 from ..runtime.files import ScopedFileOps
-from ..runtime.operations import version_condition
+from ..runtime.operations import OperandErrors
 from ..runtime.patterns import FileGlobs
 from ..runtime.text import joined, joined_files, named, snapshot, source
 from .filters import basic_sed, jq_stages, run_bound_jq
+from .paths import checked_operands
 from .parser import argument_error, integer
 
 
@@ -54,9 +55,19 @@ def native_plan(command):
         if "n" in opts and "c" in opts:
             raise argument_error("-n and -c cannot be combined")
         value = opts.get("c", opts.get("n", "10"))
-        from_start = value.startswith("+")
-        config = dict(count=integer(value), unit="bytes" if "c" in opts else "lines", from_start=from_start)
+        count = integer(value.removeprefix("-"))
+        from_start = name == "tail" and value.startswith("+")
+        unit = "bytes" if "c" in opts else "lines"
         mode = "bytes" if "c" in opts else "text"
+        if name == "head" and value.startswith("-"):
+            mode = "exclude_end"
+        elif from_start and unit == "bytes":
+            mode = "skip_bytes"
+        config = dict(
+            count=max(count, 1) if from_start and unit == "lines" else count,
+            unit=unit,
+            from_start=from_start and unit == "lines",
+        )
     elif name == "nl":
         if opts.get("b", "t") not in ("a", "t"):
             raise argument_error("nl -b supports a or t")
@@ -181,7 +192,7 @@ def native_plan(command):
     elif name == "diff":
         if "r" in opts and "-" in paths:
             raise argument_error("recursive diff requires two paths")
-        config, mode = dict(labels=list(args)), "multi-text"
+        config, mode = dict(labels=list(args), context=3 if "u" in opts else 0), "multi-text"
     elif name == "paste":
         config, mode = (
             dict(input_count=len(args) or 1, delimiters=opts.get("d", "\t"), serial="s" in opts),
@@ -245,7 +256,7 @@ async def _sed_in_place(plan, paths, call):
         files.resolve(path, write=True)
     for path in paths:
         doc = await snapshot(files, path)
-        condition = version_condition(doc.version)
+        condition = WriteCondition.match(doc.change_token, require_writable=True)
         data = bytes_source(doc.text.encode())
         run = call.fs.engine.run(plan.kind, plan.configuration, call, files=named(("-",), call, data))
         output = bytearray()
@@ -260,6 +271,46 @@ async def _sed_in_place(plan, paths, call):
         if text != doc.text:
             await files.write_bytes(path, doc.encode(text), condition=condition)
     return 0
+
+
+async def _slice_stream(plan, stream, emit, call):
+    """Signed head/tail counts not represented by the engine's unsigned count."""
+    count = plan.configuration["count"]
+    skip = max(0, count - 1)
+    pending = bytearray()
+    lines = 0
+    by_line = plan.configuration["unit"] == "lines"
+    limit = call.fs.engine.operation_limits["max_output_bytes"]
+    async for chunk in stream:
+        if plan.mode == "skip_bytes":
+            if skip >= len(chunk):
+                skip -= len(chunk)
+                continue
+            output = chunk[skip:]
+            skip = 0
+        else:
+            pending.extend(chunk)
+            if by_line:
+                lines += chunk.count(b"\n")
+                # A nonempty final fragment counts as a line as well.
+                excess = lines + int(not pending.endswith(b"\n")) - count
+                end = 0
+                for _ in range(min(lines, excess)):
+                    end = pending.index(10, end) + 1
+                    lines -= 1
+                if count == 0:
+                    end = len(pending)
+            else:
+                end = max(0, len(pending) - count)
+            output = bytes(pending[:end])
+            del pending[:end]
+            if len(pending) > call.limits.max_file_bytes:
+                raise FileSystemError("limit_exceeded", "head buffer exceeds max_file_bytes")
+        if output:
+            limit -= len(output)
+            if limit < 0:
+                raise FileSystemError("limit_exceeded", "max_output_bytes exceeded")
+            await emit(output)
 
 
 async def execute(command, call, stdin, emit, plan):
@@ -288,13 +339,17 @@ async def execute(command, call, stdin, emit, plan):
             chosen = [str(value) for key, value in zip("lwc", total) if not command.options or key in command.options]
             await emit((" ".join(chosen) + " total\n").encode())
         return 0
-    if name in ("head", "tail") and len(paths) > 1:
+    if name in ("head", "tail"):
         status = 0
         for index, path in enumerate(paths):
-            await emit((("\n" if index else "") + f"==> {path} <==\n").encode())
-            run = engine.run(
-                plan.kind, plan.configuration, call, source=source(path, call, stdin, text=plan.mode == "text")
-            )
+            if len(paths) > 1:
+                await emit((("\n" if index else "") + f"==> {path} <==\n").encode())
+            stream = source(path, call, stdin, text=plan.configuration["unit"] == "lines")
+            if plan.mode in {"skip_bytes", "exclude_end"}:
+                async with aclosing(stream):
+                    await _slice_stream(plan, stream, emit, call)
+                continue
+            run = engine.run(plan.kind, plan.configuration, call, source=stream)
             async with aclosing(run.output()) as chunks:
                 async for chunk in chunks:
                     await emit(chunk)
@@ -376,19 +431,35 @@ async def _show_all(data):
                 yield b"".join(_VISIBLE_BYTES[b] for b in chunk[offset : offset + 16384])
 
 
+async def _cat_input(command, call, stdin, errors, batch):
+    text = "A" not in command.options
+    paths = command.operands
+    if text and batch and len(paths) > 1 and not any(p.endswith("/") for p in paths):
+        async with aclosing(joined_files(paths, call, stdin, errors)) as stream:
+            async for chunk in stream:
+                yield chunk
+        return
+    if not paths:
+        async for chunk in stdin:
+            yield chunk
+        return
+    async for path in checked_operands(command, ScopedFileOps(call), errors):
+        async with aclosing(joined((path,), call, stdin, text=text, errors=errors)) as stream:
+            async for chunk in stream:
+                yield chunk
+
+
 async def cat(command, call, stdin, emit, plan):
-    if "A" in command.options:
-        data = _show_all(joined(command.operands, call, stdin))
-    elif len(command.operands) > 1 and consumes_all(emit):
-        data = joined_files(command.operands, call, stdin)
-    else:
-        data = joined(command.operands, call, stdin, text=True)
-    if "n" in command.options:
-        run = call.fs.engine.run(command.spec.native, {"number_mode": "all"}, call, source=data)
-        data = run.output()
-    async with aclosing(data):
-        async for chunk in data:
-            await emit(chunk)
+    with OperandErrors(call) as errors:
+        data = _cat_input(command, call, stdin, errors, consumes_all(emit))
+        if "A" in command.options:
+            data = _show_all(data)
+        if "n" in command.options:
+            run = call.fs.engine.run(command.spec.native, {"number_mode": "all"}, call, source=data)
+            data = run.output()
+        async with aclosing(data):
+            async for chunk in data:
+                await emit(chunk)
     return 0
 
 
@@ -415,36 +486,40 @@ async def search(command, call, stdin, emit, plan):
     if "I" in opts or "h" in opts:
         prefix = False
     batch = consumes_all(emit) and not opts.keys() & {"q", "m", "l"}
-    run = operation.run(config, paths, call, stdin, recursive=recursive, batch=batch, **selection)
-    show_context = config["context_before"] or config["context_after"]
-    previous = None
-    async with aclosing(operation.events(run)) as events:
-        async for event in events:
-            if "q" in opts:
-                continue
-            path = "<stdin>" if command.name == "rg" and event.path == "-" else event.path
-            if hasattr(event, "selected_lines"):
-                if "l" in opts and event.selected_lines:
-                    await emit(path.encode() + (b"\0" if "0" in opts else b"\n"))
-                elif "c" in opts:
-                    if command.name == "rg" and not event.selected_lines and "include-zero" not in opts:
-                        continue
-                    label = path + ("\0" if "0" in opts else ":") if prefix else ""
-                    count = event.matched_parts if config["only_matching"] else event.selected_lines
-                    await emit((label + str(count) + "\n").encode())
-            else:
-                if command.name == "grep" and config["only_matching"] and config["invert"]:
+    with OperandErrors(call, status=2) as errors:
+        run = operation.run(config, paths, call, stdin, recursive=recursive, batch=batch, errors=errors, **selection)
+        show_context = config["context_before"] or config["context_after"]
+        previous = None
+        async with aclosing(operation.events(run)) as events:
+            async for event in events:
+                if "q" in opts:
                     continue
-                if show_context:
-                    if previous is not None and previous not in (
-                        (event.path, event.line_number - 1),
-                        (event.path, event.line_number),
-                    ):
-                        await emit(b"--\n")
-                    previous = event.path, event.line_number
-                separator = "-" if event.__class__.__name__ == "RemeContextEvent" else ":"
-                label = path + ("\0" if "0" in opts else separator) if prefix and path != "-" else ""
-                if "n" in opts:
-                    label += str(event.line_number) + separator
-                await emit((label + event.text + "\n").encode())
+                path = "<stdin>" if command.name == "rg" and event.path == "-" else event.path
+                if hasattr(event, "selected_lines"):
+                    if "l" in opts and event.selected_lines:
+                        await emit(path.encode() + (b"\0" if "0" in opts else b"\n"))
+                    elif "c" in opts:
+                        if command.name == "rg" and not event.selected_lines and "include-zero" not in opts:
+                            continue
+                        label = path + ("\0" if "0" in opts else ":") if prefix else ""
+                        count = event.matched_parts if config["only_matching"] else event.selected_lines
+                        await emit((label + str(count) + "\n").encode())
+                else:
+                    if command.name == "grep" and config["only_matching"] and config["invert"]:
+                        continue
+                    if show_context:
+                        if previous is not None and previous not in (
+                            (event.path, event.line_number - 1),
+                            (event.path, event.line_number),
+                        ):
+                            await emit(b"--\n")
+                        previous = event.path, event.line_number
+                    separator = "-" if event.__class__.__name__ == "RemeContextEvent" else ":"
+                    label = path + ("\0" if "0" in opts else separator) if prefix and path != "-" else ""
+                    if "n" in opts:
+                        label += str(event.line_number) + separator
+                    await emit((label + event.text + "\n").encode())
+        if command.name == "grep" and "q" in opts and not run.status:
+            # GNU grep -q reports a match even when another operand was missing.
+            errors.first = None
     return run.status

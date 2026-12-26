@@ -32,6 +32,23 @@ remefs://project/mailer/tue.md:1:The server accepted mail 42 before the client t
 
 `cp -r` 复制目录时保留目标中独有的文件。同一条 `cp` 或 `mv` 命令中，如果两个源文件要写到同一路径，第二次写入会报错，第一次写入仍然有效。用 `reme shell cmd="mv --help"` 查看支持的选项。
 
+常用选项的行为见下表。`-f` 不能绕过工作区授权，也不能让 `cp` 覆盖只读文件。
+
+| 操作 | 结果 |
+| --- | --- |
+| `ls`、`ls -p`、`ls -T 4` | 默认每行一个名称。`-p` 给目录加 `/`。`-T` 接受制表宽度，单列输出通常看不到变化 |
+| `du -b FILE`、`du --apparent-size FILE` | 前者按字节，后者默认按 1 KiB 向上取整。目录大小和已分配空间取决于存储后端 |
+| `find DIR -name '*.md'` | 条件用单横线，名称模式单独传入并加引号。`-print0` 只输出执行到该动作的路径 |
+| `head -n -1 FILE`、`tail -c +2 FILE` | 前者去掉最后一行，后者从第 2 个字节开始 |
+| `diff A B`、`diff -u A B` | 分别使用普通和统一格式。内容相同返回 0，有差异返回 1 |
+| `cp -f A B`、`mv -f A B` | 在授权范围内覆盖普通文件，仍然检查源和目标是否为同一文件 |
+
+执行脚本前，ReMe 会先检查能确定的路径和所需权限。例如，`cp` 要求源文件可读、目标可写，`mv` 要求两端都可写。
+
+遇到文件缺失、把普通文件当目录等错误时，`cat`、`stat`、`rm` 和 `tee` 会报错，继续处理其他路径，最后返回 1。例如，执行 `cp MISSING NOTE DIR` 时，即使第一个文件不存在，`NOTE` 仍可能复制到已有目录。重试前先检查标准错误和 `changed_paths`。用 `xargs -n 1 cat` 逐个读文件时，缺少一个文件也会继续处理后续批次，最后返回 123。
+
+对于 `cat MISSING > FILE`，ReMe 会保留原文件。Bash 可能在开始读取前就清空它。在 `cat MISSING FILE | head -n 1 > OUT` 中，`head` 提前结束也会保留上游已经报告的错误和原来的 `OUT`。参见[离线单测](../../tests/unit/test_shell_linux.py)和 [GNU/Linux 实时对照](../../tests/linux/test_shell.py)。
+
 ## 查看和定位
 
 ```bash
@@ -61,7 +78,7 @@ TODO trace message 42
 
 `cat` 只传文件内容，所以 `grep` 不会带上文件名。`uniq` 只合并挨在一起的重复行，所以先用 `sort` 把相同的文字排到一起。
 
-用 `stat` 查看文件类型、大小和时间。脚本要读取版本时，用 `stat --json`，每个路径输出一行 JSON。改几行内容时，优先用 [apply_patch](./memory_files.md)。改写全文时，先取版本再读正文，写回时传给 `tee --expected-version`。
+用 `stat FILE` 查看属性，脚本里用 `stat -c '%s %Y %n' FILE` 逐行输出字节数、修改时间（Unix 秒）和文件名。`%F` 是文件类型，`%%` 是百分号。修改几行正文时优先用 [apply_patch](./memory_files.md#patch)。
 
 ## 这些引号和符号是谁在处理？
 
@@ -73,7 +90,7 @@ TODO trace message 42
 | `reme shell cmd="echo hello > remefs://project/out.txt"` | 引号里的 `>` 由 ReMe 处理，写到工作区 |
 | `reme shell < report.sh` | 本机读脚本，ReMe 执行里面的命令 |
 
-写入已有文件时，`>` 和 `tee` 覆盖内容，`>>` 和 `tee -a` 追加内容。四种写法都要求当前用户能写这个文件。即使 `tee --expected-version` 的版本匹配，文件不可写时也会报错，保留原内容和权限。只允许新建时用 `tee --create-only`。
+`>` 和 `tee FILE` 覆盖可写文件。`>>`、`tee -a FILE` 和 `tee --append FILE` 追加内容。没有文件参数时，`tee` 只把输入复制到标准输出。仅新建时用 `set -C && echo hello > "$p"`。`set -C` 只保护本次调用中的 `>`，不影响 `tee`、追加、`cp` 或 `mv`。`>|` 允许这一次覆盖，`set +C` 恢复默认行为。若目标已存在，`2>/dev/null > FILE` 会隐藏覆盖错误，`> FILE 2>/dev/null` 会显示错误。
 
 要在一段脚本里反复用同一个变量，像下面这样把整段一起传过去。
 
@@ -109,7 +126,7 @@ remefs://project/mailer/tue.md
 
 要把整个循环的输出保存到可写目录，把最后一行改为 `done > "$dir/todos.txt"`。用 `done >> "$dir/todos.txt"` 可以追加。条件块也支持 `fi > 文件` 和 `fi >> 文件`。目标路径在执行循环或条件判断前确定，块内的普通变量赋值在块结束后仍然有效。
 
-成功执行但没有输出时，`>` 会清空已有文件。只允许新建时，使用 `done | tee --create-only "$dir/todos.txt"`。
+命令成功但输出为空时，普通 `>` 会清空目标。要保留已有目标，在循环前执行 `set -C`，结尾仍写 `done > "$dir/todos.txt"`。
 
 ## 只用 Shell 也能运行 Python
 

@@ -18,7 +18,7 @@ review.md ──[[links#Evidence]]──▶ links.md ──[See Tuesday](tue.md)
 
 ## 从两端查询同一条链接
 
-在[练习目录](../quick_start.md#notes)中创建这两篇笔记。若已有同名文件，先核对内容。
+在[练习目录](../quick_start.md#notes)创建两篇笔记。`Add File` 拒绝覆盖同名文件。如果第二篇创建失败，请检查 `changed_paths`，只补上缺少的文件。
 
 ```bash
 reme apply_patch <<'PATCH'

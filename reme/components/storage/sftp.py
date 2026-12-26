@@ -1,31 +1,20 @@
 """SFTP-only storage. Never request a remote shell or exec channel."""
 
 import stat
-import uuid
 from contextlib import asynccontextmanager
-from dataclasses import replace
-from datetime import datetime, timezone
-from itertools import count
 
 from ...core.registry import R
 from ...schema.file_path import BackendPath
 from ...schema.file_system_error import FileSystemError
-from ...schema.storage import UnsupportedEntry, listed_child
+from ...schema.storage import FileStat, UnsupportedEntry, listed_child
 from ...utils.concurrency import finish_cleanup
-from ._remote import RemoteStorage, chunks
-from .base import PosixFileInfo
+from ._remote import RemoteStorage
 
 
 @R.register("sftp")
 class SFTPStorage(RemoteStorage):
-    # Version tokens may coincide for external writes of equal length in one second.
-    guarantees = replace(RemoteStorage.guarantees, coarse_file_versions=True)
-
     def __init__(self, *, backend="sftp", **kwargs):
         super().__init__(backend=backend, **kwargs)
-        self._revisions = {}
-        self._move_sequence = count(1)
-        self._directory_moves = {}
 
     async def _prepare(self):
         self._client = await self._connection.start_sftp_client()
@@ -62,21 +51,20 @@ class SFTPStorage(RemoteStorage):
         kind = "directory" if stat.S_ISDIR(mode) else "file" if stat.S_ISREG(mode) else "special"
         if stat.S_ISLNK(mode):
             kind = "symlink"
-        # SFTP v3 has only second-resolution mtimes. Distinguish same-size writes by this instance.
-        version = f"{attrs.size}:{attrs.mtime}:{attrs.mtime_ns}:{self._revisions.get(path, '')}"
-        if self._directory_moves:
-            # The most recent ancestor move also covers files never written through ReMe.
-            moves = (self._directory_moves.get(path.parts[:i]) for i in range(1, len(path.parts)))
-            latest = max(filter(None, moves), default=None)
-            if latest:
-                version += f":{latest[1]}"
-        return PosixFileInfo(
+
+        # A same-size external write can preserve every timestamp in an SFTP listing.
+        def timestamp(seconds, nanos):
+            return None if seconds is None else seconds * 10**9 + (nanos or 0)
+
+        return FileStat(
             path,
             kind,
             attrs.size,
-            datetime.fromtimestamp(attrs.mtime, timezone.utc) if attrs.mtime is not None else None,
-            version,
-            datetime.fromtimestamp(attrs.atime, timezone.utc) if attrs.atime is not None else None,
+            mtime_ns=timestamp(attrs.mtime, attrs.mtime_ns),
+            atime_ns=timestamp(attrs.atime, attrs.atime_ns),
+            ctime_ns=timestamp(attrs.ctime, attrs.ctime_ns),
+            btime_ns=timestamp(attrs.crtime, attrs.crtime_ns),
+            nlink=attrs.nlink,
             mode=attrs.permissions,
             uid=attrs.uid,
             gid=attrs.gid,
@@ -140,7 +128,7 @@ class SFTPStorage(RemoteStorage):
             raise
         async with self._temporary(path):
             try:
-                async for chunk in chunks(data):
+                async for chunk in data:
                     async with self._request():
                         await handle.write(chunk)
             finally:
@@ -166,10 +154,6 @@ class SFTPStorage(RemoteStorage):
             dst = await self._checked(target)
             rename = client.posix_rename if overwrite else client.rename
             await rename(name, dst)
-            self._revisions[target] = uuid.uuid4().hex
-            if method == "rename_directory":
-                self._directory_moves[path.parts] = (next(self._move_sequence), uuid.uuid4().hex)
-                self._directory_moves[target.parts] = (next(self._move_sequence), self._revisions[target])
         elif method == "set_times":
             attrs = await client.lstat(name)
             atime, mtime = times
@@ -180,7 +164,6 @@ class SFTPStorage(RemoteStorage):
                     mtime if mtime is not None else attrs.mtime * 10**9,
                 ),
             )
-            self._revisions[path] = uuid.uuid4().hex
             return
         elif method == "unlink":
             await client.remove(name)
@@ -188,4 +171,3 @@ class SFTPStorage(RemoteStorage):
             await client.rmdir(name)
         else:
             await client.mkdir(name)
-        self._revisions.pop(path, None)

@@ -2,23 +2,17 @@
 
 import asyncio
 import importlib
+from dataclasses import replace
+from hashlib import sha256
 from abc import abstractmethod
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 
 from ...schema.file_path import BackendPath, portable_filename_key
 from ...schema.file_system_error import FileSystemError, UnsupportedFileType
-from ...schema.storage import BackendMutationReceipt, StorageOperations
+from ...schema.storage import BackendMutationReceipt, StorageOperations, content_size, content_token
 from ...schema.storage_config import SSHStorageConfig
-from .base import BaseStorage
-
-
-async def chunks(data):
-    if isinstance(data, bytes):
-        yield data
-    else:
-        async for chunk in data:
-            yield chunk
+from .base import BaseStorage, WriteContent
 
 
 class RemoteStorage(BaseStorage):
@@ -27,9 +21,7 @@ class RemoteStorage(BaseStorage):
         exclusive_create=True,
         atomic_replace=True,
         atomic_rename=True,
-        version_check="optimistic",
-        unlink_version_check="optimistic",
-        time_version_check="optimistic",
+        condition_check="optimistic",
     )
 
     def __init__(self, **kwargs):
@@ -135,18 +127,20 @@ class RemoteStorage(BaseStorage):
                 raise
             return None
 
-    async def _check(self, path, *, expected_version=None, missing=False):
+    async def _check(self, path, *, expected_token=None, missing=False):
         info = await self._existing(path)
         if missing and info is not None:
             raise FileSystemError("already_exists", f"target exists: {path}")
-        if expected_version is not None and (info is None or info.version != expected_version):
-            raise FileSystemError("file_conflict", f"file version changed: {path}")
+        if expected_token is not None:
+            token = info.change_token if info else None
+            size = content_size(expected_token)
+            if info and info.kind == "file" and token is None and size is not None and info.size in (None, size):
+                await self._verify_content(info, size, expected_token)
+            elif token != expected_token:
+                raise FileSystemError("file_conflict", f"file changed: {path}")
         return info
 
-    async def read_bytes(self, path):
-        before = await self.stat(path)
-        if before.kind != "file":
-            raise FileSystemError("is_directory", f"not a file: {path}")
+    async def _read_once(self, path):
         async with self._reader(path) as read:
             while True:
                 async with self._request():
@@ -154,7 +148,43 @@ class RemoteStorage(BaseStorage):
                 if not chunk:
                     break
                 yield chunk
-        await self._check(path, expected_version=before.version)
+
+    async def _verify_content(self, before, size, expected):
+        """Reopen the path and compare the bytes, even when SFTP timestamps match."""
+        charge = self._verification_budget.get()
+        if charge:
+            charge(size)
+        digest = sha256()
+        count = 0
+        async with aclosing(self._read_once(before.path)) as stream:
+            async for chunk in stream:
+                count += len(chunk)
+                if count > size:
+                    raise FileSystemError("file_conflict", f"file grew: {before.path}")
+                digest.update(chunk)
+        if content_token(count, digest.hexdigest()) != expected or not before.same_observation(
+            await self.stat(before.path)
+        ):
+            raise FileSystemError("file_conflict", f"file changed: {before.path}")
+
+    async def read_bytes(self, path):
+        before = await self.stat(path)
+        if before.kind != "file":
+            raise FileSystemError("is_directory", f"not a file: {path}")
+        digest = sha256() if before.change_token is None else None
+        size = 0
+        async with aclosing(self._read_once(path)) as stream:
+            async for chunk in stream:
+                size += len(chunk)
+                if digest is not None:
+                    digest.update(chunk)
+                yield chunk
+        if before.size is not None and size != before.size:
+            raise FileSystemError("file_conflict", f"file changed while reading: {path}")
+        if digest is not None:
+            await self._verify_content(before, size, content_token(size, digest.hexdigest()))
+        elif not before.same_observation(await self.stat(path)):
+            raise FileSystemError("file_conflict", f"file changed while reading: {path}")
 
     @abstractmethod
     def _reader(self, path): ...
@@ -168,14 +198,14 @@ class RemoteStorage(BaseStorage):
                     await self._replace(path, target, previous)
                 else:
                     await self._change(method, path, target, overwrite=overwrite, times=times)
-            version = None
+            change_token = None
             if target or times:
                 try:
-                    version = (await self.stat(target or path)).version
+                    change_token = (await self.stat(target or path)).change_token
                 except FileSystemError as exc:
                     exc.details["changed_paths"] = list(changed)
                     raise
-            return BackendMutationReceipt(changed, version, True)
+            return BackendMutationReceipt(changed, change_token, True)
 
         return await self._finish_io(commit())
 
@@ -183,7 +213,7 @@ class RemoteStorage(BaseStorage):
         self._check_path(path, mutate=True)
 
         async def check():
-            info = await self._check(path, expected_version=condition.version, missing=condition.kind == "missing")
+            info = await self._check(path, expected_token=condition.change_token, missing=condition.kind == "missing")
             if info and info.kind != "file":
                 raise FileSystemError("is_directory", f"not a file: {path}")
             if info and condition.require_writable:
@@ -192,6 +222,7 @@ class RemoteStorage(BaseStorage):
                     await self._check_writable(path)
             return info
 
+        content = WriteContent(data)
         with self._staging_name() as name:
             temp = BackendPath((*path.parts[:-1], name))
             # Register before opening the remote file, without locking the byte stream.
@@ -199,9 +230,9 @@ class RemoteStorage(BaseStorage):
                 self._uploads[name] = path
             try:
                 await check()
-                async with self._upload(temp, data), self._mutation_lock:
+                async with self._upload(temp, content), self._mutation_lock:
                     previous = await check()
-                    return await self._commit(
+                    receipt = await self._commit(
                         "rename",
                         self._staged_file(temp),
                         path,
@@ -209,6 +240,9 @@ class RemoteStorage(BaseStorage):
                         publish=True,
                         previous=previous,
                     )
+                    if receipt.change_token is None:
+                        return replace(receipt, change_token=content.token)
+                    return receipt
             finally:
                 del self._uploads[name]
 
@@ -278,10 +312,10 @@ class RemoteStorage(BaseStorage):
             method = "rename_directory" if source.kind == "directory" else "rename"
             return await self._commit(method, src, dst, overwrite=overwrite)
 
-    async def unlink(self, path, *, expected_version=None):
+    async def unlink(self, path, *, expected_token=None):
         self._check_path(path, mutate=True)
         async with self._mutation_lock:
-            info = await self._check(path, expected_version=expected_version)
+            info = await self._check(path, expected_token=expected_token)
             if info is None:
                 raise FileSystemError("not_found", f"missing path: {path}")
             if info.kind != "file":
@@ -299,10 +333,10 @@ class RemoteStorage(BaseStorage):
                     raise FileSystemError("not_empty", f"directory not empty: {path}")
             return await self._commit("rmdir", path)
 
-    async def set_times(self, path, *, atime_ns=None, mtime_ns=None, expected_version=None):
+    async def set_times(self, path, *, atime_ns=None, mtime_ns=None, expected_token=None):
         self._check_path(path, mutate=True)
         async with self._mutation_lock:
-            info = await self._check(path, expected_version=expected_version)
+            info = await self._check(path, expected_token=expected_token)
             if info is None:
                 raise FileSystemError("not_found", f"missing path: {path}")
             return await self._commit("set_times", path, times=(atime_ns, mtime_ns))

@@ -86,7 +86,7 @@ For exact quotes, read the cited `ranges` at `resource_path` using Shell `sed -n
 
 Read existing records first. Save lasting preferences at the appropriate scope and project decisions in their project. For searchable notes, use a YAML frontmatter with a short `description` and a `memory_tags` array. Use relative Markdown links between notes.
 
-`Add File` can overwrite the destination. Check that the new path is unused.
+`Add File` and `Move to` a new path require an unused destination. Match the current text for `Update File`.
 
 ```bash
 reme shell cmd="test -e remefs://project/mailer/retry.md && echo exists || echo absent"
@@ -144,14 +144,14 @@ reme shell cmd="sed -n '1,5p' < remefs://project/mailer/tue.md"
 
 | Task | Commands |
 | --- | --- |
-| Locate and inspect | `ls`, `tree`, `find`, `stat`, `du`. Use `stat --json` for the version |
+| Locate and inspect | `ls`, `tree`, `find`, `stat`, `du`. `stat -c '%s %Y %n' FILE` prints bytes, modification time in seconds and path |
 | Read and compare | `cat`, `head`, `tail`, `sed`, `nl`, `diff` |
 | Search | `rg` recursively, `rg -o` for matching parts, `grep` per file |
 | Inspect bytes and line endings | `od -c`, `xxd`, `base64` |
 | Extract and count | `awk`, `cut`, `jq`, `wc`, `sort`, `uniq`, and `jq -s` to collect JSON values |
 | Manage writable files | `mkdir`, `cp`, `mv`, `rm` |
 
-Chain with `&&` on success or `||` on failure. Use `>` to overwrite or `>>` to append at the end of a pipeline or after `done` or `fi`. Use `tee --create-only` when creating a file without replacing it. `cp` and `mv` overwrite regular files by default. A trailing `/` requires a directory. Quoted `<<'SH'` lets ReMe expand variables.
+Chain with `&&` on success or `||` on failure. Use `>` to overwrite or `>>` to append at the end of a pipeline or after `done` or `fi`. Use `set -C` for exclusive creation with `>` in this call. Reset with `set +C`. `cp` and `mv` overwrite regular files by default. A trailing `/` requires a directory. Quoted `<<'SH'` lets ReMe expand variables.
 
 ```bash
 reme shell <<'SH'
@@ -159,8 +159,8 @@ dir=remefs://project/mailer
 out="$dir/todo-preview.txt"
 if test -e "$out"; then
   echo "Already exists: $out"
-elif echo 'TODO preview' | tee --create-only "$out"; then
-  rg -n -g '*.md' '^TODO ' "$dir" | head -n 10 | tee -a "$out"
+else
+  set -C && rg -n -g '*.md' '^TODO ' "$dir" | head -n 10 > "$out"
 fi
 SH
 ```
@@ -184,8 +184,8 @@ Inside WASI, use the preloaded `reme` object. Each method executes one authorize
 | List and find | `reme.ls(path).splitlines()`, `reme.find(root, "-type", "f", "-name", "*.md")` |
 | Read text | `reme.cat(path).splitlines()`, `reme.head("-n", "1", path).rstrip()` |
 | Search | `reme.grep("-n", pattern, path)`, `reme.rg("-g", "*.md", pattern, root)` |
-| Create safely | `reme.mkdir("-p", root)`, `reme.tee("--create-only", path, stdin=text)` |
-| Rewrite a file | Import `json`, get `v = json.loads(reme.stat("--json", path))["version"]` before reading, then use `reme.tee("--expected-version", v, path, stdin=text)` |
+| Check size | `reme.stat("-c", "%s", path)` returns the byte count |
+| Replace or append | `reme.tee(path, stdin=text)` replaces, `reme.tee("-a", path, stdin=text)` appends. For exclusive creation use `set -C` and `>` in the outer shell |
 
 For one file, `grep -c` prints `0` with status `1` on zero matches. Only `(result.error or {}).get('code') == 'not_found'` indicates a missing file. The result is a string containing standard output. Check `result.exit_code`, `result.stderr` and `result.truncated` on the original result before using `result.splitlines()`. A nonzero exit does not raise. For grep and rg, 1 means no match. Plain tee overwrites. Verify writes with the status and `changed_paths`. For large inputs, aggregate with `grep -c` or pipe to `python -c` within the pipe budget.
 

@@ -78,7 +78,7 @@ reme list_context type=project project_name=mailer
 | --- | --- |
 | 刚写入的笔记搜不到 | 先[对照原文和搜索结果](./troubleshooting.md#search-check)，再看[索引是否就绪](./memory_search.md#refresh) |
 | 能搜到笔记，项目摘要却为空 | 读 `remefs://project/mailer/SUMMARY.md`。若期待自动更新，按[项目检查步骤](./project_memory.md#verify)核对工作目录和整理进度 |
-| 摘要还在，引用却无法打开 | 按[原文引用](./context.md#evidence)核对文件版本、行号和读取权限 |
+| 摘要还在，引用却无法打开 | 按[原文引用](./context.md#evidence)核对文件会话代次、行号和读取权限 |
 
 ## 哪些内容可以重建
 

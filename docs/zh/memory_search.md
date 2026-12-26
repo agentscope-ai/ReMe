@@ -116,8 +116,7 @@ reme search 'tags=["mail","retry"]' path=remefs://project/mail-tags limit=1 page
 
 ```bash
 reme shell <<'SH'
-echo 'Keep one retry. See [server log](tue.md).' |
-  tee --create-only remefs://project/mailer/decision.md
+set -C && echo 'Keep one retry. See [server log](tue.md).' > remefs://project/mailer/decision.md
 SH
 ```
 

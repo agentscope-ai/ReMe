@@ -120,7 +120,7 @@ def build(workspace, sample=False):
         if path.is_symlink() or not path.is_file():
             continue
         uri = str(RemePath.from_relative(path.relative_to(workspace).as_posix()))
-        document = SourceDocument.parse(FileBlob(path.read_bytes(), version=None, mtime=None))
+        document = SourceDocument.parse(FileBlob.from_bytes(RemePath.parse(uri), path.read_bytes()))
         body, offsets[uri] = document.body, document.offset
         files.upsert(uri, body)
         for line, content in enumerate(body.split("\n"), offsets[uri] + 1):

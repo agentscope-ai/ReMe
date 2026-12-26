@@ -42,8 +42,8 @@ class SnapshotStore:
         self.parts = root.child("parts")
         self.writer = fs.storage.update_locks.setdefault(("snapshot", self.head), asyncio.Lock())
         self.scope = writable(root)
-        self.fingerprint = digest(encode(settings))
-        self.version = None
+        self.fingerprint = digest(encode({"format": 2, "settings": settings}))
+        self.change_token = None
         self.buckets = {}
         self.manifest_pages = set()
 
@@ -51,17 +51,17 @@ class SnapshotStore:
         async with self.fs.files(scope=self.scope) as files:
             try:
                 info = await files.stat(self.head)
-                self.version = info.version
                 if info.size != 32:
+                    self.change_token = await files.token_for(info)
                     raise InvalidSnapshot("invalid snapshot head")
                 blob = await files.read_blob(self.head)
             except FileSystemError as exc:
                 if exc.code != "not_found":
                     raise
-                self.version = None
+                self.change_token = None
                 self.manifest_pages.clear()
                 return None
-        self.version = blob.version
+        self.change_token = blob.change_token
         if len(blob.data) != 32:
             raise InvalidSnapshot("invalid snapshot head")
         pointer = blob.data
@@ -109,8 +109,8 @@ class SnapshotStore:
     async def _write_page(self, data):
         page = digest(data)
         path = self.parts.child(page + ".bin")
-        # A publisher reusing previously retired content acquires a fresh storage version.
-        # A collector holding the previous version can then only delete the retired copy.
+        # A publisher reusing previously retired content acquires a fresh storage token.
+        # A collector holding the previous token can then only delete the retired copy.
         async with self.fs.files(scope=self.scope) as files:
             await files.write_bytes(path, data)
         return page
@@ -156,8 +156,9 @@ class SnapshotStore:
             raise InvalidSnapshot("unterminated JSONL record")
 
     async def publish(self, changed, *, replace=False):
-        if not self.fs.storage.capabilities.atomic_replace:
-            raise FileSystemError("unsupported_operation", "index snapshots require atomic manifest replacement")
+        caps = self.fs.storage.capabilities
+        if not (caps.exclusive_create and caps.atomic_replace and caps.condition_check != "none"):
+            raise FileSystemError("unsupported_operation", "index storage requires conditional atomic publication")
         async with self.fs.files(scope=self.scope) as files:
             await files.mkdir(self.parts, parents=True)
         buckets = {} if replace else self.buckets.copy()
@@ -176,10 +177,10 @@ class SnapshotStore:
             pages.add(page)
             pointer = bytes.fromhex(page)
         previous = self.live_pages
-        condition = WriteCondition("missing") if self.version is None else WriteCondition("version", self.version)
+        condition = WriteCondition("missing") if self.change_token is None else WriteCondition.match(self.change_token)
         async with self.fs.files(scope=self.scope) as files:
             receipt = await files.write_bytes(self.head, pointer, condition=condition)
-        self.version, self.buckets, self.manifest_pages = receipt.version, buckets, pages
+        self.change_token, self.buckets, self.manifest_pages = receipt.change_token, buckets, pages
 
         await self._collect(None if replace else previous - self.live_pages)
 
@@ -196,7 +197,7 @@ class SnapshotStore:
                         return
                     live = self.live_pages
                     retired = {
-                        item.path: item.version
+                        item.path: item.change_token
                         async for item in files.iterdir(self.parts, maintenance=True)
                         if item.kind == "file"
                         and item.path.name.endswith(".bin")
@@ -208,13 +209,18 @@ class SnapshotStore:
                     for page in candidates:
                         path = self.parts.child(page + ".bin")
                         if info := await files.exists(path):
-                            retired[path] = info.version
-            for path, version in retired.items():
-                if version is None:
-                    continue
+                            retired[path] = info.change_token
+            for path, token in retired.items():
                 try:
+                    if token is None:
+                        # Coarse storage cannot distinguish a republished page by stat.
+                        # Check both the current page bytes and the head under the writer lock.
+                        async with self.fs.files(scope=self.scope) as files:
+                            token = (await files.read_blob(path)).change_token
+                        if self.change_token != await self.current_token():
+                            return
                     async with self.fs.files(scope=self.scope) as files:
-                        await files.unlink(path, version=version)
+                        await files.unlink(path, expected_token=token)
                 except FileSystemError as exc:
                     if exc.code not in {"file_conflict", "not_found"}:
                         raise
@@ -223,17 +229,17 @@ class SnapshotStore:
 
     async def sweep(self):
         async with self.writer:
-            if self.version == await self.current_version():
+            if self.change_token == await self.current_token():
                 await self._collect()
 
-    async def current_version(self):
+    async def current_token(self):
         async with self.fs.files(scope=self.scope) as files:
             info = await files.exists(self.head)
-            return info.version if info else None
+            return await files.token_for(info) if info else None
 
     async def clear(self):
-        if self.version is not None:
+        if self.change_token is not None:
             async with self.fs.files(scope=self.scope) as files:
-                await files.unlink(self.head, version=self.version)
-        self.version, self.buckets, self.manifest_pages = None, {}, set()
+                await files.unlink(self.head, expected_token=self.change_token)
+        self.change_token, self.buckets, self.manifest_pages = None, {}, set()
         await self._collect()

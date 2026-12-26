@@ -136,8 +136,8 @@ async def test_prepare_creates_empty_summary_once(make_app, storage):
             return result.answer["plugin"]["items"]
 
         await batch(app, review)
-        info = await app.run_job("shell", cmd=f"stat --json {SUMMARY}")
-        assert info.success and json.loads(info.answer)["size"] == 0
+        info = await app.run_job("shell", cmd=f"stat -c %s {SUMMARY}")
+        assert info.success and info.answer.strip() == "0"
         assert await summaries() == []
 
         async def record(call, query, options):
@@ -181,7 +181,7 @@ async def test_batch_file_writes_and_managed_summary(make_app, storage):
             await call("shell", cmd=f"echo first > {note}")
             await call("python", code=f"assert reme.tee('-a', '{note}', stdin='second').exit_code == 0")
             assert await call("shell", cmd=f"cat {note}") == "first\nsecond"
-            script = f"import json; print(json.loads(reme.stat('--json', '{note}'))['size'])"
+            script = f"print(reme.stat('-c', '%s', '{note}'), end='')"
             assert (await call("shell", cmd=f'python -c "{script}"')).strip() == "12"
 
             for cmd in [
@@ -316,7 +316,7 @@ async def test_note_lifecycle_and_protected_metadata(make_app):
                 error = await call("update_frontmatter", path=old, key="memory_tags", value=bad, ok=False)
                 assert "memory_tags" in error
             decoded = await call("update_frontmatter", path=old, key="memory_tags", value='["keep","KEEP"]')
-            assert decoded["decoded_tags"] == ["keep"] and decoded["changed"]
+            assert decoded == {"path": old, "changed": True}
             direct = await call("update_frontmatter", path=old, key="memory_tags", value=["keep"])
             assert not direct["changed"] and "decoded_tags" not in direct
             notes = (await call("list_frontmatter", path=ROOT))["items"]
@@ -448,7 +448,7 @@ async def test_sdk_descriptions_and_sender_schema_are_batch_local(make_app, monk
             assert "omitted_chars" not in inbox and "turn_id" not in inbox
             assert "omitted_chars" not in query and "published_at" not in query
             assert "expected_generation" not in tools["shell"].input_schema["properties"]
-            assert "tee --create-only" in tools["shell"].description
+            assert "set -C" in tools["shell"].description
             assert all(ROOT not in tool.description for tool in tools.values())
             assert "reme.tee" in tools["python"].description
             assert tools["apply_patch"].description == app.context.jobs["apply_patch"].description
@@ -626,7 +626,7 @@ async def test_skill_scope_is_read_only_and_exact(make_app):
 
         async def review(call, query, options):
             await call("read_inbox")
-            assert (await call("shell", cmd="ls remefs://skills/builtin")).strip() == "reme-record/"
+            assert (await call("shell", cmd="ls remefs://skills/builtin")).strip() == "reme-record"
             assert RECORD in await call("shell", cmd=f"stat {RECORD}")
             await call("shell", cmd=f"cat {RECORD.replace('reme-record', 'reme-cli')}", ok=False)
             await call("shell", cmd=f"cat {RECORD}/child", ok=False)

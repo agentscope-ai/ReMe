@@ -59,7 +59,9 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
         examples = argument_examples(text)
         if name in ("shell", "python"):
             # Run each example once per access mode below. Both translations must supply the same commands.
-            original = app.config.jobs[name].description
+            original = PromptHandler.for_class(job.single_step.implementation, "").prompt_format(
+                name + "_description", writable=True
+            )
             assert examples == argument_examples(original)
             assert text.split("```")[1::2] == original.split("```")[1::2]
         if name == "list_frontmatter":
@@ -131,10 +133,10 @@ async def test_shell_prompt_example(make_app, tmp_path, language, read_only):
     async with make_app(language=language, components={"file_system": {"default": {"read_only": read_only}}}) as app:
         description = app.context.jobs["shell"].description
         assert "COMMAND --help" not in description
-        for hint in ("python -c", "python3 - <<'PY'", "stat --json", "tee --expected-version", "od -c", "2>&1", "$?"):
+        for hint in ("python -c", "python3 - <<'PY'", "stat -c", "od -c", "2>&1", "$?"):
             assert hint in description
-        for hint in (">>", "sed -i", "tee --create-only"):
-            assert hint in description
+        for hint in (">>", "sed -i", "set -C"):
+            assert (hint in description) is not read_only
         script = description.split("```sh\n")[1].split("\n```")[0]
         result = await app.run_job("shell", cmd=script)
         assert result.success, result.answer
@@ -144,11 +146,12 @@ async def test_shell_prompt_example(make_app, tmp_path, language, read_only):
         (directory / "mon.md").write_text("timeout\nretry\nverified\n")
         for args in argument_examples(description):
             result = await app.run_job("shell", **args)
-            writes = "tee --create-only" in args["cmd"] or ">>" in args["cmd"]
-            assert result.success is not (read_only and writes), result.answer
+            assert result.success, result.answer
         assert (directory / "check.md").exists() is not read_only
         help_result = await app.run_job("shell", cmd="sed --help")
-        assert help_result.success and "-i" in help_result.answer
+        assert help_result.success and ("-i" in help_result.answer) is not read_only
+        tee = await app.run_job("shell", cmd="tee --help")
+        assert tee.success and ("--append" in tee.answer) is not read_only
 
 
 @pytest.mark.asyncio
@@ -162,9 +165,10 @@ async def test_python_prompt_example(make_app, tmp_path, language, read_only):
     async with make_app(language=language, components={"file_system": {"default": {"read_only": read_only}}}) as app:
         description = app.context.jobs["python"].description
         methods = set(re.findall(r"reme\.(\w+)\(", description))
-        assert {"grep", "rg", "cat", "tee", "stat"} <= methods <= PYTHON_COMMANDS
-        assert 'reme.stat("--json", path)' in description
-        assert "--expected-version" in description and "exit_code" in description
+        assert {"grep", "rg", "cat", "stat"} <= methods <= PYTHON_COMMANDS
+        assert ("tee" in methods) is not read_only
+        assert 'reme.stat("-c", "%s", path)' in description
+        assert "--expected-version" not in description and "exit_code" in description
         assert ".stdout" not in description and "hits.splitlines()" in description
         script = description.split("```python\n")[1].split("\n```")[0]
         result = await app.run_job("python", code=script)
@@ -178,13 +182,13 @@ async def test_python_prompt_example(make_app, tmp_path, language, read_only):
             "  remefs://project/mailer/tue.md:1",
         ]
         assert "defaultdict" not in (await app.run_job("help")).answer
-        outputs = ["Title", "1", "remefs://project/mailer/report.md"]
+        outputs = ["Title", "1"]
+        if not read_only:
+            outputs.append("remefs://project/mailer/report.md")
         for args, expected in zip(argument_examples(description), outputs, strict=True):
             result = await app.run_job("python", **args)
-            writes = "reme.tee(" in args["code"]
-            assert result.success is not (read_only and writes), result.answer
-            if result.success:
-                assert result.answer.strip() == expected
+            assert result.success, result.answer
+            assert result.answer.strip() == expected
         assert (directory / "report.md").exists() is not read_only
 
 
@@ -196,7 +200,6 @@ async def test_patch_prompt_example(make_app, tmp_path, language):
     note = directory / "mon.md"
     note.write_text("Mail 42 arrived twice after a timeout.\nTODO trace message 42\n")
     detail = directory / "retry.md"
-    detail.write_text("Old draft\n")
     async with make_app(language=language) as app:
         description = app.context.jobs["apply_patch"].description
         assert "SUMMARY.md" not in description and "update_frontmatter" not in description
@@ -341,9 +344,9 @@ def test_single_step_parameter_defaults_can_be_overridden(make_app):
 def test_read_only_and_description_fallback(make_app):
     app = make_app(language="fr", components={"file_system": {"default": {"read_only": True}}})
     for name in ("shell", "python"):
-        assert app.context.jobs[name].description == app.config.jobs[name].description
-    assert "tee --create-only" in app.context.jobs["shell"].description
-    assert "reme.tee" in app.context.jobs["python"].description
+        assert "only read" in app.context.jobs[name].description
+    assert "set -C" not in app.context.jobs["shell"].description
+    assert "reme.tee" not in app.context.jobs["python"].description
     assert app.context.jobs["version"].description == app.config.jobs["version"].description
 
 
@@ -475,3 +478,22 @@ async def test_transfer_bridge_requires_explicit_expose_flag(tmp_path, expose):
         async with local_mcp_server(transfer_dir=str(tmp_path)) as proxy:
             names = [tool.name for tool in await proxy.list_tools()]
             assert names == (["reme_download"] if expose is True else [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", ["zh", "en"])
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_shell_help_tracks_nested_python_permission(make_app, language, enabled):
+    async with make_app(
+        language=language, service={"jobs": ["shell", "help"]}, jobs={"python": {"enabled": enabled}}
+    ) as app:
+        description = app.context.jobs["shell"].description
+        help_result = await app.run_job("help", job="shell")
+        assert help_result.success
+        for text in (description, help_result.answer, agent_tool_definition(app.context.jobs["shell"], {})[0]):
+            assert ("python -c" in text) is enabled
+            assert ("python3" in text) is enabled
+            assert "stat -c" in text
+        for name in ("python", "python3"):
+            result = await app.run_job("shell", cmd=f"{name} -c 'print(42)'")
+            assert result.success is enabled, result.answer

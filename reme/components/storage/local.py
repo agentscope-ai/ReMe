@@ -10,19 +10,27 @@ import sys
 from contextlib import ExitStack, AsyncExitStack, asynccontextmanager, contextmanager
 from ctypes import wintypes
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
 from weakref import WeakValueDictionary
 
 from ...core.registry import R
 from ...schema.file_path import BackendPath, PathGrant, RemePath, validate_portable_filename
-from ...schema.storage import BackendMutationReceipt, StorageOperations, UnsupportedEntry, listed_child
+from ...schema.storage import (
+    BackendMutationReceipt,
+    FileStat,
+    StorageOperations,
+    UnsupportedEntry,
+    content_size,
+    content_token,
+    listed_child,
+)
 from ...schema.file_system_error import FileSystemError, UnsupportedFileType
 from ...schema.storage_config import LocalStorageConfig
-from .base import BaseStorage, PosixFileInfo
+from .base import BaseStorage, WriteContent
 
 
-def _version(info):
+def _token(info):
     return f"{info.st_dev:x}:{info.st_ino:x}:{info.st_size:x}:{info.st_mtime_ns:x}:{info.st_ctime_ns:x}"
 
 
@@ -94,9 +102,7 @@ class LocalStorage(BaseStorage):
         exclusive_create=True,
         atomic_replace=True,
         atomic_rename=True,
-        version_check="optimistic",
-        unlink_version_check="optimistic",
-        time_version_check="optimistic",
+        condition_check="optimistic",
         allocated_size=os.name == "nt" or hasattr(os.stat_result, "st_blocks"),
     )
 
@@ -174,15 +180,21 @@ class LocalStorage(BaseStorage):
             kind = "symlink"
         if kind not in ("file", "directory") and not listing:
             raise UnsupportedFileType("invalid_path", f"symlinks and special files are not allowed: {path}")
-        return PosixFileInfo(
+        return FileStat(
             path,
             kind,
             info.st_size,
-            datetime.fromtimestamp(info.st_mtime, timezone.utc),
-            _version(info),
-            datetime.fromtimestamp(info.st_atime, timezone.utc),
+            info.st_mtime_ns,
+            _token(info) if os.name != "nt" and info.st_ctime_ns % 10**9 else None,
+            info.st_atime_ns,
             (info.st_blocks * 512 if hasattr(info, "st_blocks") else getattr(info, "allocated_bytes", None)),
             f"{info.st_dev:x}:{info.st_ino:x}",
+            ctime_ns=info.st_ctime_ns if os.name != "nt" else None,
+            btime_ns=getattr(
+                info, "st_birthtime_ns", int(info.st_birthtime * 10**9) if hasattr(info, "st_birthtime") else None
+            ),
+            inode=info.st_ino,
+            nlink=info.st_nlink,
             mode=info.st_mode if os.name != "nt" else None,
             uid=info.st_uid,
             gid=info.st_gid,
@@ -214,7 +226,7 @@ class LocalStorage(BaseStorage):
                     continue
                 info = entry.stat(follow_symlinks=False)
                 if os.name == "nt" and not info.st_file_attributes & 0x400:
-                    # Windows directory entries omit the device and file ID used in versions.
+                    # Windows directory entries omit the device and file ID used in file identity.
                     info = self._os.stat(entry.path, follow_symlinks=False)
                 batch.append(self._info(child, info, listing=True))
             return batch
@@ -245,8 +257,8 @@ class LocalStorage(BaseStorage):
     def _verify_read(self, path, descriptor, before):
         with self._parent(path) as (parent, name):
             current = self._os.stat(name, dir_fd=parent, follow_symlinks=False)
-            version = _version(before)
-            if _version(self._os.fstat(descriptor)) != version or _version(current) != version:
+            change_token = _token(before)
+            if _token(self._os.fstat(descriptor)) != change_token or _token(current) != change_token:
                 raise FileSystemError("file_conflict", f"file changed while reading: {path}")
 
     def _read_small(self, path, limit):
@@ -267,6 +279,33 @@ class LocalStorage(BaseStorage):
                 size = 262144
             await self._io(self._verify_read, path, descriptor, before)
 
+    def _reserve_verification(self, token):
+        # Reserve on the event loop before the worker reads the exact size in this condition.
+        charge = self._verification_budget.get()
+        size = content_size(token)
+        if charge and size is not None:
+            charge(size)
+
+    def _guard_token(self, info, expected):
+        # Whole-second status times and Windows creation times cannot rule out a rewrite.
+        if info.change_token is not None or info.kind != "file":
+            return info.change_token
+        if content_size(expected) != info.size:
+            return None
+        digest = sha256()
+        with self._open_file(info.path) as (fd, before):
+            remaining = info.size
+            while remaining:
+                chunk = os.read(fd, min(remaining, 262144))
+                if not chunk:
+                    raise FileSystemError("file_conflict", f"file changed: {info.path}")
+                digest.update(chunk)
+                remaining -= len(chunk)
+            self._verify_read(info.path, fd, before)
+            if before.st_size != info.size:
+                raise FileSystemError("file_conflict", f"file changed: {info.path}")
+        return content_token(info.size, digest.hexdigest())
+
     def _condition(self, path, condition):
         try:
             info = self._stat_sync(path)
@@ -278,8 +317,10 @@ class LocalStorage(BaseStorage):
             raise FileSystemError("is_directory", f"not a regular file: {path}")
         if condition.kind == "missing" and info is not None:
             raise FileSystemError("already_exists", f"file already exists: {path}")
-        if condition.kind == "version" and (info is None or info.version != condition.version):
-            raise FileSystemError("file_conflict", f"file version changed: {path}")
+        if condition.kind == "match" and (
+            info is None or self._guard_token(info, condition.change_token) != condition.change_token
+        ):
+            raise FileSystemError("file_conflict", f"file changed: {path}")
         if condition.require_writable and info is not None:
             self._check_distinct_files(condition.source_file_id, info.file_id)
             # A directory may permit replacement even when the file cannot be opened for writing.
@@ -306,12 +347,11 @@ class LocalStorage(BaseStorage):
                     temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | self._os.O_NOFOLLOW, 0o600, dir_fd=parent
                 )
                 try:
-                    self._condition(path, condition)
-                    if isinstance(data, bytes):
-                        await self._io(self._write_all, descriptor, data)
-                    else:
-                        async for chunk in data:
-                            await self._io(self._write_all, descriptor, chunk)
+                    self._reserve_verification(condition.change_token)
+                    await self._io(self._condition, path, condition)
+                    content = WriteContent(data)
+                    async for chunk in content:
+                        await self._io(self._write_all, descriptor, chunk)
                     await self._io(os.fsync, descriptor)
                     if os.name == "nt":
                         # Windows finalizes the last-write timestamp when the writer closes.
@@ -335,10 +375,12 @@ class LocalStorage(BaseStorage):
                             # Keep the temporary name private. Change the pinned file after publication.
                             if mode is not None:
                                 os.fchmod(descriptor, mode)
-                            return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
+                            token = self._stat_sync(path).change_token or content.token
+                            return BackendMutationReceipt((path,), token, True)
 
                     # Only the final checks, replacement and receipt need to exclude renames.
                     async with self._publish_lock:
+                        self._reserve_verification(condition.change_token)
                         return await self._io(publish)
                 finally:
                     if descriptor is not None:
@@ -396,21 +438,22 @@ class LocalStorage(BaseStorage):
                     if function(left, os.fsencode(name), right, os.fsencode(target_name), flags) != 0:
                         raise _error(OSError(ctypes.get_errno(), "rename failed"), src)
                 with _committed(src, dst):
-                    return BackendMutationReceipt((src, dst), self._stat_sync(dst).version, True)
+                    return BackendMutationReceipt((src, dst), self._stat_sync(dst).change_token, True)
 
         async with self._locked(src, dst), self._publish_lock:
             return await self._io(rename)
 
-    async def unlink(self, path, *, expected_version=None):
+    async def unlink(self, path, *, expected_token=None):
         def unlink():
             info = self._stat_sync(path)
-            if expected_version is not None and expected_version != info.version:
-                raise FileSystemError("file_conflict", f"file version changed: {path}")
+            if expected_token is not None and expected_token != self._guard_token(info, expected_token):
+                raise FileSystemError("file_conflict", f"file changed: {path}")
             with self._parent(path) as (parent, name):
                 self._os.unlink(name, dir_fd=parent)
             return BackendMutationReceipt((path,), atomic=True)
 
         async with self._locked(path):
+            self._reserve_verification(expected_token)
             return await self._io(unlink)
 
     async def rmdir(self, path):
@@ -425,13 +468,13 @@ class LocalStorage(BaseStorage):
         async with self._locked(path):
             return await self._io(remove)
 
-    async def set_times(self, path, *, atime_ns=None, mtime_ns=None, expected_version=None):
+    async def set_times(self, path, *, atime_ns=None, mtime_ns=None, expected_token=None):
         def update():
             with self._parent(path) as (parent, name):
                 before = self._os.stat(name, dir_fd=parent, follow_symlinks=False)
-                self._info(path, before)
-                if expected_version is not None and expected_version != _version(before):
-                    raise FileSystemError("file_conflict", f"file version changed: {path}")
+                info = self._info(path, before)
+                if expected_token is not None and expected_token != self._guard_token(info, expected_token):
+                    raise FileSystemError("file_conflict", f"file changed: {path}")
                 self._os.utime(
                     name,
                     ns=(
@@ -442,9 +485,10 @@ class LocalStorage(BaseStorage):
                     follow_symlinks=False,
                 )
                 with _committed(path):
-                    return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
+                    return BackendMutationReceipt((path,), self._stat_sync(path).change_token, True)
 
         async with self._locked(path):
+            self._reserve_verification(expected_token)
             return await self._io(update)
 
     async def map_workspace_paths(self, allowed):

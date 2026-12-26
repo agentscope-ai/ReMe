@@ -43,7 +43,7 @@ class InboxParts:
                 while end < len(data) and data[end] & 0xC0 == 0x80:
                     end -= 1
                 path = root.child(f"{len(blobs) + 1}.txt")
-                blobs[path] = FileBlob(data[start:end], None, None)
+                blobs[path] = FileBlob.from_bytes(path, data[start:end])
                 cmd = f"cat {quote(str(path))}"
                 paths[cmd] = path
                 yield {"cmd": cmd}

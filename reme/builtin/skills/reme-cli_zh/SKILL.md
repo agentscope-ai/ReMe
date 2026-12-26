@@ -86,7 +86,7 @@ reme search path=remefs://project/mailer 'tags=["retry"]' page=1
 
 先读已有记录。长期偏好按适用范围保存，项目决定放在对应项目。需要检索的笔记在 YAML 文件头中写简短的 `description` 和 `memory_tags` 数组。笔记之间用相对 Markdown 链接。
 
-`Add File` 可能覆盖文件，先确认新路径未被占用。
+`Add File` 和改到新路径的 `Move to` 要求目标不存在。`Update File` 要匹配原文。
 
 ```bash
 reme shell cmd="test -e remefs://project/mailer/retry.md && echo exists || echo absent"
@@ -144,14 +144,14 @@ reme shell cmd="sed -n '1,5p' < remefs://project/mailer/tue.md"
 
 | 场景 | 命令 |
 | --- | --- |
-| 定位和查看属性 | `ls`、`tree`、`find`、`stat`、`du`，用 `stat --json` 取版本 |
+| 查找和查看 | `ls`、`tree`、`find`、`stat`、`du`。`stat -c '%s %Y %n' FILE` 显示字节数、修改时间（秒）和路径 |
 | 读取和比较 | `cat`、`head`、`tail`、`sed`、`nl`、`diff` |
 | 搜索 | `rg` 递归查目录，`rg -o` 提取匹配片段，`grep` 查单文件 |
 | 检查字节和换行 | `od -c`、`xxd`、`base64` |
 | 提取和统计 | `awk`、`cut`、`jq`、`wc`、`sort`、`uniq`，`jq -s` 汇总多个 JSON 值 |
 | 管理可写文件 | `mkdir`、`cp`、`mv`、`rm` |
 
-`&&` 成功后继续，`||` 失败后继续。在管道末尾或 `done`、`fi` 后用 `>` 覆盖、`>>` 追加。新建且避免覆盖时用 `tee --create-only`。`cp` 和 `mv` 默认覆盖普通文件。路径末尾的 `/` 表示目录。`<<'SH'` 的引号让 ReMe 展开变量。
+`&&` 成功后继续，`||` 失败后继续。在管道末尾或 `done`、`fi` 后用 `>` 覆盖、`>>` 追加。用 `set -C` 让本次调用的 `>` 只新建，`set +C` 恢复默认行为。`cp` 和 `mv` 默认覆盖普通文件。路径末尾的 `/` 表示目录。`<<'SH'` 的引号让 ReMe 展开变量。
 
 ```bash
 reme shell <<'SH'
@@ -159,8 +159,8 @@ dir=remefs://project/mailer
 out="$dir/todo-preview.txt"
 if test -e "$out"; then
   echo "文件已存在 $out"
-elif echo '待办预览' | tee --create-only "$out"; then
-  rg -n -g '*.md' '^TODO ' "$dir" | head -n 10 | tee -a "$out"
+else
+  set -C && rg -n -g '*.md' '^TODO ' "$dir" | head -n 10 > "$out"
 fi
 SH
 ```
@@ -184,8 +184,8 @@ SH
 | 列目录和找文件 | `reme.ls(path).splitlines()`、`reme.find(root, "-type", "f", "-name", "*.md")` |
 | 读取文本 | `reme.cat(path).splitlines()`、`reme.head("-n", "1", path).rstrip()` |
 | 搜索 | `reme.grep("-n", pattern, path)`、`reme.rg("-g", "*.md", pattern, root)` |
-| 安全新建 | `reme.mkdir("-p", root)`、`reme.tee("--create-only", path, stdin=text)` |
-| 改写全文 | 导入 `json`，读正文前取 `v = json.loads(reme.stat("--json", path))["version"]`，写回用 `reme.tee("--expected-version", v, path, stdin=text)` |
+| 查看大小 | `reme.stat("-c", "%s", path)` 返回字节数 |
+| 覆盖或追加 | `reme.tee(path, stdin=text)` 覆盖，`reme.tee("-a", path, stdin=text)` 追加。只新建用外层 Shell 的 `set -C` 和 `>` |
 
 单文件 `grep -c` 零匹配时输出 `0`，退出码为 `1`。只有 `(result.error or {}).get('code') == 'not_found'` 表示文件缺失。命令直接返回标准输出字符串，用 `result.splitlines()` 分行。先在原始返回值上检查 `result.exit_code`、`result.stderr` 和 `result.truncated`。命令返回非零不会自动抛出异常。grep 和 rg 返回 1 表示没有匹配。普通 tee 默认覆盖，写后核对退出码和 `changed_paths`。处理大量数据时可用 `grep -c` 直接计数，或在管道预算内接入 `python -c`。
 

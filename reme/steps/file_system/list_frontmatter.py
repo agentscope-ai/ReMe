@@ -36,7 +36,7 @@ class ListFrontmatterStep(FileSystemStep):
                 async with aclosing(utf8(files.read_bytes(path))) as chunks:
                     fields = await read_frontmatter(chunks, path=path)
                 # Early close skips the storage backend's end-of-stream check.
-                if (await files.stat(path)).version != entry.version:
+                if not entry.same_observation(await files.stat(path)):
                     raise FileSystemError("file_conflict", f"file changed while reading: {path}")
                 items.append({"filename": path.name, "path": str(path), "frontmatter": fields})
         self.context.response.answer = {"items": items}

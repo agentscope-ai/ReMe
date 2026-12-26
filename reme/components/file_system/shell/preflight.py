@@ -2,7 +2,7 @@
 
 from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError
-from .parser import Assignment, Control, For, If, Pipeline
+from .parser import Assignment, Control, For, If, Noclobber, Pipeline
 from .paths import RemePathPattern
 from .words import DYNAMIC, HereDocument, Word, assign, syntax
 
@@ -50,11 +50,11 @@ class Preflight:
             argv.append(value)
         parsed, plan = await self.executor.validate_argv(argv, self.call)
         # Command names and option flags are static, including sed's in-place flag.
-        self.call.invocation.command_kinds[command] = "content" if parsed.in_place else parsed.spec.op_kind
+        self.call.invocation.command_kinds[command] = parsed.op_kind
         for index in parsed.path_positions(plan):
             if argv[index] == "-" and self.executor.allows_stdin(parsed, plan):
                 continue
-            self.path(command.words[index], variables, write=parsed.in_place)
+            self.path(command.words[index], variables, write=parsed.writes_path(index))
         if isinstance(command.input, HereDocument):
             await self.word(command.input.body, variables, depth)
         elif isinstance(command.input, Word):
@@ -79,6 +79,8 @@ class Preflight:
                         _, target = command.output
                         await self.word(target, variables, depth)
                         self.path(target, variables, write=True)
+                    if isinstance(command, Noclobber):
+                        continue
                     if isinstance(command, (For, If)):
                         scope = variables.copy() if len(node.commands) > 1 else variables
                         await self.block(command, scope, loops, depth)

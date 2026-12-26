@@ -10,14 +10,14 @@ Start the [demo service](./file_system.md) and use terminal two. This exercise u
 reme shell <<'SH'
 dir=remefs://project/mail-practice
 mkdir -p "$dir"
-cat <<'NOTE' | tee --create-only "$dir/draft.md"
+set -C && cat <<'NOTE' > "$dir/draft.md"
 Mail 42 arrived twice.
 TODO check the server log
 NOTE
 SH
 ```
 
-`mkdir -p` prepares the directory. `tee` displays the text and saves it. `--create-only` allows creation only. **If the file already exists, stop here.** Inspect it or choose an empty folder before continuing with edits and deletion.
+`mkdir -p` prepares the directory. With `set -C`, `>` can only create a new file. A successful write is silent. The next `cat` reads the draft back. **Stop if the file exists.** Check its contents or choose an empty directory.
 
 ```bash
 reme shell cmd="cat remefs://project/mail-practice/draft.md"
@@ -60,7 +60,7 @@ reme update_frontmatter path=remefs://project/mail-practice/draft.md \
   key=review 'value={"done":true,"attempts":2}'
 ```
 
-[`update_frontmatter`](../../reme/steps/file_system/update_frontmatter.py) updates one top-level field in an existing file. It preserves the names and values of other fields and the Markdown body, adding a header if needed. Submitting the same value again returns `changed=false` and leaves the file’s `version` unchanged.
+[`update_frontmatter`](../../reme/steps/file_system/update_frontmatter.py) updates one top-level field in an existing file. It preserves the names and values of other fields and the Markdown body, adding a header if needed. The receipt contains `path` and `changed`. Submitting the same value returns `changed=false` without rewriting the file.
 
 | Goal | What to watch for |
 | --- | --- |
@@ -95,7 +95,7 @@ New tags appear here immediately. [Tag search](./memory_search.md#tags) needs an
 reme shell cmd="ls remefs://project/mail-practice"
 ```
 
-Before renaming, confirm there is no `incident.md` in the directory. Ordinary patches may overwrite the destination. This example also clarifies the first sentence.
+`Move to` fails if a different destination already exists. This example also clarifies the first sentence.
 
 ```bash
 reme apply_patch <<'PATCH'
@@ -131,7 +131,7 @@ reme shell cmd="ls remefs://project/mail-practice"
 
 ::: details Optional · Update one note and create another
 
-Use the patch from the [tool description](https://reme.agentscope.io/en/prompts#tool/apply_patch) in a separate practice directory. Copy Monday’s [quick start note](./quick_start.md#notes) first. Stop if the directory exists or the copy fails. The next step uses `Add File`, which can overwrite an existing file.
+Use the patch from the [tool description](https://reme.agentscope.io/en/prompts#tool/apply_patch) in a separate practice directory. Copy Monday’s [quick start note](./quick_start.md#notes) first. Stop if the directory exists or the copy fails. `Add File` requires an unused path.
 
 ```bash
 reme shell <<'SH'
@@ -160,6 +160,6 @@ PATCH
 
 :::
 
-[Patches run in order](../../reme/components/file_system/runtime/operations.py). If the second edit fails, the first may already be saved. Read back each file and retry only unfinished changes. For concurrent edits use [Python version checks](./python.md#version).
+[Patches run in order](../../reme/components/file_system/runtime/operations.py). If the second edit fails, the first may already be saved. Inspect `changed_paths`, reread the files, merge edits and retry only unfinished changes. See [editing from Python](./python.md#edits).
 
 A background [Context Agent](./context_agent.md) patches Markdown bodies only. It can update an existing `SUMMARY.md`. New or moved topic notes require an unused destination.

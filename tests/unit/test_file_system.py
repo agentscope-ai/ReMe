@@ -274,55 +274,46 @@ async def test_frontmatter_counts_distinct_indexed_tags_before_writing(make_app,
         assert not rejected.success and rejected.metadata["file_system"]["error"]["code"] == "invalid_tags"
         assert f"at most {limit} distinct tags" in rejected.answer
         assert (await app.run_job("shell", cmd=f"cat {path}")).answer == before
-        retry = await app.run_job(
-            "update_frontmatter", path=path, key=key, value=tags, expected_version=saved.answer["version"]
-        )
+        retry = await app.run_job("update_frontmatter", path=path, key=key, value=tags)
         assert retry.success and not retry.answer["changed"]
 
 
 @pytest.mark.asyncio
-async def test_frontmatter_rejects_stale_edits(make_app):
+async def test_frontmatter_rejects_removed_argument(make_app):
     async with make_app() as app:
         path = "remefs://project/note.md"
         assert (await app.run_job("shell", cmd=f"echo hello > {path}")).success
         field = dict(path=path, key="description")
         first = await app.run_job("update_frontmatter", **field, value="first")
         assert first.success
-        version = first.answer["version"]
-        second = await app.run_job("update_frontmatter", **field, value="second", expected_version=version)
-        assert second.success and second.answer["changed"]
-        stale = await app.run_job("update_frontmatter", **field, value="stale", expected_version=version)
-        assert not stale.success and "version changed" in stale.answer
-        assert "description: second" in (await app.run_job("shell", cmd=f"cat {path}")).answer
+        assert first.answer == {"path": path, "changed": True}
+        stale = await app.run_job("update_frontmatter", **field, value="stale", expected_version="old")
+        assert not stale.success and "expected_version" in stale.answer
+        assert "description: first" in (await app.run_job("shell", cmd=f"cat {path}")).answer
 
 
 @pytest.mark.asyncio
-async def test_frontmatter_retry_preserves_shell_edit_after_rebuild(make_app):
+async def test_frontmatter_retry_preserves_shell_edit_after_rebuild(make_app, monkeypatch):
     async with make_app() as app:
         path = "remefs://project/note.md"
         note = "---\ndescription: Meeting\nmemory_tags: [draft]\n---\nMonday\n"
         assert (await app.run_job("shell", cmd=f"printf '%s' '{note}' > {path}")).success
-        code = f"""import json
-p = {path!r}
-print(json.loads(reme.stat("--json", p))["version"])
-print(reme.cat(p), end="")"""
-        snapshot = await app.run_job("python", code=code)
-        assert snapshot.success
-        version, contents = snapshot.answer.split("\n", 1)
-        assert contents == note
-
-        assert (await app.run_job("shell", cmd=f"echo rescheduled >> {path}")).success
         edit = dict(path=path, key="memory_tags", value=["confirmed"])
-        stale = await app.run_job("update_frontmatter", **edit, expected_version=version)
+        write = ScopedFileOps.write_bytes
+
+        async def race(files, target, data, **kwargs):
+            if str(target) == path and kwargs["condition"].kind == "match":
+                await write(files, target, (note + "rescheduled\n").encode())
+            return await write(files, target, data, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ScopedFileOps, "write_bytes", race)
+            stale = await app.run_job("update_frontmatter", **edit)
         assert not stale.success
         error = stale.metadata["file_system"]["error"]
-        assert error["code"] == "file_conflict"
+        assert error["code"] == "file_conflict" and not error["details"]
         assert (await app.run_job("shell", cmd=f"cat {path}")).answer == note + "rescheduled\n"
-        assert error["details"]["expected_version"] == version
-        current = error["details"]["current_version"]
-        assert current and current != version
-
-        retry = await app.run_job("update_frontmatter", **edit, expected_version=current)
+        retry = await app.run_job("update_frontmatter", **edit)
         assert retry.success and retry.answer["changed"]
         for name in ("keyword_index", "tag_index"):
             await app.context.components[name]["default"].rebuild()

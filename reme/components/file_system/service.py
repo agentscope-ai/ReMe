@@ -66,7 +66,7 @@ class FileSystem(BaseComponent):
         self._active = {}
         self._closing = True
         self._python_runner = None
-        self.source_reader = None
+        self.source_epoch = 0
 
     def _overlaps_resources(self, path):
         depth = min(len(path.parts), len(self._resource_parts))
@@ -214,7 +214,7 @@ class FileSystem(BaseComponent):
         result, error = None, None
 
         try:
-            async with asyncio.timeout(timeout) as budget:
+            async with asyncio.timeout(timeout) as budget, self.storage.verification_budget(call.charge_read):
                 call.check()
                 program = await self.executor.prepare(request, call) if kind == "shell" else None
                 if kind == "python":
@@ -266,7 +266,7 @@ class FileSystem(BaseComponent):
         timeout = self.limits.default_timeout
         call = self._open_call(scope, timeout)
         try:
-            async with asyncio.timeout(timeout):
+            async with asyncio.timeout(timeout), self.storage.verification_budget(call.charge_read):
                 call.check()
                 yield ScopedFileOps(call)
         finally:

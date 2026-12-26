@@ -26,7 +26,7 @@ async def history(files, root, since=None):
         entry.path
         async for entry in files.iterdir(root)
         if entry.kind == "file"
-        and (since is None or not entry.mtime or entry.mtime >= since.replace(microsecond=0))
+        and (since is None or entry.mtime_ns is None or entry.mtime_ns >= int(since.timestamp()) * 10**9)
         and re.fullmatch(r"(?:[0-9a-f]{2}){1,32}\.jsonl", entry.path.name)
     ]
     rows = {}
@@ -44,14 +44,14 @@ def is_recent(row, since):
     return datetime.fromisoformat(row["agent_read_at"] or row["received_at"]) >= since
 
 
-async def _index(inbox, version, since):
+async def _index(inbox, token, since):
     """Only trust an index matching the current inbox. Keep authoritative receipts in the archive."""
     async with inbox.files() as files:
         blob = await existing(files, inbox.recent_path)
-    if blob and version:
+    if blob and token:
         try:
             data = json.loads(blob.data)
-            if data["version"] == version and isinstance(data["reads"], dict):
+            if data["change_token"] == token and isinstance(data["reads"], dict):
                 reads = {}
                 for key, (source, stamp) in data["reads"].items():
                     inbox._validate_id(key)
@@ -63,7 +63,7 @@ async def _index(inbox, version, since):
     return blob, None
 
 
-async def index_reads(inbox, previous, version, closed):
+async def index_reads(inbox, previous, token, closed):
     """Carry matching reads forward, otherwise rebuild from the authoritative archive."""
     try:
         since = inbox._now() - RECENT_WINDOW
@@ -76,14 +76,14 @@ async def index_reads(inbox, previous, version, closed):
         if closed and closed["agent_read_at"] and is_recent(closed, since):
             reads[closed["notice_id"]] = [closed["source"], closed["agent_read_at"]]
         async with inbox.files() as files:
-            await save(files, inbox.recent_path, {"version": version, "reads": reads}, blob)
+            await save(files, inbox.recent_path, {"change_token": token, "reads": reads}, blob)
     except (FileSystemError, OSError, ValueError, KeyError, TypeError) as exc:
         inbox.logger.warning(f"Could not update recent reminders: {exc}")
 
 
-async def recent_reads(inbox, version, source, since):
+async def recent_reads(inbox, token, source, since):
     try:
-        _, reads = await _index(inbox, version, since)
+        _, reads = await _index(inbox, token, since)
     except (FileSystemError, OSError):
         reads = None
     if reads is None:

@@ -79,13 +79,15 @@ On Local, SSH and SFTP backends that support POSIX permissions, ReMe preserves o
 
 ReMe replaces the original file when saving. It restores owner permissions only when the replacement has the same owner. Restoring group and other permissions also requires the same group. ReMe omits special permission bits. If permission restoration fails after the content has been written, check the file in `changed_paths` before retrying an append.
 
+To replace an existing file with `apply_patch`, `update_frontmatter` or an upload, the service account also needs write access to that file.
+
 ## Protect concurrent edits
 
-For new files, `tee --create-only` prevents overwrites. For edits, get the version with `stat --json` before reading the file and send it with the write. See [version checks in Python](./python.md#version).
+Use `set -C && echo hello > FILE` to create a file. Use `apply_patch` to match existing text when editing. On conflict, reread and merge the latest contents. See [editing from Python](./python.md#edits).
 
-On Local, if someone moves the folder containing your note during a save, ReMe stops the pending write with `file_conflict`, even if someone creates another folder at the old path. Locate the note and read its current contents and version before deciding whether to save again.
+On Local, if someone moves the folder containing your note during a save, ReMe stops the pending write with `file_conflict`, even if someone creates another folder at the old path. Locate the note and read its current contents before deciding whether to save again.
 
-On SFTP, moving a folder through the same ReMe instance invalidates previous file versions under both the old and new locations. Reread the note and its version before saving. Versions in unrelated folders stay valid. SFTP may miss same-size changes made directly by other programs within the same second.
+SFTP timestamps can have one-second precision. When remote metadata cannot reliably identify changes, ReMe reopens the file after a complete read and compares content hashes. A mismatch returns `file_conflict` and leaves copy and redirection targets intact. These extra reads and conditional write checks count toward `max_total_read_bytes`. The same budget applies when Local needs to read the file to check a conditional write. Another process can still write between the last check and the commit.
 
 During an SSH or SFTP upload, the same instance returns `file_conflict` if you try to move the destination folder or one of its parents. Retry the move once the upload finishes or cancellation cleanup completes. Unrelated folders remain available.
 
@@ -95,7 +97,7 @@ If the error details contain `cleanup_failed=true`, a temporary file or director
 
 ## Check what changed after an error
 
-Check `changed_paths` first. If an append succeeds but ReMe cannot read the new version, the receipt still lists the note. A completed move lists both the old and new paths. Read the file before retrying to avoid appending the same text twice.
+Inspect `changed_paths` first. A committed append stays listed even if a later check fails. A completed move lists both paths. Read the file before retrying to avoid duplicate appends.
 
 After an upload timeout, check `files_copied` and `bytes_copied`. For a 9-byte file, a timeout before the write reports 0 files and 0 bytes. A timeout after a confirmed write reports 1 file and 9 bytes. Directory uploads count each committed file once and track skipped files separately. If the client received no server receipt and reports `outcome=unknown`, check the destination first.
 
