@@ -102,7 +102,7 @@ components:
 
 jobs:
   read_inbox:
-    exposure: internal
+    expose: false
     parameters: {type: object, additionalProperties: false, properties: {}}
     steps:
       - {backend: read_inbox_step}

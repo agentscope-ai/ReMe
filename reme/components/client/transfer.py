@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 
 from ...constants import FILE_TRANSFER_JOBS
-from ...core.job_scope import is_tool_job
+from ...core.job_scope import is_exposed_job
 from ...schema.file_path import RemePath
 from ...schema.file_system_error import FileSystemError
 from ...schema.file_transfer import TransferRequest
@@ -96,8 +96,8 @@ class TransferTool:
         return self.job.enabled if self.job is not None else self.client is not None
 
     @property
-    def exposure(self) -> str:
-        return self.job.exposure if self.job is not None else "tool"
+    def expose(self) -> bool:
+        return self.job.expose if self.job is not None else True
 
     @property
     def backend(self) -> str:
@@ -107,7 +107,7 @@ class TransferTool:
         # tool_arguments has already rejected caller-supplied private fields.
         trusted = {k: arguments.pop(k) for k in list(arguments) if k.startswith("_")}
         try:
-            if not is_tool_job(self):
+            if not is_exposed_job(self, allow_streams=False):
                 raise ValueError(f"Job is unavailable as a transfer tool: {self.name}")
             request = TransferRequest.model_validate(arguments)
             path = Path(request.local_path)

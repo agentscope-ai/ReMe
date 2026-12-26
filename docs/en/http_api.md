@@ -37,9 +37,11 @@ curl -sS "$base/health_check" \
 
 ## Restart a supervised service {#restart}
 
-Send the complete `cli_args` and `env` objects to `POST /restart_service`. Use `metadata.health.run_id` from `POST /health_check` as the `If-Match` header. A stale ID, a pending restart or a workspace in use returns 409. A missing required component returns 400. An empty host or a port outside 1–65535 returns 422. The current worker keeps serving in each case.
+The supervised service publishes `restart_service` through the [standard Job router](../../reme/services/http/routes.py). Run `reme help job=restart_service` to inspect its arguments. HTTP, the remote CLI, the `reme_restart_service` MCP tool and agents granted the tool use the same [Step](../../reme/steps/system/restart_service.py). Restarts require full workspace access. Path-restricted calls and Context Agent batches cannot restart the service.
 
-HTTP 202 acknowledges the request. To confirm startup, send `GET /health_check` to the returned host and port with the new `answer.run_id` in `If-Match`. A matching worker returns 200. If startup fails, the supervisor tries the last working launch once at its previous address. Check that address for a fresh run ID. If recovery also fails, the supervisor reports both failures and exits.
+Send the complete `cli_args` and `env` objects to `POST /restart_service`. Pass `metadata.health.run_id` from `POST /health_check` in the `If-Match` header or the `expected_run_id` argument. The values must match if you supply both. Use `expected_run_id` for CLI, MCP and agent calls. A stale ID, a pending restart or a workspace in use returns 409. A missing required component returns 400. An empty host or a port outside 1–65535 returns 422. The current worker keeps serving in each case.
+
+HTTP 202 acknowledges the request. The service sends the HTTP or MCP receipt before asking the supervisor to restart. To confirm startup, send `GET /health_check` to the returned host and port with the new `answer.run_id` in `If-Match`. A matching worker returns 200. If startup fails, the supervisor tries the last working launch once at its previous address. Check that address for a fresh run ID. If recovery also fails, the supervisor reports both failures and exits.
 
 ## Why can a read fail with HTTP 200? {#response}
 

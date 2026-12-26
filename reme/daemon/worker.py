@@ -18,7 +18,23 @@ def managed_server(manager, token, restart, *, mount=None, configure_app=None, *
     app = manager.app
     if configure_app is not None:
         configure_app(app)
+
+    async def request_restart(request, defer):
+        receipt = await manager.reserve(request, request.expected_run_id)
+        run_id = receipt["run_id"]
+        try:
+            if defer is None:
+                # An in-process call has no network response to flush.
+                await manager.acknowledge(run_id, restart)
+            else:
+                defer(run_id)
+        except BaseException:
+            manager.cancel(run_id)
+            raise
+        return receipt
+
     app.context.metadata["launch.run_id"] = manager.run_id
+    app.context.metadata["launch.restart"] = request_restart
 
     service = create_service(app, api_token=token)
     if not isinstance(service, HttpService):

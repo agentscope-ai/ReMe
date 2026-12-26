@@ -12,15 +12,22 @@ def prepare_context(config, *, environment=None, manager=None, managed=False):
     build = manager.build_runtime if manager else resolve_plugin_runtime
     runtime = build(config, environment=environment)
     raw = dict(runtime.config)
+    jobs = raw.get("jobs", {})
     if managed:
         from .loader import _MANAGED_CONFIG, _read_config_file
 
-        jobs = raw.get("jobs", {})
-        private = _read_config_file(_MANAGED_CONFIG, environment=environment)["jobs"]
-        for name in private:
-            if name in jobs:
-                raise ValueError(f"{name} is reserved")
-        raw["jobs"] = {**jobs, **private}
+        managed_jobs = _read_config_file(_MANAGED_CONFIG, environment=environment)["jobs"]
+        for name, definition in managed_jobs.items():
+            overrides = jobs.get(name, {})
+            if not isinstance(overrides, dict) or overrides.keys() - {"enabled", "expose"}:
+                raise ValueError(f"{name} is reserved. Only enabled and expose can be configured")
+            definition.update(overrides)
+        raw["jobs"] = {**jobs, **managed_jobs}
+    elif "restart_service" in jobs:
+        # A shared config may adjust worker flags. A local call has no supervisor.
+        flags = jobs["restart_service"]
+        if isinstance(flags, dict) and flags.keys() <= {"enabled", "expose"}:
+            raw["jobs"] = {name: job for name, job in jobs.items() if name != "restart_service"}
     if environment is not None:
         raw.setdefault("app_name", environment.get("APP_NAME", "ReMe"))
     return ApplicationContext(registry=runtime.registry, **raw)

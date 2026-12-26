@@ -22,7 +22,7 @@ HTTP / MCP / CLI → configured Job → Steps → Components
 | `schema/`, `enumeration/`, `utils/` | Define shared data contracts, names and primitives. |
 
 Find the Job in `builtin/config/`. Both `default.yaml` and `connector.yaml` extend `file_system.yaml`.
-Only supervised workers load the private `_managed.yaml` Jobs. For example, `shell` selects
+Only supervised workers load `_managed.yaml`. Its Jobs follow the usual visibility rules. For example, `shell` selects
 `fs_shell_step`, whose `file_system: default` resolves to `components.file_system.default`. Keep business rules
 behind the Job. Register built-ins before `R.freeze()`. Plugins extend only their application's registry.
 
@@ -33,7 +33,7 @@ behind the Job. Register built-ins before `R.freeze()`. Plugins extend only thei
   `reme start job=version` runs locally. `reme version` calls the running service. Keep plugin management local.
 - Use `bind()` for component dependencies and `Ref` for Step dependencies. Build fresh Steps per call.
   Start dependencies first and close in reverse, including after failure. Publish replacements atomically.
-- `enabled` controls execution. `exposure` selects internal, HTTP (`http`) or HTTP plus tools (`tool`).
+- `enabled` controls execution. `expose` allows external calls through supported interfaces, including the local CLI.
   `service.jobs=[]` exposes nothing. Intersect nested scopes using raw Job names. MCP skips streams.
   Background stays internal. Cron defaults to internal.
 - Use `StreamJob.stream()` for cancellation and a single DONE. HTTP handles SSE and heartbeats.

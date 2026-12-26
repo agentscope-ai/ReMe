@@ -247,7 +247,7 @@ test("generates only callable Jobs from the default and file system presets", as
       }
       const mcp = section.indexOf("MCP · `reme_" + name + "`");
       const job = jobs[name];
-      assert.equal(mcp >= 0, job.backend !== "stream" && (job.exposure ?? "tool") === "tool" && !["upload", "download"].includes(name), name);
+      assert.equal(mcp >= 0, job.backend !== "stream" && !["upload", "download"].includes(name), name);
       if (mcp >= 0) assert.ok(section.indexOf("reme " + name) < mcp, name);
     }
     assert.match(reference, /reme shell cmd="cat remefs:\/\/project\/mailer\/tue\.md"/);

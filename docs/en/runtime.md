@@ -86,13 +86,15 @@ Check [job scope](../../reme/core/job_scope.py) in this order. Mentioning a comm
 
 | Check | Effect |
 | --- | --- |
-| Preset and `enabled` | The `file_system` preset provides `list_context`; `default` adds `manage_agent`. Disabled jobs cannot run or be published. |
-| `exposure` | `internal` keeps a job private, `http` allows HTTP access, and `tool` also supports tools. Background jobs stay internal. Cron jobs default to internal. MCP skips streaming jobs. |
+| Preset and `enabled` | The `file_system` preset provides `list_context`; `default` adds `manage_agent`. `enabled` defaults to `true`. Set it to `false` to stop execution and publication. |
+| `expose` | `false` keeps a Job internal. `true` allows HTTP, MCP and CLI calls. Ordinary and streaming Jobs default to `true`. Cron Jobs default to `false`. Background Jobs stay internal. MCP and agents skip streams. |
 | [`commands`](./configuration.md#commands) | Shell and Python share a file system allowlist. Each Step and the current task can only narrow it. |
 | `service.jobs` | Select enabled, publishable jobs by their raw names. An empty list publishes none. Nested calls can only narrow the scope. |
 | `service.injected_job_kwargs` | MCP applies fixed values to the tool's input rules. For example, fixing `list_context` to `type: project` lets the caller pass just `project_name`. HTTP and MCP reject overrides. |
 | Transport | Network MCP cannot select local paths on the client. For uploads and downloads, see [local transfers](./integration.md#file-transfers). |
 | Batch and paths | A [Context Agent](./context_agent.md) has a private `read_inbox` for the current batch. Shell and Python can write within the authorized target directory only after reading all required batch inputs. Editing a description never grants access. |
+
+Local CLI calls also check `expose`. With `jobs.version.expose=false`, `reme start job=version` fails, but the application can still call `app.run_job("version")`. `service.jobs` limits the Jobs published by the service.
 
 ## Who owns resources in an embedded application?
 
@@ -102,6 +104,6 @@ After `replace_component()`, consumers use the new dependency even if you replac
 
 When a valid cron schedule runs out of dates, the job waits for `wake_on` or shutdown. An event runs the scheduled steps without repeating `init_steps`.
 
-Only supervised workers load private management jobs. A restart reserves the request and waits for HTTP acknowledgement before handing off. See [deployment](./deployment.md) for running the service and the [Job API](./reference/jobs.md) for parameters.
+Only supervised workers load [`restart_service`](./http_api.md#restart). It is exposed by default. If you set `service.jobs`, include `restart_service` to allow remote restarts. Set `jobs.restart_service.expose=false` to close all external entry points for this Job. See [deployment](./deployment.md) for running the service and the [Job API](./reference/jobs.md) for parameters.
 
 If the replacement fails to start, the supervisor retries the last healthy configuration once. It keeps the resolved settings in memory, so editing the YAML cannot redirect recovery to another workspace. Check the new run ID before making further requests.

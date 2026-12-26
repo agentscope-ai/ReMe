@@ -8,6 +8,7 @@ from ...components.client.base import display_chunks
 from ...components.client.transfer import transfer
 from ...constants import FILE_TRANSFER_JOBS
 from ...core.application import Application
+from ...core.job_scope import is_exposed_job
 from ...jobs import StreamJob
 from ...schema.file_system_error import FileSystemError
 from .output import json_requested, transfer_error, write_response
@@ -17,6 +18,8 @@ from .output import json_requested, transfer_error, write_response
 async def _local_job(app: Application, name: str):
     """Run one Job without launching unrelated collectors or background services."""
     job = app.get_enabled_job(name)
+    if not is_exposed_job(job):
+        raise ValueError(f"Job '{name}' is internal and cannot be called from the CLI")
     schedule = app.context.schedule_cron
     try:
         app.context.schedule_cron = False

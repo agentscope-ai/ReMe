@@ -23,22 +23,21 @@ def private_job():
     return scope.private_job if scope else None
 
 
-def is_tool_job(job):
-    """Jobs callable with JSON arguments through both MCP and embedded agents."""
-    return job.enabled and (
-        private_job() is job or (job.exposure == "tool" and job.backend not in {"stream", "background"})
-    )
+def is_exposed_job(job, *, allow_streams=True):
+    """Check whether the Job is enabled, exposed and supported by the caller."""
+    if not job.enabled or not job.expose or job.backend == "background":
+        return False
+    return allow_streams or job.backend != "stream"
 
 
-def public_jobs(jobs, allowlist, *, tools_only=False, scope=None):
+def public_jobs(jobs, allowlist, *, allow_streams=True, scope=None):
     """Apply the same publication rules to declared and live Jobs."""
     for name, job in jobs.items():
-        if not job.enabled or job.exposure == "internal" or job.backend == "background":
+        if not is_exposed_job(job, allow_streams=allow_streams):
             continue
         if (allowlist is not None and name not in allowlist) or (scope is not None and name not in scope):
             continue
-        if not tools_only or is_tool_job(job):
-            yield name, job
+        yield name, job
 
 
 def published_jobs(jobs, allowlist):
@@ -53,9 +52,11 @@ def published_jobs(jobs, allowlist):
     return public
 
 
-def visible_jobs(context, *, tools_only=False):
+def visible_jobs(context, *, allow_streams=True):
     """Narrow the public catalog to the current invocation and transport."""
-    jobs = public_jobs(context.jobs, context.app_config.service.jobs, tools_only=tools_only, scope=tool_scope.get())
+    jobs = public_jobs(
+        context.jobs, context.app_config.service.jobs, allow_streams=allow_streams, scope=tool_scope.get()
+    )
     for name, _ in jobs:
         yield name
 

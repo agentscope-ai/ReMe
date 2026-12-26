@@ -1,19 +1,81 @@
-"""HTTP readiness and acknowledgement for managed restarts."""
+"""Readiness and response delivery for supervised workers."""
 
-from fastapi import Header, HTTPException, Request
+from fastapi import HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.routing import Route
 
-from ...schema import Response
-from ...schema.launch import LaunchArgs
+from ...schema.launch import LaunchRejected
+
+
+class RestartHandoff:
+    """Tie a reservation to the HTTP response carrying its receipt, including MCP streams."""
+
+    def __init__(self, app, controller, handoff, mcp_path):
+        self.app = app
+        self.controller = controller
+        self.handoff = handoff
+        self.mcp_path = mcp_path
+
+    async def __call__(self, scope, receive, send):
+        if (
+            scope["type"] != "http"
+            or scope["method"] != "POST"
+            or scope["path"] not in ("/restart_service", self.mcp_path)
+        ):
+            return await self.app(scope, receive, send)
+
+        reservation = None
+        closed = False
+        receipt = bytearray()
+        delivered = False
+        successful = False
+
+        def defer(run_id):
+            nonlocal reservation
+            # A FastMCP session task can finish preflight after its HTTP request has ended.
+            if closed:
+                raise LaunchRejected(409, "Restart request disconnected")
+            reservation = run_id
+
+        async def receive_message():
+            nonlocal closed
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                closed = True
+            return message
+
+        async def send_message(message):
+            nonlocal delivered, successful
+            if message["type"] == "http.response.start":
+                successful = 200 <= message["status"] < 300
+                if reservation and scope["path"] != self.mcp_path:
+                    # Uvicorn may silently discard writes after a disconnect during preflight.
+                    await Request(scope, receive_message).is_disconnected()
+            if closed:
+                return
+            await send(message)
+            # MCP can send HTTP 200 followed by an error or an empty stream. Require the actual receipt.
+            if reservation and message["type"] == "http.response.body":
+                receipt.extend(message.get("body", b""))
+                if not message.get("more_body"):
+                    delivered = reservation.encode() in receipt
+
+        scope["reme.defer_restart"] = defer
+        try:
+            await self.app(scope, receive_message, send_message)
+            if delivered and successful:
+                await self.controller.acknowledge(reservation, self.handoff)
+                reservation = None
+        finally:
+            closed = True
+            if reservation:
+                self.controller.cancel(reservation)
 
 
 def register_launch_routes(service, controller, handoff):
-    api = service.api
     run_id = controller.run_id
-    restart = service.app_context.jobs["restart_service"]
 
     async def ready(request: Request):
         # A browser on the previous port knows the acknowledged run ID but cannot
@@ -23,35 +85,10 @@ def register_launch_routes(service, controller, handoff):
         return JSONResponse({"run_id": run_id}, headers={"Cache-Control": "no-store"})
 
     service.add_public_route(Route("/health_check", endpoint=ready, methods=["GET"]))
+    service.api.add_middleware(RestartHandoff, controller=controller, handoff=handoff, mcp_path=service.mcp_path)
 
-    class AcceptedRestart(JSONResponse):
-        """Deliver the acknowledgement before handing the launch to the parent."""
-
-        def __init__(self, result):
-            self.reservation = result.answer["run_id"]
-            super().__init__(result.model_dump(), status_code=202)
-
-        async def __call__(self, scope, receive, send):
-            try:
-                # Uvicorn can silently discard sends after a disconnect during preflight.
-                if await Request(scope, receive).is_disconnected():
-                    controller.cancel(self.reservation)
-                    return
-                await super().__call__(scope, receive, send)
-                await controller.acknowledge(self.reservation, handoff)
-            except BaseException:
-                controller.cancel(self.reservation)
-                raise
-
-    @api.post("/restart_service", status_code=202, response_model=Response)
-    async def restart_service(args: LaunchArgs, if_match: str | None = Header(default=None, alias="If-Match")):
-        result = await restart(args=args, if_match=if_match, _reserve=controller.reserve)
-        if not result.success:
-            raise HTTPException(result.metadata.get("status_code", 500), result.answer)
-        return AcceptedRestart(result)
-
-    @api.exception_handler(RequestValidationError)
+    @service.api.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError):
-        if request.scope.get("endpoint") is restart_service:
+        if request.url.path == "/restart_service":
             return JSONResponse({"detail": "Invalid launch parameters"}, status_code=422)
         return await request_validation_exception_handler(request, error)

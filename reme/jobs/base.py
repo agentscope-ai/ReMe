@@ -92,7 +92,7 @@ class BaseJob(BaseComponent):
         result_kind: str = "auto",
         steps: list[ComponentConfig] | None = None,
         lock_group: str | None = None,
-        exposure: str = "tool",
+        expose: bool = True,
         enabled: bool = True,
         track_execution: bool | None = None,
         *,
@@ -123,7 +123,7 @@ class BaseJob(BaseComponent):
             raise ValueError("lock_group must be a nonempty group name")
         self.lock_group = lock_group
         self.enabled = enabled
-        self.exposure = exposure
+        self.expose = expose
         self.track_execution = self._track_execution_default if track_execution is None else track_execution
 
     def _prepare(self, steps):

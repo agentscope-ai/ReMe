@@ -37,9 +37,11 @@ curl -sS "$base/health_check" \
 
 ## 重启托管服务 {#restart}
 
-调用 `POST /restart_service` 时，提交完整的 `cli_args` 和 `env`，并把 `POST /health_check` 返回的 `metadata.health.run_id` 放进 `If-Match` 请求头。实例标识过期、已有重启请求或目标工作区被其他实例占用时，服务返回 409。缺少必需组件时返回 400。主机名为空或端口号超出 1 到 65535 的范围时返回 422。这些情况下原实例都会继续提供服务。
+托管服务通过[通用 Job 路由](../../reme/services/http/routes.py)发布 `restart_service`。使用 `reme help job=restart_service` 查看参数。HTTP、远程 CLI、MCP 工具 `reme_restart_service` 和获得该工具的 Agent 都调用同一个 [Step](../../reme/steps/system/restart_service.py)。重启需要完整工作区权限，限定路径的调用和上下文采集批次无法执行。
 
-HTTP 202 表示请求已受理。要确认新实例已启动，请在返回的地址和端口上调用 `GET /health_check`，并把新的 `answer.run_id` 放进 `If-Match`。实例匹配时返回 200。如果启动失败，监督进程会用上一次成功的启动参数在原地址恢复一次。恢复后可在原地址查到新的实例标识。如果恢复也失败，监督进程会报告两次错误并退出。
+调用 `POST /restart_service` 时，提交完整的 `cli_args` 和 `env`。先从 `POST /health_check` 读取 `metadata.health.run_id`，将它放进 `If-Match` 请求头或 `expected_run_id` 参数。两者同时提供时必须一致。CLI、MCP 和 Agent 使用 `expected_run_id`。实例标识过期、已有重启请求或目标工作区被其他实例占用时，服务返回 409。缺少必需组件时返回 400。主机名为空或端口号超出 1 到 65535 的范围时返回 422。这些情况下原实例都会继续提供服务。
+
+HTTP 202 表示请求已受理。服务会在发完 HTTP 或 MCP 回执后通知监督进程重启。要确认新实例已启动，请在返回的地址和端口上调用 `GET /health_check`，并把新的 `answer.run_id` 放进 `If-Match`。实例匹配时返回 200。如果启动失败，监督进程会用上一次成功的启动参数在原地址恢复一次。恢复后可在原地址查到新的实例标识。如果恢复也失败，监督进程会报告两次错误并退出。
 
 ## 返回 200，为什么没读到文件？ {#response}
 

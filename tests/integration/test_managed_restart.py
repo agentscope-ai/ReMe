@@ -1,5 +1,6 @@
 """Exercise a managed restart on real loopback listeners and isolated workspaces."""
 
+import asyncio
 import os
 import socket
 import subprocess
@@ -26,7 +27,7 @@ def _health(client):
 
 
 @contextmanager
-def _service(home, *, config=None):
+def _service(home, *, config=None, mcp_enabled=False):
     home.mkdir()
     (home / ".env").touch()
     port = _free_port()
@@ -39,7 +40,7 @@ def _service(home, *, config=None):
         *([f"config={config}"] if config else ["config=file_system", f"workspace_dir={workspace}"]),
         "service.host=127.0.0.1",
         f"service.port={port}",
-        "service.mcp_enabled=false",
+        f"service.mcp_enabled={str(mcp_enabled).lower()}",
         "exit_on_stdin_eof=true",
         "enable_logo=false",
         "log_to_file=false",
@@ -114,6 +115,32 @@ def test_failed_reload_restores_the_served_workspace(tmp_path):
         assert all(secret not in " ".join(child.cmdline()) for child in psutil.Process(pid).children())
 
 
+def test_mcp_restart_returns_receipt_before_worker_replacement(tmp_path):
+    from fastmcp import Client
+
+    home = tmp_path / "mcp"
+    with _service(home, mcp_enabled=True) as (http, wait, first, _, _):
+        settings = {
+            "config": "file_system",
+            "workspace_dir": str(home / "workspace"),
+            "service": {"host": "127.0.0.1", "port": http.base_url.port},
+            "log_to_file": False,
+        }
+
+        async def restart():
+            async with Client(str(http.base_url.join("/mcp")), timeout=10) as client:
+                arguments = {"cli_args": settings, "env": {}, "expected_run_id": "stale"}
+                stale = await client.call_tool("reme_restart_service", arguments, raise_on_error=False)
+                assert stale.is_error
+                arguments["expected_run_id"] = first
+                result = await client.call_tool("reme_restart_service", arguments)
+                assert result.data["accepted"]
+                return result.data["run_id"]
+
+        receipt = asyncio.run(restart())
+        assert wait(first) == receipt
+
+
 def test_managed_restart(tmp_path):
     with _service(tmp_path / "a") as (a, wait, first, pid, log), _service(tmp_path / "b") as (b, _, other, _, _):
         workspace = tmp_path / "a" / "workspace"
@@ -128,6 +155,18 @@ def test_managed_restart(tmp_path):
                 json={"cli_args": {**settings, **overrides}, "env": {"LLM_API_KEY": secret}},
             )
 
+        schema = a.get("/openapi.json").raise_for_status().json()["paths"]["/restart_service"]["post"]
+        assert "202" in schema["responses"]
+        assert any(field["name"] == "If-Match" for field in schema["parameters"])
+        assert "restart_service" in a.post("/help", json={}).json()["answer"]
+        invalid = a.post("/restart_service", json={"cli_args": {"token": secret}, "env": {}})
+        assert invalid.status_code == 422 and secret not in invalid.text
+        conflict = a.post(
+            "/restart_service",
+            headers={"If-Match": first},
+            json={"cli_args": settings, "env": {}, "expected_run_id": "stale"},
+        )
+        assert conflict.status_code == 409
         assert restart("stale").status_code == 409
         assert restart(first, workspace_dir=str(tmp_path / "b" / "workspace")).status_code == 409
         assert _health(a) == first and _health(b) == other

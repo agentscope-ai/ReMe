@@ -3,6 +3,7 @@
 import asyncio
 import os
 import socket
+from contextvars import Context
 from pathlib import Path
 from typing import get_args
 from uuid import uuid4
@@ -181,7 +182,8 @@ class LaunchManagement:
         async with self._reservation:
             if self.pending is not None or (expected is not None and expected != self.run_id):
                 raise LaunchRejected(409, "Reload the current launch before restarting")
-            candidate = await complete_in_thread(self.prepare, args)
+            # Validate the next worker in its own context. The caller's tool list only governs this request.
+            candidate = await complete_in_thread(Context().run, self.prepare, args)
             _, connection, run_id = candidate
             self.pending = candidate
             listener = connection["service"]

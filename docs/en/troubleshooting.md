@@ -38,7 +38,7 @@ For a service started with `service.port=2444`, pass `port=2444` on each call, s
 | `port 2333 occupied` | Identify the owner. Choose another port and workspace for a second instance. Leave unfamiliar processes alone. |
 | Refused or timed out | Probe from the service host first. If that fails, inspect startup logs. If only remote calls fail, check the listener, published port and network. |
 | HTTP 401 | The service answered. Check the client’s token. Restart any client or MCP bridge still using an older environment. |
-| Version works but writes fail | Check [Job exposure, path grants and read-only mode](./runtime.md). A token change alone cannot grant write access. |
+| Version works but writes fail | Check [the Job’s `expose` setting, path grants and read-only mode](./runtime.md). A token change alone cannot grant write access. |
 
 ## Works inside Docker but fails on the host {#docker}
 

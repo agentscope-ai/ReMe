@@ -439,7 +439,7 @@ draw(
 draw(
   "reme5/request",
   "From a public request to a file",
-  "CLI requests reach the HTTP service. HTTP and MCP are filtered by exposure and permissions. A configured job selects a step, which uses the shared file system.",
+  "CLI requests reach the HTTP service. HTTP and MCP check the Job’s expose flag and service permissions. A configured job selects a step, which uses the shared file system.",
   348,
   cap(24, 34, "CLIENTS"),
   cap(429, 34, "CONFIG", "blue", "middle"),

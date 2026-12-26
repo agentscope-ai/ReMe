@@ -63,7 +63,7 @@ def check_wheel(version: str) -> None:
         if name == "connector":
             assert jobs["capture_screen"]["enabled"] is False
     managed = prepare_context({}, managed=True)
-    assert managed.app_config.jobs["restart_service"].exposure == "internal"
+    assert managed.app_config.jobs["restart_service"].expose
 
 
 if __name__ == "__main__":

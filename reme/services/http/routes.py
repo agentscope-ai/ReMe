@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import AsyncGenerator
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request as HttpRequest
 from fastapi.responses import StreamingResponse
 
 from ...constants import REME_SSE_DONE_MARKER, SSE_MEDIA_TYPE
@@ -12,6 +12,7 @@ from ...enumeration import ChunkEnum
 from ...jobs import BaseJob, StreamJob
 from ...jobs.stream import finish_stream_cleanup
 from ...schema import Request, Response
+from ...schema.launch import RestartRequest
 
 _SSE_HEARTBEAT_INTERVAL = 15
 
@@ -39,14 +40,29 @@ def http_arguments(arguments: dict, injected: dict) -> dict:
 def register_json(api: FastAPI, job: BaseJob, registered_names: set[str], injected: dict) -> None:
     """Register a job as POST /{job.name} returning a JSON Response."""
 
-    async def endpoint(request: Request) -> Response:
+    restart = job.name == "restart_service" and "launch.restart" in job.app_context.metadata
+    request_type = RestartRequest if restart else Request
+
+    async def endpoint(request: request_type, http: HttpRequest) -> Response:
+        arguments = http_arguments(request.model_dump(exclude_unset=True), injected)
+        if restart:
+            expected = http.headers.get("if-match")
+            if expected is not None and arguments.setdefault("expected_run_id", expected) != expected:
+                raise HTTPException(409, "Conflicting worker IDs")
+            arguments["_defer_restart"] = http.scope["reme.defer_restart"]
         with service_tool_scope(registered_names):
-            result = await job(**http_arguments(request.model_dump(exclude_unset=True), injected))
+            result = await job(**arguments)
+        if restart and not result.success:
+            raise HTTPException(result.metadata.get("status_code", 500), result.answer)
         return result
 
     api.post(
         f"/{job.name}",
         response_model=Response,
+        status_code=202 if restart else 200,
+        openapi_extra=(
+            {"parameters": [{"in": "header", "name": "If-Match", "schema": {"type": "string"}}]} if restart else None
+        ),
         description=job.description,
     )(endpoint)
 
