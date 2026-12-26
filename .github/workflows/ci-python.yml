@@ -1,0 +1,146 @@
+name: CI / Python
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: &docs
+      - 'docs/**'
+      - 'github-pages/**'
+      - 'rust/**'
+      - '**/*.md'
+  pull_request:
+    branches: [main]
+    paths-ignore: *docs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  actionlint:
+    name: GitHub Actions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate workflows with actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl --fail --location --proto '=https' --retry 3 --silent --show-error \
+            --output "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}" actionlint
+          "${RUNNER_TEMP}/actionlint" .github/workflows/*.yml
+
+  pre-commit:
+    name: Pre-commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install check runner
+        run: python -m pip install "pre-commit>=4.7.0"
+
+      - name: Run pre-commit
+        run: pre-commit run --all-files
+
+  unit-tests:
+    name: ${{ matrix.os }} - py${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python-version: '3.11'}
+          - {os: ubuntu-latest, python-version: '3.14'}
+          - {os: macos-latest, python-version: '3.12'}
+          - {os: windows-latest, python-version: '3.12'}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: 'pip'
+
+      - name: Install the checkout with the published engine
+        run: python -m pip install --only-binary=reme-engine ".[dev,core]"
+
+      - name: Ensure ripgrep is available for the Bash comparison
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v rg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ripgrep
+          fi
+
+      - name: Run unit tests
+        env:
+          FASTMCP_MCP_CAMELCASE_COMPAT: "false"
+        run: python -m pytest tests/unit -q --tb=short
+
+      - name: Check public entry points against the installed package
+        working-directory: ${{ runner.temp }}
+        env:
+          FASTMCP_MCP_CAMELCASE_COMPAT: "false"
+        run: >-
+          python -I -m pytest -o pythonpath= -q --tb=short
+          "${{ github.workspace }}/tests/unit/test_file_system.py"
+          "${{ github.workspace }}/tests/unit/test_context_layer.py"
+          "${{ github.workspace }}/tests/unit/test_stream_response.py"
+          "${{ github.workspace }}/tests/unit/test_workflows.py"
+
+      - name: Check Windows CLI startup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: reme start config=file_system job=version "workspace_dir=$env:RUNNER_TEMP/reme-version-smoke"
+
+      - name: Check container entry points and local Codex integration
+        if: matrix.python-version == '3.11'
+        run: python -m pytest tests/docker tests/integration -q --tb=short
+
+      - name: Validate and test Auto Finance
+        if: matrix.python-version == '3.11'
+        run: |
+          python -m pip install ./plugins/auto-finance
+          python -m pytest plugins/auto-finance/tests -q --tb=short
+          cd "$RUNNER_TEMP"
+          python -I - <<'PY'
+          from importlib import import_module
+          from importlib.metadata import distribution
+          from pathlib import Path
+
+          for dist, name in (
+              ("reme-ai", "reme"),
+              ("finance-mcp", "finance_mcp"),
+              ("reme-auto-finance", "reme_auto_finance"),
+          ):
+              installed = distribution(dist).locate_file(f"{name}/__init__.py")
+              assert installed.resolve() == Path(import_module(name).__file__).resolve(), name
+          PY
+          reme plugins validate auto-finance

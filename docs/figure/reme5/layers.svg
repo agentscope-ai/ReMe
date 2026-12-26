@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 382" role="img" aria-labelledby="title desc">
+<title id="title">Two ways to write memory</title>
+<desc id="desc">Ordinary agents work with project notes. When capture is enabled, a Context Agent reads references from its inbox and maintains an overview in the same workspace.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<text x="25" y="39" class="cap blue" style="text-anchor:start">DIRECT ACCESS</text>
+<text x="25" y="232" class="cap teal" style="text-anchor:start">WITH CAPTURE ENABLED</text>
+<path d="M25 188H935" class="rule"/>
+<g class="blue" transform="translate(56 110) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-14-13h28q6 0 6 6v17q0 6-6 6h-28q-6 0-6-6V-7q0-6 6-6M0-13v-7M-8-1v6M8-1v6M-24-2v7M24-2v7"/></g><text x="106" y="107" class=" ink" style="text-anchor:start">Agent</text><text x="106" y="136" class="sub blue" style="text-anchor:start">Skill + CLI</text>
+<path class="wire" d="M243 110H326"/><path class="signal blue" pathLength="100" d="M243 110H326"/>
+<g class="blue" transform="translate(378 110) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-20-16h40v32h-40z M-12-6l6 6-6 6M1 6h10"/></g><text x="428" y="107" class=" ink" style="text-anchor:start">File tools</text><text x="428" y="136" class="sub blue" style="text-anchor:start">Shell · Python</text>
+<path class="wire" d="M605 110H676"/><path class="signal blue" pathLength="100" d="M605 110H676"/>
+<g class="blue" transform="translate(732 110) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-17-19H8l9 9v29h-34z M8-19v10h9M-9-2h17M-9 6H4M-9 13H8"/></g><text x="782" y="107" class=" ink" style="text-anchor:start">Notes</text><text x="782" y="136" class="mono blue" style="text-anchor:start">project/</text>
+<g class="teal" transform="translate(56 305) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-19-12q0-6 6-6h26q6 0 6 6v18q0 6-6 6H-3l-11 8v-8q-5 0-5-6zM-10-7h20M-10 1H3"/></g><text x="106" y="302" class=" ink" style="text-anchor:start">Session logs</text><text x="106" y="331" class="sub teal" style="text-anchor:start">New turns</text>
+<path class="wire" d="M243 305H326"/><path class="signal teal" pathLength="100" d="M243 305H326"/>
+<g class="teal" transform="translate(378 305) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-13-16h26l8 19v13h-42V3zM-21 3h13l3 6H5l3-6h13M0-9v9m-5-5 5 5 5-5"/></g><text x="428" y="302" class=" ink" style="text-anchor:start">Context Agent</text><text x="428" y="331" class="sub teal" style="text-anchor:start">Inbox references</text>
+<path class="wire" d="M623 305H676"/><path class="signal teal" pathLength="100" d="M623 305H676"/>
+<g class="teal" transform="translate(732 305) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-21-9 0-20 21-9 0 2zM-21 0 0 11 21 0M-21 9 0 20 21 9"/></g><text x="782" y="302" class=" ink" style="text-anchor:start">Summaries</text><text x="782" y="331" class="mono teal" style="text-anchor:start">SUMMARY.md</text>
+</svg>

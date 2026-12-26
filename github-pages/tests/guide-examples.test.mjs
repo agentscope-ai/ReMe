@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import test from "node:test";
+import { parse } from "yaml";
+import { messages } from "../../docs/.vitepress/i18n/index.mjs";
+
+const site = new URL("../.generated/site/", import.meta.url);
+const read = (path) => readFile(new URL(path, site), "utf8");
+
+for (const lang of ["zh", "en"]) {
+  const guide = (name) => read(lang + "/" + name + ".md");
+
+  test(lang + " docs show major and minor versions only", async () => {
+    // Ignore IP addresses, paths and link destinations.
+    const patchVersion = /(?<![\w./])v?\d+\.\d+\.(?:\d+|x)\b(?!\.\d)/i;
+    assert.doesNotMatch(JSON.stringify(messages[lang]), patchVersion);
+    const files = await readdir(new URL(lang + "/", site), { recursive: true });
+    for (const file of files.filter((name) => name.endsWith(".md"))) {
+      const source = await read(lang + "/" + file);
+      const text = source.replace(/https?:\/\/[^\s)]+/g, "");
+      assert.doesNotMatch(text, patchVersion, file);
+    }
+  });
+
+  test(lang + " prompt export keeps individual tasks and shares identical instructions", async () => {
+    const markdown = await guide("prompts");
+    const { agents, tools } = JSON.parse(await read(".vitepress/agents-" + lang + ".json"));
+    assert.equal(tools.read_inbox.access, "batch");
+    assert.ok(markdown.includes(messages[lang].prompt.guide.verify.batch));
+    for (const { panels, target } of Object.values(agents)) {
+      assert.ok(markdown.includes(target));
+      assert.ok(markdown.includes(panels.query.source));
+      assert.equal(markdown.split(panels.system.source).length - 1, 1);
+    }
+    for (const name of ["shell", "manage_reminder"]) {
+      assert.ok(tools[name].scopeNote && markdown.includes(tools[name].scopeNote));
+    }
+  });
+
+  test(lang + " read-only example also disables Python inside Shell", async () => {
+    const yaml = (await guide("runtime")).match(/^```yaml\n([\s\S]*?)^```/m);
+    const { service, components, jobs } = parse(yaml[1]);
+    assert.equal(components.file_system.default.read_only, true);
+    assert.equal(jobs.python.enabled, false);
+    assert.deepEqual(service.jobs.toSorted(), ["health_check", "help", "shell"]);
+    assert.deepEqual(jobs.shell.steps[0].read_paths, ["project_dir"]);
+    assert.deepEqual(jobs.shell.steps[0].write_paths, []);
+  });
+
+  test(lang + " generated queries use the same paths and IDs as the exercises", async () => {
+    const [jobs, context, search] = await Promise.all(["reference/jobs", "context", "memory_search"].map(guide));
+    const queries = context.match(/^reme list_context type=(?:session harness|project project_name)=.+$/gm);
+    assert.equal(queries?.length, 2);
+    for (const query of queries) {
+      assert.ok(jobs.includes(query), query);
+    }
+    const tags = search.match(/^reme list_tags path=\S+/m)[0];
+    assert.ok(jobs.includes(tags), tags);
+  });
+}

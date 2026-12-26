@@ -41,12 +41,15 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install build packaging twine
+          python -m pip install build twine
 
-      - name: Validate package versions
+      - name: Validate package version
+        id: version
         env:
           EXPECTED_VERSION: ${{ inputs.expected_version }}
-        run: python scripts/bump_version.py --check --expected-version "${EXPECTED_VERSION}"
+        run: |
+          version=$(python scripts/bump_version.py --check --expected-version "$EXPECTED_VERSION")
+          echo "value=$version" >> "$GITHUB_OUTPUT"
 
       - name: Build and check distributions
         run: |
@@ -54,86 +57,30 @@ jobs:
           python -m build --outdir dist/reme
           python -m twine check dist/reme/*
 
-      - name: Verify distributions and isolated installation
+      - name: Verify the minimal installation outside the checkout
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
         run: |
-          REME_WHEEL="$(pwd)/$(ls dist/reme/reme_ai-[0-9]*.whl)"
-          python -m zipfile -l "${REME_WHEEL}" | (! grep 'reme/web/')
-          python -m zipfile -l "${REME_WHEEL}" | (! grep 'reme_studio/')
-          python -m venv "${RUNNER_TEMP}/reme-package-smoke"
-          "${RUNNER_TEMP}/reme-package-smoke/bin/python" -m pip install "${REME_WHEEL}[as]"
-          "${RUNNER_TEMP}/reme-package-smoke/bin/python" -m pip check
-          cd "${RUNNER_TEMP}"
-          "${RUNNER_TEMP}/reme-package-smoke/bin/python" -I - <<'PY'
-          from importlib import metadata
-          from importlib.resources import files
-          import reme_engine
-          import yaml
-
-          assert "search" in reme_engine.engine_info().supported_operations
-          assert metadata.packages_distributions()["reme_engine"] == ["reme-engine"]
-
-          assert files("reme.components.tokenizer").joinpath("stopwords").read_text(encoding="utf-8").strip()
-          root = files("reme.components.proactive.runtime")
-          for name in ("manage_proactive_runtime", "manage_connector", "manage_notebook", "proactive_record"):
-              skill = yaml.safe_load(root.joinpath("skills", name + ".yaml").read_text(encoding="utf-8"))
-              assert skill["name"] == name.replace("_", "-")
-              assert skill["description"] and skill["content"] and skill["content_zh"]
-          for package, names in (
-              ("reme.components.agent_wrapper", ("base_agent_wrapper",)),
-              ("reme.components.agent_wrapper.agentscope", ("wrapper",)),
-              ("reme.components.agent_wrapper.codex", ("wrapper",)),
-              ("reme.components.proactive.runtime", ("chat", "proactive")),
-              ("reme.steps.proactive", ("agent",)),
-              ("reme.steps.proactive.chat", ("notifications",)),
-              ("reme.steps.proactive.connector.harness", ("base", "codex_dialogue", "claude_code_dialogue")),
-          ):
-              for name in names:
-                  assert yaml.safe_load(files(package).joinpath(name + ".yaml").read_text(encoding="utf-8"))
-          PY
-
-      - name: Set up Node for Studio
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: '22.22.3'
-          cache: npm
-          cache-dependency-path: reme_studio/package-lock.json
-
-      - name: Build Studio distributions
-        run: |
-          npm ci --prefix reme_studio --ignore-scripts
-          npm run build:static --prefix reme_studio
-          mkdir -p dist/studio-npm
-          npm pack ./reme_studio/web --pack-destination dist/studio-npm
-          python scripts/package_studio.py
-          python -m build reme_studio/web/python --outdir dist/studio
-          python -m twine check dist/studio/*
-          tar -tzf dist/studio-npm/*.tgz | grep '^package/dist-static/index.html$'
+          python -m venv "$RUNNER_TEMP/minimal"
+          py="$RUNNER_TEMP/minimal/bin/python"
+          cd "$RUNNER_TEMP"
+          "$py" -m pip install --only-binary=reme-engine "$GITHUB_WORKSPACE"/dist/reme/*.whl
+          "$py" -m pip check
+          "$py" -I "$GITHUB_WORKSPACE/tests/packaging/check_wheel.py" "$VERSION"
 
       - name: Verify released core dependencies
-        if: inputs.upload_artifacts
+        if: inputs.expected_version != ''
+        working-directory: ${{ runner.temp }}
         run: |
-          REME_WHEEL="$(pwd)/$(ls dist/reme/reme_ai-[0-9]*.whl)"
-          STUDIO_WHEEL="$(pwd)/$(ls dist/studio/reme_studio-[0-9]*.whl)"
-          python -m venv "${RUNNER_TEMP}/reme-core-package-smoke"
-          "${RUNNER_TEMP}/reme-core-package-smoke/bin/python" -m pip install "${REME_WHEEL}[core]" "${STUDIO_WHEEL}"
-          cd "${RUNNER_TEMP}"
-          "${RUNNER_TEMP}/reme-core-package-smoke/bin/python" -I - <<'PYCODE'
-          from importlib.metadata import version
-          from reme_studio import static_dir
-
-          assert version("reme-ai") == version("reme-studio")
-          assert (static_dir() / "index.html").is_file()
-          PYCODE
-
-      - name: Upload Studio distributions
-        if: inputs.upload_artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: studio-distributions
-          path: |
-            dist/studio/
-            dist/studio-npm/
-          if-no-files-found: error
+          python -m venv core
+          py=core/bin/python
+          wheel=("$GITHUB_WORKSPACE"/dist/reme/*.whl)
+          "$py" -m pip install --only-binary=reme-engine "${wheel[0]}[core]"
+          "$py" -m pip check
+          "$py" -I - <<'PY'
+          import asyncssh
+          from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
+          PY
 
       - name: Upload ReMe distributions
         if: inputs.upload_artifacts

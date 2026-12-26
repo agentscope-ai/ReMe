@@ -1,22 +1,22 @@
-"""Paginated listing of active file tags."""
+"""Count tags in existing, authorized files."""
 
-from ..base_step import BaseStep
+from ...components.index.tag import BaseTagIndex
+from ...core.dependencies import Ref
 from ...core.registry import R
+from ...enumeration import ComponentEnum
+from .search import IndexQueryStep, require_indexes
 
 
 @R.register("list_tags_step")
-class ListTagsStep(BaseStep):
-    """Return one compact page of active tags and their indexed file counts."""
+class ListTagsStep(IndexQueryStep):
+    operation = "list_tags"
+    tag_index = Ref(BaseTagIndex, ComponentEnum.TAG_INDEX)
 
     async def execute(self):
-        assert self.context is not None
-        tag_index = self.file_store.require_tag_index()
-
-        result = await tag_index.list_tags(
-            page=self.context.get("page", 1),
-            order_by=self.context.get("order_by", "tag"),
-            order=self.context.get("order"),
-            page_size=self.context.get("page_size", 100),
-        )
-        self.context.response.answer = result
-        return self.context.response
+        response = self.context.response
+        index = self.tag_index
+        if await require_indexes(response, tag_index=index):
+            scope = await self.query_scope(index, self.context.get("path"))
+            options = {k: self.context[k] for k in ("page", "page_size", "order", "order_by") if k in self.context}
+            response.answer = await index.list_tags(scope=scope, **options)
+        return response

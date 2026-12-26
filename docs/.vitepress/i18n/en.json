@@ -1,0 +1,402 @@
+{
+  "locale": {
+    "name": "English",
+    "lang": "en-US",
+    "switchTo": "Switch to English"
+  },
+  "theme": {
+    "outline": {
+      "label": "On this page"
+    },
+    "docFooter": {
+      "prev": "Previous page",
+      "next": "Next page"
+    },
+    "footer": {
+      "message": "Released under the Apache-2.0 License.",
+      "copyright": "Copyright ReMe contributors"
+    },
+    "darkModeSwitchLabel": "Appearance",
+    "lightModeSwitchTitle": "Switch to light theme",
+    "darkModeSwitchTitle": "Switch to dark theme",
+    "sidebarMenuLabel": "Menu",
+    "returnToTopLabel": "Return to top",
+    "skipToContentLabel": "Skip to content"
+  },
+  "search": {
+    "button": "Search",
+    "modal": {
+      "displayDetails": "Display detailed list",
+      "resetButtonTitle": "Reset search",
+      "backButtonTitle": "Close search",
+      "noResultsText": "No results for",
+      "footer": {
+        "selectText": "to select",
+        "selectKeyAriaLabel": "enter",
+        "navigateText": "to navigate",
+        "navigateUpKeyAriaLabel": "up arrow",
+        "navigateDownKeyAriaLabel": "down arrow",
+        "closeText": "to close",
+        "closeKeyAriaLabel": "escape"
+      }
+    }
+  },
+  "nav": {
+    "start": "Quick Start",
+    "guide": "Guides",
+    "principles": "How it works",
+    "developers": "Developers",
+    "prompts": "Prompts",
+    "research": "Benchmarks & Research",
+    "blog": "Blog"
+  },
+  "groups": {
+    "first": "First steps",
+    "handsOn": "Tutorials",
+    "files": "Notes and search",
+    "indexes": "Indexing and retrieval",
+    "context": "Summaries and reminders",
+    "connect": "Overview and clients",
+    "developerStart": "Getting started",
+    "plugins": "Extensions",
+    "pluginChecks": "Testing and packaging",
+    "examples": "Domain examples",
+    "api": "Configuration and reference",
+    "operations": "Deployment and maintenance",
+    "agents": "Agents",
+    "skills": "Skills",
+    "tools": "Tools",
+    "foundations": "Overview",
+    "memoryInfrastructure": "Memory infrastructure",
+    "contextLayer": "Context layer",
+    "openSource": "Open source",
+    "research": "Overview",
+    "papers": "Research papers",
+    "longMemory": "Long-term memory",
+    "multimodal": "Multimodal memory",
+    "proactiveBench": "Proactive assistance",
+    "benchmarks": "File system performance"
+  },
+  "pages": {
+    "introduction": "What is ReMe?",
+    "installation": "Install and run ReMe",
+    "quick_start": "Explore memory",
+    "quick_start_context": "Explore context",
+    "quick_start_agent": "Connect your agent",
+    "configuration": "Configuration files",
+    "architecture": "Architecture",
+    "memory_fs": "Memory file system",
+    "python_engine": "Python execution",
+    "indexes/overview": "Index architecture",
+    "data_collection": "Data collection",
+    "inbox_scheduling": "Messages and scheduling",
+    "proactive": "Proactive monitoring and reminders",
+    "overview": "Project README",
+    "papers/reme": "Remember Me, Refine Me",
+    "papers/expg": "ExpG",
+    "papers/home": "HoMe",
+    "benchmarks/longmemeval": "LongMemEval",
+    "benchmarks/beam": "BEAM",
+    "benchmarks/memlens": "MemLens",
+    "benchmarks/mobilemem": "MobileMem-Omni",
+    "benchmarks/pibench": "π-Bench",
+    "performance": "Shell benchmarks",
+    "contributing": "Contributing",
+    "file_system": "Workspace and storage",
+    "shell": "Shell",
+    "shell_engine": "Shell execution",
+    "python": "Python CodeAct",
+    "memory_search": "Search notes",
+    "indexes/full_text": "Full-text index",
+    "indexes/tags": "Tag index",
+    "indexes/links": "Link graph index",
+    "indexes/context": "Context index",
+    "context": "Query summaries",
+    "connector": "Capture sessions",
+    "context_agent": "Context Agents",
+    "memory": "Memory scopes",
+    "reminder": "Reminders",
+    "guide": "Find a guide",
+    "integration": "CLI",
+    "runtime": "Services and permissions",
+    "developers": "Developer overview",
+    "plugins/": "Run your first plugin",
+    "plugins/manifest": "Plugin manifest and configuration",
+    "plugins/job_step": "Custom Jobs and Steps",
+    "plugins/testing": "Test and package a plugin",
+    "plugins/harness_connector": "Harness Connector",
+    "plugins/domain_context_agent": "Domain Context Agent",
+    "plugins/storage_backend": "Storage backends",
+    "plugins/auto-finance": "Auto Finance",
+    "reference/jobs": "Job API",
+    "deployment": "Deploy the service",
+    "troubleshooting": "Troubleshooting",
+    "research": "Benchmarks and papers",
+    "mcp": "MCP",
+    "http_api": "HTTP API",
+    "memory_files": "Read and edit notes",
+    "project_memory": "Bind project directories",
+    "manage_agent": "Manage background agents",
+    "model_config": "Model configuration",
+    "skill_config": "Skill configuration"
+  },
+  "common": {
+    "copy": "Copy text",
+    "copyMarkdown": "Copy Markdown",
+    "copyJson": "Copy JSON",
+    "copied": "Copied",
+    "copyFailed": "Select text to copy",
+    "sourceLink": "View source on GitHub",
+    "description": "Description",
+    "type": "Type",
+    "defaultValue": "Default",
+    "or": "or"
+  },
+  "diagram": {
+    "enlarge": "Enlarge diagram",
+    "fit": "Fit",
+    "zoom": "Zoom in",
+    "close": "Close"
+  },
+  "home": {
+    "headline": "From memory infrastructure ",
+    "emphasis": "to a context layer",
+    "subtitle": "ReMe stores memories as files and updates summaries from conversations and events you authorize. Agents can check progress, trace decisions and plan the next step.",
+    "start": "Quick Start",
+    "seeExample": "See examples",
+    "layerTitle": "Context Layer",
+    "contextTitle": "How does new evidence change a decision?",
+    "contextIntro": "Explore four examples of how Context Agents update summaries. Each query reads your own workspace, so your results may differ.",
+    "memoryScope": "Choose a context example",
+    "previous": "Earlier note",
+    "evidence": "New evidence",
+    "example": "Updated summary",
+    "nextAction": "Next step",
+    "copyQuery": "Copy query command",
+    "scopes": {
+      "project": {
+        "name": "Project",
+        "question": "Should we increase the retry limit?",
+        "previous": "The team proposed raising the retry limit from one to three to reduce missed deliveries.",
+        "evidence": "Email 42 arrived twice. The server accepted it before the client timed out. The team decided to test deduplication first.",
+        "answer": "Keep one retry for now. Resending after a timeout can duplicate a delivery.",
+        "action": "Retry with the same message ID and see whether the server delivers a second copy."
+      },
+      "session": {
+        "name": "Session",
+        "question": "How far did the duplicate check get?",
+        "previous": "After email 42 arrived twice, we planned to test retries with the same message ID.",
+        "evidence": "Two requests with the same ID produced one delivery while the service stayed up.",
+        "answer": "The same-process test passed. Deduplication across restarts remains unverified.",
+        "action": "Repeat with the same ID, restarting the service between requests."
+      },
+      "global": {
+        "name": "Preference",
+        "question": "Should every weekly report lead with the conclusion?",
+        "previous": "You asked for the conclusion first in a weekly report for the mail project.",
+        "evidence": "In another project you said, “From now on, put the conclusion first in every weekly report, then give me the evidence.”",
+        "answer": "Lead with the conclusion in every project’s weekly report. Keep other document formats unchanged.",
+        "action": "Draft the next report with conclusions first and sources below."
+      },
+      "plugin": {
+        "name": "Domain",
+        "question": "Should we wait for the release tonight?",
+        "previous": "The economic calendar showed a release scheduled for this evening.",
+        "evidence": "The publisher moved the release to next Monday.",
+        "answer": "The release is now scheduled for Monday. The figures are still pending.",
+        "action": "Update the date and source in the note. Assess the announcement for an alert once it is published."
+      }
+    },
+    "setup": "For automatic summaries, configure a model and choose which sessions to share.",
+    "filesTitle": "Memory Infrastructure",
+    "labTitle": "Open the files behind the decision",
+    "labIntro": "Use two Markdown notes to trace the duplicate delivery of email 42 and find the outstanding tests.",
+    "next": "Agent Integrations",
+    "workflow": "Give your agents shared context",
+    "integrationIntro": "Connect agents to one ReMe workspace via CLI, MCP, or HTTP. Each agent can only read what it has permission to access.",
+    "connect": "Coding assistants",
+    "connectIntro": "Install the reme-cli Skill in Codex or Claude Code. Have the agent check the project decision before editing retry logic.",
+    "reminders": "Personal assistants",
+    "remindersIntro": "Before a weekly meeting, ask your assistant to check project summaries and collect reminders that need a decision.",
+    "plugins": "Domain agents",
+    "pluginsIntro": "Connect a data source. Auto Finance records schedule changes and can flag major news that meets its alert criteria.",
+    "explore": "Explore ReMe features",
+    "play": "Play animation",
+    "pause": "Pause animation",
+    "features": {
+      "file_system": "Markdown Memory",
+      "connector": "Session Capture",
+      "shell": "Linux-style Shell",
+      "context_agent": "Context Agent",
+      "python": "Python CodeAct",
+      "context": "Context Query",
+      "memory_search": "Memory Search",
+      "reminder": "Reminders"
+    },
+    "stars": "GitHub Stars",
+    "forks": "Forks",
+    "pluginSetup": "This example requires the optional Auto Finance plugin."
+  },
+  "demo": {
+    "verify": {
+      "label": "Read",
+      "title": "What happened before the timeout?",
+      "copy": "Read the first mention of email 42 in each note. Monday records two deliveries. Tuesday confirms acceptance before the timeout."
+    },
+    "shell": {
+      "label": "Find tasks",
+      "title": "Three matches in two files",
+      "copy": "Find tasks with grep, strip the shared directory and sort by filename. Line 2 in both notes says to trace email 42."
+    },
+    "python": {
+      "label": "Count",
+      "title": "Two distinct tasks",
+      "copy": "Collect tasks in a Python set so identical lines count once."
+    },
+    "step": "Example step",
+    "command": "Example",
+    "output": "Output",
+    "run": "Try it locally without a model",
+    "install": "Installation guide",
+    "prepare": "Use Python 3.11+. If you finished the memory tutorial, reuse its service and notes.",
+    "start": "Terminal 1 · Install ReMe and leave the file service running",
+    "notes": "Terminal 2 · Create the sample notes without replacing existing files",
+    "check": "Run the examples above in terminal 2. The final count should be 2.",
+    "tutorial": "Read the full walkthrough",
+    "copyCommand": "Copy command"
+  },
+  "traffic": {
+    "eyebrow": "OPEN METRICS",
+    "title": "ReMe traffic",
+    "description": "Umami shows page views and traffic trends for the last 30 days. If the charts do not load, open the dashboard in a new tab.",
+    "action": "Open in Umami",
+    "frameTitle": "ReMe traffic for the last 30 days"
+  },
+  "document": {
+    "content": "Content",
+    "view": "Document view",
+    "preview": "Preview",
+    "source": "Source",
+    "contents": "Contents",
+    "frontmatter": "YAML front matter"
+  },
+  "prompt": {
+    "guide": {
+      "title": "How to use this reference",
+      "agent": "The task template says what to record. The system prompt sets rules for evidence and tools. These are the built-in templates. Check the active task with get_task in manage_agent.",
+      "skill": "Start with the description to see when the Skill applies. Background agents receive the name, description and path in the system prompt and read SKILL.md on demand.",
+      "tool": "Read the description, then check the Parameters tab. It lists supported fields across roles. Your access depends on the current role and permissions.",
+      "batch": "This tool is available only during a background batch. Select the description that matches the source of its input.",
+      "verify": {
+        "agent": "Save a copy before changing a task. Edit one rule at a time, then compare the target summary with the source after the next batch.",
+        "skill": "Try a matching request. Check the result and, if available, the tool trace for a read of this file.",
+        "tool": "Use reme help to check which commands the service exposes. Compare the actual tool name, arguments and result.",
+        "batch": "Pass an empty object {}. Check the batch trace for the input the agent received."
+      }
+    },
+    "parameters": "Parameters",
+    "template": "Template",
+    "regular": "External agents · CLI",
+    "dynamic": "Dynamic description",
+    "static": "Static description",
+    "target": "Summary",
+    "usedBy": "Bound agents",
+    "access": {
+      "batch": "Current batch only",
+      "local": "CLI · Local MCP and agents require a directory grant",
+      "public": "CLI, HTTP and MCP, subject to service settings"
+    },
+    "flags": {
+      "finance": "Finance plugin",
+      "harness": "Session records",
+      "message": "Messages",
+      "writable": "Read and write",
+      "readonly": "Read only",
+      "recipient": "Recipient",
+      "sender": "Sender"
+    },
+    "agentTabs": {
+      "query": "Task template",
+      "system": "System prompt"
+    },
+    "purpose": {
+      "auto_memory": "Session summaries",
+      "auto-project": "Project conventions and progress",
+      "auto-dream": "Lasting preferences and reminders",
+      "auto-finance": "Market watch · optional plugin"
+    },
+    "builtinSkills": "Built-in Skills",
+    "jobConfig": "Job configuration",
+    "toolParameters": "Tool parameters",
+    "accessLabel": "Access",
+    "scopeNotes": {
+      "shell": "Background agents do not receive the expected_generation parameter.",
+      "manage_reminder": "Recipients can list and mark reminders as read. Senders can list, add and cancel their own reminders. Only senders can use include_read_hours."
+    },
+    "sharedSystem": "Agents sharing a system prompt"
+  },
+  "parameters": {
+    "empty": "This tool takes no parameters",
+    "provide": "Provide at least one",
+    "field": "Field",
+    "fields": "Fields",
+    "parameter": "Tool parameter",
+    "notes": "Description and constraints",
+    "all": "Show all",
+    "status": {
+      "required": "Required",
+      "optional": "Optional",
+      "conditional": "Conditional",
+      "alternative": "At least one",
+      "exclusive": "Choose one",
+      "excluded": "Unavailable"
+    },
+    "length": "Length",
+    "items": "Items",
+    "pattern": "Pattern {pattern}",
+    "item": "Each item · {limit}",
+    "blank": "{key} is blank or missing",
+    "nonBlank": "{key} contains non-whitespace text",
+    "absent": "{names} is omitted",
+    "present": "{names} is supplied",
+    "when": "{result} when {condition}",
+    "required": "required",
+    "exclusive": "choose exactly one",
+    "excluded": "unavailable",
+    "only": "only {values}"
+  },
+  "overview": {
+    "title": "ReMe Overview",
+    "description": "Use shell commands and Python to manage memory files with ReMe. Enable the Context Layer to share session summaries and project context across agents."
+  },
+  "jobGroups": {
+    "files": "Files",
+    "retrieval": "Index",
+    "agent": "Management",
+    "system": "System",
+    "other": "Other"
+  },
+  "jobs": {
+    "title": "Job API Reference",
+    "description": "Callable jobs, parameters, and service boundaries generated from the built-in configurations.",
+    "intro": "Run `reme help` to list commands on your service. The CLI examples use the default HTTP service. For MCP, use the tool name below each applicable example. This page is generated from `file_system.yaml` and `default.yaml`.",
+    "visibility": "> These presets keep background and scheduled jobs private. Only public jobs are listed.",
+    "transfer": "The table covers CLI and [local MCP](../integration.md#file-transfers). HTTP streams the file contents using the workspace URI.",
+    "empty": "No parameters.",
+    "guides": {
+      "list_frontmatter": "See [read Markdown front matter](../memory_files.md#list-frontmatter).",
+      "update_frontmatter": "See [custom Markdown front matter](../memory_files.md#frontmatter).",
+      "search": "See [keyword and tag search examples](../memory_search.md).",
+      "list_tags": "See [tag counts, pagination and finding the matching files](../indexes/tags.md#list-tags).",
+      "traverse": "See [link directions, depth and multiple starting notes](../indexes/links.md#traverse).",
+      "list_context": "See [query combinations and example results](../context.md#list-context)."
+    },
+    "parameter": "Parameter",
+    "yes": "yes",
+    "no": "no",
+    "oneOf": "one of",
+    "except": "except {actions}",
+    "exclusive": "{actions} (one of two)",
+    "separator": ", "
+  }
+}

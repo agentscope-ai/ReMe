@@ -4,12 +4,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from .file_path import RemeUri
+
 
 class TraverseGraphNode(BaseModel):
     """One indexed file or unresolved wikilink target in a traversal result."""
 
-    id: str = Field(description="Stable node identifier; equal to the workspace-relative path")
-    path: str = Field(description="Workspace-relative file path")
+    id: RemeUri = Field(description="Same URI as path")
+    path: RemeUri
     name: str = Field(default="", description="Document name from frontmatter")
     description: str = Field(default="", description="Document description from frontmatter")
     depth: int = Field(ge=0, description="Shortest hop distance from any seed")
@@ -19,8 +21,8 @@ class TraverseGraphNode(BaseModel):
 class TraverseGraphEdge(BaseModel):
     """One directed wikilink, preserving its original source and target."""
 
-    source: str = Field(description="Workspace-relative source file path")
-    target: str = Field(description="Workspace-relative target file path")
+    source: RemeUri
+    target: RemeUri
     target_anchor: str | None = Field(default=None, description="Optional heading, block, or line anchor")
     depth: int = Field(ge=1, description="Traversal depth at which this edge was first reached")
 
@@ -28,8 +30,8 @@ class TraverseGraphEdge(BaseModel):
 class TraverseGraph(BaseModel):
     """A bounded wikilink graph rooted at one or more workspace paths."""
 
-    version: Literal[1] = 1
-    seeds: list[str] = Field(description="Normalized workspace-relative traversal roots")
+    version: Literal[2] = 2
+    seeds: list[RemeUri]
     depth: int = Field(ge=0, description="Requested hop limit")
     direction: Literal["forward", "backward", "both"]
     nodes: list[TraverseGraphNode]

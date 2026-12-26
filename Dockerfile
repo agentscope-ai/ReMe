@@ -1,34 +1,19 @@
 # syntax=docker/dockerfile:1
 
-FROM node:22-bookworm-slim AS studio-builder
-WORKDIR /build
-COPY reme/_version.py reme/_version.py
-COPY reme_studio/ reme_studio/
-RUN --mount=type=cache,target=/root/.npm npm ci --prefix reme_studio --ignore-scripts
-ARG REME_STUDIO_REVISION
-RUN REME_STUDIO_REVISION="${REME_STUDIO_REVISION}" npm run build:static --prefix reme_studio \
-    && test -f reme_studio/web/dist-static/index.html
-
 FROM python:3.11-slim-bookworm AS python-builder
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential \
-    && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:${PATH}"
 COPY pyproject.toml README.md LICENSE ./
 COPY reme/ reme/
-COPY reme_studio/web/python/ reme_studio/web/python/
-COPY --from=studio-builder /build/reme_studio/web/dist-static/ reme_studio/web/dist-static/
-COPY scripts/package_studio.py scripts/package_studio.py
-RUN python scripts/package_studio.py && python -m venv /opt/venv
-ENV PATH="/opt/venv/bin:${PATH}"
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --upgrade pip \
-    && python -m pip install ./reme_studio/web/python ".[core,image-heif]" \
+    && python -m pip install --only-binary=reme-engine ".[core]" \
     && python -m pip check
 # Check installed resources away from the checkout, so source files cannot mask
-# incomplete wheels or a Studio package fetched accidentally from PyPI.
+# incomplete wheels.
 WORKDIR /tmp
-RUN python -I -c "import reme, reme_engine; from reme_studio import static_dir; from reme.config import resolve_app_config; assert 'search' in reme_engine.engine_info().supported_operations; assert (static_dir() / 'index.html').is_file(); assert resolve_app_config(log_config=False)['service']['backend'] == 'http'"
+RUN python -I -c "import reme, reme_engine; from reme.config import resolve_app_config; assert 'search' in reme_engine.engine_info().supported_operations; assert resolve_app_config(log_config=False)['service']['backend'] == 'http'"
 
 FROM python:3.11-slim-bookworm AS runtime
 RUN apt-get update \

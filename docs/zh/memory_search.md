@@ -1,291 +1,176 @@
-# Memory Search
+# 搜索笔记
 
-Memory Search 是 ReMe 的记忆检索入口。默认后台持续把 `daily/`、`digest/` 里的 Markdown 构建成可搜索的 chunk 索引和
-wikilink 图谱；查询时先召回最相关的片段，再沿着片段所在文件的双向链接展开上下文。`reme reindex` 以权威的内存态
-`file_chunks` 为输入重建派生的 BM25 和 Embedding 索引；它不会重新扫描工作区、重新分块或改写 wikilink 图谱。
+<a id="搜索记忆"></a>只记得几个词时，用 `search` 找相关笔记。要引用原文，用 `grep` 或 `rg` 核对文件和行号。要了解团队最后的决定，直接[查项目摘要](./context.md#examples)。
 
-<p align="center">
-  <img src="../figure/auto-index-and-memory-search.svg" alt="ReMe Auto Index and Memory Search 索引、召回、融合与链接展开流程" width="92%">
-</p>
+下面用[快速开始的两份笔记](./quick_start.md#notes)。周一写的是 `timeout`，周二用的是 `timed out`。两条命令分别能找出哪一篇？
 
-文件分层、frontmatter、wikilink 和 chunking 的通用语义见 [Memory as File](./memory_as_file.md)。这里重点说明索引维护和查询执行。
+```bash
+reme search query=timeout path=remefs://project/mailer limit=5
+reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
+```
+
+第一条查[后台维护的索引](#refresh)，刚写完时可能要稍等再试。第二条直接读文件。索引就绪后，第一条查到 `mon.md`，第二条找到 `tue.md`。换个说法就可能搜不到，所以遇到空结果时，先换一个有把握的词，比如 `accepted`。
+
+![全文、标签和链接图索引都来自笔记。上下文索引读取 SUMMARY.md](../figure/reme5/index.svg)
+
+## 按线索选择工具 {#indexes}
+
+| 已知线索 | 工具 | 适合确认什么 |
+| --- | --- | --- |
+| 原文写法 | [Shell](./shell.md) 的 `rg -n` 或 `grep -n` | 当前文件的准确行号 |
+| 关键词 | `search query=…` | [全文索引](./indexes/full_text.md)找出的相关段落 |
+| 主题 | `list_tags`、`search tags=…` | [标签索引](./indexes/tags.md)归在同一主题下的不同写法 |
+| 文件路径 | `traverse` | [链接图索引](./indexes/links.md)记录的出链与反链 |
+| 会话、项目、全局或插件记忆 | `list_context` | [上下文索引](./indexes/context.md)收录的摘要正文 |
+
+`file_system` 和 `default` 都对项目、会话、全局及插件记忆维护全文、标签、链接图和上下文索引。`resource/` 下的会话原文不参与笔记全文排名。
+
+## 怎么选搜索条件 {#search}
+
+`search` 只查可读且已建立索引的 Markdown 笔记。`path` 可以指定一份文件或一个目录，目录包含子目录。`limit` 默认是 5，按文件计数，同一文件中的多段命中只占一个名额。
+
+| 想找什么 | 传入的参数 | 返回结果 |
+| --- | --- | --- |
+| 正文里提到某件事的地方 | `query`，可加 `context_lines` | 按相关性排列的文件路径、原文行号和片段 |
+| 某个主题下的原文 | `query` 和 `tags` | 先筛选文件，再在这些文件里按关键词排名 |
+| 带标签的文件清单 | 只传 `tags`，可加 `page` | 按路径排列的文件及其标签，还有总文件数和总页数 |
+
+## 从关键词找到原文 {#evidence}
+
+想知道邮件有没有送到服务器，可以选笔记里可能出现的两个词 `mail accepted`。检索代码或日志时，优先选完整的函数名、错误码或有辨识度的短语。默认分词会保留 `send_mail` 这样的标识符，单独查 `mail` 可能找不到它。
+
+下面只看排名第一的笔记，先把 `context_lines` 设为 0，方便定位命中行。
+
+```bash
+reme search query="mail accepted" path=remefs://project/mailer limit=1 context_lines=0
+```
+
+使用快速开始中还没添加文件头的笔记，预期会看到下面这段原文。
 
 ```text
-workspace files
-  ├─ index_update_loop: 发现 added / modified / deleted
-  ├─ update_index_step: 文件 -> FileNode + FileChunk[]
-  ├─ file_store: 保存 chunk、BM25、可选 embedding、wikilink graph
-  └─ search_step: BM25 / vector 召回 -> RRF 融合 -> link expansion
+remefs://project/mailer/tue.md
+[1-1] The server accepted mail 42 before the client timed out.
 ```
 
-## 它搜索什么
+周二的笔记写的是 `accepted mail`，词序和查询相反，仍然能命中。两词在同一行出现，周二的笔记排在只提到 `mail` 的周一笔记前面。需要核对连续原文时，用 [Shell](./shell.md) 的 `rg`。
 
-默认配置里的 `index_update_loop` 监听两类记忆目录：
-
-- `daily_dir`：Auto Memory 生成的每日工作记忆和 session 记忆卡片。
-- `digest_dir`：长期沉淀后的 digest 节点。
-
-默认实时后缀只有 `md`。`resource_dir` 由独立的 `resource_watch_loop` 监听，并经 Auto Resource 转换成 daily 卡片后进入实时索引。
-手动 `reindex` 只处理这些摄取路径已经接受的 chunk，因此不会扩大搜索文件范围。
-
-## 索引怎么构建
-
-### 索引更新
-
-索引由后台 Job `index_update_loop` 维护，配置来自 `reme/config/default.yaml`：
-
-```yaml
-index_update_loop:
-  backend: background
-  watch_dirs: [daily_dir, digest_dir]
-  watch_suffixes: [md]
-  steps:
-    - backend: init_changes_step
-      monitor_type: file_store
-      monitor_name: default
-      dispatch_steps: [ update_index_step ]
-    - backend: watch_changes_step
-      dispatch_steps: [ update_index_step ]
-```
-
-启动时先跑 `init_changes_step`。它扫描 watch 目录，把磁盘上的文件 mtime 和 `file_store` 里已有的 `FileNode.st_mtime`
-对比，算出新增、修改、删除三类变化，然后把 `context["changes"]` 交给 `update_index_step`。
-
-服务运行期间由 `watch_changes_step` 接手。它用 `watchfiles.awatch()` 监听同一批目录，按 quiet window 聚合文件事件，再用
-`coalesce_changes()` 把同一路径上的重复事件压成一批稳定变化。
-
-Step 的 `watch_mode` 默认为 `awatch`。在需要切换的 `watch_changes_step` 上设置 `watch_mode: watch`，
-即可在专用线程中运行 `watchfiles.watch()`。同一进程内嵌入多个 ReMe 应用时，这能避免长期监听占用 AnyIO
-处理同步请求的共享线程额度。每个活跃 watcher 仍需要一个线程。两种模式共用过滤、批次处理及 `force_polling`
-设置；Job 停止时也会停止并回收其专用监听线程。
-
-`update_index_step` 真正写索引：
-
-1. 按后缀选择 file chunker。
-2. 把文件解析成一个 `FileNode` 和多个 `FileChunk`。
-3. 对新增或修改的文件，先删除旧 chunk，再 upsert 新 chunk。
-4. 对删除的文件，从 `file_store`、`keyword_index` 和 `file_graph` 清掉对应记录。
-5. 有变化时 dump 到 `metadata/`，让下次启动可以恢复。
-
-Markdown chunker 会解析 YAML frontmatter、标题结构和 wikilink，产出 `FileNode`、`FileChunk` 和 `FileLink`。更细的分块规则见
-[Memory as File](./memory_as_file.md#memory-chunking)。
-
-### 索引优化
-
-BM25 和 FAISS HNSW 向量索引在删除节点时都采用墓碑（tombstone）标记而非物理移除，积累过多会拖慢搜索。为此内置了闲暇时间索引优化机制——
-`optimize_index_cron` 定时任务在低峰期压缩墓碑并重建索引：
-
-```yaml
-optimize_index_cron:
-  backend: cron
-  cron: "0 2 * * *"
-  steps:
-    - backend: optimize_index_step
-```
-
-默认每天凌晨 2 点执行，调整 cron 表达式即可自定义调度时间。
-
-## file_store 里有什么
-
-默认 `file_store.default` 是 `local`：
-
-```yaml
-file_store:
-  default:
-    backend: local
-    embedding_store: ""
-    keyword_index: default
-    file_graph: default
-```
-
-它组合三类能力：
-
-| 部件                    | 默认状态 | 作用                                              |
-|-------------------------|----------|---------------------------------------------------|
-| `file_chunks`           | 启用     | 保存 `FileChunk` 文本、行号、分数、可选 embedding |
-| `keyword_index.default` | 启用     | BM25 倒排索引，chunk id 是 doc id                 |
-| `file_graph.default`    | 启用     | 保存 `FileNode` 和 wikilink 边                    |
-| `embedding_store`       | 默认关闭 | 开启后为 chunk 生成 embedding，并支持向量召回     |
-
-所以开箱搜索主要是 BM25 + 链接展开。把 `embedding_store: default` 打开后，`SearchStep` 会同时跑向量召回和关键词召回。
-
-Embedding store 可通过 `health_check_timeout` 配置启动探测。临时失败只会跳过本次向量回填，BM25 仍可使用；
-后续真实请求成功后会自动恢复缺失向量的回填。
-
-已经完成真实服务验证的嵌入式集成可以调用 `resume_embedding(verified=True)`，修复同一向量空间内缺失的向量。
-切换 Embedding 向量空间必须显式运行 `reindex` Job，并传入 `scope: embedding`；该 Job 成功完成前向量搜索保持不可用。
-`scope: bm25` 只重建关键词索引；`scope: tag` 从当前文件图重建可选的标签索引；`scope: all` 依次重建
-BM25、Embedding 和标签索引。BM25 和 Embedding 使用当前的 `file_chunks` 快照，标签索引使用文件图中
-`FileNode` 的 frontmatter。
-
-## 向量索引后端
-
-启用 Embedding 后，`file_store.default.backend` 可选择 `local`、`zvec` 或 `faiss`。`local` 线性扫描向量；
-`zvec` 使用进程内 HNSW 索引，并原生更新、删除向量；`faiss` 使用 FAISS HNSW 索引。后两者都保存可重建的
-向量索引，记忆文件和 ReMe 的 chunk 数据仍是事实来源。
-
-要使用 Zvec 或 FAISS，在[基础配置](./configuration.md#embedding-配置)中先配置 `as_embedding` 和
-`embedding_store`，再将 `file_store.default.embedding_store` 设为 `default`，并把
-`file_store.default.backend` 设为 `zvec` 或 `faiss`。`core` 安装包含相应依赖；默认配置仍使用 `local`，且不启用 Embedding。
-
-## 怎么搜索
-
-`search` Job 也是在 `default.yaml` 中配置：
-
-```yaml
-search:
-  backend: base
-  description: "Hybrid workspace search (vector + BM25, RRF-fused)."
-  parameters:
-    query: string
-    limit: integer
-    min_score: number
-    start_date: string
-    end_date: string
-  steps:
-    - backend: search_step
-      vector_weight: 0.7
-      candidate_multiplier: 5.0
-      expand_links: true
-      max_links_per_direction: 10
-```
-
-先在一个终端启动服务，并保持运行：
+`[1-1]` 表示片段从原文件第 1 行开始，到第 1 行结束。想知道后面还安排了什么，复制返回的路径，接着读到第 3 行。
 
 ```bash
-reme start config=default
+reme shell cmd="sed -n '1,3p' remefs://project/mailer/tue.md"
 ```
 
-在另一个终端调用已启动的服务：
+也可以在查询时保留上下文。`context_lines` 默认前后各取 2 行，相邻或重叠的片段会合并。此时 `[1-3]` 表示展示了三行，关键词可能只出现在其中一行。传了 `query` 就省略 `page`。
+
+## 用标签缩小范围 {#tags}
+
+给笔记加标签会在开头插入几行，原来第 2 行的待办就会往后移。先把快速开始的两份笔记复制到单独的 `mail-tags` 目录，后面只改副本。
 
 ```bash
-reme search query="最近关于索引的讨论" limit=5
+reme shell <<'SH'
+src=remefs://project/mailer
+dst=remefs://project/mail-tags
+mkdir "$dst" && cp "$src/mon.md" "$src/tue.md" "$dst"
+SH
 ```
 
-`start_date` 和 `end_date` 可以按 `YYYY-MM-DD` 做包含边界的日期过滤：
+**目录已存在或复制失败时先停下来。** 先[查看文件头](./memory_files.md#list-frontmatter)，确认副本是自己的练习文件，或换一个新目录。后面的命令会替换标签列表。两篇都讲邮件，只有周二提到重试测试。
 
 ```bash
-reme search query="索引回归" start_date=2026-06-01 end_date=2026-06-20 limit=10
+reme update_frontmatter path=remefs://project/mail-tags/mon.md \
+  key=memory_tags 'value=["mail"]'
+reme update_frontmatter path=remefs://project/mail-tags/tue.md \
+  key=memory_tags 'value=["mail","retry"]'
 ```
 
-`search_step` 的执行顺序是：
+等索引刷新后，用 [`list_tags`](../../reme/steps/index/list_tags.py) 看项目里有多少篇笔记带这些标签。`mail` 对应两篇，`retry` 对应一篇。
 
-```mermaid
-flowchart LR
-    A["query + limit"] --> B["candidates = min(200, limit * candidate_multiplier)"]
-    B --> C["file_store.vector_search(...)"]
-    B --> D["file_store.keyword_search(...)"]
-    C --> E["RRF 融合"]
-    D --> E
-    E --> F["min_score 过滤"]
-    F --> G["截断到 limit"]
-    G --> H["expand_links(...)"]
-    H --> I["Response.answer + metadata"]
+```bash
+reme list_tags path=remefs://project/mail-tags
 ```
 
-如果只有 BM25 有结果，就直接返回 BM25 排名；如果只有向量有结果，就直接返回向量排名；两边都有结果时，用 RRF 融合。RRF 不直接比较
-BM25 分数和 cosine 分数，而是比较两个列表里的名次：
+| 你想找什么 | 条件 | 这两篇里能找到谁 |
+| --- | --- | --- |
+| 邮件或重试相关的笔记 | `tag_match=any`，默认 | 周一和周二 |
+| 同时带两个标签 | `tag_match=all` | 只有周二 |
+| 提到服务端已接收的邮件笔记 | `tags` 加 `query=accepted` | 周二的原文片段 |
 
-```text
-fused_score = vector_weight / (60 + vector_rank)
-            + keyword_weight / (60 + keyword_rank)
+```bash
+reme search path=remefs://project/mail-tags 'tags=["mail","retry"]' tag_match=all
+reme search path=remefs://project/mail-tags 'tags=["mail"]' query=accepted
 ```
 
-默认 `vector_weight=0.7`，所以启用 embedding 后语义召回权重更高；关键词仍能把精确词命中的 chunk 拉上来。
+注意第二条的行号。加了文件头以后，正文不再从第 1 行开始。核对原文时按这次搜索返回的新行号来。
 
-### 分数阈值
+只想列出文件时，省略 `query` 和 `context_lines`。下面每页只看一篇，直接翻到第二页。
 
-常规混合搜索建议保持 `min_score=0`（默认值），用 `limit` 选取排名靠前的结果。
-正数 `min_score` 会在截断之前过滤返回分数，其尺度取决于本次查询实际有命中的分支：
+```bash
+reme search 'tags=["mail","retry"]' path=remefs://project/mail-tags limit=1 page=2
+```
 
-| 有命中的分支 | 与 `min_score` 比较的分数 |
+默认按路径排列，`items` 里应该有 `tue.md`。`total_files` 和 `total_pages` 都是 2。只按标签查时，`limit` 最大为 1000。
+
+## 哪些结论引用了这份证据？ {#links}
+
+回到原来的 `mailer` 目录。假如周二的测试记录有误，要改哪些结论？先在演示目录里新建一篇引用它的笔记。文件已经存在时，先看内容，不要覆盖。
+
+```bash
+reme shell <<'SH'
+set -C && echo 'Keep one retry. See [server log](tue.md).' > remefs://project/mailer/decision.md
+SH
+```
+
+等索引刷新后，从两头各走一步。
+
+```bash
+reme traverse path=remefs://project/mailer/decision.md direction=forward depth=1
+reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1
+```
+
+- `forward` 问“这份决定引用了谁”，应该找到 `tue.md`。
+- `backward` 问“谁引用了周二的记录”，应该找到 `decision.md`。如果[项目摘要](./quick_start.md#summary)也引用了它，还能看到 `SUMMARY.md`。
+
+[`traverse`](../../reme/steps/index/traverse.py) 跟着笔记里实际写下的链接走。两篇文章都提到邮件，还不足以建立引用。要查项目现在的决定，用 `reme list_context type=project project_name=mailer`。刚才写的是普通笔记，只有[符合要求的摘要](./indexes/context.md)才会出现在这里。
+
+## 结果太多或没找到时 {#refine}
+
+回到 `mail-tags` 的副本。周二笔记有 `retry` 标签，正文里写的是 `timed out`。下面第一条查询限定了标签，又要求正文中出现 `timeout`，因此在这两份示例笔记里查不到结果。第二条保留标签，改用能确认邮件已接收的 `accepted`，就能找到周二的记录。
+
+```bash
+reme search path=remefs://project/mail-tags 'tags=["retry"]' query=timeout
+reme search path=remefs://project/mail-tags 'tags=["retry"]' query=accepted
+```
+
+| 遇到的情况 | 下一步 |
 | --- | --- |
-| 只有向量 | 向量后端的原始分数，范围取决于后端 |
-| 只有 BM25 | BM25 原始分数，没有固定上限 |
-| 两边都有 | 加权 RRF 排名分数，最大为 `1/61`（约 `0.01639`） |
+| 很多文件只匹配一个常见词 | 用 `path` 限定目录，或加上已知标签。多个关键词仍允许部分命中。 |
+| 需要同时满足多个标签 | 用 `tag_match=all`。想放宽条件时改为 `any`。 |
+| 只按标签查，`items` 为空 | 先看 `total_pages`。页码越界时回到有效页。总页数为 0 时，用同一目录的 `list_tags` 核对标签。 |
+| 只改了文件头，正文搜索找不到新值 | `query` 检索正文。用 `tags` 查已索引的标签，其他自定义字段直接查原文件。 |
+| 刚修改过文件，或看到 `Index rebuilding` | 先直接读原文件。需要检索时，等[索引刷新](#refresh)或重建完成后重试。 |
 
-RRF 分数表示排名贡献，不是归一化相关性或概率。最大值要求同一 chunk 在两个列表中都排第一；默认权重下，
-仅来自向量分支的贡献最大为 `0.7/61`。调整 `vector_weight` 会改变各分支的贡献，但两个权重之和仍为 1。
-当某个分支没有命中时，分数尺度会随查询切换，因此同一个正数阈值无法在所有模式下进行等价比较。
-例如，`min_score=0.05` 会过滤掉所有混合结果，即使它们的原始向量或 BM25 分数很高。
-当两边都有命中且阈值超过 `1/61` 时，搜索会记录警告。阈值仍会照常应用，不会因警告而降低或恢复已过滤结果。
+## 什么时候能查到变更 {#refresh}
 
-## BM25 怎么工作
-
-`keyword_search()` 调用 `keyword_index.retrieve(query, limit)`。BM25 索引里每个 chunk 是一篇文档：
-
-- `doc_id` 是 `FileChunk.id`。
-- `content` 是 `FileChunk.text`。
-- tokenizer 把文本切成 token。
-- 倒排表记录 token 出现在哪些 chunk 里、每个 chunk 的词频是多少。
-- 查询时只对 query token 命中的 posting list 打分，再返回分数最高的 chunk id。
-
-当文件被修改时，`LocalFileStore.upsert()` 会先删除该文件旧 `chunk_ids` 对应的 BM25 doc，再添加新 chunk 文本。删除采用 lazy
-delete，后续可通过 optimize 压缩索引。
-
-## 渐进式展开怎么看
-
-Memory Search 的“渐进式”不是一次把全库内容塞进结果，而是分三层展开：
-
-1. 第一层是 chunk 召回：只返回最相关的 `limit` 个文本片段。
-2. 第二层是文件定位：每个结果带 `path:start_line-end_line`。调用 `read` 时需要把它们分别作为 `path`、
-   `start_line` 和 `end_line` 传入，行号范围不是 `path` 的一部分。
-3. 第三层是链接邻居：对命中文件调用 `expand_links()`，展开最多 `max_links_per_direction` 个 outlinks 和 inlinks。
-
-展开的数据来自 `file_graph`，不是重新扫文件：
-
-```text
-命中 chunk
-  -> chunk.path
-  -> file_store.get_outlinks(path)
-  -> file_store.get_inlinks(path)
-  -> file_store.get_nodes(neighbor_paths)
-  -> 渲染邻居的 path、name、description、anchor
-```
-
-这让搜索结果既保持短，又能看到“这条记忆连接到哪些长期节点、资源或其他 daily note”。如果某条结果值得继续追，可以用
-`read path=...` 打开原文，或用 `traverse path=... depth=2` 沿 wikilink 图谱继续扩展。
-
-## 返回结果长什么样
-
-`SearchStep` 会把结果写到两个地方：
-
-- `response.answer`：给人看的文本，每个命中块包含路径、行号、分数和 chunk 内容，后面跟 outlinks / inlinks。
-- `response.metadata`：给程序看的结构化结果，包括 `results`、`link_expansion`、`counts`。
-
-默认 `search` Job 没有结果可返回时，`response.answer` 保持 `""`，`success` 保持 `true`。
-此时 `results` 为空列表，`counts.returned` 为 `0`，可选字段 `response.metadata.empty_result` 说明原因：
-
-| `reason`       | 含义                                                            |
-|----------------|-----------------------------------------------------------------|
-| `no_results`   | 没有匹配结果，或所有候选都被 `min_score` 过滤。                    |
-| `all_returned` | 符合分数要求的内容在同一 `tool_context_id` 中都已返回过。          |
-
-该字段还包含便于阅读的 `message`。程序调用方应通过 `reason` 区分两种情况。
-正常命中不包含 `empty_result`，正文格式保持原样。
-
-通过 CLI 客户端调用已启动的服务时，可以开启已有的元数据显示选项查看原因：
+急着核对刚才的修改，先用 `cat` 读文件，或用 `list_frontmatter` 看标签。文件已经保存，但[搜索](../../reme/steps/index/search.py)还看不到时，运行下面的命令。
 
 ```bash
-reme search query="最近关于索引的讨论" show_metadata=true
+reme health_check cli_json=true
 ```
 
-典型文本结构：
+在 `metadata.health.components` 里找 `keyword_index`、`tag_index`、`file_graph` 或 `context_index`。对应组件的 `index_ready=false` 表示还没准备好。已经就绪也可能有刚改过的文件还在排队。
 
-```text
-========== daily/2026-06-20/retrieval-regression.md:12-28 [score=0.0317 keyword=4.8120] ==========
-...命中的记忆片段...
-  outlinks (2):
-    -> digest/indexing.md  name="Indexing"  description="..."
-  inlinks (1):
-    <- daily/2026-06-19.md  name="..."
+用 ReMe 写入的改动会通知[后台维护任务](../../reme/steps/index/maintenance.py)。用外部编辑器直接改 Local 文件，可能要等服务下次核对目录。各个索引不一定同时更新，详见[索引架构](./indexes/overview.md)。
+
+## 搜到旧决定了，还能照着做吗？ {#decision}
+
+再假设项目后来补了两条测试记录。周二用同一个 ID 重试只投递了一次，周三重启后却投递了两次。哪一句更接近今天要做的决定？先把证据和当前约定分开查。
+
+```bash
+reme search query=retry path=remefs://project/mailer
+reme list_context type=project project_name=mailer
 ```
 
-`counts` 会告诉你本次向量、关键词各召回了多少候选，以及最终返回多少条。默认 embedding 关闭时，`vector` 通常是 `0`，`hybrid` 是
-`false`。
+第一条按相关性排序，排在前面的笔记可能写得很早。第二条读已经写好的项目摘要。**查询不会替你判断哪条记录更新，也不会改写摘要。**
 
-## Traverse 返回格式
-
-`TraverseStep` 会在 `response.answer` 中返回易读的已到达节点和有向边摘要。节点行会显示可用的 frontmatter 名称和简短描述；未索引路径会标明尚无索引 frontmatter，并说明文件仍可能存在于磁盘。当请求的深度和方向内没有到达的边时，答案会明确说明。
-
-完整结构化 `TraverseGraph` 保存在 `response.metadata.graph`。这会将 `response.answer` 从图字典改为字符串。原先解析旧答案的程序调用方应迁移到 `response.metadata.graph`，读取 seeds、方向、深度、节点和边。
+- 没有摘要时，先读最相关的两份笔记。你可以[自己写一份](./quick_start.md#summary)，也可以[绑定项目](./project_memory.md#bind)，让后续对话参与整理。
+- 摘要和测试结果对不上时，回到[引用的原文](./context.md#evidence)，核对测试条件。确认是旧结论后，再[修改对应内容](./memory_files.md#patch)，把“重启后”这个条件写清楚。

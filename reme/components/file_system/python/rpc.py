@@ -1,0 +1,44 @@
+"""Dispatch one literal command from the WASI guest under the parent's grants."""
+
+from dataclasses import replace
+
+from pydantic import ConfigDict, Field, ValidationError
+
+from ....schema.common import StrictModel
+from ....schema.file_system import FileSystemError
+from ..shell.registry import PYTHON_COMMANDS
+
+
+class CommandRequest(StrictModel):
+    model_config = ConfigDict(val_json_bytes="base64")
+    argv: list[str] = Field(min_length=1)
+    stdin: bytes | None = None
+
+
+class RemeBridge:
+    def __init__(self, call):
+        self.call = call
+        scope = call.scope
+        if scope.nested_python is not None:
+            scope = scope.intersect(scope.nested_python)
+        commands = scope.allowed_commands(call.fs.command_names & PYTHON_COMMANDS)
+        self.scope = replace(scope, commands=commands, python_enabled=False, nested_python=None)
+
+    async def respond(self, data):
+        call = self.call
+        call.consume("rpc_calls", maximum=call.fs.python_config.max_rpc_calls)
+        with call.invocation_scope(self.scope) as invocation:
+            try:
+                request = CommandRequest.model_validate_json(data)
+            except ValidationError:
+                result = invocation.failure(FileSystemError("invalid_request", "Invalid Python command request"))
+            else:
+                if request.stdin is not None:
+                    call.consume("max_pipe_bytes", len(request.stdin))
+                try:
+                    result = await call.fs.executor.run_command(request.argv, request.stdin, call)
+                except FileSystemError as exc:
+                    if exc.code in ("limit_exceeded", "timeout", "cancelled"):
+                        raise
+                    result = invocation.failure(exc)
+            return result.model_dump_json().encode()

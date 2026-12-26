@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 348" role="img" aria-labelledby="title desc">
+<title id="title">From a public request to a file</title>
+<desc id="desc">CLI requests reach the HTTP service. HTTP and MCP check the Job’s expose flag and service permissions. A configured job selects a step, which uses the shared file system.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<text x="24" y="34" class="cap blue" style="text-anchor:start">CLIENTS</text>
+<text x="429" y="34" class="cap blue" style="text-anchor:middle">CONFIG</text>
+<text x="745" y="34" class="cap teal" style="text-anchor:middle">EXECUTION</text>
+<g class="blue" transform="translate(57 105) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-20-16h40v32h-40z M-12-6l6 6-6 6M1 6h10"/></g><text x="107" y="102" class=" ink" style="text-anchor:start">CLI / HTTP</text><text x="107" y="131" class="mono blue" style="text-anchor:start">POST /shell</text>
+<g class="blue" transform="translate(57 245) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-6 9l-4 4a8 8 0 0 1-11-11l11-11a8 8 0 0 1 12 1M6-9l4-4a8 8 0 0 1 11 11L10 9a8 8 0 0 1-12-1M-8 6 8-6"/></g><text x="107" y="242" class=" ink" style="text-anchor:start">MCP</text><text x="107" y="271" class="mono blue" style="text-anchor:start">reme_shell</text>
+<path class="wire" d="M266 105H284q18 0 18 18v35q0 17 17 17h56"/><path class="signal blue" pathLength="100" d="M266 105H284q18 0 18 18v35q0 17 17 17h56"/>
+<path class="wire" d="M266 245H284q18 0 18-18v-35q0-17 17-17h56"/><path class="signal blue" pathLength="100" d="M266 245H284q18 0 18-18v-35q0-17 17-17h56"/>
+<g class="blue" transform="translate(429 175) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-21-9 0-20 21-9 0 2zM-21 0 0 11 21 0M-21 9 0 20 21 9"/></g><text x="429" y="250" class=" ink" style="text-anchor:middle">Job</text><text x="429" y="280" class="mono blue" style="text-anchor:middle">shell</text>
+<g class="teal" transform="translate(639 175) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M0-20l18 7v10q0 15-18 23-18-8-18-23v-10zM-8-1l6 6L9-6"/></g><text x="639" y="250" class=" ink" style="text-anchor:middle">Step</text><text x="639" y="280" class="mono teal" style="text-anchor:middle">fs_shell_step</text>
+<g class="teal" transform="translate(852 175) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-21 14v-27q0-4 4-4h11l5 6h18q4 0 4 4v21q0 4-4 4h-34q-4 0-4-4zM-21-4h42M-5 6h10"/></g><text x="852" y="250" class=" ink" style="text-anchor:middle">Component</text><text x="852" y="280" class="mono teal" style="text-anchor:middle">FileSystem</text>
+<path class="wire" d="M484 175H584"/><path class="signal blue" pathLength="100" d="M484 175H584"/>
+<path class="wire" d="M694 175H797"/><path class="signal teal" pathLength="100" d="M694 175H797"/>
+<text x="429" y="101" class="sub ink" style="text-anchor:middle">Visibility</text>
+<text x="639" y="101" class="sub ink" style="text-anchor:middle">Permissions</text>
+<text x="852" y="101" class="sub ink" style="text-anchor:middle">File access</text>
+</svg>

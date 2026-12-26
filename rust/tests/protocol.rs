@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use reme_engine::*;
 use serde_json::json;
 use std::sync::{Arc, Barrier};
@@ -335,11 +334,13 @@ fn logical_files_never_splice_unterminated_json_or_records() {
         vec![
             RemeEvent::SearchFile {
                 path: "a".into(),
-                selected_lines: 1
+                selected_lines: 1,
+                matched_parts: 0,
             },
             RemeEvent::SearchFile {
                 path: "b".into(),
-                selected_lines: 1
+                selected_lines: 1,
+                matched_parts: 0,
             }
         ]
     );
@@ -541,7 +542,6 @@ fn malformed_programs_and_data_return_errors_without_panics() {
 fn advertised_operations_are_all_constructible_and_preflight_only() {
     let engine = RemeEngine::new(Default::default()).unwrap();
     let info = engine_info();
-    assert_eq!(info.protocol_version, 1);
     for name in info.supported_operations {
         let operation = RemeOperation::parse(name).unwrap();
         assert_eq!(operation.name(), name);

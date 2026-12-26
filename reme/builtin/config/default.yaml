@@ -1,0 +1,290 @@
+extends: file_system
+
+components:
+  codex_app_server:
+    default:
+      backend: sdk
+      api_key: ${LLM_API_KEY:-}
+      base_url: ${LLM_BASE_URL:-}
+      config_overrides:
+        - model_context_window=983616
+        - model_auto_compact_token_limit=600000
+        - 'model_auto_compact_token_limit_scope="total"'
+        - model_post_turn_compact_threshold_percent=0
+        - features.async_compaction=false
+        - 'model_reasoning_effort="${REME_MODEL_EFFORT:-xhigh}"'
+      # Codex caps the configured window at the model catalog limit.
+      model_catalog:
+        models:
+          - slug: &model_name ${LLM_MODEL_NAME:-qwen4-35b-a3b}
+            display_name: *model_name
+            base_instructions: ""
+            default_reasoning_level: &effort ${REME_MODEL_EFFORT:-xhigh}
+            supported_reasoning_levels:
+              - {effort: none, description: Disable thinking}
+              - {effort: low, description: Light reasoning}
+              - {effort: medium, description: Balanced reasoning}
+              - {effort: xhigh, description: Maximum reasoning}
+            context_window: 983616
+            max_context_window: 983616
+            effective_context_window_percent: 95
+            input_modalities: [text, image]
+            supports_reasoning_summary_parameter: false
+            supports_reasoning_summaries: false
+            supports_parallel_tool_calls: false
+            support_verbosity: false
+            shell_type: unified_exec
+            visibility: list
+            supported_in_api: true
+            priority: 0
+            experimental_supported_tools: []
+            truncation_policy: {mode: bytes, limit: 65536}
+
+  agent_wrapper:
+    default:
+      backend: codex
+      model: *model_name
+      effort: *effort
+
+  resource_store:
+    harness:
+      backend: harness
+      sources: [codex, claude_code, openclaw, hermes]
+      image_ttl_days: 7
+      session_ttl_days: 90
+
+  connector:
+    local_codex:
+      backend: codex
+      root: ${REME_CODEX_SESSIONS:-~/.codex/sessions}
+      agent_names: &harness_recipients [auto_memory, auto-dream, auto-project]
+
+    local_claude:
+      backend: claude_code
+      root: ${REME_CLAUDE_PROJECTS:-~/.claude/projects}
+      agent_names: *harness_recipients
+
+    local_openclaw:
+      backend: openclaw
+      root: ${REME_OPENCLAW_AGENTS:-~/.openclaw/agents}
+      agent_names: *harness_recipients
+
+    local_hermes:
+      backend: hermes
+      root: ${REME_HERMES_HOME:-~/.hermes}
+      agent_names: *harness_recipients
+
+  inbox:
+    auto_memory: {backend: harness, min_items: 1}
+    auto-dream: {backend: harness}
+    auto-project: {backend: harness}
+    remy: {backend: reme}
+
+  skill_catalog:
+    default: {backend: local}
+
+  context_agent:
+    auto_memory:
+      backend: memory
+      job_tools: &memory_tools [read_inbox, shell, view_image, python, apply_patch, list_frontmatter, list_tags, update_frontmatter, search, traverse]
+      skills: &memory_skills [reme-fs-mcp, reme-record]
+
+    auto-dream:
+      backend: dream
+      personal_agent_id: remy
+      job_tools: [read_inbox, shell, view_image, python, apply_patch, list_frontmatter, list_tags, update_frontmatter, search, traverse, manage_reminder]
+      skills: *memory_skills
+
+    auto-project:
+      backend: project
+      job_tools: *memory_tools
+      skills: *memory_skills
+
+jobs:
+  read_inbox:
+    expose: false
+    parameters: {type: object, additionalProperties: false, properties: {}}
+    steps:
+      - {backend: read_inbox_step}
+
+  manage_reminder:
+    defaults: {action: list}
+    parameters:
+      type: object
+      additionalProperties: false
+      not:
+        required: [include_read_hours]
+        anyOf: [{required: [status]}, {required: [notice_id]}]
+      properties:
+        action:
+          type: string
+          enum: [list, add, cancel, mark_read]
+          description: Use list to browse reminders or check a returned ID.
+          description_zh: 用 list 查提醒列表，也可以按返回的 ID 查一条。
+        priority:
+          type: string
+          enum: [P0, P1, P2]
+          description: P0 for immediate action, P1 for important news that can wait, P2 for a requested digest.
+          description_zh: P0 需要立即关注，P1 重要但可以稍后处理，P2 用于用户要求的汇总。
+        content:
+          type: string
+          pattern: '\S'
+          description: A complete message for the user. Lead with the change, then describe the impact and any decision needed.
+          description_zh: 可直接告知用户的完整消息。先写变化，再说明影响和需要做的决定。
+        notice_id:
+          type: string
+          pattern: '\S'
+          description: Use the returned ID to look up one reminder in any state or act on it.
+          description_zh: 使用返回的 ID 查询任意状态的一条提醒，或对该提醒执行操作。
+        status:
+          type: string
+          enum: [pending, read, cancelled, all]
+          description: Lists default to pending. Use all for the full history. Read means the receiving agent has handled the reminder.
+          description_zh: 列表默认只查待处理提醒，传 all 查看全部历史。read 表示接收 Agent 已处理。
+        include_read_hours:
+          type: integer
+          minimum: 1
+          maximum: 24
+          description: Include reminders handled in the last 1–24 hours alongside all your pending reminders. Omit status and notice_id.
+          description_zh: 在自己发出的全部待处理提醒中，补充最近 1 至 24 小时内接收 Agent 已处理的提醒。不能与 status 或 notice_id 同传。
+      allOf:
+        - if: {required: [action], properties: {action: {const: add}}}
+          then:
+            required: [priority, content]
+            not: {anyOf: [{required: [notice_id]}, {required: [status]}, {required: [include_read_hours]}]}
+          else: {not: {anyOf: [{required: [priority]}, {required: [content]}]}}
+        - if: {required: [action], properties: {action: {const: cancel}}}
+          then: {required: [notice_id], not: {required: [status]}}
+        - if: {required: [action], properties: {action: {const: mark_read}}}
+          then: {required: [notice_id], not: {required: [status]}}
+    steps:
+      - {backend: manage_reminder_step, inbox: remy}
+
+  watch_codex:
+    backend: cron
+    description: Collect Codex session messages.
+    cron: "* * * * *"
+    init_steps: &watch_codex
+      - {backend: collect_connector_step, connector: local_codex}
+    steps: *watch_codex
+
+  watch_claude:
+    backend: cron
+    description: Collect Claude Code session messages.
+    cron: "* * * * *"
+    init_steps: &watch_claude
+      - {backend: collect_connector_step, connector: local_claude}
+    steps: *watch_claude
+
+  watch_openclaw:
+    backend: cron
+    description: Collect OpenClaw session messages from SQLite.
+    enabled: false
+    cron: "* * * * *"
+    init_steps: &watch_openclaw
+      - {backend: collect_connector_step, connector: local_openclaw}
+    steps: *watch_openclaw
+
+  watch_hermes:
+    backend: cron
+    description: Collect Hermes session messages from SQLite.
+    enabled: false
+    cron: "* * * * *"
+    init_steps: &watch_hermes
+      - {backend: collect_connector_step, connector: local_hermes}
+    steps: *watch_hermes
+
+  manage_agent:
+    defaults: {action: list}
+    description: |-
+      Check Context Agent status, enable or disable agents, manage project directories and edit recording tasks.
+
+      Agent status and controls
+      - List all agents, including paused ones `{"action":"list"}`. Check whether each can run (`enabled`), is running (`running`) or has input waiting (`has_pending`).
+      - Check just the project agent `{"action":"list","agent_name":"auto-project"}`
+      - Pause recording for all projects and cancel the project agent's current run `{"action":"disable","agent_name":"auto-project"}`
+      - Enable the agent and resume processing pending input `{"action":"enable","agent_name":"auto-project"}`
+
+      Project directories
+      Pass `paths` as an array of absolute working directories on the source machine. Each directory can belong to only one project. The deepest matching ancestor wins. Binding grants no file access. Changes apply to project recording from the next batch. Use `list_context` for summaries.
+      - List visible bindings, one `project_name` and `path` per row `{"action":"list_projects"}`
+      - Add directories without removing existing bindings. The first binding creates the project `{"action":"bind","project_name":"mailer","paths":["/work/mailer","/work/review"]}`
+      - Check the current directories before replacing them `{"action":"list_projects","project_name":"mailer"}`
+      - Replace all directories for an existing project. Include every directory to keep `{"action":"replace","project_name":"mailer","paths":["/work/mailer","/work/staging"]}`
+      - Remove only the specified bindings. Removing the last one preserves notes and the custom task `{"action":"unbind","project_name":"mailer","paths":["/work/staging"]}`
+
+      Recording tasks
+      Choose exactly one target. Use `agent_name` for a regular agent or `project_name` for a bound project. All directories in that project share one task. Read the full task first. `source` is `default` for the packaged task or `workspace` for an override. Updates replace the entire user query template from the next run. The system prompt handles reading the batch. Keep the task rules and placeholders you need. {memory_dir} expands to the memory directory and {path} to its SUMMARY.md. Sessions provide {harness} and {session_id}, projects {project_name}, and plugins {agent_name}.
+      - Read an agent task `{"action":"get_task","agent_name":"auto_memory"}`
+      - Set the complete agent task `{"action":"update_task","agent_name":"auto_memory","task":"Record decisions, evidence and open questions in {path}."}`
+      - Remove the agent override and restore the current packaged task `{"action":"reset_task","agent_name":"auto_memory"}`
+      - Read the task for mailer `{"action":"get_task","project_name":"mailer"}`
+      - Change only the mailer task `{"action":"update_task","project_name":"mailer","task":"Record delivery decisions, test results and unresolved failures in {path}."}`
+      - Restore the packaged project task for mailer alone `{"action":"reset_task","project_name":"mailer"}`
+
+      Only `list_projects` is available with restricted workspace access. All other actions require full workspace access.
+    description_zh: |-
+      查看和启停 Context Agent，管理项目与工作目录的绑定，读取或修改 Agent 和项目的整理任务。
+
+      查看状态与启停
+      - 用 `{"action":"list"}` 查看所有 Agent，包括已停用的 Agent。`enabled` 表示是否启用，`running` 表示是否正在运行，`has_pending` 表示是否有待处理输入。
+      - 只查看项目 Agent 的状态 `{"action":"list","agent_name":"auto-project"}`
+      - 停用整个项目 Agent，取消当前运行，所有项目暂停整理 `{"action":"disable","agent_name":"auto-project"}`
+      - 重新启用项目 Agent，继续处理积压的输入 `{"action":"enable","agent_name":"auto-project"}`
+
+      管理项目目录
+      用 `paths` 数组传入来源机器上的绝对工作目录。同一目录只能属于一个项目，父子目录分别绑定时按最深匹配归属。绑定不会授予文件访问权限。项目整理从下一批起使用新绑定。查摘要用 `list_context`。
+      - 列出可见绑定，每行返回项目名 `project_name` 和一个目录 `path` `{"action":"list_projects"}`
+      - 追加目录，保留已有绑定。首次绑定时创建项目 `{"action":"bind","project_name":"mailer","paths":["/work/mailer","/work/review"]}`
+      - 替换前先查 mailer 当前绑定的目录 `{"action":"list_projects","project_name":"mailer"}`
+      - 替换已有项目的全部目录，需列出所有要保留的目录 `{"action":"replace","project_name":"mailer","paths":["/work/mailer","/work/staging"]}`
+      - 只解绑指定目录。即使解绑最后一个目录，也会保留笔记和自定义任务 `{"action":"unbind","project_name":"mailer","paths":["/work/staging"]}`
+
+      管理整理任务
+      `agent_name` 和 `project_name` 二选一。普通 Agent 用前者，已绑定的项目用后者。同一项目的所有目录共用一份任务。修改前先读全文，`source` 为 `default` 表示内置任务，`workspace` 表示自定义任务。更新会完整替换用户消息模板，从下次运行起生效。系统提示词已要求读取本批输入。保留需要的业务规则和占位符。{memory_dir} 是记忆目录，{path} 是 SUMMARY.md 完整路径。会话提供 {harness} 和 {session_id}，项目提供 {project_name}，插件提供 {agent_name}。
+      - 读取会话 Agent 的任务 `{"action":"get_task","agent_name":"auto_memory"}`
+      - 替换会话 Agent 的任务全文 `{"action":"update_task","agent_name":"auto_memory","task":"把本次会话的决定、依据和未解决的问题记录到 {path}。"}`
+      - 删除该 Agent 的自定义任务，恢复当前内置版本 `{"action":"reset_task","agent_name":"auto_memory"}`
+      - 读取 mailer 的项目任务 `{"action":"get_task","project_name":"mailer"}`
+      - 只修改 mailer 的整理要求 `{"action":"update_task","project_name":"mailer","task":"把投递策略的决策、验证结果和未解决的故障记录到 {path}。"}`
+      - 只将 mailer 恢复为内置项目任务 `{"action":"reset_task","project_name":"mailer"}`
+
+      工作区权限受限时只能调用 `list_projects` 查看可见绑定。其他操作需要完整工作区权限。
+    steps:
+      - {backend: manage_agent_step}
+
+  run_auto_memory:
+    backend: cron
+    description: Prepare the next session handoff.
+    cron: "*/5 * * * *"
+    wake_on: inbox.auto_memory
+    coalesce_seconds: 1
+    steps:
+      - {backend: run_context_agent_step, context_agent: auto_memory}
+
+  run_auto_dream:
+    backend: cron
+    description: Review evidence for stable global preferences.
+    cron: "* * * * *"
+    wake_on: inbox.auto-dream
+    coalesce_seconds: 1
+    steps:
+      - {backend: run_context_agent_step, context_agent: auto-dream}
+
+  run_auto_project:
+    backend: cron
+    description: Update the memory of each eligible project.
+    cron: "* * * * *"
+    wake_on: inbox.auto-project
+    coalesce_seconds: 1
+    steps:
+      - {backend: run_context_agent_step, context_agent: auto-project}
+
+  cleanup_resources:
+    backend: cron
+    description: Clean expired copies of session transcripts and images.
+    cron: "0 3 * * *"
+    close_timeout: 0.1
+    parameters: {type: object, additionalProperties: false}
+    steps:
+      - {backend: cleanup_resource_step, store: harness}

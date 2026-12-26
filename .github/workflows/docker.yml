@@ -3,7 +3,7 @@ name: CI and Release / Docker
 on:
   pull_request:
     branches: [main]
-    paths:
+    paths: &sources
       - '.github/workflows/docker.yml'
       - 'Dockerfile'
       - '.dockerignore'
@@ -13,26 +13,12 @@ on:
       - 'README.md'
       - 'LICENSE'
       - 'reme/**'
-      - 'reme_studio/**'
-      - 'scripts/package_studio.py'
       - 'scripts/reme_container.py'
-      - 'scripts/test_docker_image.py'
+      - 'scripts/bump_version.py'
+      - 'tests/docker/smoke_image.py'
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/docker.yml'
-      - 'Dockerfile'
-      - '.dockerignore'
-      - 'docker-compose.yml'
-      - 'example.env'
-      - 'pyproject.toml'
-      - 'README.md'
-      - 'LICENSE'
-      - 'reme/**'
-      - 'reme_studio/**'
-      - 'scripts/package_studio.py'
-      - 'scripts/reme_container.py'
-      - 'scripts/test_docker_image.py'
+    paths: *sources
   workflow_call:
     inputs:
       release_tag:
@@ -56,7 +42,61 @@ env:
   PUBLISH_IMAGE: ${{ inputs.release_tag != '' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') }}
 
 jobs:
+  prepare:
+    name: Check version and Compose settings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      image: ${{ steps.image.outputs.name }}
+      tags: ${{ steps.metadata.outputs.tags }}
+      labels: ${{ steps.metadata.outputs.labels }}
+      publish: ${{ env.PUBLISH_IMAGE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+
+      - name: Validate package version
+        run: python scripts/bump_version.py --check --expected-version "$RELEASE_TAG"
+
+      - name: Normalize image name
+        id: image
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: echo "name=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate Compose with an isolated environment file
+        run: |
+          export REME_ENV_FILE="$RUNNER_TEMP/compose.env"
+          cp example.env "$REME_ENV_FILE"
+          printf '\nREME_API_TOKEN=stub\nREME_PORT=3456\nREME_PUBLISHED_PORT=3123\n' >> "$REME_ENV_FILE"
+          docker compose --env-file "$REME_ENV_FILE" config --format json | jq -e '
+            .services.reme |
+            .environment.REME_API_TOKEN == "stub" and .environment.REME_CONFIG == "file_system" and
+            .environment.REME_WORKSPACE_DIR == "/data" and .environment.REME_PORT == "3456" and
+            .ports[0].target == 3456 and .ports[0].published == "3123" and .ports[0].host_ip == "127.0.0.1" and
+            .volumes[0].target == "/data"'
+
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        id: metadata
+        with:
+          context: ${{ inputs.source_ref && 'git' || 'workflow' }}
+          images: ${{ steps.image.outputs.name }}
+          flavor: latest=${{ github.event_name == 'release' && !github.event.release.prerelease && 'auto' || 'false' }}
+          tags: |
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' && !env.RELEASE_TAG }}
+            type=pep440,pattern={{version}},value=${{ env.RELEASE_TAG }},enable=${{ env.RELEASE_TAG != '' }}
+            type=sha,enable=${{ !inputs.source_ref || github.event_name == 'release' }}
+
   build:
+    needs: prepare
+    env:
+      IMAGE: ${{ needs.prepare.outputs.image }}
     name: Build and test / ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -77,51 +117,7 @@ jobs:
           ref: ${{ inputs.source_ref }}
           persist-credentials: false
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.11'
-
-      - name: Validate package version
-        run: |
-          python -m pip install packaging
-          python scripts/bump_version.py --check --expected-version "$RELEASE_TAG"
-
-      - name: Normalize image name
-        id: image
-        env:
-          REPOSITORY: ${{ github.repository }}
-        run: echo "name=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-
-      - name: Validate Compose
-        run: docker compose config --quiet
-
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-
-      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
-        id: metadata
-        with:
-          context: ${{ inputs.source_ref && 'git' || 'workflow' }}
-          images: ${{ steps.image.outputs.name }}
-          flavor: latest=${{ github.event_name == 'release' && !github.event.release.prerelease && 'auto' || 'false' }}
-          tags: |
-            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' && !env.RELEASE_TAG }}
-            type=pep440,pattern={{version}},value=${{ env.RELEASE_TAG }},enable=${{ env.RELEASE_TAG != '' }}
-            type=sha,enable=${{ !inputs.source_ref || github.event_name == 'release' }}
-
-      - name: Build local image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          platforms: linux/${{ matrix.arch }}
-          load: true
-          tags: reme:smoke
-          build-args: REME_STUDIO_REVISION=${{ inputs.source_ref || github.sha }}
-          labels: ${{ steps.metadata.outputs.labels }}
-          cache-from: type=gha,scope=reme-${{ matrix.arch }}
-          cache-to: type=gha,mode=${{ github.event_name == 'pull_request' && 'min' || 'max' }},scope=reme-${{ matrix.arch }}
-
-      - name: Test installed image and persistent workspace
-        run: python scripts/test_docker_image.py --image reme:smoke
 
       - name: Log in to GHCR
         if: env.PUBLISH_IMAGE == 'true'
@@ -131,27 +127,39 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish tested architecture by digest
-        id: publish
-        if: env.PUBLISH_IMAGE == 'true'
+      - name: Build once for this architecture
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           platforms: linux/${{ matrix.arch }}
-          outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
-          build-args: REME_STUDIO_REVISION=${{ inputs.source_ref || github.sha }}
-          labels: ${{ steps.metadata.outputs.labels }}
+          tags: ${{ env.PUBLISH_IMAGE != 'true' && 'reme:smoke' || '' }}
+          outputs: >-
+            ${{ env.PUBLISH_IMAGE == 'true' &&
+                format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) ||
+                'type=docker' }}
+          labels: ${{ needs.prepare.outputs.labels }}
           cache-from: type=gha,scope=reme-${{ matrix.arch }}
-          provenance: mode=max
-          sbom: true
+          cache-to: type=gha,mode=${{ github.event_name == 'pull_request' && 'min' || 'max' }},scope=reme-${{ matrix.arch }}
+          provenance: ${{ env.PUBLISH_IMAGE == 'true' && 'mode=max' || 'false' }}
+          sbom: ${{ env.PUBLISH_IMAGE == 'true' }}
 
-      - name: Record image digest
-        if: env.PUBLISH_IMAGE == 'true'
+      - name: Test the image and record the tested platform
         env:
-          IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
+          if [[ "$PUBLISH_IMAGE" != true ]]; then
+            python3 tests/docker/smoke_image.py --image reme:smoke
+            exit 0
+          fi
+          ref="$IMAGE@$DIGEST"
+          docker pull "$ref"
+          python3 tests/docker/smoke_image.py --image "$ref"
           mkdir -p "$RUNNER_TEMP/digests"
-          touch "$RUNNER_TEMP/digests/${IMAGE_DIGEST#sha256:}"
+          docker buildx imagetools inspect "$ref" --raw | jq -er --arg arch "$ARCH" --arg ref "$ref" '
+            .manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) |
+            [$ref, .digest] | @tsv' > "$RUNNER_TEMP/digests/$ARCH"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: env.PUBLISH_IMAGE == 'true'
@@ -162,9 +170,8 @@ jobs:
           retention-days: 1
 
   manifest:
-    name: Publish multi-platform tags
-    needs: build
-    if: inputs.release_tag != '' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -177,53 +184,36 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/digests
 
-      - name: Normalize image name
-        id: image
-        env:
-          REPOSITORY: ${{ github.repository }}
-        run: echo "name=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
-        id: metadata
-        with:
-          images: ${{ steps.image.outputs.name }}
-          flavor: latest=${{ github.event_name == 'release' && !github.event.release.prerelease && 'auto' || 'false' }}
-          tags: |
-            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' && !env.RELEASE_TAG }}
-            type=pep440,pattern={{version}},value=${{ env.RELEASE_TAG }},enable=${{ env.RELEASE_TAG != '' }}
-            type=sha,enable=${{ !inputs.source_ref || github.event_name == 'release' }}
-
-      - name: Assemble and verify tags
+      - name: Assemble and verify the tested images
         env:
-          IMAGE_NAME: ${{ steps.image.outputs.name }}
-          IMAGE_TAGS: ${{ steps.metadata.outputs.tags }}
+          IMAGE_TAGS: ${{ needs.prepare.outputs.tags }}
         run: |
           set -euo pipefail
-          image_refs=()
-          for digest_file in "$RUNNER_TEMP"/digests/*; do
-            image_refs+=("${IMAGE_NAME}@sha256:$(basename "$digest_file")")
+          refs=()
+          tags=()
+          for arch in amd64 arm64; do
+            read -r ref digest < "$RUNNER_TEMP/digests/$arch"
+            refs+=("$ref")
           done
-          [ "${#image_refs[@]}" -eq 2 ]
-          tag_args=()
           while IFS= read -r tag; do
-            tag_args+=(--tag "$tag")
+            tags+=(--tag "$tag")
           done <<< "$IMAGE_TAGS"
-          docker buildx imagetools create "${tag_args[@]}" "${image_refs[@]}"
+          docker buildx imagetools create "${tags[@]}" "${refs[@]}"
           while IFS= read -r tag; do
-            manifest=$(docker buildx imagetools inspect "$tag" --raw)
-            IMAGE_MANIFEST="$manifest" python - <<'PY'
-          import json
-          import os
-          manifest = json.loads(os.environ["IMAGE_MANIFEST"])
-          platforms = {(item["platform"]["os"], item["platform"]["architecture"]) for item in manifest["manifests"]}
-          assert {("linux", "amd64"), ("linux", "arm64")} <= platforms, platforms
-          PY
+            docker buildx imagetools inspect "$tag" --raw > "$RUNNER_TEMP/index.json"
+            for arch in amd64 arm64; do
+              read -r _ digest < "$RUNNER_TEMP/digests/$arch"
+              jq -e --arg arch "$arch" --arg digest "$digest" '
+                any(.manifests[]; .platform.os == "linux" and .platform.architecture == $arch and .digest == $digest)
+              ' "$RUNNER_TEMP/index.json"
+            done
           done <<< "$IMAGE_TAGS"

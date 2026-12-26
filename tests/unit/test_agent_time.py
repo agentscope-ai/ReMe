@@ -1,155 +1,107 @@
-"""Task scheduling, schedule queue pressure, cooldown and frozen retry batches."""
+"""Check wrapper timestamps without contacting a model provider."""
 
-# pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
-
-import asyncio
-from datetime import timedelta
+import os
+import time
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
 import pytest
+from agentscope.message import TextBlock
+from agentscope.model import ChatResponse
 
-from reme.core.context import RuntimeContext
-from reme.schema import Event, Response
-from reme.steps.proactive.scheduler import AgentManagerLoopStep
-from .proactive_helpers import running_system, queue_event
+from reme.components.agent.agent_wrapper import CcAgentWrapper, CodexAgentWrapper
+from reme.components.agent.codex_app_server import SdkCodexAppServer
+from reme.utils import timezone as zones
 
 
-@pytest.mark.asyncio
-async def test_full_time_queue_still_starts_its_consumer(tmp_path, monkeypatch):
-    async with running_system(
-        tmp_path,
-        runtimes=[{"agent_type": "time", "agent_name": "clock", "schedule": "0 * * * *"}],
-    ) as (
-        manager,
-        context,
-        _,
-    ):
-        runtime = await manager.resolve("clock")
-        runtime.inbox.max_pending_items = 1
-        definition = await runtime.definition()
-        trigger = runtime.next_trigger(definition)
-        monkeypatch.setattr(runtime, "now", lambda: trigger)
-        await runtime.inbox.append(
-            Event(id="old", event_ts=trigger - timedelta(hours=1), source="time", description="Backlog"),
-        )
-        called = AsyncMock(return_value=Response())
-        loop = AgentManagerLoopStep(app_context=context)
-        loop.context = RuntimeContext()
-        monkeypatch.setattr(loop, "run_job", called)
-        await loop.tick_runtime(runtime, definition)
-        await runtime.worker
-        called.assert_awaited_once_with("run_proactive_agent", agent_name="clock")
-        assert runtime.schedule[1] == trigger
-        batch = await runtime.inbox.claim()
-        await runtime.inbox.ack(batch["token"])
-        await loop.tick_runtime(runtime, definition)
-        await runtime.worker
-        assert (await runtime.inbox.read())["items"][0]["item"]["id"] == f"time-clock-{int(trigger.timestamp())}"
-        assert runtime.schedule[1] > trigger
+def check_instructions(prompt):
+    assert "Current time:" not in prompt and "当前时间：" not in prompt
+    assert "Time zone:" not in prompt and "当前时区：" not in prompt
+    assert '{"cmd":"date +%FT%T%z"}' not in prompt
 
 
 @pytest.mark.asyncio
-async def test_pausing_does_not_cancel_current_lease_and_resuming_keeps_inputs(tmp_path, monkeypatch):
-    async with running_system(tmp_path, runtimes=[{"agent_type": "event", "agent_name": "monitor"}]) as (
-        manager,
-        context,
-        _,
-    ):
-        await queue_event(manager)
-        runtime = await manager.resolve("monitor")
-        entered, release = asyncio.Event(), asyncio.Event()
+@pytest.mark.parametrize("language", ["en", "zh"])
+async def test_agentscope_uses_one_local_time_hint_on_reply_and_resume(make_app, language):
+    model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=100))
+    model.return_value = ChatResponse(content=[TextBlock(text="ok")], is_last=True)
+    async with make_app(
+        "default_as",
+        timezone="Asia/Shanghai",
+        language=language,
+        components={"agent_wrapper": {"default": {"job_tools": []}}},
+    ) as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        wrapper.as_llm.model = model
+        first = await wrapper.reply("hello")
+        assert first["status"] == "completed", first["error"]
+        second = await wrapper.reply("again", resume=first["session_id"])
+        assert second["status"] == "completed", second["error"]
 
-        async def slow(*_, **__):
-            entered.set()
-            await release.wait()
-            return Response()
-
-        loop = AgentManagerLoopStep(app_context=context)
-        loop.context = RuntimeContext()
-        monkeypatch.setattr(loop, "run_job", slow)
-        await loop.tick()
-        await entered.wait()
-        worker = runtime.worker
-        await manager.update("monitor", {"enabled": False})
-        await loop.tick()
-        assert runtime.worker is worker and not worker.done()
-        release.set()
-        await worker
-        await loop.tick()
-        assert runtime.worker is None
-        assert await runtime.inbox.pending_ids() == {"event-1"}
+    assert model.await_count == 2
+    for call in model.await_args_list:
+        system, *messages = call.kwargs["messages"]
+        check_instructions(system.content[0].text)
+        text = "".join(msg.model_dump_json() for msg in messages)
+        assert text.count("<current-time>") == 1
+        assert text.count("<timezone>Asia/Shanghai</timezone>") == 1
 
 
-@pytest.mark.asyncio
-async def test_cooldown_uses_last_durable_receipt(tmp_path, monkeypatch):
-    async with running_system(
-        tmp_path,
-        runtimes=[{"agent_type": "event", "agent_name": "monitor", "min_trigger_interval_seconds": 60}],
-    ) as (
-        manager,
-        context,
-        _,
-    ):
-        runtime = await manager.resolve("monitor")
-        await queue_event(manager)
-        batch = await runtime.inbox.claim()
-        await runtime.inbox.ack(batch["token"])
-        receipt = (await runtime.inbox.snapshot())["receipt"]
-        await queue_event(manager, identifier="next")
-        now = receipt.consume_ts + timedelta(seconds=59)
-        monkeypatch.setattr(runtime, "now", lambda: now)
-        loop = AgentManagerLoopStep(app_context=context)
-        loop.context = RuntimeContext()
-        call = AsyncMock(return_value=Response())
-        monkeypatch.setattr(loop, "run_job", call)
-        await loop.tick()
-        assert runtime.worker is None
-        now += timedelta(seconds=1)
-        await loop.tick()
-        await runtime.worker
-        assert call.await_count == 1
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_native_sdks_use_app_timezone_without_changing_parent(make_app, monkeypatch, language):
+    monkeypatch.setenv("TZ", "UTC")
+    environment = {"TZ": "Asia/Shanghai", "EXAMPLE": "preserved"}
+    context = make_app(timezone="Pacific/Honolulu", language=language, environment=environment).context
+    codex = CodexAgentWrapper(app_context=context)
+    server = SdkCodexAppServer(app_context=context)
+    claude = CcAgentWrapper(app_context=context)
+    options = claude._build_options(env={"TZ": "Europe/London"})
+    check_instructions(codex._thread_options({})["base_instructions"])
+    check_instructions(options.system_prompt["prompt"])
+    for env in (server._client_config().env, options.env):
+        assert env["TZ"] == "Pacific/Honolulu"
+        assert env["EXAMPLE"] == "preserved"
+    assert context.app_config.environment == environment
+    assert os.environ["TZ"] == "UTC"
 
 
 @pytest.mark.asyncio
-async def test_failed_batch_does_not_grow_when_later_inputs_arrive(tmp_path, monkeypatch):
-    async with running_system(tmp_path, runtimes=[{"agent_type": "event", "agent_name": "monitor"}]) as (
-        manager,
-        context,
-        wrapper,
-    ):
-        from .test_proactive_agent import prepare_round, install_round, SKIP
+@pytest.mark.parametrize("zone, minutes", [("Asia/Kathmandu", 345), (None, 0)])
+async def test_date_matches_agent_timezone_and_utc_override(make_app, monkeypatch, zone, minutes):
+    monkeypatch.setenv("TZ", "UTC")
+    async with make_app("default", timezone=zone) as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        assert wrapper.subprocess_environment["TZ"] == (zone or "UTC")
+        for command, offset in (("date +%FT%T%z", minutes), ("date -u +%FT%TZ", 0)):
+            before = int(time.time())
+            result = await app.run_job("shell", cmd=command)
+            assert result.success, result.answer
+            stamp = datetime.fromisoformat(result.answer.strip())
+            assert stamp.utcoffset() == timedelta(minutes=offset)
+            assert before <= stamp.timestamp() <= time.time()
 
-        runtime, record = await prepare_round(manager, context, monkeypatch)
-        await queue_event(manager)
-        install_round(wrapper, runtime, record, monkeypatch, status="failed")
-        assert not (await context.jobs["run_proactive_agent"](agent_name="monitor")).success
-        await queue_event(manager, identifier="later")
-        assert runtime.retry_items == ["event-1"]
-        install_round(wrapper, runtime, record, monkeypatch, text=SKIP)
-        assert (await context.jobs["run_proactive_agent"](agent_name="monitor")).success
-        assert await runtime.inbox.pending_ids() == {"later"}
+
+@pytest.mark.parametrize("zone", ["", "Bad/TimeZone", "../localtime"])
+def test_invalid_timezone_fails_during_configuration(make_app, zone):
+    with pytest.raises(ValueError, match="IANA timezone"):
+        make_app(timezone=zone)
 
 
 @pytest.mark.asyncio
-async def test_shutdown_joins_owned_task_workers(tmp_path, monkeypatch):
-    async with running_system(tmp_path, runtimes=[{"agent_type": "event", "agent_name": "monitor"}]) as (
-        manager,
-        context,
-        _,
-    ):
-        await queue_event(manager)
-        entered = asyncio.Event()
+async def test_explicit_null_uses_host_rules_when_zone_name_is_missing(make_app, monkeypatch):
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setattr(zones, "get_localzone_name", lambda: None)
+    monkeypatch.setattr(zones, "system_timezone", lambda: timezone.utc)
+    assert make_app().config.timezone == "Asia/Shanghai"
+    async with make_app("default", timezone=None) as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        assert wrapper.subprocess_environment["TZ"] == "UTC"
+        assert (await app.run_job("shell", cmd="date +%z")).answer.strip() == "+0000"
 
-        async def slow(*_, **__):
-            entered.set()
-            await asyncio.Event().wait()
 
-        loop = AgentManagerLoopStep(app_context=context)
-        monkeypatch.setattr(loop, "run_job", slow)
-        stop = asyncio.Event()
-        task = asyncio.create_task(loop(RuntimeContext(stop_event=stop)))
-        await asyncio.wait_for(entered.wait(), 1)
-        worker = manager.runtimes["monitor"].worker
-        stop.set()
-        await asyncio.wait_for(task, 2)
-        assert worker.cancelled()
+def test_agents_require_a_name_for_unidentified_regional_time(make_app, monkeypatch):
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.setattr(zones, "system_timezone", lambda: timezone(timedelta(hours=3)))
+    context = make_app(timezone=None).context
+    with pytest.raises(ValueError, match="IANA name"):
+        SdkCodexAppServer(app_context=context)._client_config()

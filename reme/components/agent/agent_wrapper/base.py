@@ -1,0 +1,265 @@
+"""Base agent wrapper component."""
+
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
+from importlib import metadata
+from pathlib import Path
+from threading import Lock
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
+
+from pydantic import BaseModel
+
+from ....constants import FILE_TRANSFER_JOBS
+from ....core.component import BaseComponent
+from ....core.job_scope import agent_tools, configured_job_arguments, private_job, visible_jobs
+from ....enumeration import ChunkEnum, ComponentEnum
+from ....schema import AgentOutcome, AgentReply, StreamChunk, TokenUsage
+from ....schema.agent_reply import AgentReplyStatus, collect_reply
+from ....schema.file_path import PathRestrictions
+from ....utils.prompt import PromptHandler
+from ...client.transfer import TransferTool, transfer_directory
+from ..environment import agent_environment
+
+if TYPE_CHECKING:
+    from ....jobs import BaseJob
+
+
+class BaseAgentWrapper(BaseComponent):
+    """Bind the role and tools once. Each SDK owns its native session state."""
+
+    component_type = ComponentEnum.AGENT_WRAPPER
+    SDK_PACKAGE: ClassVar[str | None] = None
+
+    # Stable prompts and tool definitions favor KV cache reuse across turns.
+    # Keep them on the wrapper, not in call arguments. A configuration change
+    # may invalidate the cache. Each SDK owns its session persistence.
+    _CALL_OPTIONS = frozenset({"resume", "fork_session", "effort", "output_schema", "injected_job_kwargs"})
+    _CONFIG_OPTIONS = frozenset({"job_tools", "sandbox"})
+
+    @classmethod
+    def config_options(cls):
+        return cls._CALL_OPTIONS | cls._CONFIG_OPTIONS
+
+    def __init__(
+        self,
+        cwd: str | Path | None = None,
+        base_system_prompt: str | None = None,
+        native_tools: bool = False,
+        transfer_dir: str | Path | None = None,
+        *,
+        name=None,
+        backend="",
+        app_context=None,
+        **kwargs,
+    ) -> None:
+        """Override the localized base prompt and choose the wrapper's tools."""
+        if base_system_prompt is not None and not isinstance(base_system_prompt, str):
+            raise TypeError("base_system_prompt must be a string")
+        if not isinstance(native_tools, bool):
+            raise ValueError("native_tools must be a boolean")
+        super().__init__(name=name, backend=backend, app_context=app_context)
+        self.kwargs = kwargs
+        if invalid := self.kwargs.keys() - self.config_options():
+            raise TypeError(f"Unsupported agent_wrapper options: {', '.join(sorted(invalid))}")
+        if "injected_job_kwargs" in kwargs:
+            self.kwargs["injected_job_kwargs"] = configured_job_arguments(kwargs["injected_job_kwargs"])
+        self.native_tools = native_tools
+        self.transfer_dir = transfer_directory(transfer_dir) if transfer_dir else None
+        self.cwd = self.workspace_path / (cwd or ".")
+        language = self.app_context.app_config.language if self.app_context else ""
+        self.prompt = PromptHandler.for_class(type(self), language)
+        self.base_system_prompt = (
+            self.prompt.get_prompt("base_system_prompt") if base_system_prompt is None else base_system_prompt
+        )
+
+    async def _start(self) -> None:
+        """Report the SDK once the application's logging settings are active."""
+        if self.SDK_PACKAGE:
+            try:
+                sdk_version = metadata.version(self.SDK_PACKAGE)
+            except metadata.PackageNotFoundError:
+                sdk_version = "unknown"
+            self.logger.info(f"Agent SDK name={self.name} package={self.SDK_PACKAGE} version={sdk_version}")
+
+    @property
+    def system_prompt(self) -> str:
+        """Resolve the role and skills locally so concurrent batches can share a wrapper."""
+        scope = agent_tools.get()
+        run = scope.active if scope else None
+        if run is None:
+            return self.base_system_prompt
+        if not run.skills:
+            return scope.system_prompt
+        entries = [
+            f"- name: {skill.name}\n  description: {skill.description}\n  path: {skill.path}" for skill in run.skills
+        ]
+        intro = self.prompt.get_prompt("skill_instructions")
+        return "\n\n".join(filter(None, (scope.system_prompt, intro, *entries)))
+
+    @property
+    def subprocess_environment(self) -> dict[str, str]:
+        """Configured environment variables for child agent processes."""
+        return agent_environment(self.app_context)
+
+    @staticmethod
+    def _normalize_output_schema(schema: Any) -> dict | None:
+        """Return a JSON-serializable output schema shared by every backend."""
+        if isinstance(schema, type) and issubclass(schema, BaseModel):
+            return schema.model_json_schema()
+        if schema is None or isinstance(schema, dict):
+            return schema
+        raise TypeError("output_schema must be a JSON schema dict or BaseModel class")
+
+    def _resolve_job_tools(self, job_tools: list[str] | Literal["all"], *, sandbox=None) -> list["BaseJob"]:
+        """Resolve the actual service and invocation scope before binding tools."""
+        if not job_tools or (job_tools == "all" and self.app_context is None):
+            return []
+        if self.app_context is None:
+            raise RuntimeError("Cannot resolve job_tools without an app_context")
+        visible = set(visible_jobs(self.app_context, allow_streams=False))
+        private = private_job()
+        if private and private.enabled and self.app_context.jobs.get(private.name) is private:
+            visible.add(private.name)
+        if self.transfer_dir is None:
+            visible.difference_update(FILE_TRANSFER_JOBS)
+        elif sandbox == "read-only":
+            visible.discard("download")
+        if job_tools == "all":
+            names = sorted(visible)
+        elif isinstance(job_tools, list):
+            names = list(dict.fromkeys(job_tools))
+        else:
+            raise ValueError("job_tools must be 'all' or a list of job names")
+        for name in names:
+            if name not in self.app_context.jobs:
+                raise KeyError(f"Job '{name}' not found in app_context.jobs")
+            if name not in visible:
+                raise ValueError(f"Job is unavailable as an Agent tool: {name}")
+        return [self.app_context.jobs[name] for name in names]
+
+    def _bound_tools(self, options):
+        jobs = self._resolve_job_tools(options.get("job_tools") or [], sandbox=options.get("sandbox"))
+        return [
+            TransferTool(job.name, self.transfer_dir, job=job) if job.name in FILE_TRANSFER_JOBS else job
+            for job in jobs
+        ]
+
+    @staticmethod
+    def _attach_native(chunks: list[StreamChunk], native: dict, *, session_id: str, turn_id: str) -> None:
+        """Keep one copy of a provider event even when it has no display blocks."""
+        if not chunks:
+            chunks.append(
+                StreamChunk(
+                    chunk_type=ChunkEnum.DATA,
+                    chunk=None,
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    metadata={"visibility": "diagnostic"},
+                ),
+            )
+        chunks[0].metadata["native"] = native
+
+    def _record_token_usage(self, usage: TokenUsage) -> None:
+        """Add one completed invocation to the application token tree."""
+        if self.app_context is None:
+            return
+        counters = self.app_context.metadata
+        with counters.setdefault("agent.usage.lock", Lock()):
+            total = counters.setdefault("agent.usage", {}).setdefault(self.name, {})
+            for key in ("input_tokens", "output_tokens", "total_tokens"):
+                total[key] = total.get(key, 0) + getattr(usage, key)
+
+    @staticmethod
+    def _serialize(value: Any) -> Any:
+        """Keep native model/dataclass fields in a JSON-serializable form."""
+        from pydantic_core import to_jsonable_python
+
+        return to_jsonable_python(value, by_alias=True)
+
+    @staticmethod
+    def _reply_result(
+        *,
+        session_id: str,
+        result: str | None,
+        raw: dict[str, Any],
+        status: AgentReplyStatus = "completed",
+        error: str | None = None,
+        structured_output: Any = None,
+        usage: TokenUsage | None = None,
+    ) -> AgentOutcome:
+        """Build the same portable fields for every backend."""
+        return AgentOutcome(
+            session_id=session_id,
+            result=result or "",
+            structured_output=structured_output,
+            usage=usage.model_dump() if usage is not None else None,
+            status=status,
+            error=error,
+            raw=raw,
+        )
+
+    @staticmethod
+    def _reply_end(outcome: AgentOutcome, turn_id: str, **kwargs: Any) -> StreamChunk:
+        """Build the terminal event from the final outcome after session cleanup."""
+        return StreamChunk(
+            chunk_type=ChunkEnum.REPLY_END,
+            event="end",
+            session_id=outcome["session_id"],
+            turn_id=turn_id,
+            status=outcome["status"],
+            chunk=outcome,
+            **kwargs,
+        )
+
+    async def reply(self, inputs: Any, **kwargs) -> AgentReply:
+        """Collect the same execution used by streaming; errors and cancellation propagate."""
+        return await collect_reply(self.reply_stream(inputs, **kwargs))
+
+    async def create_session(self, **kwargs) -> str:
+        """Create an empty native session using the current wrapper and call options."""
+        options = self._session_options(kwargs)
+        return await self._create_session(**options)
+
+    async def _create_session(self, **kwargs) -> str:
+        raise NotImplementedError(f"{type(self).__name__} does not support session creation")
+
+    async def get_session_path(self, session_id: str) -> Path | None:
+        """Return the native session file path, or None when no path is available.
+
+        The returned path may precede file creation. Lookup errors propagate.
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not support session path lookup")
+
+    def _session_options(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """Keep prompt and tool configuration out of per-turn overrides."""
+        if invalid := kwargs.keys() - self._CALL_OPTIONS:
+            raise TypeError(f"Configure on agent_wrapper, not per call: {', '.join(sorted(invalid))}")
+        options = {"job_tools": "all", "native_tools": self.native_tools, **self.kwargs, **kwargs}
+        if scope := agent_tools.get():
+            if options.get("resume") or options.get("continue_conversation") or options.get("session_id"):
+                raise ValueError("Context Agent batches require a new session")
+            options.update(job_tools=scope.job_tools, native_tools=False)
+        if "output_schema" in options:
+            options["output_schema"] = self._normalize_output_schema(options["output_schema"])
+        defaults = self.kwargs.get("injected_job_kwargs") or {}
+        if defaults and "injected_job_kwargs" in kwargs:
+            injected = kwargs["injected_job_kwargs"] or {}
+            grants = {**defaults, **injected}
+            if "_allowed_paths" in defaults:
+                grants["_allowed_paths"] = PathRestrictions.combine(
+                    defaults["_allowed_paths"], injected.get("_allowed_paths")
+                )
+            options["injected_job_kwargs"] = grants
+        return options
+
+    async def reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
+        """Stream one invocation with its current tools."""
+        options = self._session_options(kwargs)
+        async with aclosing(self._reply_stream(inputs, **options)) as stream:
+            async for chunk in stream:
+                yield chunk
+
+    async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
+        """Implement one backend execution."""
+        raise NotImplementedError
+        yield  # pylint: disable=unreachable

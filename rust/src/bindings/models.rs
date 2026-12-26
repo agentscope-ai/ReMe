@@ -16,10 +16,6 @@ impl From<RemeEngineInfo> for EngineInfo {
 #[pymethods]
 impl EngineInfo {
     #[getter]
-    fn protocol_version(&self) -> u32 {
-        self.inner.protocol_version
-    }
-    #[getter]
     fn package_version(&self) -> &str {
         self.inner.package_version
     }
@@ -33,8 +29,7 @@ impl EngineInfo {
     }
     fn __repr__(&self) -> String {
         format!(
-            "RemeEngineInfo(protocol_version={}, package_version='{}', operations={})",
-            self.inner.protocol_version,
+            "RemeEngineInfo(package_version='{}', operations={})",
             self.inner.package_version,
             self.inner.supported_operations.len()
         )
@@ -62,6 +57,7 @@ pub(crate) struct CountsEvent {
 pub(crate) struct SearchFileEvent {
     pub path: String,
     pub selected_lines: u64,
+    pub matched_parts: u64,
 }
 #[pyclass(name = "RemeBatch", module = "reme_engine", frozen)]
 pub(crate) struct Batch {
@@ -119,11 +115,13 @@ impl Batch {
                 RemeEvent::SearchFile {
                     path,
                     selected_lines,
+                    matched_parts,
                 } => Py::new(
                     py,
                     SearchFileEvent {
                         path,
                         selected_lines,
+                        matched_parts,
                     },
                 )?
                 .into_any(),

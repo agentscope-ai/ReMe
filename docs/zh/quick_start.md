@@ -1,248 +1,189 @@
----
-title: 快速开始
-description: 安装并启动 ReMe，完成文件写入、检索和自动记忆的第一个闭环。
----
+# 体验记忆
 
-# 快速开始
+42 号邮件发了两次。团队想把超时后的自动重试从一次加到三次，这样做安全吗？用两份项目笔记查明原因，把判断留给下一位接手的助手。**无需模型，也不用提供自己的聊天记录。**
 
-本页用于完成第一次可运行闭环。需要完整配置字段时查看[基础配置](./configuration.md)；接入 HTTP 或 MCP 时查看[服务与部署](./services.md)。
+## 开始之前
 
-## 安装
-
-ReMe 要求 Python 3.11+。
-
-从 pip 安装：
+在空目录中[启动文件服务](./installation.md)，保持终端一运行。在终端二执行以下命令。多行命令请整段复制，包括最后单独一行的 `SH` 或 `PY`。
 
 ```bash
-pip install "reme-ai[core]"
-```
-
-从源码安装：
-
-```bash
-git clone https://github.com/agentscope-ai/ReMe.git
-cd ReMe
-pip install -e reme_studio/web/python -e ".[core]"
-cd reme_studio
-npm ci
-npm run build:static
-cd ..
-```
-
-静态构建步骤需要 Node.js 22.13 或更高版本，用于在从源码运行 ReMe 时提供 Studio。
-
-`core` extra 建议安装：当前代码会导入 AgentScope wrapper，自进化记忆也依赖它。
-
-如果要使用 `auto_memory`、`auto_resource`、`auto_dream` 和 proactive refresh 这类 Agent 流程，再配置 LLM：
-
-```bash
-cat > .env <<'EOF'
-LLM_BACKEND=openai
-LLM_MODEL_NAME=qwen3.7-plus
-LLM_API_KEY=your_api_key
-LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-EOF
-```
-
-只跑基础文件读写和 BM25 检索，可以先不配。
-
----
-
-## 启动
-
-在一个终端启动 ReMe，并保持运行：
-
-```bash
-reme start
-```
-
-默认服务地址是 `127.0.0.1:2333`。如果端口被占用：
-
-```bash
-reme start service.port=8181
-```
-
-在另一个终端调用正在运行的服务：
-
-```bash
-reme version
 reme health_check
-reme help
 ```
 
-`reme help` 会列出服务端 action。普通命令会通过 HTTP 调用服务端 Job。
+看到 `healthy` 就可以开始。Local、SQLite、SSH 和 SFTP 使用相同的 `remefs://` 路径。
 
-使用 ReMe Studio 时，安装 `reme-ai[core]`，运行 `reme start config=proactive`，然后打开
-<http://127.0.0.1:2333/>。安装和开发说明见 [Studio 指南](https://github.com/agentscope-ai/ReMe/blob/main/reme_studio/README_ZH.md)。
+## 1. 写入两份项目笔记 {#notes}
 
----
+在 `mailer` 项目中，周一记下收件人的反馈，周二补上服务端记录。
 
-## Workspace 目录
+```bash
+reme shell <<'SH'
+dir=remefs://project/mailer
+mkdir -p "$dir" && set -C &&
+if [ ! -f "$dir/mon.md" ]; then
+  printf '%s\n' 'Mail 42 arrived twice after a timeout.' \
+    'TODO trace message 42' > "$dir/mon.md"
+fi &&
+if [ ! -f "$dir/tue.md" ]; then
+  printf '%s\n' 'The server accepted mail 42 before the client timed out.' \
+    'TODO trace message 42' \
+    'TODO test retry with the same message ID' > "$dir/tue.md"
+fi
+SH
+```
 
-默认 workspace 是当前目录下的 `.reme/`，启动时会自动创建：
+已有的笔记会跳过。`set -C` 还能防止写入时覆盖别人刚建的文件。要用 `reme apply_patch` 修改已有笔记，见[用补丁只改一行](./memory_files.md#patch)。
+
+读回周二的笔记。如果内容不同，请换一个空的演示工作区再试。
+
+```bash
+reme shell cmd="cat remefs://project/mailer/tue.md"
+```
 
 ```text
-.reme/
-├── metadata/   # 索引、图谱、catalog 等持久状态
-├── session/    # 对话来源记录
-├── mem_session/ # Agent wrapper 生成的 session/配置
-├── resource/        # 外部资料
-├── daily/           # daily note
-└── digest/          # 长期记忆
+The server accepted mail 42 before the client timed out.
+TODO trace message 42
+TODO test retry with the same message ID
 ```
 
-目录分层、Markdown frontmatter 和 wikilink 语义见 [Memory as File](./memory_as_file.md)。
+使用默认的本地存储时，可以直接打开 `.reme/project/mailer/tue.md`。连接同一服务且有权读取它的助手，都可以用上面的 `remefs://` 路径。
 
-也可以启动时指定：
+## 2. 按关键词找到证据 {#search}
+
+只记得服务端“接收”过这封邮件，可以在项目里搜 `accepted`。`cat` 直接读文件，`search` 依赖后台更新的[全文索引](./indexes/full_text.md)。**刚写完就搜不到时，稍等片刻再执行同一条命令。**
 
 ```bash
-reme start workspace_dir=/tmp/reme-demo service.port=8181
+reme search query=accepted path=remefs://project/mailer context_lines=0
 ```
 
----
+```text
+remefs://project/mailer/tue.md
+[1-1] The server accepted mail 42 before the client timed out.
+```
 
-## 写入、索引、检索
+`tue.md` 的第 1 行给出了关键证据。客户端超时时，服务端已经接收了邮件。再次发送可能导致重复投递。
+
+## 3. 用 Shell 找出所有待办
+
+两份笔记里有哪些待办？用 [Shell](./shell.md) 找出以 `TODO ` 开头的行，保留文件名和行号。
+
+<!-- home-demo -->
 
 ```bash
-reme write \
-  path=digest/wiki/quick-start-demo \
-  name="Quick Start Demo" \
-  description="快速开始示例记忆" \
-  content="# Quick Start Demo
-
-默认实时 watcher 会索引 daily 和 digest 目录中的 Markdown。
-
-相关链接：[[digest/wiki/search-demo.md]]"
+reme shell <<'SH'
+dir=remefs://project/mailer
+grep -n '^TODO ' "$dir"/*.md |
+  sed "s|$dir/||" | sort
+SH
 ```
 
-`path` 是 workspace 内路径；没有后缀时会自动补 `.md`；Markdown 文件会写入 `name` 和 `description` front matter。
+**输出**
 
-后台 watcher 会自动摄取 workspace 文件。也可以基于它已经摄取的 chunks，手动重建派生的 BM25 和 Embedding 索引：
+```text
+mon.md:2:TODO trace message 42
+tue.md:2:TODO trace message 42
+tue.md:3:TODO test retry with the same message ID
+```
+
+`mon.md:2` 和 `tue.md:2` 都提到 `trace message 42`。如果拿整行比较，文件名不同，同一项任务就会被算两次。
+
+## 4. 用 Python 按任务内容去重
+
+用 [Python CodeAct](./python.md) 逐份读取匹配的正文，去掉两端空白，再用 `set` 合并相同的文字。原笔记保持不变。
+
+<!-- home-demo -->
 
 ```bash
-reme reindex
+reme python <<'PY'
+root = "remefs://project/mailer"
+tasks = set()
+for day in ("mon", "tue"):
+    p = f"{root}/{day}.md"
+    hits = reme.grep("^TODO ", p)
+    ok = hits.exit_code in (0, 1)
+    if not ok or hits.truncated:
+        raise RuntimeError(
+            "Incomplete search"
+        )
+    for row in hits.splitlines():
+        tasks.add(row.strip())
+print(len(tasks))
+PY
 ```
 
-该命令不会扫描 workspace 文件、重新分块或重建 wikilink 图谱。
+**输出**
 
-搜索：
+```text
+2
+```
+
+三条记录里有两项任务，分别是追查 42 号邮件、测试复用消息 ID 的重试。
+
+## 5. 核对原文，作出判断
+
+每次调用 ReMe Shell 都会重新开始，所以这里再次定义 `dir`。从每份笔记中取出第一条提到 42 号邮件的记录。
+
+<!-- home-demo -->
 
 ```bash
-reme search query="快速开始 示例 记忆" limit=5
+reme shell <<'SH'
+dir=remefs://project/mailer
+for note in "$dir"/*.md; do
+  grep -i 'mail 42' "$note" |
+    head -n 1
+done
+SH
 ```
 
-读取：
+**输出**
+
+```text
+Mail 42 arrived twice after a timeout.
+The server accepted mail 42 before the client timed out.
+```
+
+周一确认了重复投递，周二确认了服务端的接收时间。两份笔记都没有去重测试的结果。我们决定**暂时保留一次重试，先验证复用消息 ID 能否去重**。
+
+## 6. 保存决定，再查回项目摘要 {#summary}
+
+先查一次 `mailer` 的项目摘要。
 
 ```bash
-reme read path=digest/wiki/quick-start-demo start_line=1 end_line=20
+reme list_context type=project project_name=mailer
 ```
 
-默认配置下，检索主要是 BM25 + wikilink 图谱扩展；向量检索能力在代码中支持，但默认未启用 embedding store。完整检索流程见
-[Memory Search](./memory_search.md)。
+如果只有上面两份笔记，`project.items` 会是空列表。`search` 找到了原始证据，`list_context` 要读的项目摘要还没写。
 
----
-
-## 文件与 Daily Note
+在项目目录中创建 `SUMMARY.md`，用相对链接指向周二的原文。如果已有摘要，这条命令会保留它。
 
 ```bash
-reme stat path=digest/wiki/quick-start-demo
-reme edit path=digest/wiki/quick-start-demo old="会索引" new="会持续索引"
-reme frontmatter_read path=digest/wiki/quick-start-demo
-reme frontmatter_update path=digest/wiki/quick-start-demo metadata='{"tags":["demo"]}'
+reme shell <<'SH'
+dir=remefs://project/mailer
+if [ ! -f "$dir/SUMMARY.md" ]; then
+  set -C && echo 'Keep one retry until we test deduplication. See [evidence](tue.md).' > "$dir/SUMMARY.md"
+fi
+SH
 ```
 
-文件列表 Job 可以直接通过 CLI 调用：
+等[索引刷新](./memory_search.md#refresh)后，再执行同一条查询。若 `project.items` 仍为空，稍后重查即可。
 
 ```bash
-reme list path=digest recursive=true limit=50
+reme list_context type=project project_name=mailer
 ```
 
-等价的 HTTP 调用是：
+在新工作区完成练习后，`project.items[0]` 应该是下面这条记录。
 
-```bash
-curl -s http://127.0.0.1:2333/list \
-  -H 'Content-Type: application/json' \
-  -d '{"path":"digest","recursive":true,"limit":50}'
+```json
+{
+  "project_name": "mailer",
+  "path": "remefs://project/mailer",
+  "summary": "Keep one retry until we test deduplication. See [evidence](tue.md)."
+}
 ```
 
-Daily note：
+`summary` 是写下的决定。`path` 是所在目录，助手可以从这里沿 `tue.md` 的链接找到依据。若结果不同，先检查已有的 `SUMMARY.md`，再看[查询排查步骤](./context.md#empty)。
 
-```bash
-reme write path=daily/2026-06-20/demo-session.md name=demo-session description="Demo session" content="记录内容"
-reme daily_list date=2026-06-20
-reme daily_list start_date=2026-06-01 end_date=2026-06-20 page=1 page_size=20
-reme daily_reindex date=2026-06-20
-```
+## 下一位助手怎么接手？ {#check}
 
-`write` 可直接创建 daily note；需要刷新当天索引时运行 `daily_reindex`。
-
-`daily_list` 只读。未传新参数时，仍列出 `date`（默认今天）的全部笔记，返回 `{date, count, notes}`。
-日期范围必须同时提供起止日期，包含两端，且不能与非空的 `date` 混用；按日期降序、同日路径升序排列。
-日期范围或显式的 `page` / `page_size` 会启用分页：页码默认 1，每页默认 100 条、最多 1000 条，
-metadata 增加 `page`、`page_size`、`total_notes`、`total_pages`。空范围页数为 0，越界页返回空列表；
-总数只统计可读取、有效且有权限访问的笔记。分页限制返回量，不限制扫描量；每次查询读取当前文件，不提供跨页快照。
-
----
-
-## 自动记忆
-
-```bash
-reme auto_memory \
-  session_id=chat-demo \
-  messages='[{"role":"user","content":"我偏好把项目经验沉淀成 Markdown。"},{"role":"assistant","content":"已记录。"}]' \
-  memory_hint="记录用户偏好"
-```
-
-外部资料放入 `resource/YYYY-MM-DD/` 或直接放在 `resource/` 下后，默认后台会监听文本资源
-(`md/txt/json/jsonl/csv/yaml/html`) 和图像资源 (`png/jpg/jpeg/webp/gif/bmp/tiff/heic`)。
-也可以手动触发：
-
-```bash
-reme auto_resource changes='[{"path":"resource/2026-06-20/report.md","change":"added"}]'
-```
-
-把 daily 整理到长期 digest：
-
-```bash
-reme auto_dream date=2026-06-20
-reme proactive_read date=2026-06-20
-```
-
-这些流程需要可用 LLM；未配置 LLM 时请先使用 `write/read/search` 这类基础能力。
-
-更多细节见 [Auto Memory](./auto_memory.md)、[Auto Resource](./auto_resource.md)、[Auto Dream](./auto_dream.md) 和
-[Proactive](./proactive.md)。
-
----
-
-## HTTP 与配置
-
-每个可服务 Job 都暴露为 `POST /<job>`：
-
-```bash
-curl -s http://127.0.0.1:2333/version \
-  -H 'Content-Type: application/json' \
-  -d '{}'
-
-curl -s http://127.0.0.1:2333/search \
-  -H 'Content-Type: application/json' \
-  -d '{"query":"快速开始","limit":5}'
-```
-
-默认配置来自 `reme/config/default.yaml`。启动时可以用 dot notation 覆盖：
-
-```bash
-reme start \
-  workspace_dir=/tmp/reme-demo \
-  service.host=127.0.0.1 \
-  service.port=8181 \
-  enable_logo=false
-```
-
-也可以指定 YAML/JSON 配置文件：
-
-```bash
-reme start config=/path/to/custom.yaml
-```
-
-下一步可以查看 [CLI 参考](./reference/cli.md)、[Job API 参考](./reference/jobs.md)和[诊断、备份与恢复](./operations.md)。
+- **换个助手读回决定。** 保持服务运行，[接入你的 Agent](./quick_start_agent.md#handoff)，让它引用周二的原文。
+- **有了新证据时更新决定。** 文件服务会保留手写的判断。你可以[手动修改](./memory_files.md)，也可以[体验上下文](./quick_start_context.md)，观察模型如何根据新对话更新会话摘要。

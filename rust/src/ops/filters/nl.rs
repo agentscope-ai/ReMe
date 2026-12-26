@@ -1,10 +1,10 @@
-use super::super::records::{RecordProcessor, RecordStream};
+use super::super::record_stream::{RecordProcessor, RecordStream};
 use crate::{
     api::{config::*, *},
     runtime::{
         OwnedBytes,
+        line_buffer::content,
         operation::{OperationContext, Operator},
-        records::content,
     },
 };
 struct NumberLines {

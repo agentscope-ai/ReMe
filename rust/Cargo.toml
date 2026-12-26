@@ -1,6 +1,7 @@
 [package]
+autotests = false
 name = "reme-engine"
-version = "0.1.1"
+version = "0.1.4"
 edition = "2024"
 rust-version = "1.100.1"
 license = "Apache-2.0"
@@ -13,10 +14,13 @@ categories = ["text-processing"]
 repository = "https://github.com/agentscope-ai/ReMe"
 include = [
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "pyproject.toml",
-    "README.md", "README_ZH.md", "LICENSE", "THIRD_PARTY_NOTICES", "reme_engine.pyi",
-    "src/**/*.rs", "tests/**/*.rs", "python_tests/*.py", "python_tests/pytest.ini",
-    "examples/*.rs", "benchmarks/*.py",
+    "/README.md", "/README_ZH.md", "LICENSE", "THIRD_PARTY_NOTICES", "reme_engine.pyi",
+    "src/**/*.rs", "tests/*.rs", "python_tests/*.py",
 ]
+
+[[test]]
+name = "engine"
+path = "tests/main.rs"
 
 [lib]
 name = "reme_engine"
@@ -43,6 +47,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 similar = "2"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
 
 [profile.release]
 lto = "thin"

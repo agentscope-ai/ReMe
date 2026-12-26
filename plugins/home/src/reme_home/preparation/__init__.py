@@ -1,1 +1,0 @@
-"""Home preparation implementation."""

@@ -1,15 +1,13 @@
 //! A bounded, checksummed cache format. Source documents remain the source of truth.
 use super::{
-    RemeIndex, RemeIndexConfig,
+    RemeIndex,
     index::{Posting, PreparedDocument},
 };
 use crate::api::{RemeError, RemeResult};
 use sha2::{Digest, Sha256};
 
 const MAGIC: &[u8; 8] = b"REMEIDX\0";
-const FORMAT: u32 = 1;
-// JSON escaping can expand the bounded stopword text up to sixfold.
-const MAX_CONFIG_BYTES: usize = 8 * 1024 * 1024;
+const FORMAT: u32 = 2;
 
 struct Encoder {
     data: Vec<u8>,
@@ -61,6 +59,26 @@ impl<'a> Decoder<'a> {
 }
 impl RemeIndex {
     pub fn export_bytes(&self) -> RemeResult<Vec<u8>> {
+        self.encode_documents(self.documents.iter().map(|(&id, doc)| (id, doc)).collect())
+    }
+
+    pub fn export_documents(&self, keys: &[String]) -> RemeResult<Vec<u8>> {
+        let mut documents = Vec::with_capacity(keys.len());
+        let mut seen = std::collections::HashSet::new();
+        for key in keys {
+            if let Some(id) = self.keys.get(key.as_str())
+                && seen.insert(*id)
+            {
+                documents.push((*id, &self.documents[id]));
+            }
+        }
+        self.encode_documents(documents)
+    }
+
+    fn encode_documents(
+        &self,
+        mut documents: Vec<(u64, &super::index::Document)>,
+    ) -> RemeResult<Vec<u8>> {
         self.check()?;
         let mut out = Encoder {
             data: Vec::new(),
@@ -68,14 +86,11 @@ impl RemeIndex {
         };
         out.put(MAGIC)?;
         out.number(FORMAT as usize)?;
-        let configuration = serde_json::to_string(&self.config)
-            .map_err(|_| RemeError::state("index configuration"))?;
-        out.string(&configuration)?;
-        out.number(self.documents.len())?;
+        out.put(&self.fingerprint)?;
+        out.number(documents.len())?;
         // Keys and terms, rather than transient numeric IDs, make snapshots deterministic.
-        let mut documents: Vec<_> = self.documents.iter().collect();
         documents.sort_unstable_by(|a, b| a.1.key.cmp(&b.1.key));
-        for (&id, document) in documents {
+        for (id, document) in documents {
             out.string(&document.key)?;
             out.put(&document.length.to_le_bytes())?;
             out.number(document.terms.len())?;
@@ -116,9 +131,7 @@ impl RemeIndex {
         if input.take(8)? != MAGIC || input.number()? != FORMAT as usize {
             return Err(RemeError::config("unsupported index snapshot format"));
         }
-        let config: RemeIndexConfig = serde_json::from_str(input.string(MAX_CONFIG_BYTES)?)
-            .map_err(|_| RemeError::config("invalid snapshot configuration"))?;
-        if config.normalized()? != self.config {
+        if input.take(32)? != self.fingerprint {
             return Err(RemeError::config(
                 "snapshot configuration differs from this index",
             ));
@@ -134,11 +147,12 @@ impl RemeIndex {
             .saturating_sub(self.allocated_bytes);
         let mut restored = Self::empty(
             self.config.clone(),
+            self.fingerprint,
             self.limits.clone(),
             self.tokenizer.clone(),
         );
         for _ in 0..count {
-            let key = input.string(4096)?;
+            let key = input.string(super::index::MAX_KEY_BYTES)?;
             Self::validate_key(key)?;
             if restored.keys.contains_key(key) {
                 return Err(RemeError::config("duplicate snapshot document"));

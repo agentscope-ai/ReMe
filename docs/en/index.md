@@ -1,9 +1,10 @@
 ---
-layout: home
-markdownStyles: false
-title: ReMe
-titleTemplate: false
-description: ReMe is a local-first, file-native memory system for agents.
+layout: page
+pageClass: product-home
+sidebar: false
+outline: false
+title: ReMe 5
+description: ReMe stores memories as files and updates summaries from conversations and events you authorize. Agents can check progress, trace decisions and plan the next step.
 ---
 
-<HomePage lang="en" />
+<HomePage />

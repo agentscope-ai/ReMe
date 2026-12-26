@@ -1,0 +1,10 @@
+jobs:
+  restart_service:
+    description: |-
+      Restart the supervised service with complete cli_args and env settings.
+      Set expected_run_id to the current run_id from health_check to reject stale requests. The receipt identifies the next worker.
+    description_zh: |-
+      使用完整的 cli_args 和 env 设置重启托管服务。
+      将 expected_run_id 设为 health_check 返回的 run_id 可防止误重启其他实例。回执包含新实例的标识。
+    steps:
+      - {backend: restart_service_step}

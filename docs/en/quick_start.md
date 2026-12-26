@@ -1,258 +1,189 @@
----
-title: Quick Start
-description: Install and start ReMe, then complete a first file, retrieval, and automatic-memory workflow.
----
+# Explore memory
 
-# Quick Start
+Email 42 arrived twice. Is it safe to raise the retry limit from one to three? Investigate two project notes and leave a decision for the next agent. **No model or personal session logs required.**
 
-This page gets one working loop running. See [Configuration](./configuration.md) for the full configuration contract and [Services and Deployment](./services.md) for HTTP or MCP integration.
+## Before you start
 
-## Installation
-
-ReMe requires Python 3.11+.
-
-Install from pip:
+In an empty directory, [install and start the file service](./installation.md) in terminal 1. Keep the file service running. Use terminal 2 for the commands below. Copy each multiline block in full, including the closing `SH` or `PY` on its own line.
 
 ```bash
-pip install "reme-ai[core]"
-```
-
-Install from source:
-
-```bash
-git clone https://github.com/agentscope-ai/ReMe.git
-cd ReMe
-pip install -e reme_studio/web/python -e ".[core]"
-cd reme_studio
-npm ci
-npm run build:static
-cd ..
-```
-
-The static build step requires Node.js 22.13 or newer and makes Studio available when running ReMe from the source tree.
-
-Installing the `core` extra is recommended. The current code imports the AgentScope wrapper, and self-evolving memory
-also depends on it.
-
-To use agent workflows such as `auto_memory`, `auto_resource`, `auto_dream`, and proactive refresh, configure an LLM:
-
-```bash
-cat > .env <<'EOF'
-LLM_BACKEND=openai
-LLM_MODEL_NAME=qwen3.7-plus
-LLM_API_KEY=your_api_key
-LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-EOF
-```
-
-You can initially omit the LLM configuration if you only need basic file operations and BM25 retrieval.
-
----
-
-## Start the Service
-
-Start ReMe in one terminal and leave it running:
-
-```bash
-reme start
-```
-
-The default service address is `127.0.0.1:2333`. If the port is already in use:
-
-```bash
-reme start service.port=8181
-```
-
-From another terminal, call the running service:
-
-```bash
-reme version
 reme health_check
-reme help
 ```
 
-`reme help` lists server actions. Ordinary commands invoke server Jobs over HTTP.
+Once you see `healthy`, continue. Local, SQLite, SSH and SFTP all use the same `remefs://` paths.
 
-For ReMe Studio, install `reme-ai[core]`, start ReMe with `reme start config=proactive`, and open
-<http://127.0.0.1:2333/>. The [Studio guide](https://github.com/agentscope-ai/ReMe/blob/main/reme_studio/README.md)
-covers setup and development.
+## 1. Write two project notes {#notes}
 
----
+In the `mailer` project, Monday’s note records the recipient’s report. Tuesday’s adds the server’s observation.
 
-## Workspace Layout
+```bash
+reme shell <<'SH'
+dir=remefs://project/mailer
+mkdir -p "$dir" && set -C &&
+if [ ! -f "$dir/mon.md" ]; then
+  printf '%s\n' 'Mail 42 arrived twice after a timeout.' \
+    'TODO trace message 42' > "$dir/mon.md"
+fi &&
+if [ ! -f "$dir/tue.md" ]; then
+  printf '%s\n' 'The server accepted mail 42 before the client timed out.' \
+    'TODO trace message 42' \
+    'TODO test retry with the same message ID' > "$dir/tue.md"
+fi
+SH
+```
 
-The default workspace is `.reme/` under the current directory. It is created automatically at startup:
+Existing notes are skipped. With `set -C`, a file created by someone else during the run is safe too. To edit a note with `reme apply_patch`, see [change one line with a patch](./memory_files.md#patch).
+
+Read Tuesday’s note back. If the contents differ, use a fresh demo workspace.
+
+```bash
+reme shell cmd="cat remefs://project/mailer/tue.md"
+```
 
 ```text
-.reme/
-├── metadata/   # persistent indexes, graph, catalogs, and related state
-├── session/    # source conversation records
-├── mem_session/ # generated Agent wrapper sessions/config
-├── resource/   # external resources
-├── daily/      # daily notes
-└── digest/     # long-term memory
+The server accepted mail 42 before the client timed out.
+TODO trace message 42
+TODO test retry with the same message ID
 ```
 
-For directory layers, Markdown frontmatter, and wikilink semantics, see
-[Memory as File](./memory_as_file.md).
+With local storage, you can open `.reme/project/mailer/tue.md` directly. Any agent connected to the same service with read access can use the `remefs://` path above.
 
-You can also specify the workspace at startup:
+## 2. Find evidence by keyword {#search}
+
+Suppose you only remember the word “accepted.” Search for it across the project. The `cat` command reads a file directly. The `search` command uses a [full-text index](./indexes/full_text.md) that updates in the background. **If a search returns nothing just after a write, retry the same command shortly.**
 
 ```bash
-reme start workspace_dir=/tmp/reme-demo service.port=8181
+reme search query=accepted path=remefs://project/mailer context_lines=0
 ```
 
----
+```text
+remefs://project/mailer/tue.md
+[1-1] The server accepted mail 42 before the client timed out.
+```
 
-## Write, Index, and Search
+Line 1 of `tue.md` gives the key evidence. The server had already accepted the email when the client timed out. Sending it again could produce another delivery.
+
+## 3. Find all tasks with Shell
+
+Use [Shell](./shell.md) to find lines beginning with `TODO ` and keep each match’s filename and line number.
+
+<!-- home-demo -->
 
 ```bash
-reme write \
-  path=digest/wiki/quick-start-demo \
-  name="Quick Start Demo" \
-  description="Example memory for the quick start" \
-  content="# Quick Start Demo
-
-The default live watcher indexes Markdown under the daily and digest directories.
-
-Related link: [[digest/wiki/search-demo.md]]"
+reme shell <<'SH'
+dir=remefs://project/mailer
+grep -n '^TODO ' "$dir"/*.md |
+  sed "s|$dir/||" | sort
+SH
 ```
 
-`path` is relative to the workspace. A missing suffix is automatically completed with `.md`. For Markdown files, `name`
-and
-`description` are written to frontmatter.
+**Output**
 
-The background watcher ingests workspace files automatically. You can manually rebuild the derived BM25 and embedding
-indexes from the chunks it has already ingested:
+```text
+mon.md:2:TODO trace message 42
+tue.md:2:TODO trace message 42
+tue.md:3:TODO test retry with the same message ID
+```
+
+Both `mon.md:2` and `tue.md:2` mention `trace message 42`. Comparing entire output lines would count that task twice because the filenames differ.
+
+## 4. Count distinct tasks by their text
+
+With [Python CodeAct](./python.md), read matching text from each file, trim surrounding whitespace and use a `set` to merge identical strings. The original notes stay unchanged.
+
+<!-- home-demo -->
 
 ```bash
-reme reindex
+reme python <<'PY'
+root = "remefs://project/mailer"
+tasks = set()
+for day in ("mon", "tue"):
+    p = f"{root}/{day}.md"
+    hits = reme.grep("^TODO ", p)
+    ok = hits.exit_code in (0, 1)
+    if not ok or hits.truncated:
+        raise RuntimeError(
+            "Incomplete search"
+        )
+    for row in hits.splitlines():
+        tasks.add(row.strip())
+print(len(tasks))
+PY
 ```
 
-This command does not scan workspace files, rechunk content, or rebuild the wikilink graph.
+**Output**
 
-Search:
+```text
+2
+```
+
+The three entries represent two tasks. Trace email 42 and test a retry with the same message ID.
+
+## 5. Check the observations and decide
+
+Each ReMe Shell call starts fresh, so define `dir` again. Read the first mention of email 42 in each note.
+
+<!-- home-demo -->
 
 ```bash
-reme search query="quick start example memory" limit=5
+reme shell <<'SH'
+dir=remefs://project/mailer
+for note in "$dir"/*.md; do
+  grep -i 'mail 42' "$note" |
+    head -n 1
+done
+SH
 ```
 
-Read:
+**Output**
+
+```text
+Mail 42 arrived twice after a timeout.
+The server accepted mail 42 before the client timed out.
+```
+
+Monday confirms a duplicate delivery. Tuesday establishes when the server accepted the email. Neither note reports a deduplication test. We decide to **keep one retry until the team tests whether reusing the message ID prevents duplicates**.
+
+## 6. Save the decision and read the project summary {#summary}
+
+First, query the project summary for `mailer`.
 
 ```bash
-reme read path=digest/wiki/quick-start-demo start_line=1 end_line=20
+reme list_context type=project project_name=mailer
 ```
 
-With the default configuration, retrieval is primarily BM25 plus wikilink graph expansion. Vector retrieval is supported
-by the code, but the embedding store is disabled by default. For the full retrieval flow, see
-[Memory Search](./memory_search.md).
+With only the two notes above, `project.items` is empty. The `search` command found the original evidence. The project summary that `list_context` reads has yet to be written.
 
----
-
-## Files and Daily Notes
+Create `SUMMARY.md` in the project directory with a relative link to Tuesday’s evidence. The command preserves any existing summary.
 
 ```bash
-reme stat path=digest/wiki/quick-start-demo
-reme edit path=digest/wiki/quick-start-demo old="indexes" new="continuously indexes"
-reme frontmatter_read path=digest/wiki/quick-start-demo
-reme frontmatter_update path=digest/wiki/quick-start-demo metadata='{"tags":["demo"]}'
+reme shell <<'SH'
+dir=remefs://project/mailer
+if [ ! -f "$dir/SUMMARY.md" ]; then
+  set -C && echo 'Keep one retry until we test deduplication. See [evidence](tue.md).' > "$dir/SUMMARY.md"
+fi
+SH
 ```
 
-The file-listing Job can be called directly from the CLI:
+Repeat the same query after the [index refreshes](./memory_search.md#refresh). If `project.items` is still empty, retry shortly.
 
 ```bash
-reme list path=digest recursive=true limit=50
+reme list_context type=project project_name=mailer
 ```
 
-The equivalent HTTP call is:
+In a fresh workspace, `project.items[0]` should now look like this.
 
-```bash
-curl -s http://127.0.0.1:2333/list \
-  -H 'Content-Type: application/json' \
-  -d '{"path":"digest","recursive":true,"limit":50}'
+```json
+{
+  "project_name": "mailer",
+  "path": "remefs://project/mailer",
+  "summary": "Keep one retry until we test deduplication. See [evidence](tue.md)."
+}
 ```
 
-Daily notes:
+The `summary` field contains your decision. The `path` field points to the directory where an agent can follow the link to `tue.md` and verify the evidence. If the result differs, check the existing `SUMMARY.md` and [troubleshoot the query](./context.md#empty).
 
-```bash
-reme write path=daily/2026-06-20/demo-session.md name=demo-session description="Demo session" content="Recorded content"
-reme daily_list date=2026-06-20
-reme daily_list start_date=2026-06-01 end_date=2026-06-20 page=1 page_size=20
-reme daily_reindex date=2026-06-20
-```
+## How can another agent pick up the work? {#check}
 
-`write` can create a daily note directly. Run `daily_reindex` when the day's index needs to be refreshed.
-
-`daily_list` is read-only. Without new parameters, it still lists all notes for `date` (default: today) and returns
-`{date, count, notes}`. Both range dates are required, inclusive, and cannot be combined with a non-empty `date`.
-Ranges sort by date descending, then path ascending. Ranges or an explicit `page`/`page_size` enable pagination:
-page defaults to 1, page size to 100 (maximum 1000), and metadata adds `page`, `page_size`, `total_notes`, `total_pages`.
-An empty range has zero pages; a page past the end returns no notes. Totals count readable, valid, authorized notes.
-Pagination limits output, not scanning; each request reflects the current files rather than a cross-page snapshot.
-
----
-
-## Automatic Memory
-
-```bash
-reme auto_memory \
-  session_id=chat-demo \
-  messages='[{"role":"user","content":"I prefer to preserve project experience as Markdown."},{"role":"assistant","content":"Recorded."}]' \
-  memory_hint="Record the user's preference"
-```
-
-After placing external material under `resource/YYYY-MM-DD/` or directly under `resource/`, the default background task
-watches text resources (`md/txt/json/jsonl/csv/yaml/html`) and image resources
-(`png/jpg/jpeg/webp/gif/bmp/tiff/heic`). You can also trigger processing manually:
-
-```bash
-reme auto_resource changes='[{"path":"resource/2026-06-20/report.md","change":"added"}]'
-```
-
-Distill daily notes into long-term digest memory:
-
-```bash
-reme auto_dream date=2026-06-20
-reme proactive_read date=2026-06-20
-```
-
-These flows require a working LLM. Without an LLM configuration, start with basic capabilities such as `write`, `read`,
-and
-`search`.
-
-For more detail, see [Auto Memory](./auto_memory.md), [Auto Resource](./auto_resource.md),
-[Auto Dream](./auto_dream.md), and [Proactive](./proactive.md).
-
----
-
-## HTTP and Configuration
-
-Every service-enabled Job is exposed as `POST /<job>`:
-
-```bash
-curl -s http://127.0.0.1:2333/version \
-  -H 'Content-Type: application/json' \
-  -d '{}'
-
-curl -s http://127.0.0.1:2333/search \
-  -H 'Content-Type: application/json' \
-  -d '{"query":"quick start","limit":5}'
-```
-
-The default configuration comes from `reme/config/default.yaml`. Override it at startup with dot notation:
-
-```bash
-reme start \
-  workspace_dir=/tmp/reme-demo \
-  service.host=127.0.0.1 \
-  service.port=8181 \
-  enable_logo=false
-```
-
-You can also specify a YAML or JSON configuration file:
-
-```bash
-reme start config=/path/to/custom.yaml
-```
-
-Continue with the [CLI Reference](./reference/cli.md), [Job API Reference](./reference/jobs.md), or [Diagnostics, Backup, and Recovery](./operations.md).
+- **Read the decision in another client.** Keep the service running, [connect your agent](./quick_start_agent.md#handoff) and ask it to quote Tuesday’s note.
+- **Update a decision as evidence changes.** The file service preserves the decision you wrote. [Edit the note yourself](./memory_files.md) or [explore context](./quick_start_context.md) to see how a model updates a session summary from a new conversation.

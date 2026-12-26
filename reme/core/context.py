@@ -1,31 +1,27 @@
 """Shared application state and per-invocation execution context."""
 
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from datetime import datetime, timezone
-from threading import Lock
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any
 
-from .registry import ComponentRegistry, create_application_registry
 from ..enumeration import ChunkEnum
-from ..schema import ApplicationConfig, JobExecution, JobExecutionStatus, Response, StreamChunk
+from ..schema import ApplicationConfig, JobExecution, Response, StreamChunk
+from ..schema.agent_reply import reply_outcome
+from .history import JobHistory
+from .registry import ComponentRegistry, create_application_registry
 
 if TYPE_CHECKING:
-    from ..components.base import BaseComponent
-    from ..components.job import BaseJob
-    from ..components.service import BaseService
+    from ..jobs import BaseJob
+    from .component import BaseComponent
 
 
 _current_job_execution: ContextVar[JobExecution | None] = ContextVar("reme_job_execution", default=None)
+_job_lock_chain: ContextVar[tuple[object, ...]] = ContextVar("reme_job_lock_chain", default=())
 
 
 class ApplicationContext:
-    """Shared state container holding parsed config and wired components.
-
-    Application performs the wiring; this class stores the results and provides
-    synchronized access to in-memory job execution snapshots.
-    """
+    """Application-owned configuration, live resources and execution history."""
 
     def __init__(self, *, registry: ComponentRegistry | None = None, **kwargs):
         # Parse raw kwargs into a typed, validated config object.
@@ -33,14 +29,14 @@ class ApplicationContext:
         self.registry = registry or create_application_registry()
 
         # Populated by Application during initialization.
-        self.service: "BaseService | None" = None
         self.components: dict[str, dict[str, "BaseComponent"]] = {}
         self.jobs: dict[str, "BaseJob"] = {}
-        self.thread_pool: ThreadPoolExecutor | None = None
-        self.job_history: dict[str, list[JobExecution]] = {}
-        self._job_counts: dict[str, int] = {}
-        self._job_lock = Lock()
-        self._job_execution_id = 0
+        self._component_guards: dict[tuple[str, str], asyncio.Lock] = {}
+        self._job_locks: dict[str, asyncio.Lock] = {}
+        self._job_owners: dict[str, object] = {}
+        self.schedule_cron = True
+        self._events: dict[str, set[asyncio.Event]] = {}
+        self.history = JobHistory(self.jobs, self.app_config)
 
         # Application-lifetime shared state. Values remain available across Job and Step
         # invocations while this Application is running, so Jobs may keep cross-call state here.
@@ -48,102 +44,39 @@ class ApplicationContext:
         # must survive an Application restart.
         self.metadata: dict[str, Any] = {}
 
-    def start_job_execution(self, name: str, *, track_execution: bool = True) -> JobExecution | None:
-        """Count every invocation and optionally append a running execution."""
-        with self._job_lock:
-            self._job_counts[name] = self._job_counts.get(name, 0) + 1
-            if not track_execution:
-                return None
-            self._job_execution_id += 1
-            execution = JobExecution(id=self._job_execution_id, started_at=datetime.now(timezone.utc))
-            self.job_history.setdefault(name, []).append(execution)
-            return execution
+    def subscribe(self, name):
+        event = asyncio.Event()
+        self._events.setdefault(name, set()).add(event)
+        return event
 
-    def get_job_count(self, name: str) -> int:
-        """Return cumulative starts, independently of tracking and history retention."""
-        with self._job_lock:
-            if name not in self.jobs:
-                raise KeyError(f"Job '{name}' not found")
-            return self._job_counts.get(name, 0)
+    def unsubscribe(self, name, event):
+        self._events[name].discard(event)
+        if not self._events[name]:
+            del self._events[name]
 
-    def finish_job_execution(
-        self,
-        name: str,
-        execution: JobExecution,
-        status: JobExecutionStatus,
-        error: str | None = None,
-    ) -> None:
-        """Finish an execution and prune only completed records, oldest first."""
-        with self._job_lock:
-            execution.status = status
-            execution.finished_at = datetime.now(timezone.utc)
-            execution.error = error[:2000] if error else None
-            if status != "failed":
-                execution.failed_step = None
-            execution.step_path = []
-            execution.step_started_at = None
-            history = self.job_history[name]
-            completed = [record for record in history if record.status != "running"]
-            limit = self.app_config.job_history_limit
-            keep = {record.id for record in completed[-limit:]} if limit else set()
-            self.job_history[name] = [record for record in history if record.status == "running" or record.id in keep]
+    def wake(self, name):
+        for event in self._events.get(name, ()):
+            event.set()
 
-    def enter_job_step(self, execution: JobExecution, name: str) -> tuple[list[str], datetime | None] | None:
-        """Push a step and return the parent path and its original start time."""
-        with self._job_lock:
-            if execution.status != "running":
-                return None
-            previous = execution.step_path, execution.step_started_at
-            execution.step_path = [*execution.step_path, name]
-            execution.step_started_at = datetime.now(timezone.utc)
-            return previous
+    def component_guard(self, kind: str, name: str) -> asyncio.Lock:
+        """Coordinate background work with replacement across component generations."""
+        return self._component_guards.setdefault((kind, name), asyncio.Lock())
 
-    def leave_job_step(
-        self,
-        execution: JobExecution,
-        previous: tuple[list[str], datetime | None],
-        failed: bool,
-        response_failed: bool | None = None,
-    ) -> None:
-        """Restore the parent; None preserves an exception path, False clears a recovered failure."""
-        with self._job_lock:
-            if execution.status != "running":
-                return
-            if failed or (response_failed and execution.failed_step is None):
-                execution.failed_step = list(execution.step_path)
-            elif response_failed is False:
-                execution.failed_step = None
-            execution.step_path, execution.step_started_at = previous
-
-    def get_job_status(
-        self,
-        name: str | None = None,
-        status: JobExecutionStatus | None = None,
-        limit: int = 20,
-    ) -> dict[str, list[dict]]:
-        """Return detached JSON snapshots, newest first, including untriggered tracked jobs."""
-        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
-            raise ValueError("limit must be a positive integer")
-        if status is not None and status not in get_args(JobExecutionStatus):
-            raise ValueError(f"Invalid execution status: {status}")
-        with self._job_lock:
-            if name is not None:
-                if name not in self.jobs and name not in self.job_history:
-                    raise KeyError(f"Job '{name}' not found")
-                names = [name]
-            else:
-                names = sorted(
-                    self.job_history.keys() | {key for key, job in self.jobs.items() if job.track_execution},
-                )
-            result = {}
-            for key in names:
-                records = [
-                    record
-                    for record in reversed(self.job_history.get(key, []))
-                    if status is None or record.status == status
-                ]
-                result[key] = [record.model_dump(mode="json") for record in records[:limit]]
-            return result
+    @asynccontextmanager
+    async def job_guard(self, group: str):
+        """Serialize whole invocations. A nested Job cannot wait for its own caller."""
+        # Child tasks inherit context and can outlive the caller's lock acquisition.
+        chain = _job_lock_chain.get()
+        if self._job_owners.get(group) in chain:
+            raise RuntimeError(f"Nested Job would deadlock on lock_group '{group}'")
+        async with self._job_locks.setdefault(group, asyncio.Lock()):
+            owner = self._job_owners[group] = object()
+            token = _job_lock_chain.set((*chain, owner))
+            try:
+                yield
+            finally:
+                _job_lock_chain.reset(token)
+                del self._job_owners[group]
 
 
 class RuntimeContext:
@@ -164,9 +97,11 @@ class RuntimeContext:
         self.stream_queue: asyncio.Queue | None = stream_queue
         self.stop_event: asyncio.Event | None = stop_event
         self.data: dict = kwargs
+        self.arguments = {k: v for k, v in kwargs.items() if not k.startswith("_")}
         self.job_execution: JobExecution | None = _current_job_execution.get()
         self.step_error: Exception | None = None
         # Providers can emit terminal errors without raising or changing the Response.
+        self.stream_started = False
         self.stream_error: str | None = None
 
     # ----- Data dict access ----------------------------------------------
@@ -212,11 +147,12 @@ class RuntimeContext:
             raise RuntimeError("Stream queue not initialized")
         if chunk.chunk_type == ChunkEnum.ERROR and chunk.metadata.get("will_retry") is not True:
             self.stream_error = str(chunk.chunk)
-        if chunk.chunk_type == ChunkEnum.REPLY_END and chunk.status == "failed":
-            self.stream_error = self.stream_error or str(
-                chunk.metadata.get("error") or chunk.metadata.get("finished_reason") or "Agent reply failed",
-            )
+        if chunk.chunk_type == ChunkEnum.REPLY_END:
+            outcome = reply_outcome(chunk)
+            if outcome["status"] == "failed":
+                self.stream_error = self.stream_error or outcome["error"] or "Agent reply failed"
         await self.stream_queue.put(chunk)
+        self.stream_started = True
 
     async def add_stream_string(self, chunk: str, chunk_type: ChunkEnum) -> "RuntimeContext":
         """Emit a text chunk to the stream queue."""
@@ -230,16 +166,5 @@ class RuntimeContext:
 
     async def add_stream_done(self) -> "RuntimeContext":
         """Emit the terminal DONE marker to close the stream."""
-        await self._enqueue(StreamChunk(chunk_type=ChunkEnum.DONE, chunk="", done=True))
-        return self
-
-    # ----- Misc ----------------------------------------------------------
-
-    def apply_mapping(self, mapping: dict[str, str]) -> "RuntimeContext":
-        """Copy ``data[source]`` to ``data[target]`` for each ``source: target`` pair."""
-        if not mapping:
-            return self
-        for source, target in mapping.items():
-            if source in self.data:
-                self.data[target] = self.data[source]
+        await self._enqueue(StreamChunk(chunk_type=ChunkEnum.DONE))
         return self

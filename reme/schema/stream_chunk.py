@@ -2,31 +2,38 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from ..enumeration import ChunkEnum
+from .token_usage import TokenUsage
 
 StreamStatus = Literal["running", "completed", "failed", "interrupted", "waiting"]
 
 
-def stream_status(value: Any) -> StreamStatus | None:
-    """Normalize provider execution states without treating unknown states as success."""
-    return {
-        "inProgress": "running",
-        "running": "running",
-        "started": "running",
-        "completed": "completed",
-        "success": "completed",
-        "succeeded": "completed",
-        "error": "failed",
-        "failed": "failed",
-        "declined": "failed",
-        "denied": "failed",
-        "exceed_max_iters": "failed",
-        "interrupted": "interrupted",
-        "cancelled": "interrupted",
-        "waiting": "waiting",
-    }.get(getattr(value, "value", value))
+_PROVIDER_STATUSES: dict[str, StreamStatus] = {
+    "inProgress": "running",
+    "running": "running",
+    "started": "running",
+    "completed": "completed",
+    "success": "completed",
+    "succeeded": "completed",
+    "approved": "completed",
+    "error": "failed",
+    "failed": "failed",
+    "declined": "failed",
+    "denied": "failed",
+    "timedOut": "failed",
+    "exceed_max_iters": "failed",
+    "interrupted": "interrupted",
+    "cancelled": "interrupted",
+    "aborted": "interrupted",
+    "waiting": "waiting",
+}
+
+
+def stream_status(value: str | None) -> StreamStatus | None:
+    """Normalize serialized provider states, leaving unknown values unset."""
+    return _PROVIDER_STATUSES.get(value) if value is not None else None
 
 
 class StreamChunk(BaseModel):
@@ -45,12 +52,11 @@ class StreamChunk(BaseModel):
     distinguishes plans, reasoning summaries, and other display subtypes.
     """
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="forbid")
 
     chunk_type: ChunkEnum = Field(default=ChunkEnum.CONTENT, description="Type of chunk content")
     event: Literal["start", "delta", "end"] = Field(default="delta", description="Block update operation")
     chunk: JsonValue = Field(default="", description="Delta or complete start/end snapshot")
-    done: bool = Field(default=False, description="Whether this is the final chunk")
     status: StreamStatus | None = Field(default=None, description="Normalized execution state")
 
     session_id: str | None = Field(default=None, description="Session identifier")
@@ -64,3 +70,21 @@ class StreamChunk(BaseModel):
     output_tokens: int | None = Field(default=None, description="Completion tokens generated")
 
     metadata: dict[str, Any] = Field(default_factory=dict, description="Chunk metadata")
+
+    @classmethod
+    def from_usage(cls, usage: TokenUsage, **kwargs) -> "StreamChunk":
+        """Publish a complete JSON usage snapshot for any provider."""
+        return cls(
+            chunk_type=ChunkEnum.USAGE,
+            event="end",
+            chunk=usage.model_dump(),
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            **kwargs,
+        )
+
+    @model_validator(mode="after")
+    def validate_terminal(self):
+        if self.chunk_type == ChunkEnum.DONE and self.chunk not in ("", None):
+            raise ValueError("Send content before the DONE marker")
+        return self

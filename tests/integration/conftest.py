@@ -1,80 +1,86 @@
-"""Loopback Responses endpoint for native Codex integration tests."""
+"""Run the real Codex SDK against a scripted local Responses endpoint."""
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-from threading import Thread
 
-import pytest
+import pytest_asyncio
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 
-
-@pytest.fixture(name="tool_calls")
-def fixture_tool_calls():
-    """Optionally script a native tool call at a particular model request."""
-    return {}
+from reme import Application
+from reme.config import resolve_app_config
 
 
-@pytest.fixture(name="local_responses")
-def fixture_local_responses(tool_calls):
-    """Serve the native Codex process a deterministic loopback model."""
+@pytest_asyncio.fixture
+async def codex(tmp_path):
     requests = []
+    calls = []
 
-    class LocalResponses(BaseHTTPRequestHandler):
-        """Return deterministic model events and retain requests in memory."""
+    async def respond(request):
+        requests.append(await request.json())
+        index = len(requests)
+        if index <= len(calls) and calls[index - 1] is not None:
+            name, arguments = calls[index - 1]
+            item = dict(type="function_call", name=name, call_id=f"call-{index}", arguments=json.dumps(arguments))
+        else:
+            item = dict(
+                type="message", id=f"msg-{index}", role="assistant", content=[{"type": "output_text", "text": "Done"}]
+            )
+        response_id = f"resp-{index}"
+        response = {
+            "id": response_id,
+            "status": "completed",
+            "output": [item],
+            "usage": {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10},
+        }
+        events = [
+            ("response.created", {"response": {"id": response_id}}),
+            ("response.output_item.done", {"output_index": 0, "item": item}),
+            ("response.completed", {"response": response}),
+        ]
+        data = "".join(f"event: {kind}\ndata: {json.dumps({'type': kind, **body})}\n\n" for kind, body in events)
+        return web.Response(text=data, content_type="text/event-stream")
 
-        def log_message(self, *_args):
-            pass
-
-        def do_POST(self):  # pylint: disable=invalid-name
-            """Serve one deterministic Responses SSE stream."""
-            requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-            index = len(requests)
-            item = {
-                "id": f"msg-{index}",
-                "type": "message",
-                "role": "assistant",
-                "phase": "final_answer",
-                "content": [{"type": "output_text", "text": "Done"}],
+    def make_app(preset, *tool_calls, model=None, jobs=None, wrappers=None, language="", components=None, plugins=None):
+        calls.extend(tool_calls)
+        workspace = tmp_path / "workspace"
+        env = {"LLM_API_KEY": "local-stub", "LLM_BASE_URL": str(server.make_url("/v1"))}
+        if model:
+            env["LLM_MODEL_NAME"] = model
+        config = resolve_app_config(
+            config=preset,
+            _environment=env,
+            workspace_dir=str(workspace),
+            language=language,
+            log_config=False,
+            log_to_file=False,
+        )
+        if plugins is not None:
+            config["plugins"] = plugins
+        if jobs is not None:
+            config["jobs"] = {key: config["jobs"][key] for key in jobs}
+        groups = config["components"]
+        for group, entries in (components or {}).items():
+            groups.setdefault(group, {}).update(entries)
+        if preset == "default":
+            groups["connector"]["local_codex"].update(root=str(tmp_path / "sessions"), start_at="beginning")
+            groups["connector"]["local_claude"]["root"] = str(tmp_path / "claude")
+        else:
+            groups["codex_app_server"] = {
+                "default": {"backend": "sdk", "api_key": env["LLM_API_KEY"], "base_url": env["LLM_BASE_URL"]}
             }
-            if index in tool_calls:
-                name, arguments = tool_calls[index]
-                item = {
-                    "type": "function_call",
-                    "namespace": "mcp__reme_jobs",
-                    "name": name,
-                    "call_id": f"call-{index}",
-                    "arguments": json.dumps(arguments),
-                }
-            response = {
-                "id": f"resp-{index}",
-                "status": "completed",
-                "output": [item],
-                "usage": {
-                    "input_tokens": 10,
-                    "output_tokens": 1,
-                    "total_tokens": 11,
-                    "input_tokens_details": {"cached_tokens": 0},
-                },
-            }
-            events = [
-                ("response.created", {"response": {"id": f"resp-{index}"}}),
-                ("response.output_item.done", {"output_index": 0, "item": item}),
-                ("response.completed", {"response": response}),
-            ]
-            data = "".join(
-                f"event: {kind}\ndata: {json.dumps({'type': kind, **payload})}\n\n" for kind, payload in events
-            ).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            groups["agent_wrapper"] = {"default": {"backend": "codex", "model": model or "gpt-5.2"}}
+        sdk = groups["codex_app_server"]["default"]
+        sdk["codex_home"] = str(tmp_path / ".codex")
+        sdk.setdefault("config_overrides", []).append("features.plugins=false")
+        base = groups["agent_wrapper"]["default"]
+        groups["agent_wrapper"] = {
+            name: {**base, "cwd": str(tmp_path), **options} for name, options in (wrappers or {"default": {}}).items()
+        }
+        app = Application(**config)
+        app.context.schedule_cron = False
+        return app
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), LocalResponses)
-    worker = Thread(target=server.serve_forever, daemon=True)
-    worker.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}/v1", requests
-    finally:
-        server.shutdown()
-        server.server_close()
-        worker.join(timeout=5)
+    endpoint = web.Application()
+    endpoint.router.add_post("/v1/responses", respond)
+    async with TestServer(endpoint) as server:
+        yield make_app, requests

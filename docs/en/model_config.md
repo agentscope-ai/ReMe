@@ -1,0 +1,53 @@
+# Model configuration
+
+Choose the chat client and the model that organizes conversations independently. You can code in Claude Code and use AgentScope for background processing. [File operations and saved summaries](./installation.md#start) work without a model.
+
+## Match the command to the model API
+
+Look at the final path in the provider’s request example. The model needs tool calling so the agent can read conversations and update notes.
+
+| Request path | Background agent | Command |
+| --- | --- | --- |
+| `/responses` | [Codex](../../reme/builtin/config/default.yaml) | `reme start` |
+| `/chat/completions` | [AgentScope](../../reme/builtin/config/backend/default_as.yaml) | `reme start config=default_as` |
+| `/v1/messages` | [Claude Code](../../reme/builtin/config/backend/default_cc.yaml) | `reme start config=default_cc` |
+
+## Set three values
+
+Set `LLM_MODEL_NAME` in the launch directory’s `.env`, then choose the base URL and key below. Remove the request path shown above. [Copy a complete template](./quick_start_context.md#model).
+
+| Backend | Base URL | Key |
+| --- | --- | --- |
+| Codex or AgentScope | `LLM_BASE_URL`, such as `https://example.com/v1` | `LLM_API_KEY` |
+| Claude Code | `CC_LLM_BASE_URL`, such as `https://example.com` | `CC_LLM_API_KEY` |
+
+`REME_API_TOKEN` authenticates a ReMe client. Your model provider needs its own key.
+
+## Verify an actual model call
+
+1. By default, ReMe reads new conversations in `~/.codex/sessions` and `~/.claude/projects` and sends selected content to the model. Confirm those directories or [choose other roots](./quick_start_context.md#start), then start the selected preset.
+2. Start a fresh conversation. Tell the assistant to keep one retry for now and test for duplicates after a restart. Wait for the final reply.
+3. Run the commands below in another terminal. Allow a minute for polling and more time for processing and indexing.
+
+```bash
+reme health_check
+reme manage_agent action=list agent_name=auto_memory
+reme list_context type=session limit=3
+```
+
+[`healthy`](../../reme/steps/system/health_check.py) confirms component startup only. Find the new session and check its `summary` for both the retry decision and the outstanding test. An agent may decide no update is needed. If you see nothing, check the following.
+
+| Symptom | First check |
+| --- | --- |
+| Missing `manage_agent` | Check the preset and public job list |
+| Model API returns 401 | Check the key name and any old shell exports |
+| Model API returns 404 | Check for a duplicated URL suffix or unknown model |
+| No new record | Check [capture roots](./connector.md), start time, agent state and model errors in terminal one |
+
+## Model defaults and reasoning effort
+
+All three presets use `qwen4-35b-a3b` with `xhigh` reasoning by default, including background memory tasks. Override these with `LLM_MODEL_NAME` and `REME_MODEL_EFFORT` respectively.
+
+All three presets configure a 983,616-token context window. Codex triggers compaction at 600,000 total tokens and AgentScope at 60% of the window. Claude Code uses a 633,000-token compaction window, leaving about 600,000 tokens after its reserve. The provider determines the actual capacity.
+
+Check that the model accepts these settings. If it rejects the effort level, set `REME_MODEL_EFFORT` to a supported value and restart. Stop the original service before switching backends and reuse the workspace and storage settings to keep your notes.

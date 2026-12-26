@@ -1,374 +1,199 @@
----
-title: 基础配置
-description: ReMe 配置文件、环境变量、命令行覆盖和核心组件配置。
----
+# 配置文件
 
-# 基础配置
+把常用设置写进 YAML，临时改动放在启动命令里。下面把服务端口改为 `2444`，并让 `reme help` 显示中文说明。
 
-ReMe 使用 YAML 或 JSON 描述 Service、Job 和 Component。默认配置位于 `reme/config/default.yaml`；启动时可以选择其他配置，再用命令行覆盖其中的字段。
+## 先选一份现成配置
 
-## 配置优先级
+- [`file_system`](../../reme/builtin/config/file_system.yaml) 支持读写文件、搜索和查询已有摘要，无需模型。
+- [`default`](../../reme/builtin/config/default.yaml) 增加会话采集、自动整理和提醒。启动前先[选模型后端](./model_config.md)，确认[允许读取的日志](#roots)。
+- [`connector`](../../reme/builtin/config/connector.yaml) 在 `file_system` 上增加可选的[屏幕采集](#screen-capture)，默认关闭。这个预设不启动会话采集和 Context Agent。
 
-配置按下面的顺序合并，靠后的值优先：
+## 写一份自己的配置
 
-1. 已启用插件提供的 `application_defaults`。
-2. 选中的配置文件；未指定时使用内置 `default`。
-3. 命令行 dot notation 覆盖。
+内置预设直接写名称，例如 `file_system`。自定义配置写文件路径，支持 YAML 和 JSON。`extends` 中的相对路径从当前配置文件所在目录算起。
 
-在一个终端选择一条启动命令，并保持服务运行：
-
-```bash
-reme start
-reme start config=demo
-reme start config=cookbook
-reme start config=/absolute/path/to/app.yaml
-reme start service.port=8181 workspace_dir=/data/reme
-```
-
-`config` 支持内置配置名以及 `.yaml`、`.yml`、`.json` 文件。覆盖采用深度合并，不会因为修改 `service.port` 而丢失 `service` 下的其他字段。
-可选的 `cookbook` 变体继承 `default`，并组合独立安装的 Auto Fin、Daily Paper 与钉钉插件；配置加载前必须提供三个
-钉钉应用凭据环境变量。该配置还会启用 `text-embedding-v4` 向量检索，默认通过 AgentScope 使用
-`${LLM_MODEL_NAME:-qwen3.8-max}`，并让钉钉桥接通过 Claude Code 复用 `LLM_MODEL_NAME` 与 `LLM_API_KEY`。
-
-在另一个终端调用 `reme <job-name>`，例如 `reme help`；CLI 会发现正在运行的服务配置。
-
-## 值的解析
-
-CLI 参数使用 `key=value`，前导 `-` 或 `--` 也会被接受：
-
-```bash
-reme start --service.port=8181 --service.web_enabled=false
-```
-
-值支持：
-
-- `null`、布尔值、整数和浮点数；
-- JSON 数组和对象；
-- JSON 引号字符串；
-- 普通字符串。
-
-类似 `007` 的前导零字符串以及 `nan`、`inf`、`Infinity` 不会被转换成数字。需要保留 `true`、`false` 等字面字符串时，使用 JSON 引号：`value='"true"'`。
-
-## 环境变量
-
-配置文件会递归展开两种表达式：
+在启动目录新建 `mailer.yaml`，继承文件服务预设，只写需要改的设置。
 
 ```yaml
-api_key: ${LLM_API_KEY}
-base_url: ${LLM_BASE_URL:-https://example.com/v1}
-```
-
-`${VAR}` 在变量未定义时会报错；`${VAR:-default}` 使用默认值。ReMe 还会从命令启动目录向上查找 `.env`，最多检查五级父目录。
-
-不要把密钥提交到配置文件或 Git。推荐把密钥放在 `.env` 或进程环境中。
-
-## Application 字段
-
-| 字段 | 默认值 | 作用 |
-|---|---|---|
-| `app_name` | `ReMe` | 应用显示名称 |
-| `workspace_dir` | `.reme` | 用户拥有的 workspace 根目录，会规范化为绝对路径 |
-| `metadata_dir` | `metadata` | 索引、图谱和 catalog 等派生状态 |
-| `session_dir` | `session` | Agent 对话记录；标准 transcript 位于 `session/dialog` |
-| `mem_session_dir` | `mem_session` | Agent wrapper 的会话和配置 |
-| `resource_dir` | `resource` | 外部资料 |
-| `daily_dir` | `daily` | Daily memory |
-| `digest_dir` | `digest` | 长期整理后的记忆 |
-| `project_dir` | `project` | 项目目录，每个项目保存未归档 Todo/Idea JSON 和归档 JSONL |
-| `timezone` | 系统时区，兜底 `Asia/Shanghai` | Cron、日期和梦境流程使用的 IANA 时区 |
-| `language` | 空 | LLM 交互默认语言 |
-| `plugins` | `[]` | 为当前 Application 启用的已安装插件 |
-| `service` | HTTP | 服务端配置 |
-| `jobs` | 默认 Job | Job 名到 Job 配置的映射 |
-| `job_history_limit` | `100` | 每个 Job 在应用内存中保留的已结束执行记录数；运行中的记录始终保留 |
-| `components` | 默认组件 | 按类型和名称组织的组件配置 |
-
-`session_dir` 必须保持 workspace-relative。其他 workspace 子目录也应使用清晰、稳定的相对名称。
-
-省略 `timezone` 时，ReMe 启动时优先使用 `TZ` 中有效的 IANA 时区名，否则探测系统时区。
-设置 `timezone: Asia/Shanghai` 可在不同机器上沿用原来的默认时区。显式设置 `timezone: null` 时，从 `TZ` 或主机原生时区配置解析本地规则。Cron、采集器、每日记忆和过期清理日期共用这些规则。
-`TZ` 使用 `America/New_York` 等 IANA 名称，也可不设置该变量。ReMe 解析进程时区时，遇到空值、无效名称、POSIX 规则字符串或文件路径会报错。
-
-## Job 启停
-
-`jobs.<name>.enabled` 默认为 `true`，适用于所有 Job 类型。禁用的 Job 保留配置，但不启动、不暴露接口，
-通过 `Application.run_job()` / `run_stream_job()` 调用时会报错。由宿主插件负责调度时，可以关闭 ReMe 的 Dream cron：
-
-```bash
-reme start jobs.dream_cron.enabled=false
-```
-
-重启服务后生效。独立的 `auto_dream` 接口仍可调用，其他 Job 继续运行。
-`enable_serve` 独立控制接口暴露：`enabled=true, enable_serve=false` 允许本地调用。
-Background 和 cron Job 始终不暴露服务接口。
-
-`jobs.<name>.track_execution` 对 background/cron Job 默认开启，对 base/stream Job 默认关闭。
-可以显式覆盖，例如 `reme start jobs.chat.track_execution=true` 为前台聊天开启记录。
-执行记录仅保存在内存中，重新创建 Application 后清空。`job_history_limit=0` 仅保留运行中的记录。
-查询方式与 Step 路径见 [Job 执行状态](./operations.md#job-执行状态)。
-
-## Cron 初始化
-
-Cron Job 支持可选的 `init_steps`，默认为 `[]`。进入首次定时等待前，先按顺序执行初始化。
-例如，proactive 预置配置把 Codex 对话的初始化和采集合并在同一个 Job 中：
-
-```yaml
-jobs:
-  codex_dialogue_cron:
-    backend: cron
-    cron: "*/5 * * * *"
-    init_steps:
-      - backend: codex_dialogue_init_step
-        connector_job: codex_dialogue_cron
-        codex_home: &codex_home ${CODEX_HOME:-~/.codex}
-    steps:
-      - backend: codex_trace_step
-        connector_job: codex_dialogue_cron
-        codex_home: *codex_home
-        remote_client: null
-        runtime_names: []  # [auto_dream_procedural]
-      - backend: harness_dialogue_step
-        source: codex_dialogue
-        connector_job: codex_dialogue_cron
-        runtime_names: [auto_memory, notebook_follow_up]
-```
-
-分别在两个 Step 上配置 `remote_client` 和 `runtime_names`。上例中的 Markdown Step 会继承 Job 配置的 HTTP 客户端。接收方为空也可以上传。若要把执行记录交给流程记忆，在第一步设置 `runtime_names: [auto_dream_procedural]`，并指定目标实例的 HTTP 客户端。本机 Runtime 可以使用 `remote_client: null`。待投递包恢复时沿用已保存的目的地和接收方。
-
-Connector 的投递字段已由 `task_names` 改为 `runtime_names`，自定义配置和采集脚本需同步更新。
-使用已有工作区时，重启前还需将 Connector 控制文件（`{metadata_dir}/proactive/connectors/*.json`）、
-资源 `.delivery.json` 和 Harness `pending.json` 批次中的同名字段改为新名称，保留目标名单、事件 ID 和投递结果。
-旧字段不作为兼容别名。
-
-每次按应用时区到达定时时间时，只执行 `steps`。初始化和每次定时执行各自创建新的 Step 实例、运行上下文和执行记录；
-跨轮次进度通过工作区文件或 Component 保存，不依赖初始化的输出。等待调度不创建执行记录。
-
-初始化抛出异常或返回 `success=False` 时，停止初始化链，也不进入调度。启用监护时由现有后台 supervisor 退避重试；
-`supervisor=false` 时保留失败，不重试。每次执行体重新启动都会重跑初始化，因此初始化 Steps 必须幂等。
-关闭 Job 沿用后台任务的停止信号和取消清理。其他内置 Job 类型不接受非空的 `init_steps`。
-
-## LLM 配置
-
-默认 LLM 使用 OpenAI-compatible 接口：
-
-```yaml
-components:
-  as_llm:
-    default:
-      backend: openai
-      model: qwen3.7-plus
-      context_size: 200000
-      credential:
-        api_key: ${LLM_API_KEY:-}
-        base_url: ${LLM_BASE_URL:-}
-```
-
-可注册的内置 backend 包括 `openai`、`anthropic`、`dashscope`、`deepseek`、`gemini`、`moonshot`、`ollama` 和 `xai`。实际字段由对应 AgentScope model wrapper 决定。
-使用 Gemini 对话或向量模型时，额外安装 `agentscope[model-gemini]==2.0.13`，其中要求 `google-genai>=3.3.0`。
-
-基础文件操作、BM25 检索、wikilink 遍历和 `proactive_read` 不需要 LLM。`auto_memory`、`auto_resource`、
-`auto_dream` 和 proactive refresh 等演化流程需要可用 LLM。
-
-## 联网搜索
-
-安装 `reme-ai[core]` 后，默认 `dashscope_search` Job 使用 DashScope SDK 调用 `qwen3.8-flash`，独立于上述 LLM 配置。
-在一个终端设置 Key 并启动服务：
-
-```bash
-export DASHSCOPE_API_KEY=sk-xxx
-reme start config=default
-```
-
-在另一个终端调用 `reme dashscope_search query="Qwen 最新模型"`。
-未配置 Key 不影响服务启动，但此 Job 调用会返回失败。
-结果的 `search_info.search_results` 保留供应商返回的来源字段，`content` 是单独的模型生成正文；
-网页正文和摘要不保证提供。模型、搜索策略和超时配置见 `reme/config/default.yaml`。
-
-## 决策模型配置
-
-`as_decision_model` 是不依赖供应商的概率决策模型接口；当前的 `agentscope` 适配器通过 AgentScope `2.0.13` 调用 TypeSafe API。
-它接受共享的文本或 JSON object 与命名问题，返回二分类概率、选项分类或评分结果。
-
-安装可选依赖：
-
-```bash
-pip install "reme-ai[core,decision]"
-# 从源码安装时：
-pip install -e ".[core,decision]"
-```
-
-`core` 不包含决策模型 SDK，`full` 包含该 extra。只设置环境变量不会自动启用组件；默认配置中的决策模型示例保持注释。
-组件启动不导入可选决策模型模块、不创建客户端，首次决策调用才检查依赖和凭证。客户端由组件复用，关闭时先等待正在执行的请求结束，再释放客户端。
-
-| 环境变量 | 默认值 | 作用 |
-|---|---|---|
-| `DECISION_MODEL_BACKEND` | `agentscope` | 决策模型后端 |
-| `DECISION_MODEL_NAME` | `null`（适配器默认值） | 模型名或别名 |
-| `DECISION_MODEL_API_KEY` | 空 | TypeSafe API key，决策调用时必须提供 |
-| `DECISION_MODEL_BASE_URL` | `null` | 可选 API 地址；空值使用 SDK 默认地址 |
-
-启用组件的配置示例：
-
-```yaml
-components:
-  as_decision_model:
-    default:
-      backend: ${DECISION_MODEL_BACKEND:-agentscope}
-      model: ${DECISION_MODEL_NAME:-null}
-      credential:
-        api_key: ${DECISION_MODEL_API_KEY:-}
-        base_url: ${DECISION_MODEL_BASE_URL:-null}
-      timeout: 30
-      max_retries: 2
-      retry_delay: 0.5
-```
-
-`timeout` 是单次请求的超时秒数；`max_retries` 是首次请求之外的重试次数；`retry_delay` 是初始退避秒数。
-这三个字段通过 YAML 或 CLI 覆盖配置，重试由 SDK 执行。
-
-内置 `decision_demo` 配置通过 `extends: default` 继承默认 HTTP/MCP 服务、组件和 Job，并增加决策模型与
-可通过服务调用的 `decide` Job。默认后台任务也会启动。先在一个终端启动服务：
-
-```bash
-export DECISION_MODEL_API_KEY=your-typesafe-api-key
-reme start config=decision_demo \
-  components.as_decision_model.default.timeout=15
-```
-
-再在另一个终端调用，客户端会发现正在运行的服务配置：
-
-```bash
-reme decide state="我的账户被重复扣款，请尽快处理"
-```
-
-调用会把 `state` 和问题发送给 TypeSafe。省略 `questions` 时，demo 同时判断是否紧急、选择客服类别和评估优先级。
-可以完整替换演示问题，也可以传入 JSON object：
-
-```bash
-reme decide \
-  state='{"request":"我的账户被重复扣款","channel":"email"}' \
-  questions='{"urgent":{"type":"binary","instructions":"是否需要紧急处理？"}}'
-```
-
-问题的 `type` 支持 `binary`、`choice`、`score`。`binary` 可提供 `criteria.true` / `criteria.false` 描述；
-`choice` 需要非空 `criteria` object，key 是类别，value 是描述或 `null`；`score` 需要非空的有序描述列表，
-分数从零开始。问题可提供 `instructions`。显式传入空的 `questions` 会报错，不会退回 demo 默认问题。
-
-`reme decide` 显示标准 Response JSON，决策结果位于 `answer`，包含 `model`、`content`、
-`usage`、响应标识和时间等信息。`content` 按问题名组织，保留概率与置信度；评分分布的整数 key 在 JSON 中变为字符串。
-Step 同时写入请求内的 `context.data["decision_result"]`，可供后续 Step 消费，不自动写入记忆文件。
-SDK 错误沿用 BaseJob 的 `success=false` 契约。
-
-在自己的 Job 中使用 `decision_demo_step`，通过 Step 配置 `as_decision_model: <组件名>` 选择命名组件。
-新增供应商时，实现 `BaseAsDecisionModel` 并注册 backend；Job 按组件名选择模型。当前适配器使用 AgentScope classifier
-schema 定义问题与答案。接口见 `reme/components/as_decision_model/`。`model` 为 null 时使用适配器默认模型。
-
-工具历史压缩使用同一决策模型接口：先启动 `reme start config=decision_compaction`，再在另一终端调用
-`reme compact_context`，传入 `messages` 以及需要的保护和预算选项。返回值是建议的快照，归档和应用由调用方负责。
-请求 token 预算使用预留开销的估算值，与宿主模型的 tokenizer 独立。
-
-完整策略、SVG 图解及真实模型用例见[基于决策模型的上下文压缩](./context_compaction.md)。
-
-## 语音识别与合成
-
-`proactive` 默认关闭语音识别和语音合成。需要使用时，在 **设置 → 语音** 中填写 `DASHSCOPE_API_KEY`，
-打开需要的功能并应用设置。通过 CLI 启动时，可以在环境中设置密钥，分别传入 `jobs.asr.enabled=true` 或 `jobs.tts.enabled=true`。
-
-`demo` 预设为 `speech_demo` 示例开启了这两个 Job。设置 `DASHSCOPE_API_KEY` 后启动服务：
-
-```bash
-reme start config=demo
-```
-
-在另一个终端调用：
-
-```bash
-reme tts text="你好，这是 ReMe 的语音测试。"
-reme speech_demo text="你好，这是 ReMe 的语音测试。"
-```
-
-`asr` 接收 Base64 `audio`、`audio_format`（`wav`、`mp3`、`pcm` 或 `opus`）与可选的 `sample_rate`，
-answer 为识别文本；静音返回空字符串。`tts` 在标准响应的 answer 中返回 Base64 `audio`、`format`、
-`sample_rate` 和 `is_last=true`。供应商调用失败时返回 `success=false`。
-
-Step 通过 `asr: <组件名>` 和 `tts: <组件名>` 选择组件；模型、音色、供应商 `parameters` 与超时配置在
-`components.asr` 和 `components.tts` 下。缺少语音凭证不影响启动。
-DashScope 语音使用原生 `/api/v1` 地址，与 OpenAI 兼容的 LLM 地址分开配置。
-
-新增 backend 时实现 `BaseASR.transcribe` 或 `BaseTTS.stream`；`BaseTTS.synthesize` 统一收集同一个音频流。
-组件之间传递音频 bytes，Step 处理 Base64 传输；录音与播放由客户端负责。
-接口见 `reme/components/asr/`、`reme/components/tts/` 和 `reme/schema/speech.py`。
-
-## Embedding 配置
-
-向量检索默认关闭。只设置 `EMBEDDING_API_KEY` 不会自动启用它；还需要同时启用 `as_embedding`、`embedding_store`，并把它连接到 `file_store`：
-
-```yaml
-components:
-  as_embedding:
-    default:
-      backend: openai
-      model: text-embedding-v4
-      dimensions: 1024
-      credential:
-        api_key: ${EMBEDDING_API_KEY}
-        base_url: ${EMBEDDING_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
-  embedding_store:
-    default:
-      backend: local
-      as_embedding: default
-  file_store:
-    default:
-      backend: local
-      embedding_store: default
-      keyword_index: default
-      file_graph: default
-```
-
-修改 embedding 模型或维度后，应重新构建 embedding 索引。
-
-通过 `components.agent_runtime` 配置 Remy、后台任务、执行 Wrapper 和提醒延迟；`components.agent_manager.default` 选择管理的后台身份。Inbox 与 Outbox 由每个 Runtime 持有。参见[主动智能运行时](./services.md#proactive-runtime)。
-
-## Service 和 Job
-
-最小 HTTP 配置：
-
-```yaml
+extends: file_system
+language: zh
 service:
-  backend: http
-  host: 127.0.0.1
-  port: 2333
-  web_enabled: true
-  mcp_enabled: true
-  mcp_path: /mcp
+  port: 2444
 ```
 
-Job 由 backend、参数 schema 和顺序执行的 Step 组成：
+在终端一启动。演示用单独的工作区，避免碰到正在使用的笔记。
+
+```bash
+reme start config=mailer.yaml workspace_dir=.reme-mailer
+```
+
+在终端二验证。第一条应该返回 `healthy`，第二条应该用中文解释 `shell`。命令名和参数名仍然用英文。
+
+```bash
+reme health_check port=2444
+reme help job=shell port=2444
+```
+
+## 只想临时改一次怎么办？
+
+在终端一按 Ctrl+C 停掉刚才的服务，再运行下面的命令。这次用 2555 端口，文件里写的 2444 不会被改掉。终端二也要换成 `reme health_check port=2555`。
+
+```bash
+reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
+```
+
+- **启动服务**时用 `service.port`，表示在哪儿等请求。**调用服务**时用 `port`，表示去哪里找它。端口号范围是 1 到 65535。点号表示配置里的下一层，见[参数解析](../../reme/config/arguments.py)。
+- [配置合并](../../reme/config/loader.py)时，改 `service.port` 会保留 `service.host`。列表会整份替换。比如只写 `skills: [custom/team-review]`，原来的两项 Skill 就不在列表里了。更换组件的 `backend` 时要重新填写新后端需要的设置。
+
+应用、内置组件、Job 和 Step 会校验配置字段。把 `commands` 拼成 `comands` 会导致启动失败。关闭 Codex 采集请设置 `jobs.watch_codex.enabled=false`。服务令牌使用环境变量 `REME_API_TOKEN`。
+
+ReMe 在工作区根目录用 `.reme.lock` 防止两个服务同时写入。配置工作区子目录或本地存储挂载点时，请避开这个顶层名称。
+
+在 Job 的 `defaults` 中设置调用默认值。例如，`jobs.search.defaults.limit=3` 让一次搜索默认返回最多 3 个文件，`reme help job=search` 和 MCP 工具说明也会显示 3。调用时传入的 `limit` 优先。命令行用 `null` 表示空值，`effort=none` 中的 `none` 是字符串。
+
+要限制本地文件访问范围，可在启动时传入 `'jobs.shell.allowed_paths=["project/mailer"]'`。路径相对于工作区。最终可访问的范围是这个列表、Step 权限和调用方授权的交集。空列表 `[]` 禁止访问文件，`null` 表示该 Job 不额外限制路径。
+
+## 密钥、环境变量放在哪儿？
+
+在启动目录的 `.env` 里一行写一项，例如 `LLM_MODEL_NAME=your-model-name`。配置里用 `${LLM_MODEL_NAME}` 读取这个值，`${LLM_MODEL_NAME:-fallback}` 表示没有定义时用 `fallback`。变量名要和配置里引用的名字一致。
+
+[ReMe](../../reme/config/environment.py) 先看启动目录，再往上最多找五层，用找到的第一份 `.env`。终端里已经导出的同名变量优先。改完重新启动服务，别把密钥提交到仓库。
+
+## 选择会话目录 {#roots}
+
+完整服务默认采集 Codex 和 Claude Code 的新对话，**OpenClaw 和 Hermes 默认关闭**。要保留默认来源并开启这两项，把下面的配置保存为 `watchers.yaml`。只想增加一个来源时，删掉另一个来源所在的行。
+
+```yaml
+extends: default
+jobs:
+  watch_openclaw: {enabled: true}
+  watch_hermes: {enabled: true}
+```
+
+```bash
+reme start config=watchers.yaml
+```
+
+修改目录不会改变采集开关。见[采集会话](./connector.md#sqlite)了解如何指定目录、用启动参数临时开启采集或关闭默认来源。启动参数优先于环境变量，已有读取进度保存在工作区。
+
+## 开启屏幕采集 {#screen-capture}
+
+安装 [`reme-ai[core]`](./installation.md#start) 并取得录屏权限后，运行以下命令。仅指定 `config=connector` 时不会截屏。
+
+```bash
+reme start config=connector jobs.capture_screen.enabled=true
+```
+
+服务每 5 分钟检查一次各个显示器。停止服务后，去掉 `jobs.capture_screen.enabled=true` 再启动即可关闭采集。已有截图仍按保留期限清理，详见[截图的保存和去重](./data_collection.md#screen-capture)。
+
+## 配置采集副本的保留时间 {#retention}
+
+`cleanup_resources` 在服务运行期间每天凌晨 3 点执行。下表列出各预设的默认值。启动时可以单独修改天数，例如 `reme start config=connector components.resource_store.screenshots.ttl_days=1`。保留天数必须为正整数，设为 `null` 可关闭对应的到期检查。
+
+| 预设 | 配置项 | 默认天数 |
+| --- | --- | --- |
+| `default` | `components.resource_store.harness.session_ttl_days` | 90 |
+| `default` | `components.resource_store.harness.image_ttl_days` | 7 |
+| `connector` | `components.resource_store.screenshots.ttl_days` | 3 |
+
+关闭会话图片的独立到期检查后，图片仍会[随会话原文一起清理](./connector.md#retention)。
+
+## 配置 Skill {#skills}
+
+想让外部助手学会用 `reme`，见[接入你的 Agent](./quick_start_agent.md)。想让后台助手遵守团队整理规则，见 [Skill 配置](./skill_config.md)。只想限制能用哪些命令，见[服务与权限](./runtime.md)。
+
+## 进阶设置
+
+### 限制 Shell 和 Python 可用的命令 {#commands}
+
+在文件系统的 `commands` 里写一次命令名，Shell 和 Python 就会共用这份白名单。例如，下面的配置允许两边使用 `cat`、`grep` 和 `rg`，也允许 Shell 通过 `python -c` 运行脚本。
+
+```yaml
+extends: file_system
+components:
+  file_system:
+    default:
+      commands: [cat, grep, rg, python]
+```
+
+省略 `commands` 会继承上层设置，`commands: []` 禁用命令，但独立的 `reme python` 仍能做计算。`python` 和 `python3` 共用一项权限。要完全关闭 Python，见[只读服务示例](./runtime.md#reader)。
+
+如果希望 Python 只能在项目目录中读取和搜索文件，把下面这段追加到同一份配置中。直接运行的 Shell 仍可使用上面列出的命令。
 
 ```yaml
 jobs:
-  example:
-    backend: base
-    description: Example job
-    parameters:
-      type: object
-      properties:
-        text: { type: string }
-      required: [text]
+  python:
     steps:
-      - backend: example_step
+      - backend: fs_python_step
+        commands: [cat, rg]
+        read_paths: [project_dir]
+        write_paths: []
 ```
 
-设置 `enable_serve: false` 可以保留内部 Job、禁止 Service 暴露。后台和 Cron Job始终不会作为请求端点暴露。
+在 `reme python` 中执行 `print(sorted(vars(reme)))`，会看到 `['cat', 'rg']`。Shell 的 `fs_shell_step` 也可以设置 `commands`。从 Shell 调用 Python 时，两边的限制同时生效。命令白名单只决定能运行哪些命令，[路径和写入权限](./runtime.md)另行检查。
 
-## 查看生效配置
+`grep` 和 `rg` 是两条独立命令，需要分别授权。
 
-服务启动后运行：
+### 工具说明与语言
 
-```bash
-reme app_config
+`language` 控制 CLI 帮助、MCP 和 Agent 看到的说明，命令名和参数名保持不变。`zh-CN`、`ZH_cn` 都优先选 `description_zh`，缺少或为空时退回 `description`。单步 Job 可以沿用 [Step 的说明与参数](../../reme/steps/context_agent/manage.yaml)。要改写某个 Job 的说明，在配置中覆盖对应字段。
+
+### 如何读 Prompt 里的条件
+
+方括号中的标签决定模型能看到哪些行。渲染时会去掉标签，工具本身仍会检查权限。任务指令提供目标路径，查询工具直接使用授权范围。
+
+| 模板 | 条件 | 含义 |
+| --- | --- | --- |
+| manage_reminder | `[sender]`、`[recipient]` | 发送方查询、新增、撤销，接收方查询、标记已读 |
+| read_inbox | `[harness]` | 如何读完本批会话原文、查看配图和引用关键证据 |
+| read_inbox | `[message]` | 条目直接包含消息内容，字段由来源决定 |
+
+`[harness]` 和 `[message]` 互斥。ReMe 根据 Agent 绑定的 Inbox 选择一种输入格式。两种格式都用空参数 `{}` 调用 [`read_inbox`](./context_agent.md#inbox)。任务指令中的 `{path}` 会替换为目标概览的实际路径。
+
+## 配置 Agent 的系统提示词和工具
+
+在 `components.agent_wrapper.<名称>` 中配置普通 Agent 的提示词和工具。省略 `base_system_prompt` 时，Wrapper 使用内置的多语言基础提示词。指定字符串会完整替换默认内容。下面的 Agent 只能调用 ReMe 的 `version` 工具。
+
+```yaml
+extends: default
+components:
+  agent_wrapper:
+    reader:
+      backend: codex
+      model: ${LLM_MODEL_NAME:-qwen4-35b-a3b}
+      base_system_prompt: 用一句话说明当前服务版本。
+      job_tools: [version]
+      native_tools: false
 ```
 
-返回的是已合并、已校验并隐藏密钥后的配置。排查覆盖顺序或插件配置时，应以它为准，而不是只查看某一个 YAML 文件。
+用 `cwd` 指定原生工具的工作目录，默认为工作区根目录。相对路径从这里算起，绝对路径指向宿主机目录。
 
-完整字段定义以 `reme/schema/application_config.py` 和 `reme/config/default.yaml` 为准。
+[后台助手](./context_agent.md)每批开启独立会话，从 `components.context_agent.<名称>.job_tools` 选择工具，关闭原生工具。角色取自 [`system_prompt`](../../reme/components/context_agent/base.yaml)，与普通会话的 `base_system_prompt` 独立。[任务正文](./manage_agent.md#task)作为用户消息单独传入。
+
+`reply`、`reply_stream` 和 `create_session` 不接受临时覆盖提示词和工具。Codex 续聊或复制会话时沿用原系统提示词，改配置后请新开会话验证。
+
+在 `agent_wrapper` 中用 `output_schema` 指定默认输出格式。调用 `reply()` 或 `reply_stream()` 时，可将 `output_schema` 设为 JSON Schema 字典或 Pydantic 模型类，也可用 `output_schema=None` 关闭结构化输出。传入的值只影响本次调用。
+
+会话收尾后，后端将最终结果 [`AgentOutcome`](../../reme/schema/agent_reply.py) 放入 `reply_end.chunk`，只发送一次 `reply_end`。`reply_end.event` 为 `end`，状态只能是 `completed`、`failed`、`interrupted` 或 `waiting`。事件的 `status` 和 `session_id` 必须与最终结果一致。错误信息见 `reply_end.chunk.error`。
+
+`reply()` 通过 `collect_reply()` 按顺序收集 `events`，将结果和事件一起作为 `AgentReply` 返回。`reply_end` 之后只允许出现一次可选的传输结束标记 `DONE`。收到这个标记时，收集器会把它保存在 `events` 中。使用 `collect_reply(stream, on_chunk)` 时，收集器先保存事件和最终结果，再调用回调。回调中对事件的修改不会改变已收集的内容。
+
+模型返回用量时，`total_tokens` 等于 `input_tokens` 加上 `output_tokens`。
+
+Codex 的最终结果以 `reply_end.status` 为准。设置 `output_schema` 后，如果模型返回的 JSON 无效，即使 `reply_end.metadata.native.payload.turn.status` 为 `completed`，最终状态也会是 `failed`。
+
+一条 Codex 通知即使拆成多个片段，也只在 `metadata.native` 中保存一次原始数据。每次收到 `usage` 事件时，`chunk` 表示本轮截至目前的用量。用最新值替换上一次的值，避免重复累加。会话累计用量见 `metadata.native.payload.tokenUsage.total`。
+
+一条 Claude Code 消息拆成多个片段时，只有第一个片段的 `metadata.native` 保存完整的原始消息。分模型用量、权限拒绝记录、待处理的工具请求和 API 错误码可从 `reply["raw"]` 读取。
+
+Claude Code 的 `usage` 事件在 `chunk` 字段中返回用量对象，保留明确上报的零值。如果最终结果中输入和输出的 token 数都未上报，`reply["usage"]` 为 `None`，也不会发送最终的 `usage` 事件。
+
+AgentScope 达到迭代上限时，ReMe 在 `reply_end` 中报告一次失败。SDK 的结束原因见 `reply_end.metadata.native.finished_reason`。
+
+AgentScope 的 `usage` 事件用 `chunk` 记录单次模型调用的用量，`metadata.native` 保留原始事件。设置 `output_schema` 后，AgentScope 会在回复成功后额外调用一次模型，结果保存在 `reply["raw"]["structured_response"]` 中。如果这次调用被内容过滤，最终状态为 `failed`。两个阶段都返回用量时，`reply["usage"]` 包含两者的总和。
+
+AgentScope 在同一工作区共享会话。每个会话状态文件默认最多 256 MiB，可用 `components.agent_wrapper.default.session_max_bytes` 设置字节数。同一目录下的 AgentScope 实例应使用相同的值。保存超限时，本轮返回失败并保留回复内容，磁盘上一次成功保存的状态保持不变。
+
+## 确认启动结果
+
+用 [`reme help`](../../reme/steps/system/help.py) 查看当前服务允许调用的命令。沿用临时端口时运行 `reme help port=2555`。如果缺少预期命令，先核对[服务权限](./runtime.md)。

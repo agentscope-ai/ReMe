@@ -14,12 +14,15 @@ from typing import Any
 
 from pydantic import StrictStr, TypeAdapter, ValidationError
 
+from ..config import (
+    UndefinedEnvironmentVariableError,
+    deep_merge_config,
+    expand_env_vars,
+)
+from ..core.component import ComponentMixin
+from ..core.registry import ComponentRegistry, create_application_registry
+from .installed import select_plugin
 from .manifest import PluginManifest, load_package_manifest
-from ..components.base import ComponentMixin
-from ..core.registry import ComponentRegistry, R, create_application_registry
-from ..config import deep_merge_config, expand_env_vars
-from ..config.config_parser import UndefinedEnvironmentVariableError
-from ..core.entry_point import PLUGIN_ENTRY_POINT_GROUP, find_entry_points, unique_entry_point
 
 _PLUGIN_NAMES = TypeAdapter(list[StrictStr])
 
@@ -95,12 +98,11 @@ def _plugin_from_manifest(name: str, manifest: PluginManifest) -> Plugin:
 
 
 def _load_plugin(name: str, entry: EntryPoint) -> Plugin:
-    """Load declared contributions without retaining import-time registrations."""
+    """Load the backends declared in the package manifest."""
     if ":" in entry.value:
         raise ValueError(f"Plugin '{name}' requires a package-only entry point and plugin.yaml")
-    with R.preserve(allow_mutation=True):
-        manifest = load_package_manifest(entry.value, plugin_name=name)
-        return _plugin_from_manifest(name, manifest)
+    manifest = load_package_manifest(entry.value, plugin_name=name)
+    return _plugin_from_manifest(name, manifest)
 
 
 class PluginManager:
@@ -123,10 +125,7 @@ class PluginManager:
                 raise ValueError("Plugin name cannot be empty")
             if name in seen:
                 raise ValueError(f"Plugin '{name}' is enabled more than once")
-            entries = find_entry_points(PLUGIN_ENTRY_POINT_GROUP, name)
-            entry = unique_entry_point(entries, name, provider="Plugin")
-            if entry is None:
-                raise ValueError(f"Plugin '{name}' is not installed")
+            entry = select_plugin(name).entry
             plugin = _load_plugin(name, entry)
             plugins.append(plugin)
             seen.add(name)

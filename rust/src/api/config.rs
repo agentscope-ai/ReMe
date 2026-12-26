@@ -60,7 +60,7 @@ configuration!(RemeSearchConfig {
     pattern:String=String::new(), fixed:bool=false, ignore_case:bool=false,
     context_before:usize=0, context_after:usize=0, invert:bool=false,
     count_only:bool=false, quiet:bool=false, max_count:Option<u64>=None,
-    files_with_matches:bool=false
+    files_with_matches:bool=false, only_matching:bool=false
 });
 configuration!(RemeLineSelectConfig { start:u64=1, end:Option<u64>=None });
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -78,7 +78,7 @@ configuration!(RemeSelectConfig {
 configuration!(RemeEmptyConfig {});
 configuration!(RemeCutConfig {
     ranges:Vec<(usize,Option<usize>)>=vec![(1,Some(1))],
-    delimiter:RemeBytes=RemeBytes(vec![b'\t']), suppress_undelimited:bool=false
+    delimiter:RemeBytes=RemeBytes(vec![b'\t']), suppress_undelimited:bool=false, characters:bool=false
 });
 configuration!(RemeUniqConfig {
     count: bool = false,
@@ -90,7 +90,7 @@ configuration!(RemeSortKey {
     end_char:Option<usize>=None, numeric:Option<bool>=None, reverse:Option<bool>=None
 });
 configuration!(RemeSortConfig {
-    numeric:bool=false, reverse:bool=false, unique:bool=false,
+    numeric:bool=false, human_numeric:bool=false, reverse:bool=false, unique:bool=false,
     keys:Vec<RemeSortKey>=vec![], delimiter:Option<RemeBytes>=None
 });
 configuration!(RemeDiffConfig { labels:Vec<String>=vec!["left".into(),"right".into()], context:usize=3 });
@@ -168,7 +168,7 @@ configuration!(RemeSequenceConfig {
 configuration!(RemeSedConfig { scripts:Vec<String>=vec![],quiet:bool=false });
 configuration!(RemeJqConfig {
     program:String=".".into(),raw_output:bool=false,compact:bool=false,null_input:bool=false,
-    exit_status:bool=false,variables:std::collections::BTreeMap<String,Value>=Default::default()
+    exit_status:bool=false,slurp:bool=false,variables:std::collections::BTreeMap<String,Value>=Default::default()
 });
 configuration!(RemeAwkConfig {
     program:String=String::new(),field_separator:Option<String>=None,

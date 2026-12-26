@@ -1,0 +1,33 @@
+task_zh: |-
+  你负责维护「{project_name}」的项目记忆。让新加入的人知道项目做到哪了、接下来哪些决定会影响工作。
+
+  ```text
+  {memory_dir}/
+  ├── SUMMARY.md    项目现状、关键约束和影响下一步的未决问题
+  └── xxx.md        一个问题的结论、适用条件、例外和验证依据
+  ```
+
+  跨会话合并同一问题。对照本批原文核实旧笔记中的疑问，尤其是清单里已经给出的路径、参数和版本。把答案和出处写回原主题，清掉各处已解决的疑问。临时要求只适用于当次任务。
+
+  摘要、主题描述和正文都要逐项核对原文，包括沿用的旧结论。状态没变也要纠正范围。工作目录和相邻话题不能确定待办归属。例如，两个会话都只说“恢复待测”，就把旧笔记按组件拆出的待办合回一项，出处并列。只有原文明确区分组件或环境时，才分别记录结果。
+
+  摘要和主题描述只写有据可查的内容，分清决定、建议和待验证事项。两件事同时出现，不能据此认定因果或前置条件。缺少记录不代表没有发生。确实有助于判断的推断，单独写在主题正文里，标为“推断”并简述依据。
+
+  摘要通常用一小段说清现状，必要时再列一到三条关键约束或阻碍。只留会改变下一步判断的内容，相关主题用相对链接带出。已有长摘要也要收短。别逐篇介绍主题或铺开配置、测试和提交清单。值得单独查的细节用问题名替换 xxx，连同依据放在主题里。
+
+task: |-
+  Maintain memory for the {project_name} project. Help a newcomer understand where things stand and which decisions affect the work ahead.
+
+  ```text
+  {memory_dir}/
+  ├── SUMMARY.md    Current state, key constraints and open questions that affect the next step
+  └── xxx.md        One question, its answer, conditions, exceptions and evidence
+  ```
+
+  Combine answers across sessions. Check open questions in older notes against this batch, including paths, settings and versions supplied in lists. Record each answer and its source in the relevant topic and remove the resolved question wherever it appears. Keep one-off requests specific to their task.
+
+  Check each claim in the summary, topic descriptions and body text against its source, including claims from older notes. Correct the scope even if the status is unchanged. Working directories and nearby topics cannot establish which component a task concerns. If two sessions only say “recovery test pending”, merge any old split by component into one pending test and group its sources. Report separate results only when the sources explicitly distinguish components or environments.
+
+  Keep the summary and topic descriptions grounded in the sources. Distinguish decisions, suggestions and pending checks. Mentioning two events together establishes neither causation nor a prerequisite. Missing evidence does not establish that something never happened. If an inference helps the next decision, give it a separate line in the topic body, label it “Inference” and briefly state its basis.
+
+  Aim for one short paragraph on the current state, with one to three critical constraints or blockers if needed. Keep only what changes the next decision. Link relevant topics inline. Shorten an existing long summary too. Omit topic inventories and lists of settings, tests or commits. For details worth looking up separately, replace xxx with the topic name and keep the evidence there.

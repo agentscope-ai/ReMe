@@ -1,0 +1,24 @@
+# Screen capture requires explicit permission. Cleanup can run without capturing.
+extends: file_system
+
+components:
+  resource_store:
+    screenshots: {backend: snapshot, ttl_days: 3}
+  connector:
+    screenshots: {backend: screen_capture, store: screenshots}
+
+jobs:
+  capture_screen:
+    backend: cron
+    description: Save changed screens in the local workspace.
+    enabled: false
+    cron: "*/5 * * * *"
+    steps:
+      - {backend: collect_connector_step, connector: screenshots}
+
+  cleanup_resources:
+    backend: cron
+    description: Delete expired screen captures.
+    cron: "0 3 * * *"
+    steps:
+      - {backend: cleanup_resource_step, store: screenshots}

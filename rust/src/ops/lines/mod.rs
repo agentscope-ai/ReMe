@@ -1,6 +1,6 @@
 //! Line selection and head/tail over bounded records or raw bytes.
 
-use super::records::{RecordProcessor, RecordStream};
+use super::record_stream::{RecordProcessor, RecordStream};
 use crate::{
     api::{config::*, *},
     runtime::{

@@ -48,9 +48,20 @@ def parse_plugin_manifest(text: str, *, plugin_name: str) -> PluginManifest:
 
 def load_package_manifest(package: str, *, plugin_name: str) -> PluginManifest:
     """Read plugin.yaml from an importable package."""
+    from ..core.registry import R
+
+    # resources.files may run the package's __init__ before reading the manifest.
+    R.freeze()
     try:
         path = resources.files(package).joinpath(PLUGIN_MANIFEST)
+    except ModuleNotFoundError as exc:
+        if exc.name and (package == exc.name or package.startswith(f"{exc.name}.")):
+            raise ValueError(f"Plugin '{plugin_name}' package '{package}' is not installed") from exc
+        raise ValueError(f"Plugin '{plugin_name}' cannot import dependency '{exc.name}'") from exc
+    except TypeError as exc:
+        raise ValueError(f"Plugin '{plugin_name}' entry point '{package}' is not a package") from exc
+    try:
         text = path.read_text(encoding="utf-8")
-    except (ModuleNotFoundError, FileNotFoundError, TypeError) as exc:
+    except FileNotFoundError as exc:
         raise ValueError(f"Plugin '{plugin_name}' does not provide {package}/{PLUGIN_MANIFEST}") from exc
     return parse_plugin_manifest(text, plugin_name=plugin_name)

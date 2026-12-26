@@ -1,16 +1,15 @@
-"""steps"""
+"""Built-in workflow steps."""
 
-from . import common, compaction, evolve, file_io, index, location, proactive, transfer
+from . import connector, context, context_agent, file_system, inbox, index, system
 from .base_step import BaseStep
 
 __all__ = [
     "BaseStep",
-    "common",
-    "compaction",
-    "evolve",
-    "file_io",
+    "connector",
+    "context",
+    "context_agent",
+    "file_system",
+    "inbox",
     "index",
-    "location",
-    "proactive",
-    "transfer",
+    "system",
 ]

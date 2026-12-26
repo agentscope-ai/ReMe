@@ -1,38 +1,26 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useData } from "vitepress";
+import { useI18n } from "./useI18n";
 
-const props = defineProps<{ lang: "zh" | "en" }>();
+const { text } = useI18n();
 const shareBase = "https://cloud.umami.is/analytics/us/share/S1OZK1PSDLEpyiU5?date=30day&page=1";
 const { isDark } = useData();
 const shareUrl = computed(() => `${shareBase}&theme=${isDark.value ? "dark" : "light"}`);
-const text = computed(() => props.lang === "zh" ? {
-  eyebrow: "OPEN METRICS",
-  title: "ReMe 访问数据",
-  description: "最近 30 天的页面浏览量与访问趋势，由 Umami 提供隐私友好的匿名统计。",
-  action: "在 Umami 中打开完整页面",
-  frameTitle: "ReMe 最近 30 天访问数据",
-} : {
-  eyebrow: "OPEN METRICS",
-  title: "ReMe traffic",
-  description: "Page views and traffic trends from the last 30 days, measured anonymously with privacy-friendly Umami analytics.",
-  action: "Open the full report in Umami",
-  frameTitle: "ReMe traffic for the last 30 days",
-});
 </script>
 
 <template>
   <main class="traffic-page">
     <header>
       <div>
-        <p>{{ text.eyebrow }}</p>
-        <h1>{{ text.title }}</h1>
-        <span>{{ text.description }}</span>
+        <p>{{ text.traffic.eyebrow }}</p>
+        <h1>{{ text.traffic.title }}</h1>
+        <span>{{ text.traffic.description }}</span>
       </div>
-      <a :href="shareUrl" target="_blank" rel="noreferrer">{{ text.action }} ↗</a>
+      <a :href="shareUrl" target="_blank" rel="noreferrer">{{ text.traffic.action }} ↗</a>
     </header>
     <div class="traffic-frame-wrap">
-      <iframe :src="shareUrl" :title="text.frameTitle" loading="eager" referrerpolicy="no-referrer" />
+      <iframe :src="shareUrl" :title="text.traffic.frameTitle" loading="eager" referrerpolicy="no-referrer" />
     </div>
   </main>
 </template>

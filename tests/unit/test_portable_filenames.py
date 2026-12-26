@@ -1,0 +1,188 @@
+"""Managed names must work on all supported filesystems without changing their spelling."""
+
+import json
+from io import BytesIO
+from zipfile import ZipFile
+
+import pytest
+
+from reme.components.connector.snapshot import SnapshotStore as CaptureStore
+from reme.components.context_agent import PluginContextAgent
+from reme.components.file_system import FileSystem
+from reme.components.file_system.runtime.files import ScopedFileOps
+from reme.components.file_system.transfer import entries
+from reme.components.index.snapshot import SnapshotStore
+from reme.components.inbox import HarnessInbox
+from reme.components.storage import SQLiteStorage
+from reme.schema.context import Session
+from reme.schema.file_path import RemePath, portable_filename_key, validate_portable_filename
+from reme.schema.shell import FileLimits
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "",
+        ".",
+        "..",
+        "a/b",
+        "a\\b",
+        "a\x00b",
+        "a\x7f",
+        "end.",
+        "end ",
+        "CON",
+        "PrN.txt",
+        "aux .log",
+        "NUL.tar.gz",
+        "COM1",
+        "lpt9.foo",
+        "COM¹",
+        "LPT²",
+        "CONIN$",
+        "CONOUT$.txt",
+        *(f"a{char}b" for char in '<>:"|?*'),
+    ],
+)
+def test_invalid_names(name):
+    with pytest.raises(ValueError):
+        validate_portable_filename(name)
+
+
+def test_portability_is_specific_to_managed_names():
+    for name in ("项目 1.2", "v1-test", ".hidden", "AUXiliary", "COM10", "LPT0"):
+        validate_portable_filename(name)
+    assert portable_filename_key("CAFÉ") == portable_filename_key("cafe\u0301")
+    assert RemePath.from_relative("project/a?b").name == "a?b"
+
+
+def test_filename_byte_limit_includes_generated_suffixes():
+    validate_portable_filename("名" * 85)
+    with pytest.raises(ValueError, match="255"):
+        validate_portable_filename("名" * 85 + "x")
+    session = Session("codex", "s" * 255)
+    assert session.path(RemePath()).parent.name == session.session_id
+    with pytest.raises(ValueError, match="255"):
+        Session("codex", "s" * 256)
+    with pytest.raises(ValueError, match="Reserved session"):
+        Session("codex", "Baseline.JSON")
+    with pytest.raises(ValueError, match="255"):
+        SQLiteStorage(name="d" * 245)
+
+
+@pytest.mark.parametrize("standalone", [True, False])
+def test_component_directories_match_application_defaults_or_overrides(make_app, standalone):
+    overrides = (
+        {}
+        if standalone
+        else dict(agent_dir="state/sdk", storage_dir="state/db", index_dir="idx", resource_dir="assets")
+    )
+    app = make_app(**overrides)
+    context = None if standalone else app.context
+    storage = SQLiteStorage(name="main", app_context=context)
+    fs = FileSystem(storage=storage, app_context=context)
+    inbox = HarnessInbox(app_context=context)
+
+    assert fs.agent_root == fs.workspace_path / app.config.agent_dir
+    assert str(storage.database) == f"{app.config.storage_dir}/sqlite/main.db"
+    assert fs.index_dir.relative == app.config.index_dir
+    assert inbox.resource.relative == app.config.resource_dir
+
+
+def test_managed_components_validate_paths(make_app):
+    for component in (SQLiteStorage, HarnessInbox):
+        with pytest.raises(ValueError):
+            component(name="NUL.txt")
+    with pytest.raises(ValueError):
+        CaptureStore(name="NUL.txt", app_context=make_app().context)
+    with pytest.raises(ValueError):
+        SnapshotStore(None, "tag", "bad:name", {})
+    with pytest.raises(ValueError):
+        PluginContextAgent(app_context=make_app().context, agent_wrapper="default", name="LPT1")
+    with pytest.raises(ValueError):
+        Session("codex", "id*")
+    with pytest.raises(ValueError):
+        Session("con", "abc")
+
+    with pytest.raises(ValueError, match="Reserved inbox name"):
+        HarnessInbox(name="Plugin")
+
+
+@pytest.mark.parametrize("names", [("a?b",), ("a*/ok",), ("dir/aux.txt",), ("CAFÉ/one", "cafe\u0301/two")])
+def test_archive_names_are_checked_per_component(names):
+    data = BytesIO()
+    with ZipFile(data, "w") as archive:
+        for name in names:
+            archive.writestr(name, "data")
+    with ZipFile(data) as archive, pytest.raises(ValueError):
+        entries(archive, FileLimits())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sqlite", [False, True])
+async def test_project_binding_rejects_aliases_before_writing(make_app, sqlite):
+    components = {}
+    if sqlite:
+        components = {"storage": {"db": {"backend": "sqlite"}}, "file_system": {"default": {"storage": "db"}}}
+
+    async def bind(name, path):
+        return await app.run_job("manage_agent", action="bind", project_name=name, paths=[path])
+
+    async with make_app("default", components=components) as app:
+        assert (await bind("Café", "/work/a")).success
+        for name in ("café", "Cafe\u0301", "NUL.md", "bad?", "end.", "end ", "inbox.JSON", "x" * 256):
+            assert not (await bind(name, "/work/b")).success
+        assert (await bind("Café", "/work/b")).success
+        assert (await bind("项目 1", r"C:\work\c")).success
+
+    async with make_app("default", components=components) as app:
+        agent = app.context.components["context_agent"]["auto-project"]
+        assert agent.projects == {"Café": ["/work/a", "/work/b"], "项目 1": [r"C:\work\c"]}
+        assert (await app.run_job("manage_agent", action="update_task", project_name="Café", task="Keep")).success
+        assert (
+            await app.run_job("manage_agent", action="unbind", project_name="Café", paths=["/work/a", "/work/b"])
+        ).success
+
+    async with make_app("default", components=components) as app:
+        assert "Café" not in app.context.components["context_agent"]["auto-project"].projects
+        assert not (await app.run_job("manage_agent", action="replace", project_name="Café", paths=["/new"])).success
+        assert (await bind("Other", "/other")).success
+        assert not (await bind("CAFÉ", "/work/new")).success
+        assert (await bind("Café", "/work/new")).success
+        task = await app.run_job("manage_agent", action="get_task", project_name="Café")
+        assert task.answer["task"] == "Keep"
+
+
+@pytest.mark.asyncio
+async def test_project_binding_checks_only_target_paths(make_app, tmp_path, monkeypatch):
+    def no_scan(*args, **kwargs):
+        pytest.fail("Project binding must not enumerate sibling entries")
+
+    async def change(action, name):
+        return await app.run_job("manage_agent", action=action, project_name=name, paths=["/work"])
+
+    async with make_app("default") as app:
+        notes = tmp_path / "workspace/project"
+        tasks = tmp_path / "workspace/agents/auto-project"
+        (notes / "Mailer").mkdir(parents=True)
+        tasks.mkdir(parents=True, exist_ok=True)
+        (notes / "blocked").touch()
+        (tasks / "occupied").touch()
+        monkeypatch.setattr(ScopedFileOps, "iterdir", no_scan)
+        assert not (await change("bind", "blocked")).success
+        assert not (await change("bind", "occupied")).success
+        assert (await change("bind", "Mailer")).success
+        assert (await change("unbind", "Mailer")).success
+        assert not (await change("bind", "mailer")).success
+        assert (await change("bind", "Mailer")).success
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("alias", ["AUX", "mailer"])
+async def test_invalid_persisted_projects_fail_at_startup(make_app, tmp_path, alias):
+    settings = tmp_path / "workspace/agents/auto-project/agent.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"projects": {"Mailer": ["/a"], alias: ["/b"]}}))
+    with pytest.raises(ValueError, match="filename|project name"):
+        async with make_app("default"):
+            pytest.fail("Loaded invalid project bindings")

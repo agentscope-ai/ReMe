@@ -1,15 +1,10 @@
 # ReMe documentation site
 
-This package builds the VitePress site published at <https://reme.agentscope.io>. The canonical documentation lives in
-`docs/` and each benchmark's `docs/` directory; selected guides and repository READMEs are mirrored into a disposable
-source tree during the build. Do not edit `.generated/` or `dist/`.
+VitePress builds the English and Chinese guides from [`docs/`](../docs/) and the [repository sources](../CONTRIBUTING.md#documentation). Edit those files directly. The build replaces `.generated/site/` and `dist/`.
 
-## Requirements
+## Run locally
 
-- Node.js 22.13 or newer
-- npm
-
-## Local development
+Use Node.js 22.13 or later. From the repository root, run the following commands.
 
 ```bash
 cd github-pages
@@ -17,10 +12,35 @@ npm ci
 npm run dev
 ```
 
-The development server prints its local URL. Restart it after changing a mirrored guide or `reme/config/default.yaml`
-so the generated source tree and Job reference are refreshed. Changes under `docs/` are also refreshed on restart.
+Open the URL printed by VitePress. Restart the server after editing a source file to regenerate the preview.
 
-## Validation
+## Add or update a guide
+
+1. Edit the corresponding pages in [Chinese](../docs/zh/) and [English](../docs/en/). For a page maintained outside `docs/`, register its source in `externalDocuments` in [generate-content.mjs](./scripts/generate-content.mjs).
+2. Add new guides to the appropriate group in [routes.mjs](../docs/.vitepress/routes.mjs). Keep navigation labels and placeholders in sync in [zh.json](../docs/.vitepress/i18n/zh.json) and [en.json](../docs/.vitepress/i18n/en.json).
+3. Link to the source file, such as `../../CONTRIBUTING_ZH.md` from `docs/zh/developers.md`. The site maps it to the public route. For generated pages without a source guide, use the public URL, such as [Skills](https://reme.agentscope.io/zh/prompts/skills).
+
+The homepage uses the install and start commands in `installation.md` and the notes, commands and results in `quick_start.md`. Keep the paired `bash` and `text` blocks identical across languages. Run the demo in a fresh workspace after edits.
+
+For technical illustrations, edit [figures.mjs](./scripts/figures.mjs), run `npm run figures` and include the resulting [SVGs](../docs/figure/). Check both themes and reduced motion. The ReMe wordmark and interactive homepage illustration are maintained separately.
+
+## Preview generated references
+
+[generate-content.mjs](./scripts/generate-content.mjs) builds the Job API from the `file_system` and `default` presets. [agent-reference.mjs](./scripts/agent-reference.mjs) reads the agent, tool and plugin definitions and localized Skills. The tool catalog includes private batch tools that the public Job API omits. The task templates keep their placeholders until runtime.
+
+For live edits, run one of these commands from `github-pages/`.
+
+| Command | Effect |
+| --- | --- |
+| `npm run watch:prompts` | Start a preview or print the URL of the running instance. |
+| `npm run restart:prompts` | Rebuild the preview and start it in this terminal. |
+| `npm run stop:prompts` | Stop the watcher for this checkout. |
+
+The [watcher](./scripts/watch-prompts.mjs) tries port 4187 first. It watches the quick start examples, translation dictionaries, YAML definitions and Skills. If generation fails, the last valid preview stays available. Restart for changes to the theme, routes or generator.
+
+## Validate and publish
+
+Stop the development server and run the checks in order from `github-pages/`. Tests and builds share the generated source tree.
 
 ```bash
 npm test
@@ -28,29 +48,6 @@ npm run build
 npm run preview
 ```
 
-The test suite verifies bilingual core pages, canonical-source mappings, generated Job coverage, and disposable output.
-The production build is written to `github-pages/dist/` for the GitHub Pages workflow.
+Check both languages on desktop and mobile. Follow a sidebar link, search for the page title and compare **Copy Markdown** with the page’s `llms.txt`. The build verifies routes, anchors, images, source links and text exports.
 
-## Sources
-
-- `docs/`: canonical guides, VitePress configuration, theme, and brand assets
-- `reme/config/default.yaml`: generated callable Job reference
-- `integrations/{dsh,openclaw}/README*.md`: TypeScript host plugins
-- `plugins/*/README*.md`: plugin guides
-- `benchmark/*/README*.md`: benchmark guides
-- `benchmark/{memlens,mobilemem}/docs/{en,zh}/evaluation.md`: multimodal evaluation settings and results
-- `benchmark/memlens/docs/figure/`: multimodal evaluation charts
-- `scripts/generate-content.mjs`: source mirroring and reference generation
-
-When adding a canonical guide, add both `docs/zh/<name>.md` and `docs/en/<name>.md`, then include it in the appropriate
-sidebar in `docs/.vitepress/config.mts`. Add repository-owned guides to `externalDocuments` in the generator rather than
-duplicating their full content under `docs/`.
-
-MemLens and MobileMem evaluation notes are published at `/{language}/benchmarks/{memlens,mobilemem}`. Repository-relative
-links to these sources resolve to their site pages, and MemLens figures are copied to `/figures/benchmarks/memlens/`.
-The previous `/{language}/memlens_256k_evaluation` address redirects to the MemLens page while preserving its anchor.
-
-## Deployment
-
-`.github/workflows/deploy-docs.yml` uses the reusable documentation build workflow and publishes `dist/` to GitHub
-Pages. `public/CNAME` preserves the `reme.agentscope.io` custom domain.
+The [Pages workflow](../.github/workflows/deploy-docs.yml) publishes `dist/` to [reme.agentscope.io](https://reme.agentscope.io/) on matching changes to `main`. For a manual deployment from `gh-pages`, source links use the deployed commit so they keep working after the temporary branch is removed.

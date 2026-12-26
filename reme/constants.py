@@ -7,19 +7,13 @@ REME_API_CHALLENGE = 'ReMe realm="ReMe"'
 REME_SERVICE_INFO = "REME_SERVICE_INFO"
 
 REME_IPV4_LOOPBACK_HOST = "127.0.0.1"
-REME_IPV6_LOOPBACK_HOST = "::1"
 
 # The service and client defaults are used unless a host or port is configured.
 REME_DEFAULT_HOST = REME_IPV4_LOOPBACK_HOST
 REME_DEFAULT_PORT = 2333
 
-# Wildcard address accepted when a service is explicitly configured to listen
-# on every IPv4 interface.
-REME_WILDCARD_BIND_HOST = "0.0.0.0"
-REME_IPV6_WILDCARD_BIND_HOST = "::"
-
 DEFAULT_MCP_PATH = "/mcp"
-DEFAULT_MCP_SSE_PATH = "/sse"
+MCP_HTTP = "streamable-http"
 OPENAPI_SCHEMA_PATH = "/openapi.json"
 SSE_MEDIA_TYPE = "text/event-stream"
 REME_SSE_DONE_MARKER = "[DONE]"
@@ -27,50 +21,36 @@ REME_SSE_DONE_MARKER = "[DONE]"
 
 def normalize_connect_host(host: str) -> str:
     """Return a local destination for a configured bind address."""
-    if host == REME_WILDCARD_BIND_HOST:
+    if host == "0.0.0.0":
         return REME_IPV4_LOOPBACK_HOST
-    if host == REME_IPV6_WILDCARD_BIND_HOST:
-        return REME_IPV6_LOOPBACK_HOST
+    if host == "::":
+        return "::1"
     return host
 
 
-# Fixed workspace and agent identifiers shared by their readers and writers.
-SESSION_DIALOG_SUBDIR = "dialog"
-CHAT_AGENT_NAME = "Remy"
-PROACTIVE_MESSAGE_ID_PREFIX = "reme-proactive-"
+def validate_service_address(host: str, port: int) -> None:
+    """Check a network address without changing the server's bind host."""
+    if not isinstance(host, str) or not host or any(char.isspace() for char in host):
+        raise ValueError("Expected a non-empty service host without whitespace")
+    if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+        raise ValueError("Expected a service port between 1 and 65535")
 
-WINDOWS_RESERVED_DEVICE_NAMES = frozenset(
-    {
-        "CON",
-        "PRN",
-        "AUX",
-        "NUL",
-        "CONIN$",
-        "CONOUT$",
-        *(f"COM{i}" for i in range(1, 10)),
-        *(f"LPT{i}" for i in range(1, 10)),
-        *(f"COM{i}" for i in "¹²³"),
-        *(f"LPT{i}" for i in "¹²³"),
-    },
-)
 
-# CRUD steps: file IO limits and truncation marker (shared across CRUD steps).
-DEFAULT_MAX_BYTES = 50 * 1024
-MAX_FILE_READ_BYTES = 200 * 1024 * 1024
-TRUNCATION_NOTICE_MARKER = "<<TRUNCATION_NOTICE>>"
+def connect_address(host: str, port: int) -> tuple[str, int]:
+    """Convert a valid listener to a client destination."""
+    validate_service_address(host, port)
+    return normalize_connect_host(host), port
 
-# read_image step: oversized images above this threshold return path & metadata
-# only (no base64) to keep LLM context budgets safe.
-DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
-# Background content-processing jobs skip files above this size. File watchers
-# and catalogs still track them so deletes and later size reductions are seen.
-DEFAULT_MAX_FILE_BYTES = 20 * 1024 * 1024
+# The caller selects disk paths. These Jobs only receive a scoped byte channel.
+FILE_TRANSFER_JOBS = frozenset({"upload", "download"})
 
-# Durable Inbox items include their file references and trigger metadata.
-DEFAULT_INBOX_ITEM_BYTES = 32 * 1024
+# Private workspace paths shared by their owners and directory validation.
+WORKSPACE_LOCK_FILE = ".reme.lock"
+INBOX_DIR = "agents"
+SKILLS_DIR = "skills"
+# Keep device location data outside ordinary workspace grants.
+LOCATION_DIR = "location"
 
-# Memory-tag generation and indexing defaults.
+# Shared by the tag index and service metadata.
 DEFAULT_MEMORY_TAG_KEY = "memory_tags"
-DEFAULT_MAX_MEMORY_TAGS = 3
-DEFAULT_MAX_MEMORY_TAG_LENGTH = 64

@@ -1,0 +1,15 @@
+"""Give each plugin agent its own memory directory."""
+
+from ...schema.file_path import validate_portable_filename
+from .base import ContextAgent
+
+
+class PluginContextAgent(ContextAgent):
+    def __init__(self, *, name, **kwargs):
+        validate_portable_filename(name)
+        super().__init__(name=name, **kwargs)
+        if not self.prompt.data.get("task", "").strip():
+            raise ValueError(f"{type(self).__name__} must define a non-empty 'task' in its prompt YAML")
+
+    def memory_dir(self, item):
+        return self.config.workspace_path("plugin_dir").child(self.name)

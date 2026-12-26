@@ -1,0 +1,52 @@
+name: CI / GNU Linux Shell
+
+on:
+  pull_request:
+    branches: [main]
+    paths: &shell
+      - '.github/workflows/ci-shell.yml'
+      - 'reme/**'
+      - 'benchmark/performance/fixtures.py'
+      - 'tests/conftest.py'
+      - 'tests/linux/**'
+      - 'pyproject.toml'
+  push:
+    branches: [main]
+    paths: *shell
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Ubuntu 24.04 / Python 3.11
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install reference tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bash coreutils diffutils findutils gawk grep jq ripgrep sed tree xxd
+
+      - name: Install ReMe with the published engine
+        run: python -m pip install --only-binary=reme-engine ".[dev]"
+
+      - name: Check coverage and compare Bash, Local and SQLite
+        run: python -m pytest tests/linux -k 'not test_known_difference' -q --tb=short --durations=10
+
+      - name: Verify documented differences separately
+        run: python -m pytest tests/linux -k test_known_difference -q --tb=short

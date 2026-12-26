@@ -1,0 +1,754 @@
+service:
+  backend: http
+
+components:
+  storage:
+    local: {backend: local}
+
+  file_system:
+    default: {backend: base}
+
+  keyword_index:
+    default:
+      backend: bm25
+      source_dirs: &notes [session_dir, project_dir, global_dir, plugin_dir]
+
+  tag_index:
+    default:
+      backend: local
+      source_dirs: *notes
+
+  file_graph:
+    default:
+      backend: local
+      source_dirs: *notes
+
+  context_index:
+    default:
+      backend: local
+      source_dirs: *notes
+
+jobs:
+  shell:
+    defaults: {execution_timeout: null}
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        cmd:
+          type: string
+          minLength: 1
+          description: Pass the command or multiline script directly, without the outer reme shell invocation.
+          description_zh: 直接传入命令或多行脚本，省略外层的 reme shell。
+        execution_timeout:
+          anyOf: [{exclusiveMinimum: 0, type: number}, {type: "null"}]
+          description: Execution timeout in seconds. Omit to use the service default.
+          description_zh: 本次执行的超时时间，单位为秒。省略时使用服务默认值。
+        expected_generation:
+          type: string
+          minLength: 1
+          description: Pass the generation from a saved session JSONL citation to verify it. A stale citation returns source_expired.
+          description_zh: 核验会话 JSONL 引用时，传入引用中保存的 generation。引用失效时返回 source_expired。
+      required: ["cmd"]
+    steps:
+      - backend: fs_shell_step
+        read_paths: &public [session_dir, project_dir, global_dir, plugin_dir, resource_dir]
+        write_paths: *public
+        skill_roots: [remefs://skills/builtin, remefs://skills/custom]
+        session_sources: [codex, claude_code, openclaw, hermes]
+
+  apply_patch:
+    description: |-
+      Create, edit, delete or move one or more UTF-8 files in a single patch.
+
+      Use authorized, full `remefs://` file URIs without a trailing slash. Check the destination before creating or moving a file, as either operation can overwrite an existing file when permitted.
+
+      Wrap all edits in one `*** Begin Patch` and `*** End Patch` block.
+
+      - `*** Add File: URI` creates a file and fails if it exists. Prefix every line of the new content with `+`, including blank lines.
+      - `*** Update File: URI` edits an existing file. Read the latest text first. Begin each hunk with `@@`. Prefix unchanged context with a space, lines to remove with `-` and new lines with `+`. Preserve indentation after the prefix. Context and removal lines locate the edit in the existing text. If they cannot be matched, the edit fails. A hunk containing only `+` lines and no context appends to the end of the file.
+      - `*** Delete File: URI` deletes a file. Verify its contents first and provide only the file URI.
+      - `*** Move to: URI` moves or renames a file without replacing an existing destination. Place it immediately after `*** Update File: URI` and include at least one hunk.
+
+      Edits run in order without rollback. On failure, reread affected files and retry only the remaining changes.
+
+      Example editing one file and creating another. Copy existing lines exactly.
+
+      ```text
+      *** Begin Patch
+      *** Update File: remefs://project/mailer/mon.md
+      @@
+       Mail 42 arrived twice after a timeout.
+      -TODO trace message 42
+      +DONE trace message 42
+      *** Add File: remefs://project/mailer/retry.md
+      +# Retry
+      +TODO test retry with the same message ID
+      *** End Patch
+      ```
+
+      Rename a note and update its heading.
+
+      ```text
+      *** Begin Patch
+      *** Update File: remefs://project/mailer/retry.md
+      *** Move to: remefs://project/mailer/retries.md
+      @@
+      -# Retry
+      +# Retries
+      *** End Patch
+      ```
+
+      Delete a draft after checking its contents.
+
+      ```text
+      *** Begin Patch
+      *** Delete File: remefs://project/mailer/draft.md
+      *** End Patch
+      ```
+    description_zh: |-
+      用一份补丁新建、编辑、删除或移动一个或多个 UTF-8 文件。
+
+      使用授权范围内完整的 `remefs://` 文件路径，末尾不加斜杠。新建或移动文件前先检查目标路径，权限允许时可能覆盖已有文件。
+
+      用一对 `*** Begin Patch` 和 `*** End Patch` 包裹所有修改。
+
+      - `*** Add File: URI` 仅新建文件，同名文件已存在时会失败。新内容的每行都以 `+` 开头，空行也要写 `+`。
+      - `*** Update File: URI` 编辑已有文件。先读取最新原文，每个修改块以 `@@` 开头。行首空格表示保留的上下文，`-` 表示待删除的原文，`+` 表示新增内容。标记后保留原有缩进。工具根据上下文和待删除行定位修改位置，匹配不到就会失败。修改块只有 `+` 行且没有上下文时，内容追加到文件末尾。
+      - `*** Delete File: URI` 删除文件。先确认文件内容，只需提供文件路径。
+      - `*** Move to: URI` 移动或重命名文件，拒绝覆盖已有目标。紧跟在 `*** Update File: URI` 后，后面至少写一个修改块。
+
+      修改按顺序执行，失败时不会回滚。请重读涉及的文件，只重试尚未完成的修改。
+
+      示例同时编辑和新建笔记。请准确引用原文中的上下文和待删除行。
+
+      ```text
+      *** Begin Patch
+      *** Update File: remefs://project/mailer/mon.md
+      @@
+       Mail 42 arrived twice after a timeout.
+      -TODO trace message 42
+      +DONE trace message 42
+      *** Add File: remefs://project/mailer/retry.md
+      +# Retry
+      +TODO test retry with the same message ID
+      *** End Patch
+      ```
+
+      重命名笔记，同时修改标题。
+
+      ```text
+      *** Begin Patch
+      *** Update File: remefs://project/mailer/retry.md
+      *** Move to: remefs://project/mailer/retries.md
+      @@
+      -# Retry
+      +# Retries
+      *** End Patch
+      ```
+
+      确认草稿内容后删除该文件。
+
+      ```text
+      *** Begin Patch
+      *** Delete File: remefs://project/mailer/draft.md
+      *** End Patch
+      ```
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        patch:
+          type: string
+          minLength: 1
+          description: Raw multiline patch including both boundary lines. Omit CLI and Markdown wrappers.
+          description_zh: 传入包含起止标记的多行补丁原文，省略外层 CLI 命令和 Markdown 代码围栏。
+      required: ["patch"]
+    steps:
+      - backend: fs_apply_patch_step
+        read_paths: *public
+        write_paths: *public
+
+  view_image:
+    defaults: {detail: high}
+    description: |-
+      View one workspace image using its full remefs:// URI.
+
+      - Preview an image `{"path":"remefs://project/mailer/board.png"}`
+      - Use original only if the preview obscures text or fine details. Large images may use more visual tokens. `{"path":"remefs://project/mailer/board.png","detail":"original"}`
+    description_zh: |-
+      查看一张工作区图片，使用完整的 remefs:// 路径。
+
+      - 预览图片 `{"path":"remefs://project/mailer/board.png"}`
+      - 仅在预览看不清文字或细节时使用 original。大图可能消耗更多视觉 token。 `{"path":"remefs://project/mailer/board.png","detail":"original"}`
+    result_kind: "image"
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: &uri {type: string, pattern: "^remefs://", description: "Full remefs:// URI.", description_zh: "完整的 remefs:// URI。"}
+        detail:
+          type: string
+          enum: [high, original]
+          description: Omit for the default preview. Use original only when the preview lacks detail.
+          description_zh: 默认预览时可省略，细节看不清时再选 original。
+      required: ["path"]
+    steps:
+      - backend: fs_view_image_step
+        read_paths: *public
+        write_paths: []
+
+  python:
+    defaults: {execution_timeout: null}
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Python source code with indentation preserved. Use print() for output. Omit CLI and Markdown wrappers.
+          description_zh: 直接传入 Python 源码，保留缩进，用 print() 输出结果。省略外层 CLI 命令和 Markdown 代码围栏。
+        execution_timeout:
+          anyOf: [{exclusiveMinimum: 0, type: number}, {type: "null"}]
+          description: Execution timeout in seconds. Omit to use the service default.
+          description_zh: 本次执行的超时时间，单位为秒。省略时使用服务默认值。
+      required: ["code"]
+    steps:
+      - backend: fs_python_step
+        read_paths: *public
+        write_paths: *public
+
+  upload:
+    description: |-
+      Upload a local file or directory to the remefs:// workspace. Supports text and binary files.
+
+      - For a single file, include the filename in remefs_path. Choose a different name to rename the uploaded copy.
+      - Directories merge recursively, including hidden files. Relative paths are preserved and unrelated workspace files remain untouched.
+      - Missing parent directories are created automatically. Identical files are skipped. Replacing different workspace files requires overwrite=true.
+      - The receipt reports files copied and skipped, directories created and bytes copied.
+
+      In these local tool examples, replace /work with your authorized directory.
+
+      - Upload a file `{"local_path":"/work/report.pdf","remefs_path":"remefs://project/mailer/report.pdf"}`
+      - Rename on upload `{"local_path":"/work/image.png","remefs_path":"remefs://project/mailer/board.png"}`
+      - Upload a directory `{"local_path":"/work/mailer","remefs_path":"remefs://project/mailer"}`
+      - Overwrite a workspace file `{"local_path":"/work/mon.md","remefs_path":"remefs://project/mailer/mon.md","overwrite":true}`
+    description_zh: |-
+      将本机文件或目录上传到 remefs:// 工作区，支持文本和二进制文件。
+
+      - 上传单个文件时，remefs_path 要包含目标文件名，可在上传时改名。
+      - 上传目录时递归合并全部内容，包括隐藏文件。保留相对目录结构和目标目录中的其他文件。
+      - 自动创建缺失的父目录。内容相同的文件会跳过，覆盖工作区中内容不同的文件需设 overwrite=true。
+      - 返回复制和跳过的文件数、新建目录数及复制的字节数。
+
+      以下是本机工具的调用示例，请将 /work 换成授权目录。
+
+      - 上传单个文件 `{"local_path":"/work/report.pdf","remefs_path":"remefs://project/mailer/report.pdf"}`
+      - 上传并重命名 `{"local_path":"/work/image.png","remefs_path":"remefs://project/mailer/board.png"}`
+      - 上传整个目录 `{"local_path":"/work/mailer","remefs_path":"remefs://project/mailer"}`
+      - 覆盖工作区文件 `{"local_path":"/work/mon.md","remefs_path":"remefs://project/mailer/mon.md","overwrite":true}`
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        remefs_path: *uri
+        overwrite: {type: boolean}
+      required: ["remefs_path"]
+    steps:
+      - backend: fs_upload_step
+        read_paths: []
+        write_paths: *public
+
+  download:
+    description: |-
+      Download a file or directory from the remefs:// workspace to local disk. Supports text and binary files.
+
+      - For a single file, include the filename in local_path. Choose a different name to rename the local copy.
+      - Directories merge recursively, including hidden files. Relative paths are preserved and unrelated local files remain untouched.
+      - Missing parent directories are created automatically. Identical files are skipped. Replacing different local files requires overwrite=true.
+      - The receipt reports files copied and skipped, directories created and bytes copied.
+
+      In these local tool examples, replace /work with your authorized directory.
+
+      - Download a file `{"remefs_path":"remefs://project/mailer/report.pdf","local_path":"/work/report.pdf"}`
+      - Rename on download `{"remefs_path":"remefs://project/mailer/board.png","local_path":"/work/image.png"}`
+      - Download a directory `{"remefs_path":"remefs://project/mailer","local_path":"/work/mailer"}`
+      - Overwrite a local file `{"remefs_path":"remefs://project/mailer/mon.md","local_path":"/work/mon.md","overwrite":true}`
+    description_zh: |-
+      将 remefs:// 工作区中的文件或目录下载到本机，支持文本和二进制文件。
+
+      - 下载单个文件时，local_path 要包含本机文件名，可在下载时改名。
+      - 下载目录时递归合并全部内容，包括隐藏文件。保留相对目录结构和本机目录中的其他文件。
+      - 自动创建缺失的父目录。内容相同的文件会跳过，覆盖本机内容不同的文件需设 overwrite=true。
+      - 返回复制和跳过的文件数、新建目录数及复制的字节数。
+
+      以下是本机工具的调用示例，请将 /work 换成授权目录。
+
+      - 下载单个文件 `{"remefs_path":"remefs://project/mailer/report.pdf","local_path":"/work/report.pdf"}`
+      - 下载并重命名 `{"remefs_path":"remefs://project/mailer/board.png","local_path":"/work/image.png"}`
+      - 下载整个目录 `{"remefs_path":"remefs://project/mailer","local_path":"/work/mailer"}`
+      - 覆盖本机文件 `{"remefs_path":"remefs://project/mailer/mon.md","local_path":"/work/mon.md","overwrite":true}`
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        remefs_path: *uri
+      required: ["remefs_path"]
+    steps:
+      - backend: fs_download_step
+        read_paths: *public
+        write_paths: []
+
+  list_frontmatter:
+    description: |-
+      List filenames, remefs:// paths and complete YAML front matter for a Markdown file or directory.
+
+      Each entry in `items` contains `filename` (including the extension), `path` (the full URI) and `frontmatter` (all header fields). If the header is missing or invalid, `frontmatter` is an empty object. File bodies are omitted.
+      A single `.md` file returns one entry. A directory returns its readable `.md` files in path order, without descending into subdirectories.
+
+      - List files in a directory `{"path":"remefs://project/mailer"}`
+      - Read one file's fields `{"path":"remefs://project/mailer/mon.md"}`
+    description_zh: |-
+      列出 Markdown 文件名、remefs:// 路径和完整的 YAML 文件头。支持单个文件或目录。
+
+      `items` 中每项包含 `filename`（含扩展名的文件名）、`path`（完整 URI）和 `frontmatter`（全部文件头字段）。文件头缺失或无法解析时，`frontmatter` 为空对象。不返回正文。
+      传入单个 `.md` 文件时只返回一项。传入目录时，按路径排序列出该层可读的 `.md` 文件，不进入子目录。
+
+      - 查看目录下的文件头 `{"path":"remefs://project/mailer"}`
+      - 查看单个文件的文件头 `{"path":"remefs://project/mailer/mon.md"}`
+    parameters:
+      type: object
+      additionalProperties: false
+      required: [path]
+      properties:
+        path:
+          type: string
+          pattern: "^remefs://"
+          description: Full remefs:// URI of a directory or a single .md file.
+          description_zh: 目录或单个 .md 文件的完整 remefs:// URI。
+    steps:
+      - backend: list_frontmatter_step
+        read_paths: *public
+        write_paths: []
+
+  update_frontmatter:
+    description: |-
+      Set one top-level YAML field in a single existing Markdown file. Preserve the other fields and body.
+
+      Pass `value` as JSON. Tag fields require an array, never a string containing JSON. The default limit is 20 distinct tags per file after normalization. A missing header is created. Arrays and objects replace the entire previous value. Managed SUMMARY.md files contain only Markdown and cannot take a header.
+      - Set a string `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":"my_value"}`
+      - Replace tags `{"path":"remefs://project/mailer/mon.md","key":"memory_tags","value":["retry","restart"]}`
+      - Store an object directly `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":{"count":2,"done":true}}`
+      - Set the value to null and keep the key `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":null}`
+      Returns path and changed. On conflict, read the latest fields and merge before retrying.
+    description_zh: |-
+      为一份已有的 Markdown 文件新增或替换一个顶层 YAML 字段，保留其他字段和正文。
+
+      `value` 直接传 JSON 值。标签字段必须传数组，不要把数组转成字符串。按索引规则归一化、去重后，每个文件默认最多 20 个标签。缺少文件头时自动创建。数组和对象会整体替换。受管的 SUMMARY.md 只有正文，不能加文件头。
+      - 写入字符串 `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":"my_value"}`
+      - 替换标签 `{"path":"remefs://project/mailer/mon.md","key":"memory_tags","value":["重试","重启"]}`
+      - 直接写入对象 `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":{"count":2,"done":true}}`
+      - 保留字段并将值设为空 `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":null}`
+      返回 path 和 changed。发生冲突时先重读当前字段，合并后再提交。
+    parameters:
+      type: object
+      additionalProperties: false
+      required: [path, key, value]
+      properties:
+        path:
+          type: string
+          pattern: "^remefs://.+[.][mM][dD]$"
+          description: Full path to the existing Markdown file, including its filename.
+          description_zh: 已有 Markdown 文件的完整路径，包含文件名。
+        key:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: Your top-level field name. Dots are literal.
+          description_zh: 自定义顶层字段名，点号也属于字段名。
+        value:
+          anyOf:
+            - {type: array, items: {}}
+            - {type: string}
+            - {type: number}
+            - {type: boolean}
+            - {type: object, additionalProperties: true}
+            - {type: "null"}
+          description: The complete new JSON value. For tags pass an array directly, e.g. ["retry","restart"]. Use [] to clear tags.
+          description_zh: 完整的新值。标签直接传数组，如 ["重试","重启"]，传 [] 清空标签。
+    steps:
+      - backend: update_frontmatter_step
+        read_paths: *public
+        write_paths: *public
+
+  search:
+    defaults: {tags: [], tag_match: any, limit: 5}
+    description: |-
+      Search indexed Markdown bodies by keyword, list files by tag, or combine both.
+
+      For `query`, choose distinctive words from the source, such as an error code or a full function name. Files matching only some terms can qualify. Nearby matches for several terms tend to rank higher, even in a different order.
+      - Find timeout reports `{"query":"timeout"}`
+      - Show only matching lines in the top file for two terms `{"query":"mail accepted","limit":1,"context_lines":0}`
+      - Read the lines around trace in one note `{"path":"remefs://project/mailer/tue.md","query":"trace","context_lines":1}`
+
+      Results are ranked by file. `limit` counts files. A range like `[12-15]` includes any surrounding context. To verify it, use `sed -n '12,15p'` in Shell with the returned path. Omit `page` with `query`.
+
+      Use `tags` to find notes on the same topic even when the wording differs. Check `list_tags` for available names. With tags alone, `items` lists paths and tags in path order. For more pages, keep the filters and `limit` fixed and increase `page` up to `total_pages`.
+      - Find mail notes regardless of wording `{"tags":["mail"]}`
+      - Get page 2 for either tag, one file per page `{"tags":["mail","retry"],"tag_match":"any","limit":1,"page":2}`
+      - Require both tags on one file `{"tags":["mail","retry"],"tag_match":"all"}`
+
+      With both inputs, tags filter files before keyword ranking. `tag_match` applies only to tags.
+      - Find evidence of delivery in project notes tagged retry `{"path":"remefs://project/mailer","tags":["retry"],"query":"accepted"}`
+
+      Narrow broad results with `path` or a tag. For empty results, relax one filter at a time or try another term from the source. For exact text or recent edits, use `rg` in Shell. If the index is rebuilding, retry once it is ready.
+    description_zh: |-
+      用关键词查已索引的 Markdown 正文，按标签列出文件，或组合两种条件。
+
+      查正文时，给 `query` 传入有辨识度的词，如错误码或完整函数名。只命中部分关键词的文件也可能返回。多个词集中在相邻几行时通常排名更高，词序可以不同。
+      - 查超时记录 `{"query":"timeout"}`
+      - 用两个词找最相关的一份笔记，只看命中行 `{"query":"mail accepted","limit":1,"context_lines":0}`
+      - 在指定笔记里查 trace，前后各带一行 `{"path":"remefs://project/mailer/tue.md","query":"trace","context_lines":1}`
+
+      文件按相关性排序，`limit` 按文件计数。`[12-15]` 表示展示原文件第 12 至 15 行，可能包含上下文。核对时，在 Shell 中用 `sed -n '12,15p'` 加上返回的路径读取原文。传 `query` 时省略 `page`。
+
+      同一主题有不同写法时，可用 `tags` 找笔记。不确定标签名时先用 `list_tags`。仅按标签查时，`items` 按路径顺序列出文件及其标签。翻页时保持筛选条件和 `limit` 不变，逐页增加 `page`，直到 `total_pages`。
+      - 找出标记为 mail 的笔记，无需猜正文用词 `{"tags":["mail"]}`
+      - 匹配任一标签，每页一份，取第 2 页 `{"tags":["mail","retry"],"tag_match":"any","limit":1,"page":2}`
+      - 只列出同时带两个标签的文件 `{"tags":["mail","retry"],"tag_match":"all"}`
+
+      组合查询时，先按标签筛选文件，再按正文关键词排名。`tag_match` 只影响标签筛选。
+      - 在项目内筛出带 retry 标签的笔记，再查邮件接收记录 `{"path":"remefs://project/mailer","tags":["retry"],"query":"accepted"}`
+
+      结果太多，用 `path` 限定目录或加标签。没找到时，每次放宽一个条件，或换用原文里的其他词。查精确原文或刚写入的内容，用 Shell 的 `rg`。遇到索引重建提示，等索引就绪后再查。
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        query:
+          type: string
+          minLength: 1
+          description: Keywords from the body. Use Shell for regex searches or custom YAML fields.
+          description_zh: 一个或多个正文关键词。查正则表达式或自定义 YAML 字段时用 Shell。
+        tags:
+          type: array
+          items: {type: string, minLength: 1}
+          description: One array element per tag. Supply at least one tag if query is omitted.
+          description_zh: 数组中每项是一个完整标签。省略 query 时至少传一个标签。
+        tag_match:
+          type: string
+          enum: [any, all]
+          description: Match any tag or require all tags on one file. Applies only to tags.
+          description_zh: any 匹配任一标签，all 要求同一文件包含全部标签。只影响标签筛选。
+        path:
+          type: string
+          pattern: "^remefs://"
+          description: Full remefs:// URI of a file or directory, including subdirectories. Omit to search all readable indexed notes.
+          description_zh: 单个文件或目录的完整 remefs:// 路径，目录包含子目录。省略时搜索所有可读且已索引的笔记。
+        limit:
+          type: integer
+          minimum: 1
+          description: Maximum files to return. Multiple excerpts from one file count once. For tags alone, files per page (up to 1000).
+          description_zh: 最多返回的文件数，同一文件命中多段只计一次。仅按标签查时为每页文件数，最多 1000。
+        context_lines:
+          type: integer
+          minimum: 0
+          description: Lines on each side of a match (default 2). Use 0 for matches only. Touching excerpts merge. Requires query.
+          description_zh: 每处命中前后各带的行数，默认为 2。设为 0 只看命中行，相邻或重叠的片段会合并。仅与 query 同用。
+        page:
+          type: integer
+          minimum: 1
+          description: Page number for tags alone, starting at 1. With query, omit page even for the first results.
+          description_zh: 仅按标签查文件时使用，页码从 1 开始。传入 query 时省略此参数，包括第 1 页。
+      anyOf: [{"required": ["query"]}, {"required": ["tags"], "properties": {"tags": {"minItems": 1}}}]
+      allOf:
+        - if: {required: [query], properties: {query: {pattern: '\S'}}}
+          then: {not: {required: [page]}}
+          else: {not: {required: [context_lines]}, properties: {limit: {maximum: 1000}}}
+    steps:
+      - backend: search_step
+
+  list_tags:
+    defaults: {page: 1, order_by: tag, page_size: 100}
+    description: |-
+      List tags from indexed Markdown notes and count the readable files that use each tag.
+
+      Use this to discover or reuse existing tags. The default index treats `Mail Retry` and `mail_retry` as one tag. In `items`, `["mail", 2]` means two files carry the tag. Each file counts once per tag. Mentions in the body do not count.
+
+      - Browse all visible tags by name `{"order_by":"tag","order":"asc"}`
+      - Check one note’s indexed tags `{"path":"remefs://project/mailer/tue.md"}`
+      - Find the five most common tags in a project `{"path":"remefs://project/mailer","order_by":"file_count","order":"desc","page_size":5}`
+      - Find the five least common tags `{"order_by":"file_count","order":"asc","page_size":5}`
+      - Get the second tag by name in a project, one tag per page `{"path":"remefs://project/mailer","order_by":"tag","order":"asc","page_size":1,"page":2}`
+
+      `total_tags` counts distinct tags. `range` gives the first and last positions of this page in the sorted list, starting at 1. Keep the path, sort and page size fixed as you increase `page` up to `total_pages`. An empty page has `range=[0,0]`. Check the page number before assuming there are no tags.
+      To find matching files, reuse the same `path` in `search` and pass the tag name, for example `tags=["mail"]`.
+    description_zh: |-
+      列出已索引的 Markdown 笔记标签，统计每个标签对应的可读文件数。
+
+      不确定标签名或想复用已有标签时，用这个工具查看。默认索引会把 `Mail Retry` 和 `mail_retry` 视为同一个标签。`items` 中的 `["mail", 2]` 表示有两份文件带 `mail` 标签。同一文件重复标记只计一次，正文里提到这个词不计入统计。
+
+      - 按名称浏览可见标签 `{"order_by":"tag","order":"asc"}`
+      - 查看单篇笔记有哪些已索引的标签 `{"path":"remefs://project/mailer/tue.md"}`
+      - 找出项目内最常用的 5 个标签 `{"path":"remefs://project/mailer","order_by":"file_count","order":"desc","page_size":5}`
+      - 找出最少见的 5 个标签 `{"order_by":"file_count","order":"asc","page_size":5}`
+      - 项目内按名称排序，每页一个标签，取第 2 页 `{"path":"remefs://project/mailer","order_by":"tag","order":"asc","page_size":1,"page":2}`
+
+      `total_tags` 是不同标签的总数，`range` 是本页标签在排序结果中的起止序号，从 1 开始。翻页时保持路径、排序和每页数量不变，递增 `page` 直到 `total_pages`。空页的 `range` 为 `[0, 0]`，先检查页码是否越界。
+      要查看对应的文件，沿用相同的 `path`，把返回的标签名传给 `search`，例如 `tags=["mail"]`。
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          description: Page number in the sorted tag list, starting at 1.
+          description_zh: 排序后的标签列表页码，从 1 开始。
+        order_by:
+          type: string
+          enum: [tag, file_count]
+          description: Sort by tag name or file count. Ties in file count use ascending tag name.
+          description_zh: tag 按标签名排序，file_count 按文件数排序。文件数相同时按标签名升序排列。
+        order:
+          type: string
+          enum: [asc, desc]
+          description: Defaults to ascending names or highest file count first. Use asc with file_count for rare tags.
+          description_zh: 标签名默认升序，文件数默认降序。查少用的标签时，搭配 file_count 传 asc。
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: Maximum number of distinct tags per page. Each count covers the full selected scope.
+          description_zh: 每页最多返回多少个不同标签。每个标签的文件数按整个查询范围统计。
+        path:
+          type: string
+          pattern: "^remefs://"
+          description: Full remefs:// URI of one file or a directory and its descendants. Omit for all readable indexed notes.
+          description_zh: 单个文件或目录的完整 remefs:// 路径，目录包含子目录。省略时统计所有可读且已索引的笔记。
+    steps:
+      - backend: list_tags_step
+
+  traverse:
+    defaults: {depth: 1, direction: both}
+    description: |-
+      Follow Markdown and wiki links to see what a note cites and which notes cite it.
+
+      Start with a file path from `search` or another file tool. The graph follows explicit links such as `[See Tuesday](tue.md)` and `[[links#Evidence]]`. Shared tags alone create no links.
+      Given `review.md -> links.md -> tue.md`, arrows always point from the citing note to its target, even in a backward lookup.
+      - See both direct neighbors of links.md `{"path":"remefs://project/mailer/links.md","direction":"both"}`
+      - Follow the citation in links.md to tue.md `{"path":"remefs://project/mailer/links.md","direction":"forward"}`
+      - Before moving tue.md, find notes that link to it `{"path":"remefs://project/mailer/tue.md","direction":"backward"}`
+      - Trace the impact of a change to tue.md back through links.md to review.md `{"path":"remefs://project/mailer/tue.md","direction":"backward","depth":2}`
+
+      `Nodes` lists each path once, with its shortest distance from any start. `Edges` shows the original links and any target anchors. Multiple starts share one graph.
+      - Inspect a starting note’s index entry without following links `{"path":"remefs://project/mailer/links.md","depth":0}`
+      - Explore direct links from both ends of the chain in one call `{"path":["remefs://project/mailer/review.md","remefs://project/mailer/tue.md"],"direction":"both","depth":1}`
+
+      Read the returned paths to verify the content. An unindexed file can still exist. If links are missing, check the direction and the source for actual links. Recent edits may need an index refresh. For large graphs, start with one hop and continue from relevant notes.
+    description_zh: |-
+      沿 Markdown 链接和 Wiki 链接，查一篇笔记引用了谁、谁又引用了它。
+
+      用 `search` 等工具返回的文件路径作为起点。链接图识别正文中的 `[See Tuesday](tue.md)` 和 `[[links#Evidence]]` 等明确链接。标签相同不会自动建立链接。
+      假设引用关系是 `review.md -> links.md -> tue.md`。即使反查，箭头也始终从引用方指向目标。
+      - 从中间的 links.md 同时查看直接引用和反向链接 `{"path":"remefs://project/mailer/links.md","direction":"both"}`
+      - 顺着 links.md 里的引用找到 tue.md `{"path":"remefs://project/mailer/links.md","direction":"forward"}`
+      - 移动 tue.md 前，查哪些笔记直接链接到它 `{"path":"remefs://project/mailer/tue.md","direction":"backward"}`
+      - 修改 tue.md 的结论前，反查两层，找到间接受影响的 review.md `{"path":"remefs://project/mailer/tue.md","direction":"backward","depth":2}`
+
+      多个起点的结果合并成一张图。`Nodes` 中每个路径只列一次，行首数字是从任一起点到达它的最少步数。`Edges` 列出原始引用关系和目标锚点。
+      - 只看起点的索引信息，不展开链接 `{"path":"remefs://project/mailer/links.md","depth":0}`
+      - 从两端同时查一层，合并查看关联笔记 `{"path":["remefs://project/mailer/review.md","remefs://project/mailer/tue.md"],"direction":"both","depth":1}`
+
+      核对内容时，用返回的路径读取原文。未索引的文件仍可能存在。没查到预期链接时，检查方向、链接写法和索引刷新情况。结果太多时，先查一层，再从相关笔记继续。
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path:
+          oneOf:
+            - *uri
+            - {type: array, items: *uri, minItems: 1}
+          description: Full remefs:// file URI or array of URIs, without anchors. All starts must be within the readable index scope. Up to 1000 distinct starts.
+          description_zh: 一个或多个完整的 remefs:// 文件路径，省略锚点。所有起点都须在可读的索引范围内，去重后最多 1000 个。
+        depth:
+          type: integer
+          minimum: 0
+          description: Maximum links to follow from each start. Use 0 for the starts alone, 1 for direct links or 2 to include the next level.
+          description_zh: 从每个起点最多沿链接走几步。0 只列起点，1 查看直接关联，2 再向外查一层。
+        direction:
+          type: string
+          enum: [forward, backward, both]
+          description: At each step, follow outgoing links (forward), incoming links (backward) or both.
+          description_zh: 每一步都按此方向查找。forward 查当前笔记引用了谁，backward 查谁引用了它，both 两个方向都查。
+      required: ["path"]
+    steps:
+      - backend: traverse_step
+
+  list_context:
+    defaults: {limit: 20, page: 1}
+    description: |-
+      Read nonempty, accessible SUMMARY.md files. Each item returns the Markdown body as `summary` and its directory URI as `path`. Pass this path to list_frontmatter for related notes.
+
+      - Omit filters for all four categories with independent pagination.
+      - Global preferences `{"type":"global"}`
+      - Sessions by most recently updated summary `{"type":"session","harness":"codex","limit":5}`
+      - One conversation `{"harness":"codex","session_id":"mail-42"}`
+      - Counts by source `{"group_by":"harness"}`
+      - Project decisions `{"type":"project","project_name":"mailer"}`
+      - Plugin memory `{"type":"plugin","agent_name":"auto-finance"}`
+    description_zh: |-
+      查看有权读取且正文非空的 SUMMARY.md。每条的 `summary` 是完整正文，`path` 是所在目录。把目录传给 list_frontmatter 可查主题笔记。
+
+      - 不传筛选条件时返回四类记忆，各自分页。
+      - 全局偏好 `{"type":"global"}`
+      - 按摘要更新时间倒序查会话 `{"type":"session","harness":"codex","limit":5}`
+      - 指定会话 `{"harness":"codex","session_id":"mail-42"}`
+      - 按来源统计已有摘要的会话数 `{"group_by":"harness"}`
+      - 项目决策 `{"type":"project","project_name":"mailer"}`
+      - 插件记忆 `{"type":"plugin","agent_name":"auto-finance"}`
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [global, session, project, plugin]
+          description: Omit for all categories. Session filters imply session.
+          description_zh: 省略时查全部类别。指定会话筛选条件时默认查 session。
+        harness:
+          type: string
+          minLength: 1
+          description: Exact session source, such as codex or claude_code.
+          description_zh: 精确匹配会话来源，例如 codex 或 claude_code。
+        session_id:
+          type: string
+          minLength: 1
+          description: Exact session ID. Add harness to distinguish sources.
+          description_zh: 精确匹配会话 ID，加上 harness 可区分不同来源。
+        project_name:
+          type: string
+          minLength: 1
+          description: Exact project name. Requires type=project.
+          description_zh: 精确匹配项目名，需指定 type=project。
+        agent_name:
+          type: string
+          minLength: 1
+          description: Plugin agent instance name. Requires type=plugin.
+          description_zh: 插件 Agent 实例名，需指定 type=plugin。
+        group_by:
+          type: string
+          const: harness
+          description: Count matching sessions by source before paging. Each row contains harness and session_count. The total counts sources.
+          description_zh: 将筛选后的会话按来源计数，再分页。每行返回 harness 和 session_count，total 表示来源数。
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 20
+          description: Maximum rows per category per page. With group_by, each row represents a source.
+          description_zh: 每类每页最多返回的条数。按来源分组时，每个来源占一条。
+        page:
+          type: integer
+          minimum: 1
+          description: Start at 1. Keep the same filters and limit when requesting the next page of a category.
+          description_zh: 从 1 开始。按目标类别的 total_pages 判断是否继续，翻页时保留筛选条件和 limit。
+      allOf:
+        - if:
+            anyOf: [{required: [harness]}, {required: [session_id]}, {required: [group_by]}]
+          then: {properties: {type: {const: session}}}
+        - if: {required: [project_name]}
+          then: {required: [type], properties: {type: {const: project}}}
+        - if: {required: [agent_name]}
+          then: {required: [type], properties: {type: {const: plugin}}}
+    steps:
+      - {backend: list_context_step}
+
+  refresh_indexes:
+    backend: cron
+    lock_group: indexes
+    description: "Apply queued file changes to the keyword, tag, graph and context indexes."
+    wake_on: index.changes
+    coalesce_seconds: 0.25
+    cron: "* * * * * */30"
+    close_timeout: 0.1
+
+    parameters: {type: object, additionalProperties: false}
+    steps:
+      - backend: maintain_indexes_step
+        mode: refresh
+        targets: &indexes [keyword_index.default, tag_index.default, file_graph.default, context_index.default]
+
+  reconcile_indexes:
+    backend: cron
+    lock_group: indexes
+    description: "Check source files and repair missing, changed or deleted entries in workspace indexes."
+    cron: "0 3 * * *"
+    close_timeout: 0.1
+
+    parameters: {type: object, additionalProperties: false}
+    init_steps:
+      - &reconcile {backend: maintain_indexes_step, mode: reconcile, targets: *indexes}
+    steps:
+      - *reconcile
+
+  health_check:
+    description: |-
+      Check whether all components of this ReMe instance have started.
+
+      Call with `{}` after startup or when a tool fails. MCP returns the status alone. For per-component details, check `metadata.health.components` in the full HTTP response.
+      - `unhealthy` means at least one component has not started. Look for `is_started=false` to identify it.
+      - `healthy` means all components have started. Indexes may still be rebuilding. If `search` reports `Index rebuilding`, use `rg` in Shell to check the source and retry once the index is ready. For example, `keyword_index.default.index_ready=false` means the default keyword index is still unavailable.
+    description_zh: |-
+      检查当前 ReMe 实例的组件是否都已启动。
+
+      服务刚启动或工具调用异常时，传入 `{}`。MCP 只返回状态。要查看组件详情，请看完整 HTTP 响应中的 `metadata.health.components`。
+      - `unhealthy` 表示至少一个组件尚未启动。查找 `is_started=false`，定位对应组件。
+      - `healthy` 表示所有组件都已启动，索引可能仍在重建。若 `search` 提示 `Index rebuilding`，先用 Shell 的 `rg` 查原文，等索引就绪后再检索。例如 `keyword_index.default.index_ready=false` 表示默认关键词索引尚未就绪。
+    parameters:
+      type: object
+      additionalProperties: false
+      properties: {}
+    steps:
+      - backend: health_check_step
+
+  help:
+    description: |-
+      List the jobs visible to this caller, what they do and which parameters they accept.
+
+      Call with `{}` to discover available operations. Each line uses the job name, such as `shell` for the MCP tool `reme_shell`.
+      - `cmd:string*` means `cmd` is a required string.
+      - `limit:integer=5` means the integer argument `limit` defaults to 5.
+      - `no args` in `version` means it takes no parameters.
+
+      Pass `{"job":"python"}` for the full description, examples and input schema of a visible Job. In the CLI, use `reme help job=python`.
+    description_zh: |-
+      列出当前调用方可见的 Job、用途和参数简表。
+
+      不确定有哪些操作可用时，传入 `{}`。每行显示一个 Job 的原名，例如 `shell` 对应 MCP 工具 `reme_shell`。
+      - `cmd:string*` 表示 `cmd` 是必填的字符串。
+      - `limit:integer=5` 表示 `limit` 是整数，默认值为 5。
+      - `version` 的 `无参数` 表示调用时无需传参。
+
+      传入 `{"job":"python"}` 查看单个可见 Job 的完整说明、示例和参数结构。CLI 可用 `reme help job=python`。
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        job:
+          type: string
+          minLength: 1
+          description: Optional raw Job name for detailed help.
+          description_zh: 可选的 Job 原名，用于查看完整说明。
+    steps:
+      - backend: help_step
+
+  version:
+    description: Return the ReMe version running this job, which is the server version for remote calls.
+    description_zh: 查看执行本次调用的 ReMe 版本号，远程调用时返回服务端版本。
+    parameters:
+      type: object
+      additionalProperties: false
+      properties: {}
+    steps:
+      - backend: version_step

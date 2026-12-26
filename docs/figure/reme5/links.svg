@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 392" role="img" aria-labelledby="title desc">
+<title id="title">One link, two ways to follow it</title>
+<desc id="desc">The stored link points from links.md to tue.md. Start at links.md to follow it forward or start at tue.md to look up its backlinks.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<text x="480" y="38" class="cap teal" style="text-anchor:middle">MARKDOWN LINK</text>
+<g class="blue" transform="translate(132 112) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-17-19H8l9 9v29h-34z M8-19v10h9M-9-2h17M-9 6H4M-9 13H8"/></g><text x="132" y="187" class=" ink" style="text-anchor:middle">links.md</text><text x="132" y="217" class="sub blue" style="text-anchor:middle">Citing note</text>
+<g class="teal" transform="translate(828 112) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-17-19H8l9 9v29h-34z M8-19v10h9M-9-2h17M-9 6H4M-9 13H8"/></g><text x="828" y="187" class=" ink" style="text-anchor:middle">tue.md</text><text x="828" y="217" class="sub teal" style="text-anchor:middle">Evidence</text>
+<text x="480" y="93" class="mono teal" style="text-anchor:middle">[See Tuesday](tue.md)</text>
+<path class="wire" d="M185 112H775"/><path class="signal teal" pathLength="100" d="M185 112H775"/>
+<text x="480" y="157" class="sub ink" style="text-anchor:middle">Stored direction</text>
+<path d="M28 250H932" class="rule"/>
+<text x="132" y="297" class="mono blue" style="text-anchor:middle">links.md</text>
+<text x="828" y="297" class="mono teal" style="text-anchor:middle">tue.md</text>
+<path class="wire" d="M204 290H345"/><path class="signal blue" pathLength="100" d="M204 290H345"/>
+<text x="480" y="297" class="mono blue" style="text-anchor:middle">forward</text>
+<path class="wire" d="M615 290H756"/><path class="signal blue" pathLength="100" d="M615 290H756"/>
+<text x="132" y="357" class="mono blue" style="text-anchor:middle">links.md</text>
+<text x="828" y="357" class="mono teal" style="text-anchor:middle">tue.md</text>
+<path class="wire" d="M756 350H615"/><path class="signal teal" pathLength="100" d="M756 350H615"/>
+<text x="480" y="357" class="mono teal" style="text-anchor:middle">backward</text>
+<path class="wire" d="M345 350H204"/><path class="signal teal" pathLength="100" d="M345 350H204"/>
+</svg>

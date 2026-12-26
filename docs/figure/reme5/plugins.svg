@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 382" role="img" aria-labelledby="title desc">
+<title id="title">Connect sessions or domain events</title>
+<desc id="desc">Harness connectors normalize session turns for the configured agents. Domain connectors feed messages to a domain agent that can write notes and request attention.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<text x="25" y="39" class="cap blue" style="text-anchor:start">SESSION LOGS</text>
+<text x="25" y="232" class="cap teal" style="text-anchor:start">DOMAIN EVENTS</text>
+<path d="M25 188H935" class="rule"/>
+<g class="blue" transform="translate(56 110) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-19-12q0-6 6-6h26q6 0 6 6v18q0 6-6 6H-3l-11 8v-8q-5 0-5-6zM-10-7h20M-10 1H3"/></g><text x="106" y="107" class=" ink" style="text-anchor:start">Harness</text><text x="106" y="136" class="sub blue" style="text-anchor:start">Log format</text>
+<path class="wire" d="M249 110H327"/><path class="signal blue" pathLength="100" d="M249 110H327"/>
+<g class="blue" transform="translate(376 110) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-6 9l-4 4a8 8 0 0 1-11-11l11-11a8 8 0 0 1 12 1M6-9l4-4a8 8 0 0 1 11 11L10 9a8 8 0 0 1-12-1M-8 6 8-6"/></g><text x="426" y="107" class=" ink" style="text-anchor:start">Connector</text><text x="426" y="136" class="sub blue" style="text-anchor:start">Normalize turns</text>
+<path class="wire" d="M608 110H654"/><path class="signal blue" pathLength="100" d="M608 110H654"/>
+<g class="blue" transform="translate(701 110) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-14-13h28q6 0 6 6v17q0 6-6 6h-28q-6 0-6-6V-7q0-6 6-6M0-13v-7M-8-1v6M8-1v6M-24-2v7M24-2v7"/></g><text x="751" y="107" class=" ink" style="text-anchor:start">Built-in agents</text><text x="751" y="136" class="sub blue" style="text-anchor:start">Update overviews</text>
+<g class="teal" transform="translate(56 305) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-21-9 0-20 21-9 0 2zM-21 0 0 11 21 0M-21 9 0 20 21 9"/></g><text x="106" y="302" class=" ink" style="text-anchor:start">Data source</text><text x="106" y="331" class="sub teal" style="text-anchor:start">Business events</text>
+<path class="wire" d="M249 305H327"/><path class="signal teal" pathLength="100" d="M249 305H327"/>
+<g class="teal" transform="translate(376 305) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-13-16h26l8 19v13h-42V3zM-21 3h13l3 6H5l3-6h13M0-9v9m-5-5 5 5 5-5"/></g><text x="426" y="302" class=" ink" style="text-anchor:start">Message inbox</text><text x="426" y="331" class="sub teal" style="text-anchor:start">Queued items</text>
+<path class="wire" d="M608 305H654"/><path class="signal teal" pathLength="100" d="M608 305H654"/>
+<g class="teal" transform="translate(701 305) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-14-13h28q6 0 6 6v17q0 6-6 6h-28q-6 0-6-6V-7q0-6 6-6M0-13v-7M-8-1v6M8-1v6M-24-2v7M24-2v7"/></g><text x="751" y="302" class=" ink" style="text-anchor:start">Domain agent</text><text x="751" y="331" class="sub teal" style="text-anchor:start">Notes and alerts</text>
+</svg>

@@ -47,7 +47,7 @@ body:
     id: reme-version
     attributes:
       label: ReMe version
-      placeholder: e.g. 0.4.1.8 or a commit SHA
+      placeholder: Output of reme version or a commit SHA
     validations:
       required: true
 
@@ -58,6 +58,12 @@ body:
       placeholder: e.g. 3.11.9
     validations:
       required: true
+
+  - type: input
+    id: installation
+    attributes:
+      label: Installation method, engine version and architecture (optional)
+      placeholder: e.g. pip, reme-engine 0.1.4, arm64
 
   - type: dropdown
     id: os
@@ -81,7 +87,6 @@ body:
         - Memory or workspace files
         - Search, catalog, graph, or index
         - Model or agent integration
-        - ReMe Studio
         - Plugin or external integration
         - Packaging or installation
         - Other

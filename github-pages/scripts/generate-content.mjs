@@ -1,195 +1,145 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { codeToTokens } from "shiki";
 import { parse as parseYaml } from "yaml";
+import { defaultLanguage, format, languages, messages, validateMessages } from "../../docs/.vitepress/i18n/index.mjs";
+import { agentReference, isExposedJob, jobParameters, localizedText, mergeConfig, referenceMarkdown } from "./agent-reference.mjs";
+
+validateMessages(messages);
 
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = path.resolve(siteDir, "..");
-const outputDir = path.join(siteDir, ".generated", "site");
+const outputDir = path.join(siteDir, ".generated", process.argv.includes("--stage-prompts") ? "prompts-next" : "site");
 
 const externalDocuments = [
   ["zh/overview.md", "README_ZH.md"],
   ["en/overview.md", "README.md"],
-  ["en/integrations/claude-code.md", "integrations/claude_code/README.md"],
-  ["zh/integrations/claude-code.md", "integrations/claude_code/README_ZH.md"],
-  ["en/integrations/codex.md", "integrations/codex/README.md"],
-  ["zh/integrations/codex.md", "integrations/codex/README_ZH.md"],
-  ["en/integrations/qoder.md", "integrations/qoder/README.md"],
-  ["zh/integrations/qoder.md", "integrations/qoder/README_ZH.md"],
-  ["en/integrations/zcode.md", "integrations/zcode/README.md"],
-  ["zh/integrations/zcode.md", "integrations/zcode/README_ZH.md"],
-  ["en/integrations/gemini-cli.md", "integrations/gemini_cli/README.md"],
-  ["zh/integrations/gemini-cli.md", "integrations/gemini_cli/README_ZH.md"],
-  ["en/integrations/hermes.md", "integrations/hermes_agent/README.md"],
-  ["zh/integrations/dsh.md", "integrations/dsh/README_ZH.md"],
-  ["en/integrations/dsh.md", "integrations/dsh/README.md"],
-  ["zh/integrations/openclaw.md", "integrations/openclaw/README_ZH.md"],
-  ["en/integrations/openclaw.md", "integrations/openclaw/README.md"],
-  ["zh/plugins/daily-paper.md", "plugins/daily_paper/README_ZH.md"],
-  ["en/plugins/daily-paper.md", "plugins/daily_paper/README.md"],
-  ["zh/plugins/auto-fin.md", "plugins/auto-fin/README_ZH.md"],
-  ["en/plugins/auto-fin.md", "plugins/auto-fin/README.md"],
-  ["zh/plugins/lme.md", "plugins/lme/README_ZH.md"],
-  ["en/plugins/lme.md", "plugins/lme/README.md"],
-  ["zh/plugins/beam.md", "plugins/beam/README_ZH.md"],
-  ["en/plugins/beam.md", "plugins/beam/README.md"],
-  ["zh/plugins/home.md", "plugins/home/README.md"],
-  ["en/plugins/home.md", "plugins/home/README.md"],
-  ["zh/benchmarks/beam.md", "benchmark/beam/README_ZH.md"],
-  ["en/benchmarks/beam.md", "benchmark/beam/README.md"],
-  ["zh/benchmarks/longmemeval.md", "benchmark/longmemeval/README_ZH.md"],
-  ["en/benchmarks/longmemeval.md", "benchmark/longmemeval/README.md"],
-  ["zh/benchmarks/memlens.md", "benchmark/memlens/docs/zh/evaluation.md"],
-  ["en/benchmarks/memlens.md", "benchmark/memlens/docs/en/evaluation.md"],
-  ["zh/benchmarks/mobilemem.md", "benchmark/mobilemem/docs/zh/evaluation.md"],
-  ["en/benchmarks/mobilemem.md", "benchmark/mobilemem/docs/en/evaluation.md"],
-  ["zh/benchmarks/pibench.md", "benchmark/pibench/README_ZH.md"],
-  ["en/benchmarks/pibench.md", "benchmark/pibench/README.md"],
-  ["zh/benchmarks/toolmemory.md", "benchmark/toolmemory/README_ZH.md"],
-  ["en/benchmarks/toolmemory.md", "benchmark/toolmemory/README.md"],
+  ["zh/contributing.md", "CONTRIBUTING_ZH.md"],
+  ["en/contributing.md", "CONTRIBUTING.md"],
+  ["zh/performance.md", "benchmark/performance/README_ZH.md"],
+  ["en/performance.md", "benchmark/performance/README.md"],
+  ["zh/plugins/auto-finance.md", "plugins/auto-finance/README.md"],
 ];
 
-const externalDocumentRewrites = {
-  "plugins/home/README.md": [
-    ["(src/reme_home/evaluation/docker/README.md)", "(https://github.com/agentscope-ai/ReMe/blob/main/plugins/home/src/reme_home/evaluation/docker/README.md)"],
-    ["(examples/prepare.yaml)", "(https://github.com/agentscope-ai/ReMe/blob/main/plugins/home/examples/prepare.yaml)"],
-    ["(../../benchmark/beam/README.md#", "(../benchmarks/beam#"],
-    ["(../../benchmark/longmemeval/README.md#", "(../benchmarks/longmemeval#"],
-  ],
-  "README.md": [
-    ['href="./LICENSE"', 'href="https://github.com/agentscope-ai/ReMe/blob/main/LICENSE"'],
-    ['href="./README.md"', 'href="/en/overview"'],
-    ['href="./README_ZH.md"', 'href="/zh/overview"'],
-    ['src="docs/figure/', 'src="../figure/'],
-    ["(docs/en/", "(./"],
-  ],
-  "README_ZH.md": [
-    ['href="./LICENSE"', 'href="https://github.com/agentscope-ai/ReMe/blob/main/LICENSE"'],
-    ['href="./README.md"', 'href="/en/overview"'],
-    ['href="./README_ZH.md"', 'href="/zh/overview"'],
-    ['src="docs/figure/', 'src="../figure/'],
-    ["(docs/zh/", "(./"],
-  ],
-  "integrations/claude_code/README.md": [
-    ["(./README_ZH.md)", "(/zh/integrations/claude-code)"],
-  ],
-  "integrations/claude_code/README_ZH.md": [
-    ["(./README.md)", "(/en/integrations/claude-code)"],
-  ],
-  "integrations/codex/README.md": [
-    ["(./README_ZH.md)", "(/zh/integrations/codex)"],
-    ["(../../docs/en/configuration.md)", "(/en/configuration)"],
-    ["(./figures/README.md)", "(https://github.com/agentscope-ai/ReMe/blob/main/integrations/codex/figures/README.md)"],
-    ["(./figures/", "(/figures/codex/"],
-  ],
-  "integrations/codex/README_ZH.md": [
-    ["(./README.md)", "(/en/integrations/codex)"],
-    ["(../../docs/zh/configuration.md)", "(/zh/configuration)"],
-    ["(./figures/README.md)", "(https://github.com/agentscope-ai/ReMe/blob/main/integrations/codex/figures/README.md)"],
-    ["(./figures/", "(/figures/codex/"],
-  ],
-  "integrations/qoder/README.md": [
-    ["(./README_ZH.md)", "(/zh/integrations/qoder)"],
-  ],
-  "integrations/qoder/README_ZH.md": [
-    ["(./README.md)", "(/en/integrations/qoder)"],
-  ],
-  "integrations/zcode/README.md": [
-    ["(./README_ZH.md)", "(/zh/integrations/zcode)"],
-  ],
-  "integrations/zcode/README_ZH.md": [
-    ["(./README.md)", "(/en/integrations/zcode)"],
-  ],
-  "integrations/gemini_cli/README.md": [
-    ["(./reme/config.example.json)", "(https://github.com/agentscope-ai/ReMe/blob/main/integrations/gemini_cli/reme/config.example.json)"],
-    ["(./README_ZH.md)", "(/zh/integrations/gemini-cli)"],
-  ],
-  "integrations/gemini_cli/README_ZH.md": [
-    ["(./reme/config.example.json)", "(https://github.com/agentscope-ai/ReMe/blob/main/integrations/gemini_cli/reme/config.example.json)"],
-    ["(./README.md)", "(/en/integrations/gemini-cli)"],
-  ],
-  "integrations/dsh/README.md": [
-    ["(./README_ZH.md)", "(/zh/integrations/dsh)"],
-    ["(./figures/", "(/figures/dsh/"],
-  ],
-  "integrations/dsh/README_ZH.md": [
-    ["(./figures/", "(/figures/dsh/"],
-  ],
-  "integrations/openclaw/README.md": [
-    ["(./README_ZH.md)", "(/zh/integrations/openclaw)"],
-    ["(./figures/", "(/figures/openclaw/"],
-  ],
-  "integrations/openclaw/README_ZH.md": [
-    ["(./README.md)", "(/en/integrations/openclaw)"],
-    ["(./figures/", "(/figures/openclaw/"],
-  ],
-  "integrations/hermes_agent/README.md": [
-    ["(README_ZH.md)", "(/zh/integrations/hermes)"],
-    ["(figures/", "(/figures/hermes/"],
-  ],
-};
+const overviewRewrites = [
+  ['href="./LICENSE"', 'href="https://github.com/agentscope-ai/ReMe/blob/main/LICENSE"'],
+  ['href="./README.md"', 'href="/en/developers/overview"'],
+  ['href="./README_ZH.md"', 'href="/zh/developers/overview"'],
+  // The README uses raw HTML, so its diagram bypasses the Markdown image rule.
+  ['<img src="docs/figure/reme-overview-animated.svg"', '<img data-diagram src="../figure/reme-overview-animated.svg"'],
+  ['src="docs/figure/', 'src="../figure/'],
+  ["(https://reme.agentscope.io/", "(/"],
+  ["(benchmark/performance/README_ZH.md", "(/zh/performance"],
+  ["(benchmark/performance/README.md", "(/en/performance"],
+  ["(benchmark/", "(https://github.com/agentscope-ai/ReMe/blob/main/benchmark/"],
+  ["(reme/builtin/skills/", "(https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/"],
+];
 
-const externalDocumentPreambles = {
-  "README.md": "---\ntitle: ReMe Overview\ndescription: A local-first, self-evolving personal knowledge base for AI agents.\n---\n\n# ReMe Overview\n\n",
-  "README_ZH.md": "---\ntitle: ReMe 项目介绍\ndescription: 面向 AI Agent 的 local-first 自进化个人知识库。\n---\n\n# ReMe 项目介绍\n\n",
-};
+// Job API and Tool use the same categories, but each has its own visibility rules.
+const jobGroups = [
+  { id: "files", expanded: true, names: ["shell", "python", "apply_patch", "view_image", "upload", "download", "list_frontmatter", "update_frontmatter"] },
+  { id: "retrieval", names: ["search", "list_tags", "traverse"] },
+  { id: "agent", names: ["read_inbox", "list_context", "manage_agent", "manage_reminder"] },
+  { id: "system", names: ["health_check", "help", "version"] },
+];
 
-const groupNames = {
-  zh: {
-    system: "系统与诊断",
-    memory: "记忆演化",
-    retrieval: "检索与图谱",
-    daily: "Daily Note",
-    files: "文件操作",
-  },
-  en: {
-    system: "System and diagnostics",
-    memory: "Memory evolution",
-    retrieval: "Retrieval and graph",
-    daily: "Daily notes",
-    files: "File operations",
-  },
-};
+function groupJobs(names, language) {
+  const labels = messages[language].jobGroups;
+  const remaining = new Set(names);
+  const groups = [];
+  for (const group of jobGroups) {
+    const members = group.names.filter(name => remaining.delete(name));
+    if (members.length) groups.push({ id: group.id, text: labels[group.id], names: members, expanded: group.expanded });
+  }
+  if (remaining.size) groups.push({ text: labels.other, names: [...remaining] });
+  return groups;
+}
 
-const jobGroups = {
-  version: "system",
-  app_config: "system",
-  chat: "system",
-  health_check: "system",
-  status: "system",
-  help: "system",
-  auto_dream: "memory",
-  auto_memory: "memory",
-  auto_memory_cc: "memory",
-  auto_resource: "memory",
-  proactive: "memory",
-  traverse: "retrieval",
-  graph_snapshot: "retrieval",
-  reindex: "retrieval",
-  search: "retrieval",
-  node_search: "retrieval",
-  daily_list: "daily",
-  daily_reindex: "daily",
-  daily_write: "daily",
-  frontmatter_delete: "files",
-  frontmatter_read: "files",
-  frontmatter_update: "files",
-  stat: "files",
-  list: "files",
-  move: "files",
-  delete: "files",
-  read: "files",
-  load: "files",
-  read_image: "files",
-  write: "files",
-  save: "files",
-  edit: "files",
-};
+function cliExamples(name, job) {
+  if (name === "help") return ["reme help", "reme help job=shell"];
+  if (name === "list_frontmatter") return [
+    "reme list_frontmatter path=remefs://project/mailer",
+    "reme list_frontmatter path=remefs://project/mailer/mon.md",
+  ];
+  if (name === "update_frontmatter") return ["reme update_frontmatter path=remefs://project/mail-practice/draft.md key=status value=reviewed"];
+  if (name === "list_tags") return ["reme list_tags path=remefs://project/mail-tags order_by=file_count order=desc page_size=5"];
+  if (name === "traverse") return ["reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1"];
+  if (name === "list_context") return [
+    "reme list_context type=session limit=3",
+    "reme list_context type=session harness=demo session_id=mail-42",
+    "reme list_context type=global",
+    "reme list_context type=project project_name=mailer",
+  ];
+  if (name === "manage_agent") return [
+    "reme manage_agent action=list",
+    "reme manage_agent action=list_projects",
+    "reme manage_agent action=get_task agent_name=auto_memory",
+  ];
+  if (name === "manage_reminder") return [
+    "reme manage_reminder action=list",
+    "reme manage_reminder action=list status=all",
+    "reme manage_reminder action=list status=pending",
+  ];
+  if (name === "view_image") return ["reme view_image path=remefs://project/mailer/board.png"];
+  if (name === "shell") return ['reme shell cmd="cat remefs://project/mailer/tue.md"'];
+  if (name === "apply_patch") return [
+    "reme apply_patch <<'PATCH'",
+    "*** Begin Patch",
+    "*** Update File: remefs://project/mail-practice/draft.md",
+    "@@",
+    " Mail 42 arrived twice.",
+    "-TODO check the server log",
+    "+DONE server accepted mail 42 before timeout",
+    "*** End Patch",
+    "PATCH",
+  ];
+  if (name === "python") return [`reme python code="print(reme.cat('remefs://project/mailer/mon.md').splitlines())"`];
+  if (name === "search") return ['reme search query="mail accepted" path=remefs://project/mailer limit=1 context_lines=0'];
+  // Transfers read a local path on the client and use a dedicated HTTP transport.
+  if (name === "upload") return ['reme upload local_path="$(pwd -P)/plan.md" remefs_path=remefs://project/mailer/plan.md'];
+  if (name === "download") return ['reme download remefs_path=remefs://project/mailer/plan.md local_path="$(pwd -P)/copy.md"'];
 
+  if (Object.keys(job.parameters?.properties || {}).length) throw new Error(`Missing CLI example for ${name}`);
+  return [`reme ${name}`];
+}
+
+// Keep type expressions in the same notation across languages.
 function typeLabel(schema = {}) {
-  if (schema.oneOf) return schema.oneOf.map(typeLabel).join(" or ");
+  const choices = schema.oneOf || schema.anyOf;
+  if (choices) return choices.map(typeLabel).join(" or ");
+  if (schema.enum) return schema.enum.join(" / ");
+  if (schema.const !== undefined) return String(schema.const);
   if (schema.type === "array") return `${typeLabel(schema.items || {})}[]`;
   return schema.type || "any";
+}
+
+// These are the action-dependent requirements used by the built-in Job schemas.
+function requirement(name, parameters, labels) {
+  if (parameters.required?.includes(name)) return labels.yes;
+  const requirements = [];
+  for (const rule of parameters.allOf || []) {
+    const action = rule.if?.properties?.action;
+    if (!action) continue;
+    const actions = (action.enum || [action.const]).map((value) => "`" + value + "`").join(" / ");
+    if (rule.then?.required?.includes(name)) requirements.push(actions);
+    if (rule.else?.required?.includes(name)) requirements.push(format(labels.except, { actions }));
+    if (rule.then?.oneOf?.some(option => option.required?.includes(name))) {
+      requirements.push(format(labels.exclusive, { actions }));
+    }
+  }
+  if (requirements.length) return requirements.join(labels.separator);
+  if (parameters.anyOf?.some((option) => option.required?.includes(name))) return labels.oneOf;
+  return labels.no;
+}
+
+function parameterNotes(schema) {
+  const notes = [];
+  if (schema.description) notes.push(schema.description);
+  if (schema.minimum !== undefined) notes.push(`≥ ${schema.minimum}`);
+  if (schema.maximum !== undefined) notes.push(`≤ ${schema.maximum}`);
+  if (schema.required) notes.push(schema.required.map((name) => "`" + name + "`").join(", "));
+  return markdownCell(notes.join(" · ") || "—");
 }
 
 function markdownCell(value) {
@@ -202,55 +152,60 @@ function markdownCell(value) {
     .replaceAll("\n", " ");
 }
 
-function buildJobReference(config, language) {
-  const isZh = language === "zh";
-  const jobs = Object.entries(config.jobs || {}).filter(([, job]) => !["background", "cron"].includes(job.backend));
-  const sections = new Map();
-
-  for (const [name, job] of jobs) {
-    const group = jobGroups[name] || "system";
-    if (!sections.has(group)) sections.set(group, []);
-    sections.get(group).push([name, job]);
-  }
-
+function buildJobReference(config, language, baseJobs, tools, guide) {
+  const { jobs: labels, common, parameters: fields } = messages[language];
+  const columns = [labels.parameter, common.type, fields.status.required, common.defaultValue, common.description];
+  const allowed = config.service?.jobs;
+  const jobs = Object.keys(config.jobs || {}).filter(name => {
+    const job = config.jobs[name];
+    if (allowed && !allowed.includes(name)) return false;
+    return isExposedJob(job);
+  });
   const lines = [
-    "---",
-    `title: ${isZh ? "Job API 参考" : "Job API Reference"}`,
-    `description: ${isZh ? "从默认配置自动生成的可调用 Job、参数和服务边界。" : "Callable jobs, parameters, and service boundaries generated from the default configuration."}`,
-    "---",
-    "",
-    `# ${isZh ? "Job API 参考" : "Job API Reference"}`,
-    "",
-    isZh
-      ? "本页从 `reme/config/default.yaml` 自动生成。它描述默认应用中的可调用 Job；插件和自定义配置可以增加、删除或覆盖 Job。运行 `reme help` 可查看当前服务的实际能力。"
-      : "This page is generated from `reme/config/default.yaml`. It describes callable jobs in the default application; plugins and custom configurations may add, remove, or override jobs. Run `reme help` to inspect the active service.",
-    "",
-    isZh
-      ? "> 后台 Job 和 Cron Job 不通过服务暴露，因此不列入调用参考。"
-      : "> Background and cron jobs are not service-exposed and are omitted from the callable reference.",
-    "",
+    "---", `title: ${labels.title}`, `description: ${labels.description}`, "---", "",
+    `# ${labels.title}`, "", guide, "", labels.visibility, "",
   ];
 
-  for (const [group, entries] of sections) {
-    lines.push(`## ${groupNames[language][group]}`, "");
-    for (const [name, job] of entries) {
-      const properties = job.parameters?.properties || {};
-      const required = new Set(job.parameters?.required || []);
-      lines.push(`### \`${name}\``, "", markdownCell(job.description || ""), "");
-      lines.push("```bash", `reme ${name}${Object.keys(properties).length ? " ..." : ""}`, "```", "");
+  for (const { text, names } of groupJobs(jobs, language)) {
+    lines.push(`## ${text}`, "");
+    for (const name of names) {
+      const job = config.jobs[name];
+      const tool = tools[name];
+      const parameters = structuredClone(tool?.parameters ?? jobParameters(job, language));
+      if (name === "manage_reminder") {
+        // The public Job acts as recipient. The prompt explorer shows both roles.
+        for (const field of ["priority", "content", "include_read_hours"]) delete parameters.properties[field];
+        delete parameters.not;
+        const actions = ["list", "mark_read"];
+        parameters.properties.action.enum = actions;
+        parameters.allOf = parameters.allOf.filter(rule => actions.includes(rule.if.properties.action.const));
+      }
+      const properties = parameters.properties ?? {};
+      // Use the same formatted panel as the explorer for a public call.
+      const panels = tool?.panels;
+      const summary = panels
+        ? (panels.description ?? panels.writable ?? panels.recipient).source
+        : localizedText(job, "description", language);
+      const preset = name in baseJobs ? "file_system · default" : "default";
+      // Keep newlines in scripts and literal pipes and redirects in inline JSON.
+      const description = summary.split(/(^```[^\n]*\n[\s\S]*?^```$|`[^`\n]+`)/m)
+        .map(part => part.startsWith("`") ? part : part.split("\n").map(markdownCell).join("\n"))
+        .join("");
+      lines.push(`### \`${name}\``, "", description, "", preset, "");
+      lines.push("```bash", ...cliExamples(name, job), "```", "");
+      if (job.backend !== "stream" && !["upload", "download"].includes(name)) {
+        lines.push("MCP · `reme_" + name + "`", "");
+      }
+      if (name === "upload" || name === "download") lines.push(labels.transfer, "");
       if (!Object.keys(properties).length) {
-        lines.push(isZh ? "无参数。" : "No parameters.", "");
+        lines.push(labels.empty, "");
         continue;
       }
-      lines.push(
-        isZh
-          ? "| 参数 | 类型 | 必填 | 默认值 | 说明 |"
-          : "| Parameter | Type | Required | Default | Description |",
-        "|---|---|---:|---|---|",
-      );
+      if (labels.guides[name]) lines.push(labels.guides[name], "");
+      lines.push(`| ${columns.join(" | ")} |`, "|---|---|---:|---|---|");
       for (const [parameter, schema] of Object.entries(properties)) {
         lines.push(
-          `| \`${parameter}\` | \`${markdownCell(typeLabel(schema))}\` | ${required.has(parameter) ? (isZh ? "是" : "yes") : (isZh ? "否" : "no")} | ${markdownCell(schema.default)} | ${markdownCell(schema.description || "—")} |`,
+          `| \`${parameter}\` | \`${markdownCell(typeLabel(schema))}\` | ${requirement(parameter, parameters, labels)} | ${markdownCell(schema.default)} | ${parameterNotes(schema)} |`,
         );
       }
       lines.push("");
@@ -259,82 +214,107 @@ function buildJobReference(config, language) {
   return `${lines.join("\n")}\n`;
 }
 
-await rm(path.join(siteDir, ".generated"), { recursive: true, force: true });
+await rm(outputDir, { recursive: true, force: true });
 await mkdir(outputDir, { recursive: true });
 await cp(path.join(repoDir, "docs"), outputDir, {
   recursive: true,
   filter: (source) => ![".DS_Store", "plans"].includes(path.basename(source)),
 });
 await cp(path.join(siteDir, "public", "CNAME"), path.join(outputDir, "public", "CNAME"));
-await cp(path.join(siteDir, "public", "ecosystem"), path.join(outputDir, "public", "ecosystem"), {
-  recursive: true,
-});
-await cp(path.join(repoDir, "docs/figure/reme-icon.svg"), path.join(outputDir, "public", "reme-icon.svg"));
-await cp(path.join(repoDir, "docs/figure/reme-logo-fashion.svg"), path.join(outputDir, "public", "reme-logo.svg"));
+await cp(path.join(siteDir, "public", "favicon.svg"), path.join(outputDir, "public", "reme-icon.svg"));
 
 const sourceMap = {};
 for (const [destination, source] of externalDocuments) {
   const destinationPath = path.join(outputDir, destination);
   await mkdir(path.dirname(destinationPath), { recursive: true });
   let content = await readFile(path.join(repoDir, source), "utf8");
-  for (const [from, to] of externalDocumentRewrites[source] || []) content = content.replaceAll(from, to);
-  content = `${externalDocumentPreambles[source] || ""}${content}`;
+  if (destination.endsWith("/overview.md")) {
+    const [lang] = destination.split("/");
+    const { title, description } = messages[lang].overview;
+    for (const [from, to] of overviewRewrites) content = content.replaceAll(from, to);
+    const header = `---\ntitle: ${title}\ndescription: ${description}\n---\n\n`;
+    content = header + content.replaceAll(`(docs/${lang}/`, "(./");
+  }
   await writeFile(destinationPath, content);
   sourceMap[destination] = source;
 }
 
-for (const language of ["zh", "en"]) {
-  const destination = `${language}/memlens_256k_evaluation.md`;
-  const title = language === "zh" ? "MemLens-256K 评测说明已迁移" : "MemLens-256K Evaluation Notes Have Moved";
-  const script = 'window.location.replace("./benchmarks/memlens" + window.location.hash);';
-  await writeFile(path.join(outputDir, destination), [
-    "---",
-    `title: ${title}`,
-    "sidebar: false",
-    "head:",
-    "  - [meta, {name: robots, content: noindex}]",
-    `  - [script, {}, ${JSON.stringify(script)}]`,
-    "---",
-    "",
-    `# ${title}`,
-    "",
-    "[MemLens-256K](./benchmarks/memlens.md)",
-    "",
-  ].join("\n"));
-  sourceMap[destination] = "github-pages/scripts/generate-content.mjs";
+async function loadConfig(filename, ancestors = []) {
+  if (ancestors.includes(filename)) throw new Error(`Config inheritance cycle: ${filename}`);
+  const { extends: parents = [], ...config } = parseYaml(await readFile(filename, "utf8"));
+  let merged = {};
+  for (const parent of typeof parents === "string" ? [parents] : parents) {
+    const source = path.resolve(path.dirname(filename), path.extname(parent) ? parent : `${parent}.yaml`);
+    merged = mergeConfig(merged, await loadConfig(source, [...ancestors, filename]));
+  }
+  return mergeConfig(merged, config);
 }
 
-await cp(path.join(repoDir, "benchmark/memlens/docs/figure"), path.join(outputDir, "public/figures/benchmarks/memlens"), {
-  recursive: true,
-});
+const skillsRoot = path.join(repoDir, "reme/builtin/skills");
+const skillNames = (await readdir(skillsRoot, { withFileTypes: true }))
+  .filter((entry) => entry.isDirectory() && !/_[a-z]{2,8}$/.test(entry.name) && !entry.name.startsWith("."))
+  .map((entry) => entry.name)
+  .sort();
 
-await cp(path.join(repoDir, "integrations/codex/figures"), path.join(outputDir, "public/figures/codex"), {
-  recursive: true,
-  filter: (source) => !source.endsWith(".md"),
-});
-await cp(path.join(repoDir, "integrations/dsh/figures"), path.join(outputDir, "public/figures/dsh"), {
-  recursive: true,
-});
-await cp(path.join(repoDir, "integrations/openclaw/figures"), path.join(outputDir, "public/figures/openclaw"), {
-  recursive: true,
-});
-await cp(path.join(repoDir, "integrations/hermes_agent/figures"), path.join(outputDir, "public/figures/hermes"), {
-  recursive: true,
-});
-
-for (const language of ["zh", "en"]) {
-  await cp(
-    path.join(repoDir, "benchmark/toolmemory/gitcha.png"),
-    path.join(outputDir, language, "benchmarks", "gitcha.png"),
-  );
+// The two tutorials and the interactive home page share the same runnable examples.
+async function projectExamples(lang) {
+  const tutorial = await readFile(path.join(outputDir, lang, "quick_start.md"), "utf8");
+  const installation = await readFile(path.join(outputDir, lang, "installation.md"), "utf8");
+  const command = (page, section) => page.split("{#" + section + "}")[1]?.match(/^```bash\n([\s\S]*?)\n```$/m)?.[1];
+  const start = command(installation, "start");
+  const notes = command(tutorial, "notes");
+  if (!start || !notes) throw new Error(`Missing local demo setup in ${lang}`);
+  // Only marked examples belong on the homepage. Other commands may also show their output.
+  const examples = tutorial.split("<!-- home-demo -->").slice(1).map((section) => {
+    const blocks = [...section.matchAll(/^```(bash|text)\n([\s\S]*?)\n```$/gm)];
+    if (blocks[0]?.[1] !== "bash" || blocks[1]?.[1] !== "text") {
+      throw new Error(`Missing homepage command or output in ${lang}/quick_start.md`);
+    }
+    return { command: blocks[0][2], output: blocks[1][2] };
+  });
+  return { start, notes, examples };
 }
 
-const defaultConfig = parseYaml(await readFile(path.join(repoDir, "reme/config/default.yaml"), "utf8"));
-for (const language of ["zh", "en"]) {
+const project = await projectExamples(defaultLanguage);
+for (const lang of languages) {
+  if (lang === defaultLanguage) continue;
+  if (project.examples.length !== 3 || JSON.stringify(project) !== JSON.stringify(await projectExamples(lang))) {
+    throw new Error("Keep demo setup, commands and output in sync across languages.");
+  }
+}
+const { start, notes, examples } = project;
+await writeFile(path.join(outputDir, ".vitepress", "project-setup.json"), JSON.stringify({ start, notes }));
+// Highlight only the script body. A shell grammar treats a quoted heredoc as one string.
+const demos = await Promise.all(examples.map(async (example) => {
+  const lines = example.command.split("\n");
+  const lang = lines[0].startsWith("reme python ") ? "python" : "shellscript";
+  const { tokens } = await codeToTokens(lines.slice(1, -1).join("\n"), { lang, theme: "github-dark" });
+  const parts = [{ content: lines[0] + "\n" }];
+  for (const line of tokens) {
+    for (const { content, color } of line) parts.push({ content, color });
+    parts.push({ content: "\n" });
+  }
+  parts.push({ content: lines.at(-1) });
+  return { ...example, parts };
+}));
+await writeFile(path.join(outputDir, ".vitepress", "project-demo.json"), JSON.stringify(demos, null, 2));
+
+const baseConfig = await loadConfig(path.join(repoDir, "reme/builtin/config/file_system.yaml"));
+const defaultConfig = await loadConfig(path.join(repoDir, "reme/builtin/config/default.yaml"));
+for (const language of languages) {
   const destination = path.join(outputDir, language, "reference", "jobs.md");
-  await mkdir(path.dirname(destination), { recursive: true });
-  await writeFile(destination, buildJobReference(defaultConfig, language));
-  sourceMap[`${language}/reference/jobs.md`] = "reme/config/default.yaml";
+  await mkdir(path.join(outputDir, language, "prompts"), { recursive: true });
+  const data = await agentReference(repoDir, language, skillNames, defaultConfig);
+  data.toolGroups = groupJobs(Object.keys(data.tools), language);
+  await writeFile(path.join(outputDir, ".vitepress", `agents-${language}.json`), JSON.stringify(data));
+  for (const [page, kind] of [["prompts/skills", "skill"], ["prompts", "agent"]]) {
+    await writeFile(path.join(outputDir, language, page + ".md"), referenceMarkdown(data, language, kind));
+  }
+  sourceMap[`${language}/prompts/skills.md`] = "reme/builtin/skills";
+  sourceMap[`${language}/prompts.md`] = "reme/components/context_agent";
+  const guide = await readFile(path.join(repoDir, "docs", language, "reference/jobs.md"), "utf8");
+  await writeFile(destination, buildJobReference(defaultConfig, language, baseConfig.jobs, data.tools, guide.trim()));
+  sourceMap[`${language}/reference/jobs.md`] = "reme/builtin/config/default.yaml";
 }
 
 await writeFile(path.join(outputDir, ".source-map.json"), `${JSON.stringify(sourceMap, null, 2)}\n`);
