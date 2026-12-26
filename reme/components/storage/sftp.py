@@ -1,6 +1,5 @@
 """SFTP-only storage. Never request a remote shell or exec channel."""
 
-import asyncio
 import stat
 import uuid
 from contextlib import asynccontextmanager
@@ -9,8 +8,10 @@ from datetime import datetime, timezone
 from itertools import count
 
 from ...core.registry import R
+from ...schema.file_path import BackendPath
 from ...schema.file_system_error import FileSystemError
 from ...schema.storage import UnsupportedEntry, listed_child
+from ...utils.concurrency import finish_cleanup
 from ._remote import RemoteStorage, chunks
 from .base import PosixFileInfo
 
@@ -122,11 +123,21 @@ class SFTPStorage(RemoteStorage):
         async with self._client.open(await self._checked(path), self._ssh.FXF_WRITE):
             pass
 
+    def _staged_file(self, path):
+        return path.child("data")
+
     @asynccontextmanager
     async def _upload(self, path, data):
+        # A private directory lets us set the final mode before publishing the closed file.
         async with self._request():
-            name = await self._checked(path)
-            handle = await self._client.open(name, "xb", self._ssh.SFTPAttrs(permissions=0o600))
+            await self._client.mkdir(await self._checked(path), self._ssh.SFTPAttrs(permissions=0o700))
+        try:
+            async with self._request():
+                name = await self._checked(self._staged_file(path))
+                handle = await self._client.open(name, "xb", self._ssh.SFTPAttrs(permissions=0o600))
+        except BaseException:
+            await finish_cleanup(self._discard_upload(path, published=False, created=False))
+            raise
         async with self._temporary(path):
             try:
                 async for chunk in chunks(data):
@@ -138,24 +149,14 @@ class SFTPStorage(RemoteStorage):
             yield
 
     async def _replace(self, path, target, previous):
-        published = False
-        try:
-            async with self._client.open(await self._checked(path), self._ssh.FXF_WRITE) as handle:
-                attrs = await handle.stat()
-                mode = previous.replacement_mode(attrs.uid, attrs.gid)
-                if mode is not None and (attrs.permissions is None or stat.S_IMODE(attrs.permissions) != mode):
-                    # Pin the file across publication only when we need to change its permissions.
-                    await self._change("rename", path, target, overwrite=True)
-                    published = True
-                    await handle.chmod(mode)
-                    return
-        except (OSError, self._ssh.Error, asyncio.CancelledError) as exc:
-            if not published:
-                raise
-            raise FileSystemError(
-                self._error_code(exc), "cannot restore file permissions", changed_paths=[target]
-            ) from exc
-        # Some servers, including Windows, reject renames of open files.
+        async with self._client.open(await self._checked(path), self._ssh.FXF_WRITE) as handle:
+            attrs = await handle.stat()
+            mode = previous.replacement_mode(attrs.uid, attrs.gid)
+            if mode is not None and (attrs.permissions is None or stat.S_IMODE(attrs.permissions) != mode):
+                parent = await self._client.lstat(self._path(BackendPath(path.parts[:-1])))
+                if not stat.S_ISDIR(parent.permissions or 0) or parent.permissions & 0o077 or parent.uid != attrs.uid:
+                    raise FileSystemError("permission_denied", "SFTP staging directory is not private")
+                await handle.chmod(mode)
         await self._change("rename", path, target, overwrite=True)
 
     async def _change(self, method, path, target=None, *, overwrite=False, times=None):

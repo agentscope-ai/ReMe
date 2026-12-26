@@ -100,7 +100,7 @@ class BaseStorage(BaseComponent):
             return await self._finish_io(work)
 
     @staticmethod
-    async def _finish_io(work):
+    async def _finish_io(work, *, committed_paths=()):
         """Keep confirmed writes when cancellation overlaps the receipt or a post-write error."""
         task = asyncio.ensure_future(work)
         try:
@@ -111,10 +111,14 @@ class BaseStorage(BaseComponent):
             error = task.exception()
             if isinstance(error, FileSystemError) and error.details.get("changed_paths"):
                 raise error
-            if error is None and isinstance(receipt := task.result(), BackendMutationReceipt):
-                raise FileSystemError(
-                    "cancelled", "mutation completed during cancellation", changed_paths=list(receipt.changed_paths)
-                ) from None
+            if error is None:
+                receipt = task.result()
+                if isinstance(receipt, BackendMutationReceipt):
+                    committed_paths = receipt.changed_paths
+                if committed_paths:
+                    raise FileSystemError(
+                        "cancelled", "mutation completed during cancellation", changed_paths=list(committed_paths)
+                    ) from None
             raise
 
     @abstractmethod

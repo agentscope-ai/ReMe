@@ -89,7 +89,9 @@ On SFTP, moving a folder through the same ReMe instance invalidates previous fil
 
 During an SSH or SFTP upload, the same instance returns `file_conflict` if you try to move the destination folder or one of its parents. Retry the move once the upload finishes or cancellation cleanup completes. Unrelated folders remain available.
 
-If the error details contain `cleanup_failed=true`, an unfinished temporary file may remain on the server. The current instance keeps it hidden. Have an administrator check the remote folder before restarting. User files can share the same prefix.
+SFTP stages each write in a private directory next to the destination. ReMe sets the final permissions there, closes the file and then renames it into place. The remote account needs permission to create and remove this directory.
+
+If the error details contain `cleanup_failed=true`, a temporary file or directory may remain on the server. The current instance keeps it hidden. Have an administrator check the remote folder before restarting. User files can share the same prefix.
 
 ## Check what changed after an error
 

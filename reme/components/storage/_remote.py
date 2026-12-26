@@ -10,7 +10,6 @@ from ...schema.file_path import BackendPath, portable_filename_key
 from ...schema.file_system_error import FileSystemError, UnsupportedFileType
 from ...schema.storage import BackendMutationReceipt, StorageOperations
 from ...schema.storage_config import SSHStorageConfig
-from ...utils.concurrency import finish_cleanup
 from .base import BaseStorage
 
 
@@ -41,8 +40,8 @@ class RemoteStorage(BaseStorage):
         self._unremoved_uploads: set[str] = set()
 
     def _private(self, path, *, ancestors=False):
-        if path.parts:
-            name = path.parts[-1].casefold()
+        for part in path.parts:
+            name = part.casefold()
             if name in self._staging or name in self._unremoved_uploads:
                 return True
         return self._reserved_path(path.parts, ancestors=ancestors)
@@ -107,6 +106,9 @@ class RemoteStorage(BaseStorage):
 
     @abstractmethod
     async def _check_writable(self, path): ...
+
+    def _staged_file(self, path):
+        return path
 
     @abstractmethod
     def _upload(self, path, data): ...
@@ -200,7 +202,12 @@ class RemoteStorage(BaseStorage):
                 async with self._upload(temp, data), self._mutation_lock:
                     previous = await check()
                     return await self._commit(
-                        "rename", temp, path, overwrite=condition.kind != "missing", publish=True, previous=previous
+                        "rename",
+                        self._staged_file(temp),
+                        path,
+                        overwrite=condition.kind != "missing",
+                        publish=True,
+                        previous=previous,
                     )
             finally:
                 del self._uploads[name]
@@ -214,26 +221,42 @@ class RemoteStorage(BaseStorage):
             ):
                 raise FileSystemError("file_conflict", f"upload in progress under {directory}")
 
-    async def _discard_upload(self, path):
+    async def _remove_if_present(self, method, path):
         try:
             async with self._request():
-                await self._change("unlink", path)
+                await self._change(method, path)
         except FileSystemError as exc:
             if exc.code != "not_found":
-                # Keep this exact generated name private even if its parent moves later.
-                self._unremoved_uploads.add(path.parts[-1])
-                raise FileSystemError(exc.code, "cannot remove temporary upload", cleanup_failed=True) from exc
+                raise
+
+    async def _discard_upload(self, path, *, published, created=True):
+        staged = self._staged_file(path)
+        try:
+            if created and not published:
+                await self._remove_if_present("unlink", staged)
+            if staged != path:
+                await self._remove_if_present("rmdir", path)
+        except FileSystemError as exc:
+            # Keep the entire staging tree private even if its parent moves later.
+            name = path.parts[-1]
+            self._unremoved_uploads.add(name)
+            details = {"changed_paths": [self._uploads[name]]} if published else {}
+            raise FileSystemError(exc.code, "cannot remove temporary upload", cleanup_failed=True, **details) from exc
 
     @asynccontextmanager
     async def _temporary(self, path):
+        target = self._uploads[path.parts[-1]]
+        published = True
         try:
             yield
         except BaseException as exc:
-            # Only a confirmed rename to this destination has consumed the temporary name.
-            target = self._uploads[path.parts[-1]]
-            if not isinstance(exc, FileSystemError) or target not in exc.details.get("changed_paths", ()):
-                await finish_cleanup(self._discard_upload(path))
+            published = isinstance(exc, FileSystemError) and target in exc.details.get("changed_paths", ())
             raise
+        finally:
+            if not published or self._staged_file(path) != path:
+                await self._finish_io(
+                    self._discard_upload(path, published=published), committed_paths=(target,) if published else ()
+                )
 
     async def mkdir(self, path):
         self._check_path(path, mutate=True)

@@ -3,13 +3,16 @@
 import asyncio
 import json
 import os
+import stat
 from contextlib import asynccontextmanager
 
 import asyncssh
 import pytest
 import pytest_asyncio
 
+from reme.schema.file_path import BackendPath
 from reme.schema.file_system_error import FileSystemError
+from reme.schema.storage import WriteCondition
 
 
 @pytest_asyncio.fixture
@@ -43,9 +46,9 @@ async def test_sftp_directory_moves_invalidate_nested_versions(sftp_app, cached)
 
     other = f"{root}/other/nested/note.md"
     incoming = f"{root}/next/nested/note.md"
-    unchanged = json.loads(await shell(f"stat {other}"))["version"]
-    moved = json.loads(await shell(f"stat {incoming}"))["version"]
-    old = json.loads(await shell(f"stat {path}"))["version"]
+    unchanged = json.loads(await shell(f"stat --json {other}"))["version"]
+    moved = json.loads(await shell(f"stat --json {incoming}"))["version"]
+    old = json.loads(await shell(f"stat --json {path}"))["version"]
     await shell(f"mv {root}/work {root}/prev")
     await shell(f"mv {root}/next {root}/work")
     rejected = await app.run_job("shell", cmd=f"echo stale | tee --expected-version '{old}' {path}")
@@ -59,40 +62,136 @@ async def test_sftp_directory_moves_invalidate_nested_versions(sftp_app, cached)
     replacement.parent.mkdir(parents=True)
     replacement.write_bytes(b"ALT\n")
     os.utime(replacement, (1700000000, 1700000000))
-    assert json.loads(await shell(f"stat {incoming}"))["version"] != moved
-    current = json.loads(await shell(f"stat {path}"))["version"]
+    assert json.loads(await shell(f"stat --json {incoming}"))["version"] != moved
+    current = json.loads(await shell(f"stat --json {path}"))["version"]
     assert current != old
     await shell(f"echo fresh | tee --expected-version '{current}' {path}")
     await shell(f"echo valid | tee --expected-version '{unchanged}' {other}")
 
 
 @pytest.mark.asyncio
-async def test_sftp_closes_matching_mode_before_rename(sftp_app, monkeypatch):
+@pytest.mark.parametrize("mode", [0o600, 0o644, 0o666])
+async def test_sftp_closes_source_before_rename(sftp_app, monkeypatch, mode):
     app, project = sftp_app
     note = project / "note.md"
     note.write_bytes(b"old\n")
-    note.chmod(0o666)
+    note.chmod(mode)
     handles = []
     server = asyncssh.SFTPServer
-    fstat, rename = server.fstat, server.posix_rename
+    open_file, rename = server.open, server.posix_rename
 
-    def writable_mode(self, handle):
-        # Windows reports the same ordinary permissions for both writable files.
-        attrs = asyncssh.SFTPAttrs.from_local(fstat(self, handle))
-        attrs.permissions = note.stat().st_mode
+    def track_handle(self, path, flags, attrs):
+        handle = open_file(self, path, flags, attrs)
         handles.append(handle)
-        return attrs
+        return handle
 
     def rename_closed(self, source, target):
         if any(not handle.closed for handle in handles):
             raise asyncssh.SFTPPermissionDenied("cannot rename an open file")
+        if os.name != "nt":
+            staged = project.parent.parent / os.fsdecode(source).lstrip("/")
+            assert stat.S_IMODE(staged.parent.stat().st_mode) == 0o700
+            assert stat.S_IMODE(staged.stat().st_mode) == mode
         return rename(self, source, target)
 
-    monkeypatch.setattr(server, "fstat", writable_mode)
+    monkeypatch.setattr(server, "open", track_handle)
     monkeypatch.setattr(server, "posix_rename", rename_closed)
-    result = await app.run_job("shell", cmd="echo fresh > remefs://project/note.md")
-    assert handles and result.success, result.answer
+    path = "remefs://project/note.md"
+    version = json.loads((await app.run_job("shell", cmd=f"stat --json {path}")).answer)["version"]
+    result = await app.run_job("shell", cmd=f"echo fresh | tee --expected-version '{version}' {path}")
+    assert result.success, result.answer
     assert note.read_bytes() == b"fresh\n"
+    if os.name != "nt":
+        assert stat.S_IMODE(note.stat().st_mode) == mode
+    assert not list(project.glob(".reme-*"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.name == "nt", reason="requires POSIX permissions")
+@pytest.mark.parametrize("failure", ["chmod", "public_directory"])
+async def test_sftp_failed_permission_setup_leaves_original(sftp_app, monkeypatch, failure):
+    app, project = sftp_app
+    note = project / "note.md"
+    note.write_bytes(b"old")
+    note.chmod(0o644)
+    server = asyncssh.SFTPServer
+    mkdir = server.mkdir
+
+    def public_directory(self, path, attrs):
+        attrs.permissions = 0o755
+        return mkdir(self, path, attrs)
+
+    def deny_chmod(self, handle, attrs):
+        raise asyncssh.SFTPPermissionDenied("cannot set permissions")
+
+    if failure == "chmod":
+        monkeypatch.setattr(server, "fsetstat", deny_chmod)
+    else:
+        monkeypatch.setattr(server, "mkdir", public_directory)
+    result = await app.run_job("shell", cmd="echo fresh > remefs://project/note.md")
+    assert not result.success and not result.metadata["reme_shell"]["changed_paths"]
+    assert result.metadata["reme_shell"]["error"]["code"] == "permission_denied"
+    assert note.read_bytes() == b"old" and stat.S_IMODE(note.stat().st_mode) == 0o644
+    assert not list(project.glob(".reme-*"))
+
+
+@pytest.mark.asyncio
+async def test_sftp_cleanup_failure_reports_published_file(sftp_app, monkeypatch):
+    app, project = sftp_app
+    path = "remefs://project/note.md"
+
+    def deny_cleanup(self, path):
+        raise asyncssh.SFTPPermissionDenied("cannot remove staging directory")
+
+    monkeypatch.setattr(asyncssh.SFTPServer, "rmdir", deny_cleanup)
+    result = await app.run_job("shell", cmd=f"echo fresh > {path}")
+    assert not result.success
+    assert result.metadata["reme_shell"]["changed_paths"] == [path]
+    assert result.metadata["reme_shell"]["error"]["details"]["cleanup_failed"] is True
+    assert (project / "note.md").read_bytes() == b"fresh\n"
+    assert ".reme-" not in (await app.run_job("shell", cmd="ls -a remefs://project")).answer
+
+
+@pytest.mark.asyncio
+async def test_sftp_cancellation_during_cleanup_reports_published_file(sftp_app, monkeypatch):
+    app, project = sftp_app
+    storage = app.context.components["storage"]["remote"]
+    change = storage._change
+    cleaning, release = asyncio.Event(), asyncio.Event()
+
+    async def pause(method, path, *args, **kwargs):
+        if method == "rmdir":
+            cleaning.set()
+            await release.wait()
+        return await change(method, path, *args, **kwargs)
+
+    monkeypatch.setattr(storage, "_change", pause)
+    path = BackendPath(("project", "note.md"))
+    task = asyncio.create_task(storage.write_bytes(path, b"fresh", condition=WriteCondition()))
+    try:
+        await asyncio.wait_for(cleaning.wait(), 5)
+        task.cancel()
+    finally:
+        release.set()
+    with pytest.raises(FileSystemError) as error:
+        await task
+    assert error.value.code == "cancelled" and error.value.details["changed_paths"] == [path]
+    assert (project / "note.md").read_bytes() == b"fresh"
+    assert not list(project.glob(".reme-*"))
+
+
+@pytest.mark.asyncio
+async def test_sftp_cleanup_removes_directory_when_draft_is_missing(sftp_app, monkeypatch):
+    app, project = sftp_app
+
+    def lose_draft(self, source, target):
+        (project.parent.parent / os.fsdecode(source).lstrip("/")).unlink()
+        raise asyncssh.SFTPNoSuchFile("draft disappeared")
+
+    monkeypatch.setattr(asyncssh.SFTPServer, "posix_rename", lose_draft)
+    result = await app.run_job("shell", cmd="echo fresh > remefs://project/note.md")
+    assert not result.success and not result.metadata["reme_shell"]["changed_paths"]
+    assert result.metadata["reme_shell"]["error"]["code"] == "not_found"
     assert not list(project.glob(".reme-*"))
 
 
@@ -164,8 +263,9 @@ async def test_failed_sftp_cleanup_keeps_only_the_draft_private(sftp_app, monkey
     assert result.metadata["reme_shell"]["error"]["details"]["cleanup_failed"] is True
     assert (await app.run_job("shell", cmd=f"mv {root}/work {root}/moved")).success
     (draft,) = [p for p in (project / "moved").iterdir() if p.name != ".reme-notes"]
-    assert draft.read_bytes() == b"draft\n"
+    assert (draft / "data").read_bytes() == b"draft\n"
     listing = await app.run_job("shell", cmd=f"ls -a {root}/moved")
     assert listing.success and ".reme-notes" in listing.answer and draft.name not in listing.answer
     assert not (await app.run_job("shell", cmd=f"cat {root}/moved/{draft.name}")).success
+    assert not (await app.run_job("shell", cmd=f"cat {root}/moved/{draft.name}/data")).success
     assert (await app.run_job("shell", cmd=f"cat {root}/moved/.reme-notes")).answer == "user file"
