@@ -13,6 +13,37 @@ from reme.application import HOST_WARNING
 from reme.core.job_scope import tool_limits
 
 
+@pytest.mark.parametrize("managed", [False, True])
+def test_framework_jobs_without_plugins(tmp_path, managed):
+    plan = ReMe.plan({"plugins": []}, managed=managed, launch=tmp_path)
+    public = {"version", "help", "health_check"}
+    internal = {"manage_jobs", "machine_status", "manage_components", "manage_plugins"}
+    supervised = {"manage_task", "manage_service"} if managed else set()
+    cfg = plan.config
+
+    assert set(cfg.jobs) == public | internal | supervised
+    assert all(job.enabled for job in cfg.jobs.values())
+    assert set(plan.explain()["http"]) == set(plan.mcp_tools) == public
+    assert ("daemon_client" in cfg.components) is managed
+    for name in public | internal:
+        assert plan.explain(f"jobs.builtin.{name}.steps")["source"] == "framework"
+    for name in supervised:
+        assert plan.explain(f"jobs.builtin.{name}.steps")["source"] == "managed"
+
+
+def test_managed_overrides_do_not_enable_daemon_jobs_locally(tmp_path):
+    config = {
+        "config": "file_system",
+        "jobs": {"builtin.manage_service": {"expose": True}, "builtin.machine_status": {"enabled": False}},
+    }
+    local = ReMe.plan(config, launch=tmp_path).config
+    service = ReMe.plan(config, managed=True, launch=tmp_path).config
+    assert "manage_service" not in local.jobs
+    assert service.jobs["manage_service"].expose
+    assert not local.jobs["machine_status"].enabled
+    assert not service.jobs["machine_status"].enabled
+
+
 @pytest.mark.parametrize(
     "plugins,expected,imports",
     [

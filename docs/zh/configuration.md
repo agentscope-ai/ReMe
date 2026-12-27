@@ -12,6 +12,15 @@
 
 多份 YAML 的 `plugins` 按顺序合并，命令行显式传入的列表会替换选择。例如，单独安装并配置好 `auto-finance` 后，`reme start 'plugins=["auto-finance"]'` 只加载它和 `context-agent`、`context`、`file-system`，不会采集本地会话。若还要保留默认功能，在继承 `default` 的 YAML 中添加 `auto-finance`。详见[插件清单](./plugins/manifest.md#priority)。
 
+## 本地运行和启动服务有什么区别？ {#framework-jobs}
+
+`config=file_system` 选择文件服务。框架会根据启动命令自动加载内置 Job，插件提供的 Job 另计。
+
+- **本地运行**时，执行 `reme run config=file_system version` 会从 [`default.yaml`](../../app/builtin/config/default.yaml) 加载 3 个基础 Job 和 4 个运维 Job。普通 Python 嵌入也会加载这 7 个 Job。
+- **启动服务**时，执行 `reme start config=file_system` 会自动叠加 [`managed.yaml`](../../app/builtin/config/managed.yaml)，再加载 `manage_service` 和 `manage_task`，共 9 个。守护进程提供 `daemon_client`，供这两个 Job 管理工作进程和独立任务。
+
+内置 Job 中，默认只有 `version`、`help` 和 `health_check` 对 CLI、HTTP 和 MCP 开放。管理类 Job 都设置了 [`expose: false`](./runtime.md#verify)。`reme config check` 和 `reme config explain` 按启动服务时的配置检查，但不会启动服务。
+
 ## 写一份自己的配置
 
 内置预设直接写名称，例如 `file_system`。自定义配置写文件路径，支持 YAML 和 JSON。`extends` 中的相对路径从当前配置文件所在目录算起。

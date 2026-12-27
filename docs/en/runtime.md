@@ -78,4 +78,4 @@ async def main():
 asyncio.run(main())
 ```
 
-The [application](../../app/core/application.py) closes components in reverse dependency order. Scheduling is off in this embedded example. A supervised service runs schedules and supports [worker replacement](./http_api.md#restart).
+The [application](../../app/core/application.py) closes components in reverse dependency order. Scheduling is off in this embedded example. A [supervised service](./configuration.md#framework-jobs) runs schedules and supports [worker replacement](./http_api.md#restart).

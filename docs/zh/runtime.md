@@ -78,4 +78,4 @@ async def main():
 asyncio.run(main())
 ```
 
-[应用](../../app/core/application.py)按依赖逆序关闭组件。这个嵌入示例不会运行定时任务。由守护进程托管的服务运行定时任务，并支持[替换工作进程](./http_api.md#restart)。
+[应用](../../app/core/application.py)按依赖逆序关闭组件。这个嵌入示例不会运行定时任务。[由守护进程托管的服务](./configuration.md#framework-jobs)运行定时任务，并支持[替换工作进程](./http_api.md#restart)。

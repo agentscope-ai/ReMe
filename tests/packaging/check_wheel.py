@@ -23,7 +23,8 @@ def check_wheel(version: str) -> None:
         assert find_spec(name) is None, name
 
     assert "reme.application" not in sys.modules
-    assert files("reme.app").joinpath("builtin/config/default.yaml").is_file()
+    configs = files("reme.app").joinpath("builtin/config")
+    assert {p.name for p in configs.iterdir() if p.name.endswith(".yaml")} == {"default.yaml", "managed.yaml"}
     assert files("reme.app").joinpath("py.typed").is_file()
     assert not Application.plan({}).plugins.loaded
     assert not any(n.startswith("reme.plugins.") for n in sys.modules)

@@ -11,7 +11,7 @@ from types import MappingProxyType, SimpleNamespace
 
 from .. import builtin
 from .._version import __version__
-from ..builtin.config import DEFAULT, MANAGED, OPERATIONS
+from ..builtin.config import DEFAULT, MANAGED
 from ..core.access.policy import MANAGEMENT
 from ..core.dependencies import validate_graph
 from ..core.paths import Paths
@@ -311,7 +311,7 @@ def compile_plan(
     extras = [(source, config), ("CLI", overrides)]
     names = expand_environment(selection(fileset, config | overrides), "plugins")
     registry, plugins, modules = register_modules(cls)
-    parts = [("builtin", "framework", resource(DEFAULT)), ("builtin", "operations", resource(OPERATIONS))]
+    parts = [("builtin", "framework", resource(DEFAULT))]
     if managed:
         parts.append(("builtin", "managed", resource(MANAGED)))
     for name in plugins.resolve(names):

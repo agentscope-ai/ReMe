@@ -1,10 +1,43 @@
+components:
+  machine:
+    default:
+      backend: local
+
 jobs:
+  # Public information
   version:
     description: Return the application version.
-    steps: [{backend: version_step}]
+    steps:
+      - backend: version_step
   help:
     description: Inspect job input schemas. Set name to inspect one job.
-    steps: [{backend: help_step}]
+    steps:
+      - backend: help_step
   health_check:
     description: Check answer.ready on the running service. Compare answer.worker_id before and after a restart.
-    steps: [{backend: health_check_step}]
+    steps:
+      - backend: health_check_step
+
+  # Management jobs are internal by default.
+  manage_jobs:
+    expose: false
+    description: Inspect jobs and control their execution.
+    steps:
+      - backend: manage_jobs_step
+  machine_status:
+    expose: false
+    description: Read host resource metrics.
+    steps:
+      - backend: machine_status_step
+        refs:
+          machine: default
+  manage_components:
+    expose: false
+    description: Inspect component dependencies, health and statistics.
+    steps:
+      - backend: manage_components_step
+  manage_plugins:
+    expose: false
+    description: Inspect activated plugins.
+    steps:
+      - backend: manage_plugins_step

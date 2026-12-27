@@ -12,6 +12,15 @@ Keep recurring settings in YAML and pass one-off overrides at startup. This exam
 
 YAML plugin lists combine in order. An explicit CLI list replaces the selection. For example, after installing and configuring `auto-finance` separately, `reme start 'plugins=["auto-finance"]'` loads only that plugin, `context-agent`, `context` and `file-system`. It collects no local sessions. To keep the default features too, add `auto-finance` to a YAML file that extends `default`. See [plugin precedence](./plugins/manifest.md#priority).
 
+## Local runs and supervised services {#framework-jobs}
+
+`config=file_system` selects the file service. The startup command determines which built-in jobs the framework loads. Plugin jobs are counted separately.
+
+- **Run locally** with `reme run config=file_system version`. The framework loads 3 information jobs and 4 management jobs from [`default.yaml`](../../app/builtin/config/default.yaml). Regular Python embedding loads the same 7 jobs.
+- **Start a service** with `reme start config=file_system`. The framework automatically loads [`managed.yaml`](../../app/builtin/config/managed.yaml) as well, adding `manage_service` and `manage_task` for a total of 9 jobs. These two jobs use the daemon’s `daemon_client` to manage the worker and independent tasks.
+
+Of the built-in jobs, only `version`, `help` and `health_check` are available to CLI, HTTP and MCP clients by default. All built-in management jobs use [`expose: false`](./runtime.md#verify). Both `reme config check` and `reme config explain` use the service configuration without starting the service.
+
 ## Create your own configuration
 
 Use a name such as `file_system` for a built-in preset or a path for a YAML or JSON file. Relative paths in `extends` start from the directory containing the declaring file.
