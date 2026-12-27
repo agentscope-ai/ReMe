@@ -58,7 +58,7 @@ Today’s AI models are rarely short on intelligence—what’s missing in every
 Use Python 3.11+ and two terminals. In **terminal 1**, install ReMe and leave the file service running. No model or API key is required.
 
 ```bash
-pip install "reme-ai[core,python]>=0.5"
+pip install "reme-ai[core]>=0.5"
 reme start config=file_system
 ```
 

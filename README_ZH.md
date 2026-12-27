@@ -58,7 +58,7 @@
 准备 Python 3.11+ 和两个终端。在**终端一**安装 ReMe 并保持文件服务运行，无需模型或 API 密钥。
 
 ```bash
-pip install "reme-ai[core,python]>=0.5"
+pip install "reme-ai[core]>=0.5"
 reme start config=file_system
 ```
 
