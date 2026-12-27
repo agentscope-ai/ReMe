@@ -1,6 +1,6 @@
 requires:
   - file-system
 backends:
-  - inbox.message
+  - components.inbox.message
   - steps.cleanup_resource
   - steps.collection

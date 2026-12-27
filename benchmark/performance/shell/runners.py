@@ -10,14 +10,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from reme import ReMe
-from reme.plugins.file_system.storage import LocalStorage, SQLiteStorage
+from reme.plugins.file_system.components.storage import LocalStorage, SQLiteStorage
 from reme.schema.storage import WriteCondition
 
 from ..fixtures import ROOT
 from . import NAMES
 
 BASH = ["bash", "--noprofile", "--norc"]
-REME = [sys.executable, "-m", "reme.reme"]
+REME = [sys.executable, "-m", "reme.__main__"]
 
 
 @dataclass(frozen=True)

@@ -10,7 +10,7 @@ cd mail-sample
 touch mail_plugin/__init__.py
 ```
 
-按来源选择基类。每个文件一个会话时，继承 [BaseJsonlWatcher](../../../reme/plugins/connector_harness/base_jsonl.py)，设置 `pattern` 并实现 `parse`。消息存储在 SQLite 时，继承 [BaseSQLiteWatcher](../../../reme/plugins/connector_harness/base_sqlite.py)，参考 [Hermes](../../../reme/plugins/connector_harness/hermes.py) 定义会话查询、记录查询、会话编号和解码方法。两者通过 [BaseHarnessWatcher](../../../reme/plugins/connector_harness/base.py) 绑定存储和收件箱。各来源的 [Journal](../../../reme/plugins/connector_harness/journal.py) 维护自己的游标并投递引用，共用的 [HarnessStore](../../../reme/plugins/connector_harness/store.py) 按会话保存消息和图片。
+按来源选择基类。每个文件一个会话时，继承 [BaseJsonlWatcher](../../../reme/plugins/connector_harness/components/watcher/base_jsonl.py)，设置 `pattern` 并实现 `parse`。消息存储在 SQLite 时，继承 [BaseSQLiteWatcher](../../../reme/plugins/connector_harness/components/watcher/base_sqlite.py)，参考 [Hermes](../../../reme/plugins/connector_harness/components/watcher/hermes.py) 定义会话查询、记录查询、会话编号和解码方法。两者通过 [BaseHarnessWatcher](../../../reme/plugins/connector_harness/components/watcher/base.py) 绑定存储和收件箱。各来源的 [Journal](../../../reme/plugins/connector_harness/sessions/journal.py) 维护自己的游标并投递引用，共用的 [HarnessStore](../../../reme/plugins/connector_harness/components/store.py) 按会话保存消息和图片。
 
 ## 先约定一小段输入
 
@@ -21,7 +21,7 @@ touch mail_plugin/__init__.py
 {"sessionId":"s1","turn":"t1","cwd":"/work/mailer","id":"m2","role":"assistant","text":"Accepted before timeout","time":"2026-01-02T09:00:02Z"}
 ```
 
-首行 `sessionId` 决定会话编号 `s1`。[采集器](../../../reme/plugins/connector_harness/journal.py)要求 `state["session_id"]` 与它一致。来源若没有这个字段，采集器会回退到文件名 `mail`，示例解析器也要相应调整。
+首行 `sessionId` 决定会话编号 `s1`。[采集器](../../../reme/plugins/connector_harness/sessions/journal.py)要求 `state["session_id"]` 与它一致。来源若没有这个字段，采集器会回退到文件名 `mail`，示例解析器也要相应调整。
 
 ## 哪些记录要留下？ {#parse}
 
@@ -32,11 +32,11 @@ touch mail_plugin/__init__.py
 | `id` | 具体是哪一条消息？ | `m1` / `m2` |
 | `cwd` | 当时在哪个项目目录？ | `/work/mailer` |
 
-在 `mail_plugin/watcher.py` 实现 [`parse`](../../../reme/plugins/connector_harness/base.py)。先保存用户消息的轮次编号，再匹配同一轮的最终回复。
+在 `mail_plugin/watcher.py` 实现 [`parse`](../../../reme/plugins/connector_harness/components/watcher/base.py)。先保存用户消息的轮次编号，再匹配同一轮的最终回复。
 
 ```python
 from reme.plugins.connector_harness import BaseJsonlWatcher
-from reme.plugins.connector_harness.base import content, message
+from reme.plugins.connector_harness.components.watcher.base import content, message
 from reme.app import register
 
 @register("mail_log")
@@ -54,7 +54,7 @@ class MailWatcher(BaseJsonlWatcher):
                        phase="final_answer" if record["role"] == "assistant" else None)
 ```
 
-真实日志中，`assistant` 还可能表示进度或工具调用。按来源的结束标记识别最终回复。参考 [Codex](../../../reme/plugins/connector_harness/codex.py) 的事件处理和 [Claude Code](../../../reme/plugins/connector_harness/claude_code.py) 的交错轮次处理。
+真实日志中，`assistant` 还可能表示进度或工具调用。按来源的结束标记识别最终回复。参考 [Codex](../../../reme/plugins/connector_harness/components/watcher/codex.py) 的事件处理和 [Claude Code](../../../reme/plugins/connector_harness/components/watcher/claude_code.py) 的交错轮次处理。
 
 ## 采集任务怎么找到日志？ {#watch}
 

@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 from unittest.mock import patch
 
-from reme.plugins.file_system.storage import LocalStorage, SQLiteStorage
+from reme.plugins.file_system.components.storage import LocalStorage, SQLiteStorage
 from reme.schema.shell import ShellRequest
 from reme.schema.storage import WriteCondition
 

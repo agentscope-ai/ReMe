@@ -94,4 +94,4 @@ reme manage_project action=reset_task project_name=mailer
 
 For session or global templates, use `reme manage_agent action=get_task agent_name=auto_memory` or specify `agent_name=auto-dream`. Only `manage_project action=list` is available for restricted project reads. Each Job can be exposed separately.
 
-The task defines what to record. See [Skill configuration](./skill_config.md) for instructions available to the agent and [Context Agent](./context_agent.md) for tool access. See the [command schema](../../reme/plugins/context_agent/steps/manage.py) and [task implementation](../../reme/plugins/context_agent/base.py).
+The task defines what to record. See [Skill configuration](./skill_config.md) for instructions available to the agent and [Context Agent](./context_agent.md) for tool access. See the [command schema](../../reme/plugins/context_agent/steps/manage.py) and [task implementation](../../reme/plugins/context_agent/components/agent/base.py).

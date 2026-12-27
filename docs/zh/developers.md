@@ -48,7 +48,7 @@ reme shell cmd="echo hello"
 
 | 你想知道什么 | 在代码里找什么 |
 | --- | --- |
-| 终端里的命令发到哪儿了？ | [CLI 入口](../../reme/reme.py)识别命令，[客户端](../../reme/app/services/cli/commands.py)把请求发给正在运行的服务 |
+| 终端里的命令发到哪儿了？ | [CLI 入口](../../reme/__main__.py)识别命令，[客户端](../../reme/app/services/cli/commands.py)把请求发给正在运行的服务 |
 | 谁安排这件事？ | 在[内置配置](../../reme/plugins/file_system/plugin.yaml)里找 `defaults.jobs.shell`。一个 Job 就是一项任务，里面列出要按顺序执行的步骤 |
 | 哪一步处理 `cmd`？ | 找到 `fs_shell_step`，打开 [Shell 步骤](../../reme/plugins/file_system/steps/execution.py)，看它怎样检查权限并调用文件系统 |
 | 它用哪个文件系统？ | [文件步骤](../../reme/plugins/file_system/steps/_base.py)用 `Ref` 声明依赖。`shell` 省略实例名，[依赖解析](../../reme/app/core/dependencies.py)选用 `components.file_system.file-system.default` |

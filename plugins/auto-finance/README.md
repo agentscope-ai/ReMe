@@ -18,9 +18,9 @@ python -m pytest plugins/auto-finance/tests -q \
 | 从哪里看 | 这一层做什么 |
 | --- | --- |
 | [插件清单](src/reme_auto_finance/plugin.yaml) | `run_auto_finance` 先采集，再让助手处理。`min_items: 1` 表示只有一条新消息也可以处理。 |
-| [采集器](src/reme_auto_finance/connector.py) | 每个来源各记各的进度。改期消息里，`scheduled_at` 是新的计划日期。 |
-| [行情](src/reme_auto_finance/market.py)和[助手](src/reme_auto_finance/agent.py) | 把取到的行情和消息一起交给助手。没有新新闻时，行情也可能单独更新。 |
-| [默认任务](src/reme_auto_finance/agent.yaml) | 告诉模型把预告和结果分开，更新同一件事的笔记，只有符合条件时才提醒。 |
+| [采集器](src/reme_auto_finance/components/connector.py) | 每个来源各记各的进度。改期消息里，`scheduled_at` 是新的计划日期。 |
+| [行情](src/reme_auto_finance/sources/market.py)和[助手](src/reme_auto_finance/components/agent.py) | 把取到的行情和消息一起交给助手。没有新新闻时，行情也可能单独更新。 |
+| [默认任务](src/reme_auto_finance/components/agent.yaml) | 告诉模型把预告和结果分开，更新同一件事的笔记，只有符合条件时才提醒。 |
 
 只想练习打包，可以直接看[插件测试与打包](../../docs/zh/plugins/testing.md)。
 
@@ -73,7 +73,7 @@ reme reminder_inbox action=list status=pending
 
 `run_auto_finance` 每 5 分钟采集一次，先处理新闻和日程，再结合行情交给助手。插件[直接读取各数据源](src/reme_auto_finance/sources/)并重试临时网络错误。ReMe 负责调度，将消息和采集进度一起写入收件箱。无需启动其他服务。
 
-[新闻采集](src/reme_auto_finance/connector.py)与[行情采样](src/reme_auto_finance/market.py)按下表处理，调度时间均为北京时间。首次调度时请求可用来源。金银默认关闭，设置 `FINANCE_METALS_ENABLED=1` 开启实时报价。日线另需在 ReMe 进程环境设置 `GOLD_API_KEY`。每个工作区每小时最多发出 10 次金银历史请求，计入重试。多个工作区共用一个密钥时额度各自统计。
+[新闻采集](src/reme_auto_finance/components/connector.py)与[行情采样](src/reme_auto_finance/sources/market.py)按下表处理，调度时间均为北京时间。首次调度时请求可用来源。金银默认关闭，设置 `FINANCE_METALS_ENABLED=1` 开启实时报价。日线另需在 ReMe 进程环境设置 `GOLD_API_KEY`。每个工作区每小时最多发出 10 次金银历史请求，计入重试。多个工作区共用一个密钥时额度各自统计。
 
 | 来源 | 刷新策略 | 交给 Agent 的内容 |
 | --- | --- | --- |
@@ -119,7 +119,7 @@ components:
 
 ## 默认任务如何判断
 
-`get_task` 返回的 `source` 为 `default` 时使用[内置任务](src/reme_auto_finance/agent.yaml)，为 `workspace` 时使用工作区里的 `TASK.md`。要改阈值，把当前任务全文保存为本机的 `finance.md`，保留其他规则和占位符。`{memory_dir}`、`{path}`、`{agent_name}` 分别指记忆目录、摘要路径和插件实例名。
+`get_task` 返回的 `source` 为 `default` 时使用[内置任务](src/reme_auto_finance/components/agent.yaml)，为 `workspace` 时使用工作区里的 `TASK.md`。要改阈值，把当前任务全文保存为本机的 `finance.md`，保留其他规则和占位符。`{memory_dir}`、`{path}`、`{agent_name}` 分别指记忆目录、摘要路径和插件实例名。
 
 在终端二提交完整任务，下个批次生效。
 
@@ -139,7 +139,7 @@ reme manage_agent action=update_task agent_name=auto-finance < finance.md
 | 重要 AI 事件 | 已确认、改变整个行业的大事 | 产品预告、榜单变化、常规升级 |
 | BTCUSDT 日 K | 按北京时间计算，最新价相对当日开盘价的涨跌幅绝对值严格超过 5% | 恰好涨跌 5%、当天再次越线、新闻中的价格 |
 
-[助手](src/reme_auto_finance/agent.py)按首次发布时间算 `age_seconds`。新闻须满足 `0 ≤ age_seconds ≤ 3600`，更正不会重置时效。日程、只有日期的公告、已收盘行情和金银快照只作背景。
+[助手](src/reme_auto_finance/components/agent.py)按首次发布时间算 `age_seconds`。新闻须满足 `0 ≤ age_seconds ≤ 3600`，更正不会重置时效。日程、只有日期的公告、已收盘行情和金银快照只作背景。
 
 发送前，模型应通过 `reminder_inbox(action="list", include_read_hours=24)` 核对待处理和最近 24 小时已处理的提醒。同一事件换来源不重发，BTC 按北京时间每天最多提醒一次，即使反向越线也跳过。这些规则靠模型判断，系统只拦截相同内容的重试。进入收件箱后，送达和已读另看回执。
 

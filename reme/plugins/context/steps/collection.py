@@ -3,7 +3,7 @@
 from reme.app import FlowError, Ref, register
 from reme.plugins.file_system.steps._base import FileSystemStep
 
-from ..connector import BaseConnector
+from ..components.connector import BaseConnector
 
 
 @register("collect_connector_step")

@@ -7,7 +7,10 @@ import pytest
 from native_cases import invoke, storage_components
 
 from reme.plugins.file_system import CallScope
-from reme.plugins.file_system.shell.registry import PYTHON_COMMANDS, SPECS
+from reme.plugins.file_system.components.file_system.shell.registry import (
+    PYTHON_COMMANDS,
+    SPECS,
+)
 
 ROOT = "remefs://project"
 FILE = ROOT + "/note.md"

@@ -7,21 +7,23 @@ from zipfile import ZipFile
 import pytest
 from native_cases import bind_component, invoke
 
-from reme.plugins.connector_harness.inbox import HarnessInbox
-from reme.plugins.connector_screenshot.snapshot import SnapshotStore as CaptureStore
-from reme.plugins.context_agent.plugin import PluginContextAgent
+from reme.plugins.connector_harness.components.inbox import HarnessInbox
+from reme.plugins.connector_harness.sessions.identity import Session
+from reme.plugins.connector_screenshot.components.snapshot import (
+    SnapshotStore as CaptureStore,
+)
+from reme.plugins.context_agent.components.agent.plugin import PluginContextAgent
 from reme.plugins.file_system import FileSystem
-from reme.plugins.file_system.index.snapshot import SnapshotStore
+from reme.plugins.file_system.components.index.snapshot import SnapshotStore
+from reme.plugins.file_system.components.storage import SQLiteStorage
 from reme.plugins.file_system.runtime.files import ScopedFileOps
-from reme.plugins.file_system.storage import SQLiteStorage
-from reme.plugins.file_system.transfer import entries
-from reme.schema.context import Session
+from reme.plugins.file_system.schema.file_system_config import FileLimits
+from reme.plugins.file_system.transfer.files import entries
 from reme.schema.file_path import (
     RemePath,
     portable_filename_key,
     validate_portable_filename,
 )
-from reme.schema.shell import FileLimits
 
 
 @pytest.mark.parametrize(

@@ -7,7 +7,7 @@ from hashlib import sha256
 
 import pytest
 
-from reme.plugins.file_system.storage.local import LocalStorage
+from reme.plugins.file_system.components.storage.local import LocalStorage
 from reme.schema.file_system import FileSystemError
 
 
@@ -124,7 +124,7 @@ async def test_recent_reads_survive_empty_inbox_removal(make_app, components, mo
 
 
 async def test_failed_index_rebuild_never_publishes_empty_window(make_app, components, monkeypatch):
-    from reme.plugins.context_agent import reminder_archive
+    from reme.plugins.context_agent.runtime import reminder_archive
 
     async with make_app("default", components=components) as app:
         box = await app.component("inbox", "remy")

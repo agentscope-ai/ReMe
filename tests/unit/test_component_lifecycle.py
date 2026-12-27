@@ -8,7 +8,7 @@ import pytest
 
 from reme import ReMe
 from reme.app import RuntimePlan, TaskContext
-from reme.plugins.file_system.records import writable
+from reme.plugins.file_system.runtime.records import writable
 
 
 async def test_task_owns_file_resources_without_an_application(tmp_path):

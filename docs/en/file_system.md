@@ -64,10 +64,10 @@ Both [built-in presets](../../reme/builtin/config/file_system.yaml) allow extern
 
 | Goal | Backend | Check first |
 | --- | --- | --- |
-| Edit notes as ordinary files | [Local](../../reme/plugins/file_system/storage/local.py) | Workspace access |
-| Store notes in a local database | [SQLite](../../reme/plugins/file_system/storage/sqlite.py) | Access notes through ReMe |
-| Store notes on a remote shell account | [SSH](../../reme/plugins/file_system/storage/ssh.py) | Login, shell and standard Unix tools |
-| Use a file-transfer-only account | [SFTP](../../reme/plugins/file_system/storage/sftp.py) | Working SFTP and writable directory |
+| Edit notes as ordinary files | [Local](../../reme/plugins/file_system/components/storage/local.py) | Workspace access |
+| Store notes in a local database | [SQLite](../../reme/plugins/file_system/components/storage/sqlite.py) | Access notes through ReMe |
+| Store notes on a remote shell account | [SSH](../../reme/plugins/file_system/components/storage/ssh.py) | Login, shell and standard Unix tools |
+| Use a file-transfer-only account | [SFTP](../../reme/plugins/file_system/components/storage/sftp.py) | Working SFTP and writable directory |
 
 Stop the current service and choose a [storage example](./installation.md#storage). SSH and SFTP require the `core` dependencies and an existing writable remote directory. The SQLite example stores the `notes` database at `storage/sqlite/notes.db` in the new workspace.
 

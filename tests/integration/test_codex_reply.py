@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from reme.schema.agent_reply import collect_reply, replay_reply
+from reme.plugins.context_agent.schema.agent_reply import collect_reply, replay_reply
 
 
 @pytest.mark.parametrize(("schema", "status"), [(None, "completed"), ({"type": "object"}, "failed")])

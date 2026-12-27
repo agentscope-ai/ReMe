@@ -1,14 +1,14 @@
 requires: []
 backends:
-  - service
-  - index.context.local
-  - index.graph.local
-  - index.keyword.bm25
-  - index.tag.local
-  - storage.local
-  - storage.sftp
-  - storage.sqlite
-  - storage.ssh
+  - components.file_system.service
+  - components.index.context.local
+  - components.index.graph.local
+  - components.index.keyword.bm25
+  - components.index.tag.local
+  - components.storage.local
+  - components.storage.sftp
+  - components.storage.sqlite
+  - components.storage.ssh
   - steps.list_context
   - steps.execution
   - steps.list_frontmatter

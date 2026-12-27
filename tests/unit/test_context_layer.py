@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 from native_cases import invoke, storage_components
 
-from reme.plugins.context.connector import FetchRequest, Page
+from reme.plugins.context.schema.message import FetchRequest, Page
 from reme.schema.file_system import FileSystemError
 
 

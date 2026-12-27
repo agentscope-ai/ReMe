@@ -5,14 +5,16 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from reme_auto_finance import agent, connector
+from reme_auto_finance.components import agent, connector
 from reme_auto_finance.sources import cls, prices, rolling
 from reme_auto_finance.sources.time import SHANGHAI
 
 from reme import ReMe
 from reme.app.core import Caller
-from reme.plugins.context_agent.codex_app_server.tool_config import bind_dynamic_tools
-from reme.plugins.context_agent.tools import invoke_tool
+from reme.plugins.context_agent.components.codex_app_server.tool_config import (
+    bind_dynamic_tools,
+)
+from reme.plugins.context_agent.runtime.tools import invoke_tool
 
 pytestmark = pytest.mark.asyncio
 START = datetime(2026, 6, 1, 12, 30, tzinfo=SHANGHAI)

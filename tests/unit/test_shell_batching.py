@@ -13,7 +13,7 @@ import pytest
 
 from benchmark.performance.fixtures import BACKENDS, ROOT, project
 from reme.plugins.file_system import CallScope, ReadOnlyTree
-from reme.plugins.file_system.storage import LocalStorage, SQLiteStorage
+from reme.plugins.file_system.components.storage import LocalStorage, SQLiteStorage
 from reme.schema.file_path import RemePath
 from reme.schema.file_system import FileBlob
 from reme.schema.file_system_error import FileSystemError

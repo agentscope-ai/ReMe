@@ -160,6 +160,6 @@ PATCH
 
 :::
 
-[Patches run in order](../../reme/plugins/file_system/runtime/operations.py). If the second edit fails, the first may already be saved. Inspect `changed_paths`, reread the files, merge edits and retry only unfinished changes. See [editing from Python](./python.md#edits).
+[Patches run in order](../../reme/plugins/file_system/components/file_system/operations.py). If the second edit fails, the first may already be saved. Inspect `changed_paths`, reread the files, merge edits and retry only unfinished changes. See [editing from Python](./python.md#edits).
 
 A background [Context Agent](./context_agent.md) patches Markdown bodies only. It can update an existing `SUMMARY.md`. New or moved topic notes require an unused destination.

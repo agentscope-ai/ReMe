@@ -39,7 +39,7 @@ trace message 42
 
 ## 代码在哪里执行？
 
-`reme python` 通过服务的 [PythonStep](../../reme/plugins/file_system/steps/execution.py) 检查授权。[PythonRunner](../../reme/plugins/file_system/python/runner.py) 把代码和 SDK 交给[工作进程](../../reme/plugins/file_system/python/worker.py)，每次在新的 WASI 环境执行。WASI 是 WebAssembly 程序访问外部能力的接口。
+`reme python` 通过服务的 [PythonStep](../../reme/plugins/file_system/steps/execution.py) 检查授权。[PythonRunner](../../reme/plugins/file_system/components/file_system/python/runner.py) 把代码和 SDK 交给[工作进程](../../reme/plugins/file_system/components/file_system/python/worker.py)，每次在新的 WASI 环境执行。WASI 是 WebAssembly 程序访问外部能力的接口。
 
 以上示例使用 `reme-ai[python]` 提供的 WASI 运行环境。缺少该依赖时，Python 默认关闭。只有在完全信任调用者和脚本时，才考虑显式设置 `app.allow_host_python=true`。在没有 WASI 的环境中，这会让脚本直接以服务账户的权限运行，能访问工作区外的文件。
 
@@ -51,10 +51,10 @@ trace message 42
 
 Shell 的 `python`、`python3` 和独立的 `reme python` 共用同一个执行器。`python -c` 用参数传代码，管道传数据。`python - <<'PY'` 可以传多行静态代码。
 
-1. [命令表](../../reme/plugins/file_system/shell/registry.py)定义命令名和选项。配置了 Python Job 时，即使客户端只看得见 Shell，脚本仍受[两边的限制](./runtime.md#reader)。条件判断用 `test`，脚本不能递归启动 Python。
-2. [沙箱中的 SDK](../../reme/plugins/file_system/python/sdk.py) 把 `reme.grep("-n", "^TODO ", path)` 转成参数列表 `["grep", "-n", "^TODO ", path]`，把可选的标准输入单独传递。参数里的空格、美元符号和竖线都按原样保留。
-3. [RemeBridge](../../reme/plugins/file_system/python/rpc.py) 校验请求。[执行器](../../reme/plugins/file_system/shell/executor.py) 把参数作为独立的字面值交给 [Shell 预检查](../../reme/plugins/file_system/shell/preflight.py) 和执行流程。路径、命令选项和 `xargs` 的目标仍按当前权限检查。
-4. [调用上下文](../../reme/plugins/file_system/runtime/context.py) 为每条命令分别收集标准输出、诊断信息、退出码和文件改动。沙箱把 [ShellResult](../../reme/schema/shell.py) 的 `stdout` 作为 [CommandResult](../../reme/plugins/file_system/python/sdk.py) 的字符串值，其余字段作为属性保留。`grep -n` 给每一行加上行号。按 `:TODO ` 切分一次，任务正文中的冒号会原样保留。
+1. [命令表](../../reme/plugins/file_system/components/file_system/shell/registry.py)定义命令名和选项。配置了 Python Job 时，即使客户端只看得见 Shell，脚本仍受[两边的限制](./runtime.md#reader)。条件判断用 `test`，脚本不能递归启动 Python。
+2. [沙箱中的 SDK](../../reme/plugins/file_system/components/file_system/python/sdk.py) 把 `reme.grep("-n", "^TODO ", path)` 转成参数列表 `["grep", "-n", "^TODO ", path]`，把可选的标准输入单独传递。参数里的空格、美元符号和竖线都按原样保留。
+3. [RemeBridge](../../reme/plugins/file_system/components/file_system/python/rpc.py) 校验请求。[执行器](../../reme/plugins/file_system/components/file_system/shell/executor.py) 把参数作为独立的字面值交给 [Shell 预检查](../../reme/plugins/file_system/components/file_system/shell/preflight.py) 和执行流程。路径、命令选项和 `xargs` 的目标仍按当前权限检查。
+4. [调用上下文](../../reme/plugins/file_system/runtime/context.py) 为每条命令分别收集标准输出、诊断信息、退出码和文件改动。沙箱把 [ShellResult](../../reme/schema/shell.py) 的 `stdout` 作为 [CommandResult](../../reme/plugins/file_system/components/file_system/python/sdk.py) 的字符串值，其余字段作为属性保留。`grep -n` 给每一行加上行号。按 `:TODO ` 切分一次，任务正文中的冒号会原样保留。
 
 ## 命令结果和脚本结果有什么区别？
 

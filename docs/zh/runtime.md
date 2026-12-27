@@ -39,7 +39,7 @@ jobs:
           write_paths: []
 ```
 
-先创建项目目录。即使 Step 请求写权限，[FileSystem](../../reme/plugins/file_system/service.py) 也会遵守 `read_only`。命令列表同时排除了 Shell 中的 `python` 和 `python3`。
+先创建项目目录。即使 Step 请求写权限，[FileSystem](../../reme/plugins/file_system/components/file_system/service.py) 也会遵守 `read_only`。命令列表同时排除了 Shell 中的 `python` 和 `python3`。
 
 将 `jobs.file-system.shell.allowed_paths` 设为 `[project/team]`，即可把这个 Job 的所有 Step 限制在一个子目录内，无需替换 Step 列表。文件操作还须同时满足 `app.allowed_paths`、Agent 授权和 Step 的读写限制。空列表表示禁止访问。
 

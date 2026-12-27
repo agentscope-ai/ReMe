@@ -3,7 +3,7 @@
 import pytest
 from native_cases import invoke, storage_components
 
-from reme.plugins.file_system.index.tag import LocalTagIndex
+from reme.plugins.file_system.components.index.tag import LocalTagIndex
 
 
 @pytest.mark.parametrize("match_all", [True, False])

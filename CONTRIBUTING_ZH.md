@@ -43,14 +43,14 @@ reme shell cmd="cat remefs://project/demo/note.md"
 
 ## 找到代码和相关测试
 
-跟着上面的 `cat` 看一次调用。[文件系统插件清单](reme/plugins/file_system/plugin.yaml)把 `shell` 交给 `fs_shell_step`。[ShellStep](reme/plugins/file_system/steps/execution.py)确定可访问的路径，[FileSystem](reme/plugins/file_system/service.py)通过存储后端读取笔记。[默认预设](reme/builtin/config/default.yaml)继承这条命令。
+跟着上面的 `cat` 看一次调用。[文件系统插件清单](reme/plugins/file_system/plugin.yaml)把 `shell` 交给 `fs_shell_step`。[ShellStep](reme/plugins/file_system/steps/execution.py)确定可访问的路径，[FileSystem](reme/plugins/file_system/components/file_system/service.py)通过存储后端读取笔记。[默认预设](reme/builtin/config/default.yaml)继承这条命令。
 
 | 改动方向 | 代码入口 | 怎么验证 |
 | --- | --- | --- |
 | CLI、HTTP、MCP 或 Job | `reme/app/services/`、`reme/app/jobs/`、`reme/app/core/` | 在 [test_file_system.py](tests/unit/test_file_system.py) 比较 HTTP 与 MCP 的访问权限。在 [test_stream_response.py](tests/unit/test_stream_response.py) 检查错误报告和结束事件。 |
-| 存储与文件操作 | [Storage 接口](reme/plugins/file_system/storage/base.py)、`reme/plugins/file_system/steps/` | 模拟读取后被别人修改的文件，再尝试提交补丁，再访问未授权路径，确认原文件保持不变。 |
+| 存储与文件操作 | [Storage 接口](reme/plugins/file_system/components/storage/base.py)、`reme/plugins/file_system/steps/` | 模拟读取后被别人修改的文件，再尝试提交补丁，再访问未授权路径，确认原文件保持不变。 |
 | Shell 和 Python | [Shell 指南](docs/zh/shell.md)、[Python 指南](docs/zh/python.md) | 在 [test_shell_batching.py](tests/unit/test_shell_batching.py) 验证 Local 和 SQLite 的管道能否提前结束。检查嵌套 Python 调用是否保留上层限制。 参照 [Linux 命令测试](tests/unit/test_shell_linux.py) 检查输出、退出码和文件内容。 |
-| [记忆检索](docs/zh/memory_search.md) | `reme/plugins/file_system/index/` | 用两篇笔记复现漏检。重启、重建索引后再核对原文和行号。工作区文件是事实来源。 |
+| [记忆检索](docs/zh/memory_search.md) | `reme/plugins/file_system/components/index/` | 用两篇笔记复现漏检。重启、重建索引后再核对原文和行号。工作区文件是事实来源。 |
 | 性能评测 | [Shell 用例](benchmark/performance/shell/cases.py)、[已发布的实测结果](benchmark/performance/README_ZH.md) | 先对照 Bash、Local 和 SQLite 的输出、退出码及文件变化，再报告环境、重复次数、中位数和 P95。 |
 
 先跑与改动直接相关的测试。这个用例通过 HTTP 写入文件，再用 MCP 读回同一份内容。
@@ -90,7 +90,7 @@ python -m pytest tests/unit/test_file_system.py::test_http_and_mcp_share_workspa
 
 ### Harness Connector
 
-对照 [Codex](reme/plugins/connector_harness/codex.py) 和 [Claude Code](reme/plugins/connector_harness/claude_code.py) 的解析器，用前面的重启用例验证去重。再模拟写入失败，检查恢复、脱敏和权限。核对 `settings.subscriptions` 指定的收件箱是否收到了消息。
+对照 [Codex](reme/plugins/connector_harness/components/watcher/codex.py) 和 [Claude Code](reme/plugins/connector_harness/components/watcher/claude_code.py) 的解析器，用前面的重启用例验证去重。再模拟写入失败，检查恢复、脱敏和权限。核对 `settings.subscriptions` 指定的收件箱是否收到了消息。
 
 ```bash
 python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inbox.py -q

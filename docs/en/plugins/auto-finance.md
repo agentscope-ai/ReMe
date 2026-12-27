@@ -18,9 +18,9 @@ Look for `2 passed`. The [two tests](../../../plugins/auto-finance/tests/test_au
 | Where to look | What happens |
 | --- | --- |
 | [Manifest](../../../plugins/auto-finance/src/reme_auto_finance/plugin.yaml) | `run_auto_finance` collects before review. A single new message is eligible with `min_items: 1`. |
-| [Connector](../../../plugins/auto-finance/src/reme_auto_finance/connector.py) | Track progress per source. A reschedule carries a new `scheduled_at` date. |
-| [Markets](../../../plugins/auto-finance/src/reme_auto_finance/market.py) and [agent](../../../plugins/auto-finance/src/reme_auto_finance/agent.py) | Combine available prices and events. Prices can update even without fresh news. |
-| [Default task](../../../plugins/auto-finance/src/reme_auto_finance/agent.yaml) | Ask the model to distinguish plans from outcomes, revise related notes and alert only when warranted. |
+| [Connector](../../../plugins/auto-finance/src/reme_auto_finance/components/connector.py) | Track progress per source. A reschedule carries a new `scheduled_at` date. |
+| [Markets](../../../plugins/auto-finance/src/reme_auto_finance/sources/market.py) and [agent](../../../plugins/auto-finance/src/reme_auto_finance/components/agent.py) | Combine available prices and events. Prices can update even without fresh news. |
+| [Default task](../../../plugins/auto-finance/src/reme_auto_finance/components/agent.yaml) | Ask the model to distinguish plans from outcomes, revise related notes and alert only when warranted. |
 
 If you only need the packaging steps, skip to [testing and packaging](./testing.md).
 
@@ -116,7 +116,7 @@ To return to the packaged task, back up the override first. Delete it with `reme
 
 ## Default reminders and workspace files
 
-The [packaged task](../../../plugins/auto-finance/src/reme_auto_finance/agent.yaml) asks the model to write notes in Chinese and consider P1 reminders with a time and source for two kinds of events.
+The [packaged task](../../../plugins/auto-finance/src/reme_auto_finance/components/agent.yaml) asks the model to write notes in Chinese and consider P1 reminders with a time and source for two kinds of events.
 
 - Confirmed events affecting markets broadly or changing the AI industry, with `0 ≤ age_seconds ≤ 3600`. The agent measures age from first publication. Edits do not reset it. Calendar entries, date-only notices, closed candles and metal quotes provide background.
 - An absolute BTCUSDT change strictly above 5% from the current Beijing day’s open. Exactly 5% does not qualify.

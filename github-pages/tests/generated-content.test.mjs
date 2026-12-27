@@ -576,9 +576,9 @@ test("the prompt explorer assembles each localized agent and includes its tools 
       configs[name] = { backend, ...settings };
     }
   }
-  const system = await yaml("reme/plugins/context_agent/agent_wrapper/base.yaml");
-  const context = await yaml("reme/plugins/context_agent/base.yaml");
-  const finance = await yaml("plugins/auto-finance/src/reme_auto_finance/agent.yaml");
+  const system = await yaml("reme/plugins/context_agent/components/agent_wrapper/base.yaml");
+  const context = await yaml("reme/plugins/context_agent/components/agent/base.yaml");
+  const finance = await yaml("plugins/auto-finance/src/reme_auto_finance/components/agent.yaml");
   for (const lang of ["zh", "en"]) {
     const suffix = lang === "zh" ? "_zh" : "";
     const data = JSON.parse(await readFile(path.join(generatedDir, ".vitepress", `agents-${lang}.json`), "utf8"));
@@ -666,7 +666,7 @@ test("the prompt explorer assembles each localized agent and includes its tools 
         assert.doesNotMatch(JSON.stringify(definition.parameters), /"description_zh":/);
         assert.ok(!("yaml" in definition));
       }
-      const source = name === "auto-finance" ? finance : await yaml(`reme/plugins/auto_${config.backend}/agent.yaml`);
+      const source = name === "auto-finance" ? finance : await yaml(`reme/plugins/auto_${config.backend}/components/agent.yaml`);
       const { query, system: role } = agent.panels;
       assert.equal(query.source, source["task" + suffix] ?? source.task);
       assert.ok(query.source.includes("{memory_dir}"));

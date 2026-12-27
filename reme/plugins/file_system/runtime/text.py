@@ -4,12 +4,23 @@ import codecs
 from contextlib import aclosing
 from dataclasses import dataclass
 
+from reme.plugins.file_system.runtime.encoding import BOMS, detect
 from reme.schema.file_path import RemePath
 from reme.schema.file_system import FileSystemError
-from reme.utils.encoding import BOMS, detect
 
-from .engine import FileBatch, bytes_source
 from .files import SMALL_FILE_COUNT, ScopedFileOps
+
+
+async def bytes_source(data):
+    for offset in range(0, len(data), 65536):
+        yield data[offset : offset + 65536]
+
+
+@dataclass
+class FileBatch:
+    """Complete, already authorized text files with a bounded aggregate input size."""
+
+    entries: list[tuple[str, bytes]]
 
 
 @dataclass(frozen=True)

@@ -37,7 +37,7 @@ def service(tmp_path, unused_tcp_port):
         PYTHONPATH=str(Path(__file__).resolve().parents[2]),
     )
     log = tmp_path / "service.log"
-    command = [sys.executable, "-m", "reme.reme"]
+    command = [sys.executable, "-m", "reme.__main__"]
     with (
         log.open("wb") as output,
         httpx.Client(base_url=url, headers={"Authorization": f"Bearer {token}"}, trust_env=False) as http,

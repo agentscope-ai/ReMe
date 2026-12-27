@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from reme import ReMe
 from reme.plugins.file_system import CallScope, FileSystem
-from reme.plugins.file_system.storage import LocalStorage, SQLiteStorage
+from reme.plugins.file_system.components.storage import LocalStorage, SQLiteStorage
 from reme.schema.file_path import BackendPath
 
 BACKENDS = (LocalStorage, SQLiteStorage)

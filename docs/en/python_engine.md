@@ -39,7 +39,7 @@ trace message 42
 
 ## Where does the code run?
 
-The service’s [PythonStep](../../reme/plugins/file_system/steps/execution.py) checks access for `reme python`. [PythonRunner](../../reme/plugins/file_system/python/runner.py) passes the code and SDK to a [worker](../../reme/plugins/file_system/python/worker.py) that runs each script in a fresh WASI environment. WASI is the interface a WebAssembly program uses to access external resources.
+The service’s [PythonStep](../../reme/plugins/file_system/steps/execution.py) checks access for `reme python`. [PythonRunner](../../reme/plugins/file_system/components/file_system/python/runner.py) passes the code and SDK to a [worker](../../reme/plugins/file_system/components/file_system/python/worker.py) that runs each script in a fresh WASI environment. WASI is the interface a WebAssembly program uses to access external resources.
 
 The examples use the WASI runtime from `reme-ai[python]`. Python is disabled by default if this dependency is absent. Only consider `app.allow_host_python=true` for trusted callers and scripts. Without WASI, this runs scripts with the service account’s permissions, including access to files outside the workspace.
 
@@ -51,10 +51,10 @@ Workers can be reused. Variables live for one call, so save `mon` to an authoriz
 
 Shell’s `python` and `python3` share a runner with `reme python`. For `python -c`, an argument provides code and a pipe can supply data. Use `python - <<'PY'` for a static multiline script.
 
-1. The [registry](../../reme/plugins/file_system/shell/registry.py) defines commands and options. When a Python job is configured, [both sets of restrictions](./runtime.md#reader) apply even if clients only see Shell. Use `test` for conditions. Scripts cannot launch Python recursively.
-2. The [guest SDK](../../reme/plugins/file_system/python/sdk.py) sends `reme.grep("-n", "^TODO ", path)` as the argument list `["grep", "-n", "^TODO ", path]` with optional standard input kept separate. Spaces, dollar signs and pipes within arguments are literal.
-3. [RemeBridge](../../reme/plugins/file_system/python/rpc.py) validates the request. The [executor](../../reme/plugins/file_system/shell/executor.py) passes literal arguments through [Shell preflight](../../reme/plugins/file_system/shell/preflight.py) and execution. The same checks cover paths, options and any command invoked by `xargs`.
-4. The [invocation context](../../reme/plugins/file_system/runtime/context.py) captures standard output, diagnostics, exit status and file changes for each command separately. The sandbox uses `stdout` from [ShellResult](../../reme/schema/shell.py) as the string value of [CommandResult](../../reme/plugins/file_system/python/sdk.py) and keeps the remaining fields as attributes. The output of `grep -n` starts with a line number. Splitting once at `:TODO ` preserves any colons in the task itself.
+1. The [registry](../../reme/plugins/file_system/components/file_system/shell/registry.py) defines commands and options. When a Python job is configured, [both sets of restrictions](./runtime.md#reader) apply even if clients only see Shell. Use `test` for conditions. Scripts cannot launch Python recursively.
+2. The [guest SDK](../../reme/plugins/file_system/components/file_system/python/sdk.py) sends `reme.grep("-n", "^TODO ", path)` as the argument list `["grep", "-n", "^TODO ", path]` with optional standard input kept separate. Spaces, dollar signs and pipes within arguments are literal.
+3. [RemeBridge](../../reme/plugins/file_system/components/file_system/python/rpc.py) validates the request. The [executor](../../reme/plugins/file_system/components/file_system/shell/executor.py) passes literal arguments through [Shell preflight](../../reme/plugins/file_system/components/file_system/shell/preflight.py) and execution. The same checks cover paths, options and any command invoked by `xargs`.
+4. The [invocation context](../../reme/plugins/file_system/runtime/context.py) captures standard output, diagnostics, exit status and file changes for each command separately. The sandbox uses `stdout` from [ShellResult](../../reme/schema/shell.py) as the string value of [CommandResult](../../reme/plugins/file_system/components/file_system/python/sdk.py) and keeps the remaining fields as attributes. The output of `grep -n` starts with a line number. Splitting once at `:TODO ` preserves any colons in the task itself.
 
 ## How does a command result relate to the script result?
 

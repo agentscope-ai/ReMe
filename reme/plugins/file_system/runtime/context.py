@@ -4,7 +4,12 @@ import asyncio
 import time
 from collections import defaultdict
 from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager, AsyncExitStack, contextmanager, suppress
+from contextlib import (
+    AbstractAsyncContextManager,
+    AsyncExitStack,
+    contextmanager,
+    suppress,
+)
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 
@@ -13,7 +18,6 @@ from reme.schema.file_system import FileSystemError, MutationReceipt
 from reme.schema.shell import ShellResult, command_name
 from reme.schema.storage import FileChange
 
-from .engine import OutputCollector, captured_output
 from .files import ReadOnlyTree
 
 
@@ -117,6 +121,49 @@ class CallScope:
         if not self.allows(path, write=write, navigation=navigation):
             raise FileSystemError("permission_denied", f"path is not authorized: {path}")
         return path
+
+
+class OutputCollector:
+    consume_all = True
+
+    def __init__(self, limit, *, keep_tail=False):
+        self.limit, self.data, self.truncated = limit, bytearray(), False
+        self.keep_tail = keep_tail
+
+    async def __call__(self, data):
+        remaining = self.limit - len(self.data)
+        if self.keep_tail and len(data) > remaining:
+            del self.data[: len(data) - remaining]
+            self.data.extend(data[-self.limit :])
+        else:
+            self.data.extend(data[:remaining])
+        self.truncated |= len(data) > remaining
+
+    def text(self):
+        encoded = self.data.decode("utf-8", errors="replace").encode()
+        self.truncated |= len(encoded) > self.limit
+        kept = encoded[-self.limit :] if self.keep_tail else encoded[: self.limit]
+        return kept.decode("utf-8", errors="ignore")
+
+
+def captured_output(stdout, stderr, limit, *, message=""):
+    """Share the byte budget. Retain the final diagnostic even after a full stdout."""
+    out = stdout.text().encode() if stdout is not None else b""
+    err = stderr.text() if stderr is not None else ""
+    if message:
+        err += ("\n" if err and not err.endswith("\n") else "") + message
+    diagnostic = err.encode()
+    truncated = (
+        len(out) + len(diagnostic) > limit
+        or (stdout is not None and stdout.truncated)
+        or (stderr is not None and stderr.truncated)
+    )
+    diagnostic = diagnostic[-limit:]
+    return dict(
+        stdout=out[: limit - len(diagnostic)].decode(errors="ignore"),
+        stderr=diagnostic.decode(errors="ignore"),
+        truncated=truncated,
+    )
 
 
 class Invocation:
@@ -240,7 +287,7 @@ class ExecutionContext:
             self._invocation.reset(token)
 
     async def mutate(self, operation, kind, *, subtree=False):
-        from reme.utils.concurrency import finish_cleanup
+        from reme.app.utils.concurrency import finish_cleanup
 
         task = asyncio.create_task(operation)
         try:

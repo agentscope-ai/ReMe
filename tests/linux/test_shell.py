@@ -12,9 +12,13 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from benchmark.performance.fixtures import BACKENDS, project
-from reme.plugins.file_system.shell.parser import Command, Parser, Pipeline
-from reme.plugins.file_system.shell.registry import SPECS
-from reme.plugins.file_system.storage import SQLiteStorage
+from reme.plugins.file_system.components.file_system.shell.parser import (
+    Command,
+    Parser,
+    Pipeline,
+)
+from reme.plugins.file_system.components.file_system.shell.registry import SPECS
+from reme.plugins.file_system.components.storage import SQLiteStorage
 from reme.schema.file_path import RemePath
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="needs Linux and GNU tools")

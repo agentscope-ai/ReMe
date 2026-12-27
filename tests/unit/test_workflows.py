@@ -3,7 +3,7 @@
 import pytest
 from native_cases import invoke
 
-from reme.schema.shell import FileLimits
+from reme.plugins.file_system.schema.file_system_config import FileLimits
 
 
 @pytest.mark.parametrize(

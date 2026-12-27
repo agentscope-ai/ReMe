@@ -100,4 +100,4 @@ With 12 Codex summaries and three Claude Code summaries, grouping yields `sessio
 
 Session queries work without bindings. To combine decisions across repos, see [Bind project directories](./project_memory.md). For a bound project without a summary, [check processing](./project_memory.md#verify).
 
-See the [query implementation](../../reme/plugins/file_system/steps/list_context.py), [generation checks](../../reme/plugins/connector_harness/sessions.py) and [Shell reader](../../reme/plugins/file_system/steps/execution.py).
+See the [query implementation](../../reme/plugins/file_system/steps/list_context.py), [generation checks](../../reme/plugins/connector_harness/sessions/sessions.py) and [Shell reader](../../reme/plugins/file_system/steps/execution.py).

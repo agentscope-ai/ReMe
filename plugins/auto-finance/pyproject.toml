@@ -15,7 +15,7 @@ dependencies = [
 auto-finance = "reme_auto_finance"
 
 [tool.setuptools.package-data]
-reme_auto_finance = ["*.yaml"]
+reme_auto_finance = ["plugin.yaml", "components/*.yaml"]
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"

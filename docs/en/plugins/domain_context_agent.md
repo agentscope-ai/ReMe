@@ -5,9 +5,9 @@ Give `auto-mail` one duplicate-delivery event. A mock agent posts a reminder, re
 Use the [development environment](../developers.md#next) and run this outside the repository.
 
 ```bash
-mkdir -p auto-mail/src/reme_auto_mail auto-mail/tests
+mkdir -p auto-mail/src/reme_auto_mail/components auto-mail/tests
 cd auto-mail
-touch src/reme_auto_mail/__init__.py
+touch src/reme_auto_mail/__init__.py src/reme_auto_mail/components/__init__.py
 ```
 
 ## 1. Declare the entry point
@@ -28,16 +28,17 @@ dependencies = ["reme-ai[core]>=0.5,<0.6"]
 auto-mail = "reme_auto_mail"
 
 [tool.setuptools.package-data]
-reme_auto_mail = ["*.yaml"]
+reme_auto_mail = ["plugin.yaml", "components/*.yaml"]
 ```
 
 ## 2. Collect one page
 
-Save as `src/reme_auto_mail/connector.py`. Resume at `request.cursor` and return at most `request.limit` items. Return `None` for no change, or empty `items` with a new `next_cursor` to advance only the cursor.
+Save as `src/reme_auto_mail/components/connector.py`. Resume at `request.cursor` and return at most `request.limit` items. Return `None` for no change, or empty `items` with a new `next_cursor` to advance only the cursor.
 
 ```python
 from reme.app import register
-from reme.plugins.context.connector import BaseMessageConnector, FetchRequest, Page
+from reme.plugins.context.components.connector import BaseMessageConnector
+from reme.plugins.context.schema.message import FetchRequest, Page
 
 
 @register("mail_events")
@@ -49,17 +50,17 @@ class MailConnector(BaseMessageConnector):
         return Page(items=[event], next_cursor={"last_id": event["id"]})
 ```
 
-The [inbox](../../../reme/plugins/context/inbox/message.py) saves events and the collection cursor together. Acknowledgement is separate, so collection can continue with work pending. Page by event sequence and use the mail ID to connect failures and recoveries.
+The [inbox](../../../reme/plugins/context/components/inbox/message.py) saves events and the collection cursor together. Acknowledgement is separate, so collection can continue with work pending. Page by event sequence and use the mail ID to connect failures and recoveries.
 
 Before acknowledging a batch, ReMe checks that each queue ID still holds the message the agent read. If a plugin corrects a message under the same ID, the batch stays queued for a fresh read. New arrivals and changes to queue timestamps do not interfere with acknowledgement.
 
 ## 3. Define the agent and its task
 
-Save as `src/reme_auto_mail/agent.py`. Every Context Agent must read its inputs with `read_inbox` and return `completed` before acknowledgement.
+Save as `src/reme_auto_mail/components/agent.py`. Every Context Agent must read its inputs with `read_inbox` and return `completed` before acknowledgement.
 
 ```python
 from reme.app import register
-from reme.plugins.context_agent.plugin import PluginContextAgent
+from reme.plugins.context_agent.components.agent.plugin import PluginContextAgent
 
 
 @register("auto-mail")
@@ -94,8 +95,8 @@ Save as `src/reme_auto_mail/plugin.yaml`. Every five minutes `cron` starts colle
 requires:
   - context-agent
 backends:
-  - connector
-  - agent
+  - components.connector
+  - components.agent
 defaults:
   components:
     connector:
@@ -147,7 +148,7 @@ In `tests/test_mail.py`, replace the model reply while exercising the real job, 
 import asyncio
 
 from reme import ReMe
-from reme.plugins.context_agent.tools import invoke_tool
+from reme.plugins.context_agent.runtime.tools import invoke_tool
 
 
 def test_delivery(tmp_path, monkeypatch):
@@ -221,4 +222,4 @@ reme reminder_inbox action=list status=pending
 
 Change `MailConnector.fetch` to resume from the last saved position. To change which incidents deserve alerts, edit the task in `agent.yaml` and keep the connector. The mocked reply tests retry behavior. Test the actual notes and alerts separately for a timeout and a confirmed duplicate.
 
-To include extra evidence, see [Auto Finance](./auto-finance.md). [FinanceAgent.deliveries](../../../plugins/auto-finance/src/reme_auto_finance/agent.py) samples prices once per run and supplies them alongside messages. A mail agent could retrieve delivery receipts here. Before sharing, [check that both YAML files ship](./testing.md).
+To include extra evidence, see [Auto Finance](./auto-finance.md). [FinanceAgent.deliveries](../../../plugins/auto-finance/src/reme_auto_finance/components/agent.py) samples prices once per run and supplies them alongside messages. A mail agent could retrieve delivery receipts here. Before sharing, [check that both YAML files ship](./testing.md).

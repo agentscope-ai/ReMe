@@ -47,7 +47,7 @@ python -m zipfile -l "$out"/reme_auto_finance-*.whl
 
 - `*.dist-info/entry_points.txt` 让 ReMe 能按名字找到插件。
 - `reme_auto_finance/plugin.yaml` 声明有哪些组件和定时任务。
-- `reme_auto_finance/agent.yaml` 保存助手的默认任务。
+- `reme_auto_finance/components/agent.yaml` 保存助手的默认任务。
 
 漏了 YAML 就检查 `[tool.setuptools.package-data]`，改完重新打包。自己的插件只提供 Step 时，不需要照搬助手模板。
 

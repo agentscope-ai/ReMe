@@ -9,7 +9,7 @@ from urllib.parse import quote, unquote
 
 from pydantic import BeforeValidator, PlainSerializer, WithJsonSchema
 
-from reme.constants import WORKSPACE_LOCK_FILE
+from reme.core.constants import WORKSPACE_LOCK_FILE
 from reme.schema.file_system_error import FileSystemError
 
 BAD_ESCAPE = re.compile(r"%(?![0-9a-fA-F]{2})")

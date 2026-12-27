@@ -7,13 +7,13 @@ from unittest.mock import AsyncMock
 import pytest
 from native_cases import invoke, storage_components
 
-from reme.plugins.connector_screenshot import snapshot
-from reme.plugins.connector_screenshot.snapshot import (
+from reme.plugins.connector_screenshot.components import snapshot
+from reme.plugins.connector_screenshot.components.snapshot import (
     BaseSnapshotConnector,
     ScreenCaptureConnector,
 )
-from reme.plugins.context import store
-from reme.plugins.context.connector import BaseConnector
+from reme.plugins.context.components import store
+from reme.plugins.context.components.connector import BaseConnector
 
 
 async def test_snapshot_last_observation_and_cleanup_after_capture_stops(make_app, monkeypatch, storage):

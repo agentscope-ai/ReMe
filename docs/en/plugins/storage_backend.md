@@ -48,7 +48,7 @@ Implement these three methods in `catalog_demo/__init__.py`.
 
 ```python
 from reme.app import register
-from reme.plugins.file_system.storage import BaseStorage
+from reme.plugins.file_system.components.storage import BaseStorage
 from reme.schema.file_path import BackendPath
 from reme.schema.file_system_error import FileSystemError
 from reme.schema.storage import FileStat
@@ -170,7 +170,7 @@ If listing works but reading fails, check the file type reported by `stat` and t
 
 Two editors read the same file. One saves first. A protected write using the earlier token must detect the conflict. Claim atomic conditional writes only when the check and commit form one indivisible operation.
 
-An index snapshot speeds up startup. Treat `head.bin` as the table of contents. Write pages first and publish the table last. Even after a crash, the original files must suffice to rebuild the index. Check the [snapshot implementation](../../../reme/plugins/file_system/index/snapshot.py) and [file system tests](../../../tests/unit/test_file_system.py).
+An index snapshot speeds up startup. Treat `head.bin` as the table of contents. Write pages first and publish the table last. Even after a crash, the original files must suffice to rebuild the index. Check the [snapshot implementation](../../../reme/plugins/file_system/components/index/snapshot.py) and [file system tests](../../../tests/unit/test_file_system.py).
 
 | Goal | Contract | Verify |
 | --- | --- | --- |
@@ -178,8 +178,8 @@ An index snapshot speeds up startup. Treat `head.bin` as the table of contents. 
 | Conditional writes | Support `any`, `missing` and `match` in `WriteCondition`. `WriteCondition.match(token, require_writable=True)` also checks write access. Return changed paths, an optional token and atomicity in `BackendMutationReceipt`. | Verify exclusive creation and stale writes preserve existing files. Check both paths after a move. |
 | Snapshots | Write pages first, then exclusively create `head.bin`. Check the old token and atomically replace the head on later publications. Confirm pages are obsolete before cleanup. | Test consecutive publications, competing writers, restart recovery and rebuilds after a missing page. |
 
-[BaseStorage](../../../reme/plugins/file_system/storage/base.py) infers available operations from your methods. Declare `exclusive_create`, `atomic_replace` and `condition_check` separately in [StorageOperations](../../../reme/schema/storage.py). Local uses `optimistic` checks and SQLite transactions use `atomic`. Use `none` for unsupported checks.
+[BaseStorage](../../../reme/plugins/file_system/components/storage/base.py) infers available operations from your methods. Declare `exclusive_create`, `atomic_replace` and `condition_check` separately in [StorageOperations](../../../reme/schema/storage.py). Local uses `optimistic` checks and SQLite transactions use `atomic`. Use `none` for unsupported checks.
 
-For conditional writes, return a token for the bytes you committed. If the backend cannot supply a reliable token from metadata, use [WriteContent](../../../reme/plugins/file_system/storage/base.py) to compute a content token while consuming the input. Reopening a path after publication may read a later writer’s data.
+For conditional writes, return a token for the bytes you committed. If the backend cannot supply a reliable token from metadata, use [WriteContent](../../../reme/plugins/file_system/components/storage/base.py) to compute a content token while consuming the input. Reopening a path after publication may read a later writer’s data.
 
-Once these checks pass, consider batching small reads. Preserve order and byte limits. Fall back to `read_bytes` when a batch cannot be served. See the [SQLite implementation](../../../reme/plugins/file_system/storage/sqlite.py) and [index refresh](../memory_search.md#refresh).
+Once these checks pass, consider batching small reads. Preserve order and byte limits. Fall back to `read_bytes` when a batch cannot be served. See the [SQLite implementation](../../../reme/plugins/file_system/components/storage/sqlite.py) and [index refresh](../memory_search.md#refresh).

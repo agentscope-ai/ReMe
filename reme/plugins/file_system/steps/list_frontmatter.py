@@ -8,7 +8,7 @@ from reme.app import Request, register
 from reme.schema.file_path import RemeUri
 from reme.schema.file_system import FileSystemError
 
-from ..index.markdown import read_frontmatter
+from ..documents.markdown import read_frontmatter
 from ..runtime.text import utf8
 from ._base import FileSystemStep
 

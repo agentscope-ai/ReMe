@@ -47,7 +47,7 @@ python -m zipfile -l "$out"/reme_auto_finance-*.whl
 
 - `*.dist-info/entry_points.txt` makes the plugin discoverable by name.
 - `reme_auto_finance/plugin.yaml` declares the components and scheduled job.
-- `reme_auto_finance/agent.yaml` contains the default task.
+- `reme_auto_finance/components/agent.yaml` contains the default task.
 
 If YAML files are missing, check `[tool.setuptools.package-data]` and rebuild. A step-only plugin does not need an agent template.
 

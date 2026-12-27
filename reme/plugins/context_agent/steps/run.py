@@ -3,7 +3,7 @@
 from reme.app import FlowError, Ref, register
 from reme.core.step import BaseStep
 
-from ..base import ContextAgent
+from ..components.agent.base import ContextAgent
 
 
 @register("run_context_agent_step")

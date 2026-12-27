@@ -10,9 +10,11 @@ from native_cases import invoke
 from reme.app.core.access.policy import Caller
 from reme.app.jobs.base import localized
 from reme.app.services.mcp import make_tool
-from reme.plugins.context_agent.tools import agent_tool_definition
-from reme.plugins.file_system.shell.registry import PYTHON_COMMANDS
-from reme.utils.prompt import PromptHandler
+from reme.core.prompt import PromptHandler
+from reme.plugins.context_agent.runtime.tools import agent_tool_definition
+from reme.plugins.file_system.components.file_system.shell.registry import (
+    PYTHON_COMMANDS,
+)
 
 
 def argument_examples(description):
@@ -216,7 +218,7 @@ def test_language_suffixes_and_fallback(tmp_path, monkeypatch, newline):
     prompt = PromptHandler("xx-test", title="Title", title_xx="Custom title", body="Body", body_xx=" ")
     assert prompt.get_prompt("title") == "Custom title"
     assert prompt.get_prompt("body") == "Body"
-    monkeypatch.setattr("reme.utils.prompt.files", lambda package: tmp_path)
+    monkeypatch.setattr("reme.core.prompt.files", lambda package: tmp_path)
     header = newline.join([b"---", b"name: reme-cli", b"---", b""])
     for folder, text in [("reme-cli", b"Default"), ("reme-cli_xx", b"Custom skill")]:
         directory = tmp_path / "builtin" / "skills" / folder

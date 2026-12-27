@@ -9,8 +9,8 @@ import pytest
 from native_cases import invoke, storage_components
 
 from reme.core.job_scope import tool_content
-from reme.plugins.context.connector import Page
-from reme.plugins.context_agent.tools import agent_tool_definition
+from reme.plugins.context.schema.message import Page
+from reme.plugins.context_agent.runtime.tools import agent_tool_definition
 
 pytestmark = pytest.mark.usefixtures("review_plugin")
 
@@ -37,7 +37,7 @@ async def deliver(agent, items, cursor=1):
 
 async def test_oldest_entry_triggers_after_restart(make_app, monkeypatch):
     now = 1000
-    monkeypatch.setattr("reme.plugins.context.inbox.batch.time", lambda: now)
+    monkeypatch.setattr("reme.plugins.context.components.inbox.batch.time", lambda: now)
     async with application(make_app) as app:
         agent = await app.component("context_agent", "review")
         await deliver(agent, [{"id": 1}])
@@ -218,7 +218,7 @@ async def test_disabled_during_second_batch_keeps_unfinished_work(make_app):
 
 
 async def test_pending_status_waits_for_acknowledgement(make_app, monkeypatch):
-    from reme.plugins.file_system import records
+    from reme.plugins.file_system.runtime import records
 
     async with application(make_app) as app:
         agent = await app.component("context_agent", "review")
@@ -246,7 +246,7 @@ async def test_pending_status_waits_for_acknowledgement(make_app, monkeypatch):
 
 @pytest.mark.parametrize("when", ["before", "retry", "conflict"])
 async def test_correction_keeps_the_whole_batch_for_a_fresh_read(make_app, monkeypatch, storage, when):
-    from reme.plugins.file_system import records
+    from reme.plugins.file_system.runtime import records
 
     original = [{"status": "first"}, {"status": "preparing"}]
     corrected = [original[0], {"status": "cancelled"}]

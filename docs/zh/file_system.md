@@ -64,10 +64,10 @@ reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').splitline
 
 | 如果你希望…… | 选什么 | 使用前要确认 |
 | --- | --- | --- |
-| 直接用编辑器打开笔记 | [Local](../../reme/plugins/file_system/storage/local.py) | 服务进程能读写工作区 |
-| 把笔记存在本机数据库里 | [SQLite](../../reme/plugins/file_system/storage/sqlite.py) | 用 ReMe 读写数据库里的笔记 |
-| 把笔记放到有远程命令行的服务器上 | [SSH](../../reme/plugins/file_system/storage/ssh.py) | 能登录，远端有 Shell 和常用 Unix 命令 |
-| 远端只提供文件传输服务 | [SFTP](../../reme/plugins/file_system/storage/sftp.py) | SFTP 可用，目标目录可写 |
+| 直接用编辑器打开笔记 | [Local](../../reme/plugins/file_system/components/storage/local.py) | 服务进程能读写工作区 |
+| 把笔记存在本机数据库里 | [SQLite](../../reme/plugins/file_system/components/storage/sqlite.py) | 用 ReMe 读写数据库里的笔记 |
+| 把笔记放到有远程命令行的服务器上 | [SSH](../../reme/plugins/file_system/components/storage/ssh.py) | 能登录，远端有 Shell 和常用 Unix 命令 |
+| 远端只提供文件传输服务 | [SFTP](../../reme/plugins/file_system/components/storage/sftp.py) | SFTP 可用，目标目录可写 |
 
 停止当前服务，按[安装页的存储示例](./installation.md#storage)选择启动命令。SSH 和 SFTP 需要 `core` 依赖和已有的可写远端目录。SQLite 示例中的 `notes` 实例把数据写到新工作区的 `storage/sqlite/notes.db`。
 

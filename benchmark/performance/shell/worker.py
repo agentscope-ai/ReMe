@@ -6,7 +6,7 @@ from pathlib import Path
 
 from reme import ReMe
 from reme.plugins.file_system import CallScope, FileSystem
-from reme.plugins.file_system.storage import LocalStorage, SQLiteStorage
+from reme.plugins.file_system.components.storage import LocalStorage, SQLiteStorage
 from reme.schema.shell import ShellRequest
 
 

@@ -4,8 +4,8 @@ from time import monotonic
 
 from ..core.access.policy import MANAGEMENT, current_caller, current_execution, visible
 from ..core.context import RuntimeContext
-from ..jobs import BaseJob
 from ..schema import FlowError, Response
+from . import BaseJob
 from .history import JobHistory
 
 

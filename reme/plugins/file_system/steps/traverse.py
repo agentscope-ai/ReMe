@@ -9,7 +9,7 @@ from reme.app import Ref, Request, register
 from reme.schema import FileNode, TraverseGraph, TraverseGraphEdge, TraverseGraphNode
 from reme.schema.file_path import RemePath, RemeUri
 
-from ..index.graph import BaseFileGraph
+from ..components.index.graph import BaseFileGraph
 from .search import IndexQueryStep, require_indexes
 
 _MAX_DESCRIPTION_CHARS = 200

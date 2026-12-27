@@ -10,7 +10,7 @@ cd mail-sample
 touch mail_plugin/__init__.py
 ```
 
-For one JSONL file per session, extend [BaseJsonlWatcher](../../../reme/plugins/connector_harness/base_jsonl.py), set `pattern` and implement `parse`. For SQLite, extend [BaseSQLiteWatcher](../../../reme/plugins/connector_harness/base_sqlite.py). See [Hermes](../../../reme/plugins/connector_harness/hermes.py) for session and record queries, session identity and decoding. Both inherit store and inbox bindings from [BaseHarnessWatcher](../../../reme/plugins/connector_harness/base.py). Each source’s [Journal](../../../reme/plugins/connector_harness/journal.py) tracks its cursor and delivers references. The shared [HarnessStore](../../../reme/plugins/connector_harness/store.py) stores messages and images per session.
+For one JSONL file per session, extend [BaseJsonlWatcher](../../../reme/plugins/connector_harness/components/watcher/base_jsonl.py), set `pattern` and implement `parse`. For SQLite, extend [BaseSQLiteWatcher](../../../reme/plugins/connector_harness/components/watcher/base_sqlite.py). See [Hermes](../../../reme/plugins/connector_harness/components/watcher/hermes.py) for session and record queries, session identity and decoding. Both inherit store and inbox bindings from [BaseHarnessWatcher](../../../reme/plugins/connector_harness/components/watcher/base.py). Each source’s [Journal](../../../reme/plugins/connector_harness/sessions/journal.py) tracks its cursor and delivers references. The shared [HarnessStore](../../../reme/plugins/connector_harness/components/store.py) stores messages and images per session.
 
 ## Define a small input
 
@@ -21,7 +21,7 @@ Assume one session per file with one question and one final answer per turn. Sav
 {"sessionId":"s1","turn":"t1","cwd":"/work/mailer","id":"m2","role":"assistant","text":"Accepted before timeout","time":"2026-01-02T09:00:02Z"}
 ```
 
-The first `sessionId` gives session `s1`. The [collector](../../../reme/plugins/connector_harness/journal.py) checks that `state["session_id"]` matches. For logs without the field, adapt the parser to the collector’s fallback, the file stem `mail`.
+The first `sessionId` gives session `s1`. The [collector](../../../reme/plugins/connector_harness/sessions/journal.py) checks that `state["session_id"]` matches. For logs without the field, adapt the parser to the collector’s fallback, the file stem `mail`.
 
 ## Which records should you keep? {#parse}
 
@@ -32,11 +32,11 @@ The first `sessionId` gives session `s1`. The [collector](../../../reme/plugins/
 | `id` | Which message? | `m1` / `m2` |
 | `cwd` | Which working directory? | `/work/mailer` |
 
-Implement [`parse`](../../../reme/plugins/connector_harness/base.py) in `mail_plugin/watcher.py`. Remember the user’s turn ID and match the final reply to it.
+Implement [`parse`](../../../reme/plugins/connector_harness/components/watcher/base.py) in `mail_plugin/watcher.py`. Remember the user’s turn ID and match the final reply to it.
 
 ```python
 from reme.plugins.connector_harness import BaseJsonlWatcher
-from reme.plugins.connector_harness.base import content, message
+from reme.plugins.connector_harness.components.watcher.base import content, message
 from reme.app import register
 
 @register("mail_log")
@@ -54,7 +54,7 @@ class MailWatcher(BaseJsonlWatcher):
                        phase="final_answer" if record["role"] == "assistant" else None)
 ```
 
-A real `assistant` event can also indicate progress or tool use. Check the source’s completion signal. See [Codex event handling](../../../reme/plugins/connector_harness/codex.py) and [Claude Code overlapping turns](../../../reme/plugins/connector_harness/claude_code.py).
+A real `assistant` event can also indicate progress or tool use. Check the source’s completion signal. See [Codex event handling](../../../reme/plugins/connector_harness/components/watcher/codex.py) and [Claude Code overlapping turns](../../../reme/plugins/connector_harness/components/watcher/claude_code.py).
 
 ## How does the job find the log? {#watch}
 

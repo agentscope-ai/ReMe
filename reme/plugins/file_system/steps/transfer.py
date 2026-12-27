@@ -20,7 +20,8 @@ class _TransferStep(FileSystemStep):
         self.ctx = ctx
         from reme.schema.file_path import RemePath
 
-        from ..transfer import FILE, collect_stream, export, receive, transfer_input
+        from ..transfer.files import export, receive
+        from ..transfer.stream import FILE, collect_stream, transfer_input
 
         channel = transfer_input.get()
         upload = self.operation == "upload"

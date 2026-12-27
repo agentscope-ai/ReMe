@@ -1,6 +1,6 @@
 """ReMe tool visibility and native MCP content."""
 
-from ...constants import FILE_TRANSFER_JOBS
+from ..constants import FILE_TRANSFER_JOBS
 
 
 def enabled(full_name: str) -> bool:
@@ -15,7 +15,7 @@ def result(job, response):
     from mcp.types import TextContent
 
     from ..job_scope import tool_content
-    from ...utils.mcp import image_content
+    from .images import image_content
 
     text, images = tool_content(response, "image" if name.endswith(".view_image") else "auto")
     blocks = [] if text is None else [TextContent(type="text", text=text)]

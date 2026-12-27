@@ -1,8 +1,8 @@
-"""Isolated Python orchestration requests and trusted execution settings."""
+"""Public request for Python execution."""
 
 from pydantic import Field, field_validator
 
-from .common import PositiveInt, StrictModel, Timeout
+from .common import StrictModel, Timeout
 
 
 class PythonRequest(StrictModel):
@@ -27,9 +27,3 @@ class PythonRequest(StrictModel):
         if not value.strip():
             raise ValueError("code must not be blank")
         return value
-
-
-class PythonConfig(StrictModel):
-    max_memory_bytes: PositiveInt = 256 * 1024 * 1024
-    max_code_bytes: PositiveInt = 65536
-    max_rpc_calls: PositiveInt = 1000

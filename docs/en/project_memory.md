@@ -92,4 +92,4 @@ reme manage_project action=unbind project_name=mailer paths='["/work/mailer-ui"]
 
 A batch in progress keeps its original project. ReMe checks bindings before starting each subsequent batch. Moved or detached inputs wait for the next selection without being written to or acknowledged by the old project. Removing the last directory keeps project notes and [custom task instructions](./manage_agent.md#task). After detaching a child, check whether a parent binding now picks up its conversations.
 
-With restricted access, use `list` to see visible bindings. Changes require full workspace access. See the [command schema](../../reme/plugins/context_agent/steps/manage.py) and [project agent](../../reme/plugins/auto_project/agent.py).
+With restricted access, use `list` to see visible bindings. Changes require full workspace access. See the [command schema](../../reme/plugins/context_agent/steps/manage.py) and [project agent](../../reme/plugins/auto_project/components/agent.py).

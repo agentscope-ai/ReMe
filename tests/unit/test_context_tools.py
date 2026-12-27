@@ -10,14 +10,17 @@ import pytest
 from jsonschema import Draft202012Validator
 from native_cases import bind_component, invoke, storage_components
 
-from reme.plugins.context.connector import Page
-from reme.plugins.context_agent.agent_wrapper import CcAgentWrapper, CodexAgentWrapper
-from reme.plugins.context_agent.base import ContextAgent
-from reme.plugins.context_agent.tools import agent_tools
-from reme.plugins.file_system.index.markdown import editable_frontmatter
+from reme.core.prompt import PromptHandler
+from reme.plugins.context.schema.message import Page
+from reme.plugins.context_agent.components.agent.base import ContextAgent
+from reme.plugins.context_agent.components.agent_wrapper import (
+    CcAgentWrapper,
+    CodexAgentWrapper,
+)
+from reme.plugins.context_agent.runtime.tools import agent_tools
+from reme.plugins.file_system.documents.markdown import editable_frontmatter
 from reme.schema.file_path import RemePath
 from reme.schema.file_system import FileSystemError
-from reme.utils.prompt import PromptHandler
 
 pytestmark = pytest.mark.usefixtures("review_plugin")
 ROOT = "remefs://plugin/review"
@@ -643,7 +646,7 @@ async def test_skill_scope_is_read_only_and_exact(make_app):
 
 
 async def test_custom_skill_changes_between_batches_only(make_app, storage):
-    from reme.plugins.file_system.records import writable
+    from reme.plugins.file_system.runtime.records import writable
 
     async with application(make_app, skills=["custom/review", "custom/review"], storage=storage) as app:
         agent = await app.component("context_agent", "review")
@@ -703,7 +706,7 @@ async def test_each_agent_inherits_the_role_and_loads_its_own_task(make_app, lan
             agent = agents[name]
             assert agent.backend == app.registry.resolve("context_agent", backend)
             assert type(agent).__module__ == (
-                "review_plugin.review" if name == "review" else f"reme.plugins.auto_{backend}.agent"
+                "review_plugin.review" if name == "review" else f"reme.plugins.auto_{backend}.components.agent"
             )
             task = agent.prompt.get_prompt("task")
             assert (chinese if language == "zh-CN" else english) in task

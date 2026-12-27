@@ -64,7 +64,7 @@ Documentation = "https://reme.agentscope.io"
 Repository = "https://github.com/agentscope-ai/ReMe"
 
 [project.scripts]
-reme = "reme.reme:main"
+reme = "reme.__main__:main"
 
 [project.entry-points."reme.plugins"]
 file-system = "reme.plugins.file_system"
@@ -81,7 +81,7 @@ include = ["reme", "reme.*"]
 
 [tool.setuptools.package-data]
 "reme" = ["py.typed", "builtin/skills/*/SKILL.md"]
-"reme.plugins.file_system.index.keyword" = ["stopwords.txt"]
+"reme.plugins.file_system.components.index.keyword" = ["stopwords.txt"]
 "*" = ["*.yaml"]
 
 [tool.setuptools.dynamic]

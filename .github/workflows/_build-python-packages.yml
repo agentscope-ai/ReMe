@@ -80,7 +80,7 @@ jobs:
           "$py" -I - <<'PY'
           import asyncssh
           from reme import ReMe
-          from reme.plugins.context_agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
+          from reme.plugins.context_agent.components.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
           for name in ("default", "default_as", "default_cc"):
               plan = ReMe.plan({"config": name}, managed=True)
               assert len(plan.plugins.loaded) == 7 and "auto-memory" in plan.plugins.loaded

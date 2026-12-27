@@ -1,7 +1,7 @@
 requires:
   - context
 backends:
-  - snapshot
+  - components.snapshot
 defaults:
   components:
     resource_store:

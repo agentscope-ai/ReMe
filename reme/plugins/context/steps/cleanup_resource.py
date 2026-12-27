@@ -3,7 +3,7 @@
 from reme.app import Ref, register
 from reme.plugins.file_system.steps._base import FileSystemStep
 
-from ..store import BaseResourceStore
+from ..components.store import BaseResourceStore
 
 
 @register("cleanup_resource_step")

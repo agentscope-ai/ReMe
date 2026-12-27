@@ -1,21 +1,21 @@
 requires:
   - context
 backends:
-  - agent_wrapper.agentscope.wrapper
-  - agent_wrapper.claude_code.wrapper
-  - agent_wrapper.codex.wrapper
-  - anthropic_relay.bailian
-  - as_llm.anthropic
-  - as_llm.dashscope
-  - as_llm.deepseek
-  - as_llm.gemini
-  - as_llm.moonshot
-  - as_llm.ollama
-  - as_llm.openai
-  - as_llm.xai
-  - codex_app_server.sdk
-  - catalog
-  - inbox
+  - components.agent_wrapper.agentscope.wrapper
+  - components.agent_wrapper.claude_code.wrapper
+  - components.agent_wrapper.codex.wrapper
+  - components.anthropic_relay.bailian
+  - components.as_llm.anthropic
+  - components.as_llm.dashscope
+  - components.as_llm.deepseek
+  - components.as_llm.gemini
+  - components.as_llm.moonshot
+  - components.as_llm.ollama
+  - components.as_llm.openai
+  - components.as_llm.xai
+  - components.codex_app_server.sdk
+  - components.catalog
+  - components.inbox
   - steps.manage
   - steps.run
   - steps.reminder

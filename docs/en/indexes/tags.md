@@ -6,7 +6,7 @@ Monday says `timeout` and Tuesday says `timed out`. Give both notes the `mail` t
 
 ## How tags select files
 
-The [tag index](../../../reme/plugins/file_system/index/tag/local.py) reads `memory_tags` from the header by default. Words in the body do not count. It treats `Mail Retry` and `mail_retry` as the same tag and tracks the mapping in both directions.
+The [tag index](../../../reme/plugins/file_system/components/index/tag/local.py) reads `memory_tags` from the header by default. Words in the body do not count. It treats `Mail Retry` and `mail_retry` as the same tag and tracks the mapping in both directions.
 
 ```text
 mon.md → mail          mail  → mon.md, tue.md
@@ -15,7 +15,7 @@ tue.md → mail, retry   retry → tue.md
 
 Removing `retry` from Tuesday drops just that association. A body-only edit updates the content hash and reuses existing tags.
 
-[Defaults](../../../reme/plugins/file_system/index/tag/base.py) allow 64 characters per tag and 20 tags per note. For direct file edits the index takes the first 20 valid distinct tags. `update_frontmatter` rejects a list still over the limit after normalization and deduplication.
+[Defaults](../../../reme/plugins/file_system/components/index/tag/base.py) allow 64 characters per tag and 20 tags per note. For direct file edits the index takes the first 20 valid distinct tags. `update_frontmatter` rejects a list still over the limit after normalization and deduplication.
 
 The length limit applies after joining whitespace with underscores and again after case folding. For example, with a six-character limit, `Straße` expands to `strasse` and is excluded. Every tag returned by `list_tags` can be used as a search term.
 
@@ -84,7 +84,7 @@ reme search query=mail 'tags=["retry"]' path=remefs://project/mail-tags limit=1 
 
 [Combined search](../../../reme/plugins/file_system/steps/search.py) requires both indexes to use the same storage. Only readable paths with matching source hashes in both indexes enter [full-text ranking](./full_text.md). Here, only `tue.md` qualifies. Retry after refresh if the indexes are temporarily out of sync.
 
-The [tag index](../../../reme/plugins/file_system/index/tag/local.py) counts only files within the requested path that the caller can read and whose contents still match the index. Two callers with different permissions may see different counts in the same directory.
+The [tag index](../../../reme/plugins/file_system/components/index/tag/local.py) counts only files within the requested path that the caller can read and whose contents still match the index. Two callers with different permissions may see different counts in the same directory.
 
 ## What if another writer changes a note?
 

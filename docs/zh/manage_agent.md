@@ -94,4 +94,4 @@ reme manage_project action=reset_task project_name=mailer
 
 会话或全局模板由 `reme manage_agent action=get_task agent_name=auto_memory` 管理，也可指定 `agent_name=auto-dream`。受限工作区只能通过 `manage_project action=list` 查看有权限的项目绑定。两个 Job 可以分别决定是否对外公开。
 
-整理任务决定要记什么。要调整助手能查阅的操作说明，见 [Skill 配置](./skill_config.md)。要核对工具权限，见 [Context Agent](./context_agent.md)。参数和行为分别见[命令定义](../../reme/plugins/context_agent/steps/manage.py)和[任务读写代码](../../reme/plugins/context_agent/base.py)。
+整理任务决定要记什么。要调整助手能查阅的操作说明，见 [Skill 配置](./skill_config.md)。要核对工具权限，见 [Context Agent](./context_agent.md)。参数和行为分别见[命令定义](../../reme/plugins/context_agent/steps/manage.py)和[任务读写代码](../../reme/plugins/context_agent/components/agent/base.py)。

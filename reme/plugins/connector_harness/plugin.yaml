@@ -1,12 +1,12 @@
 requires:
   - context
 backends:
-  - claude_code
-  - codex
-  - hermes
-  - openclaw
-  - store
-  - inbox
+  - components.watcher.claude_code
+  - components.watcher.codex
+  - components.watcher.hermes
+  - components.watcher.openclaw
+  - components.store
+  - components.inbox
 defaults:
   components:
     resource_store:

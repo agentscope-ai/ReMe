@@ -4,7 +4,7 @@
 
 “Keep one retry” applies to the mail project. Someone resuming this session needs the next test. A different project may need a different policy.
 
-The [default preset](../../reme/builtin/config/default.yaml) delivers a reference to the same turn to three [inboxes](../../reme/plugins/connector_harness/inbox.py). Each agent decides what belongs in its scope.
+The [default preset](../../reme/builtin/config/default.yaml) delivers a reference to the same turn to three [inboxes](../../reme/plugins/connector_harness/components/inbox.py). Each agent decides what belongs in its scope.
 
 ![The three built-in agents maintain session, project and global memory](../figure/reme5/scopes.svg)
 
@@ -17,9 +17,9 @@ The [default preset](../../reme/builtin/config/default.yaml) delivers a referenc
 
 ## How a turn selects a directory
 
-[Session memory](../../reme/plugins/auto_memory/agent.py) uses both the harness and session ID. Two clients may both use `s42`, but the [session keys](../../reme/schema/context.py) `codex/s42` and `claude_code/s42` point to distinct directories.
+[Session memory](../../reme/plugins/auto_memory/components/agent.py) uses both the harness and session ID. Two clients may both use `s42`, but the [session keys](../../reme/plugins/context/schema/inbox.py) `codex/s42` and `claude_code/s42` point to distinct directories.
 
-[Project memory](../../reme/plugins/auto_project/agent.py) matches the working directory recorded by the source. Suppose `/work` maps to `platform`, while both `/work/mailer` and `/review/mail` map to `mailer`.
+[Project memory](../../reme/plugins/auto_project/components/agent.py) matches the working directory recorded by the source. Suppose `/work` maps to `platform`, while both `/work/mailer` and `/review/mail` map to `mailer`.
 
 | Working directory | Project | Reason |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ The [default preset](../../reme/builtin/config/default.yaml) delivers a referenc
 | `/work/payments` | `platform` | Only the parent matches |
 | `/tmp/demo` | None | The project agent skips the turn. Other agents proceed independently |
 
-Writing a note under `project/mailer/` leaves [directory bindings](./project_memory.md#bind) unchanged. An explicit preference such as “Start every future test report with the conclusion” belongs in [global memory](../../reme/plugins/auto_dream/agent.py). [Plugins](../../reme/plugins/context_agent/plugin.py) keep domain notes by agent name.
+Writing a note under `project/mailer/` leaves [directory bindings](./project_memory.md#bind) unchanged. An explicit preference such as “Start every future test report with the conclusion” belongs in [global memory](../../reme/plugins/auto_dream/components/agent.py). [Plugins](../../reme/plugins/context_agent/components/agent/plugin.py) keep domain notes by agent name.
 
 ## A summary ready for handoff
 

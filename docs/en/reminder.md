@@ -39,7 +39,7 @@ In the [default preset](../../reme/builtin/config/default.yaml), only `auto-drea
 
 ## Check delivery
 
-`status=read` confirms that the receiving agent handled the item. Check the three [inbox receipts](../../reme/plugins/context_agent/inbox.py) separately.
+`status=read` confirms that the receiving agent handled the item. Check the three [inbox receipts](../../reme/plugins/context_agent/components/inbox.py) separately.
 
 | Receipt | Meaning | Recorded by |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ Suppose both a release and a retry failed on the same database timeout. The user
 
 ## Where reminders are stored
 
-Pending items default to `remefs://agents/remy/inbox.json`. Read and cancelled items move to the adjacent [`archive/`](../../reme/plugins/context_agent/reminder_archive.py). ReMe can rebuild `recent.json` from the archive. Prefer a `notice_id` lookup to loading all history.
+Pending items default to `remefs://agents/remy/inbox.json`. Read and cancelled items move to the adjacent [`archive/`](../../reme/plugins/context_agent/runtime/reminder_archive.py). ReMe can rebuild `recent.json` from the archive. Prefer a `notice_id` lookup to loading all history.
 
 If the empty inbox is missing, adding a reminder still preserves recent reads from the archive. A retry in the same batch keeps its ID. Across batches, the same sender and text reuse a read reminder for 24 hours after processing, or a cancelled one for 24 hours after receipt, even across archive pages.
 

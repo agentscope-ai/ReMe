@@ -21,9 +21,9 @@ from native_cases import invoke, storage_components
 
 from reme.app.services import HttpService
 from reme.plugins.file_system import CallScope
-from reme.plugins.file_system.client.transfer import TransferTool, local_files
 from reme.plugins.file_system.runtime.files import ScopedFileOps
-from reme.plugins.file_system.transfer import DIRECTORY, FILE, run_transfer
+from reme.plugins.file_system.transfer.client import TransferTool, local_files
+from reme.plugins.file_system.transfer.stream import DIRECTORY, FILE, run_transfer
 from reme.schema.file_path import BackendPath
 from reme.schema.file_system_error import FileSystemError
 
@@ -56,7 +56,7 @@ def test_cli_patch_from_stdin(tmp_path):
         [
             sys.executable,
             "-m",
-            "reme.reme",
+            "reme.__main__",
             "run",
             "config=file_system",
             f"workspace.root={tmp_path}",
@@ -586,7 +586,7 @@ async def test_client_disk_transfer_round_trip(make_app, tmp_path):
 
 
 def test_local_storage_cannot_mount_the_workspace_lock():
-    from reme.schema.storage_config import LocalStorageConfig
+    from reme.plugins.file_system.schema.storage_config import LocalStorageConfig
 
     with pytest.raises(ValueError, match="workspace lock"):
         LocalStorageConfig(path=".reme.lock/mount")
@@ -597,8 +597,11 @@ def test_local_storage_cannot_mount_the_workspace_lock():
 def test_directory_errors_identify_the_config_field(path):
     from pydantic import ValidationError
 
-    from reme.schema.application_config import WorkspaceDirectories
-    from reme.schema.storage_config import LocalStorageConfig, SSHStorageConfig
+    from reme.core.settings import WorkspaceDirectories
+    from reme.plugins.file_system.schema.storage_config import (
+        LocalStorageConfig,
+        SSHStorageConfig,
+    )
 
     for model, field, settings in (
         (WorkspaceDirectories, "agent_dir", {"agent_dir": path}),
@@ -1014,7 +1017,10 @@ def test_windows_file_change_uses_handle_change_time(tmp_path, monkeypatch):
     import ctypes
     from types import SimpleNamespace
 
-    from reme.plugins.file_system.storage.local import LocalStorage, WindowsIO
+    from reme.plugins.file_system.components.storage.local import (
+        LocalStorage,
+        WindowsIO,
+    )
 
     api = WindowsIO.__new__(WindowsIO)
     storage = LocalStorage()

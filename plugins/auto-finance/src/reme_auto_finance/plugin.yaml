@@ -1,8 +1,8 @@
 requires:
   - context-agent
 backends:
-  - agent
-  - connector
+  - components.agent
+  - components.connector
 defaults:
   components:
     connector:

@@ -2,8 +2,8 @@ requires:
   - context-agent
   - connector-harness
 backends:
-  - agent
-  - manage
+  - components.agent
+  - steps.manage
 defaults:
   components:
     inbox:

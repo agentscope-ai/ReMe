@@ -1,11 +1,11 @@
-from .base import BaseHarnessWatcher
-from .base_jsonl import BaseJsonlWatcher
-from .base_sqlite import BaseSQLiteWatcher
-from .claude_code import ClaudeCodeWatcher
-from .codex import CodexWatcher
-from .hermes import HermesWatcher
-from .openclaw import OpenClawWatcher
-from .store import HarnessStore
+from .components.store import HarnessStore
+from .components.watcher.base import BaseHarnessWatcher
+from .components.watcher.base_jsonl import BaseJsonlWatcher
+from .components.watcher.base_sqlite import BaseSQLiteWatcher
+from .components.watcher.claude_code import ClaudeCodeWatcher
+from .components.watcher.codex import CodexWatcher
+from .components.watcher.hermes import HermesWatcher
+from .components.watcher.openclaw import OpenClawWatcher
 
 __all__ = [
     "BaseHarnessWatcher",

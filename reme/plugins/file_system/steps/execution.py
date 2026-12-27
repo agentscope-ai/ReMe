@@ -4,12 +4,17 @@ from dataclasses import replace
 
 from reme.app import register
 from reme.core.job_scope import current_run
+from reme.core.prompt import PromptHandler
 from reme.schema.python_execution import PythonRequest
 from reme.schema.shell import ShellRequest
-from reme.utils.prompt import PromptHandler
 
 from .. import CallScope
-from ..shell.registry import PYTHON_COMMANDS, SPECS, WRITE_COMMANDS, CommandRegistry
+from ..components.file_system.shell.registry import (
+    PYTHON_COMMANDS,
+    SPECS,
+    WRITE_COMMANDS,
+    CommandRegistry,
+)
 from ._base import FileSettings, FileSystemStep
 
 

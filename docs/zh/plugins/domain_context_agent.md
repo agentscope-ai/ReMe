@@ -5,9 +5,9 @@
 准备好[开发环境](../developers.md#next)，在仓库外运行以下命令。
 
 ```bash
-mkdir -p auto-mail/src/reme_auto_mail auto-mail/tests
+mkdir -p auto-mail/src/reme_auto_mail/components auto-mail/tests
 cd auto-mail
-touch src/reme_auto_mail/__init__.py
+touch src/reme_auto_mail/__init__.py src/reme_auto_mail/components/__init__.py
 ```
 
 ## 1. 声明插件入口
@@ -28,16 +28,17 @@ dependencies = ["reme-ai[core]>=0.5,<0.6"]
 auto-mail = "reme_auto_mail"
 
 [tool.setuptools.package-data]
-reme_auto_mail = ["*.yaml"]
+reme_auto_mail = ["plugin.yaml", "components/*.yaml"]
 ```
 
 ## 2. 采集一页事件
 
-保存为 `src/reme_auto_mail/connector.py`。通过 `request.cursor` 续读，每页最多 `request.limit` 条。无变化返回 `None`。只推进游标时，返回空 `items` 和新 `next_cursor`。
+保存为 `src/reme_auto_mail/components/connector.py`。通过 `request.cursor` 续读，每页最多 `request.limit` 条。无变化返回 `None`。只推进游标时，返回空 `items` 和新 `next_cursor`。
 
 ```python
 from reme.app import register
-from reme.plugins.context.connector import BaseMessageConnector, FetchRequest, Page
+from reme.plugins.context.components.connector import BaseMessageConnector
+from reme.plugins.context.schema.message import FetchRequest, Page
 
 
 @register("mail_events")
@@ -49,17 +50,17 @@ class MailConnector(BaseMessageConnector):
         return Page(items=[event], next_cursor={"last_id": event["id"]})
 ```
 
-[收件箱](../../../reme/plugins/context/inbox/message.py)一起保存事件和采集位置。助手确认进度独立保存，上一批还没处理完也能继续采集。用事件流水号翻页，保留邮件编号串起故障和恢复，避免漏掉同一封邮件的新状态。
+[收件箱](../../../reme/plugins/context/components/inbox/message.py)一起保存事件和采集位置。助手确认进度独立保存，上一批还没处理完也能继续采集。用事件流水号翻页，保留邮件编号串起故障和恢复，避免漏掉同一封邮件的新状态。
 
 确认时，ReMe 会按队列 ID 核对整批已读消息的正文。如果插件在同一 ID 下更正了正文，这批消息会留到下次重新读取。新到的消息和排队时间的变化不会影响本批确认。
 
 ## 3. 定义 Agent 和默认任务
 
-保存为 `src/reme_auto_mail/agent.py`。助手要用 `read_inbox` 读完这批消息，再返回 `completed`，ReMe 才会把它们标成已处理。
+保存为 `src/reme_auto_mail/components/agent.py`。助手要用 `read_inbox` 读完这批消息，再返回 `completed`，ReMe 才会把它们标成已处理。
 
 ```python
 from reme.app import register
-from reme.plugins.context_agent.plugin import PluginContextAgent
+from reme.plugins.context_agent.components.agent.plugin import PluginContextAgent
 
 
 @register("auto-mail")
@@ -94,8 +95,8 @@ task_zh: |-
 requires:
   - context-agent
 backends:
-  - connector
-  - agent
+  - components.connector
+  - components.agent
 defaults:
   components:
     connector:
@@ -147,7 +148,7 @@ defaults:
 import asyncio
 
 from reme import ReMe
-from reme.plugins.context_agent.tools import invoke_tool
+from reme.plugins.context_agent.runtime.tools import invoke_tool
 
 
 def test_delivery(tmp_path, monkeypatch):
@@ -221,4 +222,4 @@ reme reminder_inbox action=list status=pending
 
 先改 `MailConnector.fetch`，让它从上次保存的位置继续取事件。如果只想改“哪些故障要提醒”，保留采集器，改 `agent.yaml` 里的任务说明。前面的测试替换了模型回复，只能验证重试流程。还要分别拿“只有超时”和“确认重复投递”试一遍，检查实际笔记和提醒。
 
-如果还要结合别的数据判断，参考 [Auto Finance](../../../plugins/auto-finance/README.md)。[FinanceAgent.deliveries](../../../plugins/auto-finance/src/reme_auto_finance/agent.py) 每次运行采样一次行情，再把消息和行情交给助手。邮件助手也可以在这一步补查投递回执。准备分享前，按[测试与打包](./testing.md)确认两个 YAML 文件都在安装包里。
+如果还要结合别的数据判断，参考 [Auto Finance](../../../plugins/auto-finance/README.md)。[FinanceAgent.deliveries](../../../plugins/auto-finance/src/reme_auto_finance/components/agent.py) 每次运行采样一次行情，再把消息和行情交给助手。邮件助手也可以在这一步补查投递回执。准备分享前，按[测试与打包](./testing.md)确认两个 YAML 文件都在安装包里。

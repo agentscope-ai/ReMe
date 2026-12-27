@@ -2,7 +2,7 @@ requires:
   - context-agent
   - connector-harness
 backends:
-  - agent
+  - components.agent
 defaults:
   components:
     inbox:

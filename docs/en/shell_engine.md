@@ -15,7 +15,7 @@ One call returns one matching line with its path and line number, for example `r
 
 ## Where the script runs
 
-The service’s virtual shell runs `cmd`. Each call starts at the workspace root with fresh variables. The storage host needs no `rg` installation. The [parser](../../reme/plugins/file_system/shell/parser.py) builds a syntax tree.
+The service’s virtual shell runs `cmd`. Each call starts at the workspace root with fresh variables. The storage host needs no `rg` installation. The [parser](../../reme/plugins/file_system/components/file_system/shell/parser.py) builds a syntax tree.
 
 ```text
 Pipeline
@@ -23,7 +23,7 @@ Pipeline
 └─ Command   head  -n  1
 ```
 
-[Preflight](../../reme/plugins/file_system/shell/preflight.py) checks static commands, options, known paths and pipeline length across the script, including command substitutions and unused branches. The file system checks paths again after expansion. See the [Shell guide](./shell.md).
+[Preflight](../../reme/plugins/file_system/components/file_system/shell/preflight.py) checks static commands, options, known paths and pipeline length across the script, including command substitutions and unused branches. The file system checks paths again after expansion. See the [Shell guide](./shell.md).
 
 ## Where does redirection write?
 
@@ -34,7 +34,7 @@ reme shell cmd="echo draft > remefs://project/mailer/check.txt"
 reme shell cmd="echo draft" > check.txt
 ```
 
-- **Inside the quotes**, the service [resolves the redirection](../../reme/plugins/file_system/shell/executor.py) to one writable path. After pipeline checks pass, the [file layer](../../reme/plugins/file_system/runtime/files.py) commits buffered output to the workspace. `>` replaces and `>>` appends. Within a call, `set -C` prevents `>` from overwriting a file. Use `>|` for a single override or `set +C` to restore the default.
+- **Inside the quotes**, the service [resolves the redirection](../../reme/plugins/file_system/components/file_system/shell/executor.py) to one writable path. After pipeline checks pass, the [file layer](../../reme/plugins/file_system/runtime/files.py) commits buffered output to the workspace. `>` replaces and `>>` appends. Within a call, `set -C` prevents `>` from overwriting a file. Use `>|` for a single override or `set +C` to restore the default.
 - **Outside the quotes**, the local terminal writes `check.txt`. The service receives only `echo draft`.
 
 A `>` or `>>` after `done` or `fi` stages the full block’s output under one `max_redirect_bytes` limit. If a file read fails without a `||` fallback, ReMe discards the staged output and preserves the destination. Other writes already completed inside the block still stand. A `grep -c` with no matches still writes its complete count of `0`.
@@ -43,7 +43,7 @@ A `>` or `>>` after `done` or `fi` stages the full block’s output under one `m
 
 **Inside a command**, Storage supplies authorized content. Rust’s `RemeEngine.open()` creates a [`RemeStream`](../../rust/src/runtime/stream.rs) for one operation. The driver advances by the bytes actually consumed and collects events or output. Search preserves file boundaries. Python formats match events into paths, line numbers and text.
 
-**Between commands**, a Python [Pipe](../../reme/plugins/file_system/runtime/engine.py) transfers bounded chunks. A producer waits for the consumer to finish a chunk. Once the consumer closes its input, the producer can stop before reading more files. An ordinary Shell call returns one collected result.
+**Between commands**, a Python [Pipe](../../reme/plugins/file_system/components/file_system/engine.py) transfers bounded chunks. A producer waits for the consumer to finish a chunk. Once the consumer closes its input, the producer can stop before reading more files. An ordinary Shell call returns one collected result.
 
 The [small-file test](../../tests/unit/test_shell_batching.py) creates 67 files with exactly one matching line each on both Local and SQLite.
 

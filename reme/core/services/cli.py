@@ -2,7 +2,7 @@
 
 import sys
 
-from ...constants import FILE_TRANSFER_JOBS
+from ..constants import FILE_TRANSFER_JOBS
 
 _STDIN = {
     "file-system.shell": "cmd",
@@ -27,7 +27,7 @@ async def transfer(job, params, *, client=None, app=None):
     if job not in FILE_TRANSFER_JOBS:
         return None
 
-    from reme.plugins.file_system.client.transfer import transfer as transfer_file
+    from reme.plugins.file_system.transfer.client import transfer as transfer_file
 
     from ...schema.file_transfer import TransferRequest
 
@@ -43,7 +43,7 @@ def render(result, options):
     if options.json or options.output:
         return False
 
-    from ...utils.execution import execution_data
+    from ..execution import execution_data
 
     data = execution_data(result.get("metadata", {}))
     if not data:

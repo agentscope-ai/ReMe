@@ -40,10 +40,10 @@ export async function agentReference(root, lang, skillNames, defaults) {
   const { common, prompt } = messages[lang];
   const yaml = async file => parse(await readFile(path.join(root, file), "utf8"));
   const [wrapper, context, finance, manifest, transfer] = await Promise.all([
-    "reme/plugins/context_agent/agent_wrapper/base.yaml",
-    "reme/plugins/context_agent/base.yaml",
-    `${plugin}/agent.yaml`,
-    `${plugin}/plugin.yaml`, "reme/plugins/file_system/client/transfer.yaml",
+    "reme/plugins/context_agent/components/agent_wrapper/base.yaml",
+    "reme/plugins/context_agent/components/agent/base.yaml",
+    `${plugin}/components/agent.yaml`,
+    `${plugin}/plugin.yaml`, "reme/plugins/file_system/transfer/client.yaml",
   ].map(yaml));
   const local = (data, key) => localizedText(data, key, lang).trim();
   const stepDefinitions = {};
@@ -104,7 +104,7 @@ export async function agentReference(root, lang, skillNames, defaults) {
     if (!target || !purpose) throw new Error(`Add a prompt target for ${name}`);
     const agentPrompts = name === "auto-finance"
       ? finance
-      : await yaml(`reme/plugins/auto_${config.backend}/agent.yaml`);
+      : await yaml(`reme/plugins/auto_${config.backend}/components/agent.yaml`);
     if (typeof agentPrompts.task !== "string" || !agentPrompts.task.trim()) {
       throw new Error(`Missing default task for ${name}`);
     }

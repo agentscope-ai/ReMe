@@ -57,17 +57,22 @@ def check_wheel(version: str) -> None:
             skill = builtin.joinpath("skills", name + suffix, "SKILL.md")
             header = yaml.safe_load(skill.read_text(encoding="utf-8").split("---", 2)[1])
             assert header["name"] == name and header["description"], skill
-    assert files("reme.plugins.file_system.index.keyword").joinpath("stopwords.txt").read_text(encoding="utf-8").strip()
-    transfer = read_yaml("reme.plugins.file_system.client", "transfer.yaml")
+    assert (
+        files("reme.plugins.file_system.components.index.keyword")
+        .joinpath("stopwords.txt")
+        .read_text(encoding="utf-8")
+        .strip()
+    )
+    transfer = read_yaml("reme.plugins.file_system.transfer", "client.yaml")
     assert transfer["grant"] and transfer["grant_zh"]
-    role = read_yaml("reme.plugins.context_agent", "base.yaml")
+    role = read_yaml("reme.plugins.context_agent.components.agent", "base.yaml")
     for key in ("system_prompt", "system_prompt_zh"):
         assert "`read_inbox`" in role[key]
     for backend in ("memory", "project", "dream"):
-        task = read_yaml(f"reme.plugins.auto_{backend}", "agent.yaml")
+        task = read_yaml(f"reme.plugins.auto_{backend}.components", "agent.yaml")
         for key in ("task", "task_zh"):
             assert "{memory_dir}" in task[key] and "`read_inbox`" not in task[key]
-    prompts = read_yaml("reme.plugins.context_agent.agent_wrapper", "base.yaml")
+    prompts = read_yaml("reme.plugins.context_agent.components.agent_wrapper", "base.yaml")
     assert prompts["base_system_prompt"] and prompts["base_system_prompt_zh"]
 
     from reme import ReMe

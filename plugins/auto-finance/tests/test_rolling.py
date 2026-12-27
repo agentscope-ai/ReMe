@@ -4,7 +4,7 @@ from datetime import datetime
 from unittest.mock import AsyncMock
 
 import pytest
-from reme_auto_finance.connector import FinanceConnector
+from reme_auto_finance.components.connector import FinanceConnector
 from reme_auto_finance.sources import rolling
 from reme_auto_finance.sources.time import SHANGHAI
 

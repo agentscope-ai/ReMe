@@ -48,7 +48,7 @@ cd catalog-example
 
 ```python
 from reme.app import register
-from reme.plugins.file_system.storage import BaseStorage
+from reme.plugins.file_system.components.storage import BaseStorage
 from reme.schema.file_path import BackendPath
 from reme.schema.file_system_error import FileSystemError
 from reme.schema.storage import FileStat
@@ -170,7 +170,7 @@ PY
 
 两人读取同一个文件，第一人先保存。第二人使用旧内容的标识提交受保护的写入时，应收到冲突。只有把检查和提交放在同一个不可分割的操作中，才可声明原子条件写。
 
-索引快照是为了让下次启动更快。可以把 `head.bin` 想成目录页，先写好各页数据，再更新目录。即使中途断电，也应该能用原始文件重建索引。参照[快照实现](../../../reme/plugins/file_system/index/snapshot.py)和[文件系统测试](../../../tests/unit/test_file_system.py)逐项验证。
+索引快照是为了让下次启动更快。可以把 `head.bin` 想成目录页，先写好各页数据，再更新目录。即使中途断电，也应该能用原始文件重建索引。参照[快照实现](../../../reme/plugins/file_system/components/index/snapshot.py)和[文件系统测试](../../../tests/unit/test_file_system.py)逐项验证。
 
 | 目标 | 要实现的语义 | 验收 |
 | --- | --- | --- |
@@ -178,8 +178,8 @@ PY
 | 条件写入 | `WriteCondition` 有 `any`、`missing` 和 `match` 三种模式。`WriteCondition.match(token, require_writable=True)` 还要求已有文件可写。`BackendMutationReceipt` 记录变更路径、可选标识和原子性。 | 验证独占创建和过期写入不会覆盖原文，移动后核对两端。 |
 | 快照 | 先写数据页，再独占创建 `head.bin`。后续发布要核对旧标识并原子替换。清理前确认页面已废弃。 | 测试连续发布、并发竞争、重启和缺页重建。 |
 
-[BaseStorage](../../../reme/plugins/file_system/storage/base.py)根据已实现的方法推断可用操作。用 [StorageOperations](../../../reme/schema/storage.py) 分别声明 `exclusive_create`、`atomic_replace` 和 `condition_check`。Local 的条件检查为 `optimistic`，SQLite 事务为 `atomic`，不支持时用 `none`。
+[BaseStorage](../../../reme/plugins/file_system/components/storage/base.py)根据已实现的方法推断可用操作。用 [StorageOperations](../../../reme/schema/storage.py) 分别声明 `exclusive_create`、`atomic_replace` 和 `condition_check`。Local 的条件检查为 `optimistic`，SQLite 事务为 `atomic`，不支持时用 `none`。
 
-支持条件写入的后端应在写入回执中返回对应本次提交内容的标识。若元信息无法提供可靠标识，可用 [WriteContent](../../../reme/plugins/file_system/storage/base.py) 在消费输入时计算内容标识。发布后再打开路径，可能读到其他写入者的新内容。
+支持条件写入的后端应在写入回执中返回对应本次提交内容的标识。若元信息无法提供可靠标识，可用 [WriteContent](../../../reme/plugins/file_system/components/storage/base.py) 在消费输入时计算内容标识。发布后再打开路径，可能读到其他写入者的新内容。
 
-先通过这些测试，再考虑小文件批读。保持读取顺序和字节上限，无法批读时回退到 `read_bytes`。参考 [SQLite 实现](../../../reme/plugins/file_system/storage/sqlite.py)和[索引刷新](../memory_search.md#refresh)。
+先通过这些测试，再考虑小文件批读。保持读取顺序和字节上限，无法批读时回退到 `read_bytes`。参考 [SQLite 实现](../../../reme/plugins/file_system/components/storage/sqlite.py)和[索引刷新](../memory_search.md#refresh)。

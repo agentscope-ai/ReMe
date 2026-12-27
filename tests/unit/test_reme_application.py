@@ -110,12 +110,11 @@ async def run():
         if app.config.plugins == ["file-system"]:
             assert (await app.call("shell", cmd="echo plain > remefs://global/SUMMARY.md")).success
             assert (await app.call("list_context", type="global")).answer["global"]["total"] == 1
-            assert not {"reme.schema.context","reme.schema.agent_reply","reme.schema.stream_chunk",
-                        "reme.schema.token_usage"}.intersection(sys.modules)
-        packages = {m.split(".")[2].replace("_","-") for m in sys.modules if m.startswith("reme.plugins.")}
+        # Include every imported submodule, including schemas and helper modules.
+        packages = {m.split(".")[2].replace("_", "-") for m in sys.modules if m.startswith("reme.plugins.")}
         assert packages == set(app.config.plugins), (packages, app.config.plugins)
-        modules={"agent":"reme.plugins.context_agent","snapshot":"reme.plugins.connector_screenshot.snapshot",
-                 "harness":"reme.plugins.connector_harness","project":"reme.plugins.auto_project.agent"}
+        modules={"agent":"reme.plugins.context_agent","snapshot":"reme.plugins.connector_screenshot.components.snapshot",
+                 "harness":"reme.plugins.connector_harness","project":"reme.plugins.auto_project.components.agent"}
         selected=[name for name,path in modules.items() if path in sys.modules]
         print(json.dumps([app.config.plugins,selected,list(app.job_manager.jobs)]))
 asyncio.run(run())

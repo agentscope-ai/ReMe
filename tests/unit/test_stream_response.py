@@ -2,11 +2,20 @@
 
 import pytest
 
-from reme.plugins.context_agent.agent_wrapper.claude_code.events import message_content_to_chunks, raw_event_to_chunk
-from reme.plugins.context_agent.agent_wrapper.codex.events import event_to_chunks
-from reme.schema.agent_reply import collect_reply, replay_reply, reply_outcome
-from reme.schema.stream_chunk import StreamChunk
-from reme.schema.token_usage import TokenUsage
+from reme.plugins.context_agent.components.agent_wrapper.claude_code.events import (
+    message_content_to_chunks,
+    raw_event_to_chunk,
+)
+from reme.plugins.context_agent.components.agent_wrapper.codex.events import (
+    event_to_chunks,
+)
+from reme.plugins.context_agent.schema.agent_reply import (
+    collect_reply,
+    replay_reply,
+    reply_outcome,
+)
+from reme.plugins.context_agent.schema.stream_chunk import StreamChunk
+from reme.plugins.context_agent.schema.token_usage import TokenUsage
 
 
 def test_codex_turn_projects_serialized_items_without_copying_native_metadata():
@@ -94,7 +103,7 @@ def test_agentscope_block_payloads_preserve_empty_text_and_tool_data():
         ToolResultEndEvent,
     )
 
-    from reme.plugins.context_agent.agent_wrapper import AsAgentWrapper
+    from reme.plugins.context_agent.components.agent_wrapper import AsAgentWrapper
 
     convert = AsAgentWrapper._event_to_chunk
     end = convert(TextBlockEndEvent(reply_id="r", block_id="b", text=""))
@@ -170,7 +179,7 @@ def test_claude_unknown_event_preserves_non_block_index():
 
 
 async def test_collect_reply_captures_outcome_before_callback_edits():
-    from reme.plugins.context_agent.agent_wrapper import BaseAgentWrapper
+    from reme.plugins.context_agent.components.agent_wrapper import BaseAgentWrapper
 
     outcome = BaseAgentWrapper._reply_result(session_id="s", result="ok", raw={"usage": {"input": 7}})
 
@@ -189,7 +198,7 @@ async def test_collect_reply_captures_outcome_before_callback_edits():
 
 
 async def test_reply_end_requires_one_matching_outcome():
-    from reme.plugins.context_agent.agent_wrapper import BaseAgentWrapper
+    from reme.plugins.context_agent.components.agent_wrapper import BaseAgentWrapper
 
     outcome = BaseAgentWrapper._reply_result(session_id="s", result="ok", raw={"native": 1})
     assert "events" not in outcome
@@ -248,7 +257,7 @@ async def test_reply_end_requires_one_matching_outcome():
     ],
 )
 def test_reply_end_validates_matching_fields_against_outcome_schema(fields):
-    from reme.plugins.context_agent.agent_wrapper import BaseAgentWrapper
+    from reme.plugins.context_agent.components.agent_wrapper import BaseAgentWrapper
 
     outcome = BaseAgentWrapper._reply_result(session_id="s", result="ok", raw={})
     chunk = BaseAgentWrapper._reply_end({**outcome, **fields}, "t")

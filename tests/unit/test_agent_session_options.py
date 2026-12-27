@@ -12,15 +12,15 @@ from agentscope.model import ChatResponse, ChatUsage, FinishedReason, Structured
 from native_cases import bind_component
 from pydantic import BaseModel
 
-from reme.plugins.context_agent.agent_wrapper import (
+from reme.plugins.context_agent.components.agent_wrapper import (
     AsAgentWrapper,
     CcAgentWrapper,
     CodexAgentWrapper,
 )
-from reme.plugins.context_agent.tools import agent_tools
-from reme.schema.agent_reply import collect_reply, replay_reply
-from reme.schema.stream_chunk import StreamChunk
-from reme.schema.token_usage import TokenUsage
+from reme.plugins.context_agent.runtime.tools import agent_tools
+from reme.plugins.context_agent.schema.agent_reply import collect_reply, replay_reply
+from reme.plugins.context_agent.schema.stream_chunk import StreamChunk
+from reme.plugins.context_agent.schema.token_usage import TokenUsage
 
 
 @pytest.mark.parametrize("preset", ["default", "default_as", "default_cc"])
@@ -154,11 +154,11 @@ def test_wrapper_working_directory(make_app, tmp_path, wrapper):
 
 
 def test_codex_rollout_only_defers_an_unfinished_tail(tmp_path):
-    from reme.plugins.context_agent.codex_app_server.rollout_records import (
+    from reme.plugins.context_agent.components.codex_app_server.rollout_records import (
         RolloutRecordError,
         read_records,
     )
-    from reme.plugins.context_agent.codex_app_server.tool_config import (
+    from reme.plugins.context_agent.components.codex_app_server.tool_config import (
         saved_dynamic_tools,
     )
 
@@ -179,7 +179,9 @@ def test_codex_rollout_only_defers_an_unfinished_tail(tmp_path):
     [({"enabled": False}, 1, ValueError), ({}, 2, ValueError)],
 )
 async def test_codex_rejects_invalid_tools_before_connecting(make_app, monkeypatch, options, count, error):
-    from reme.plugins.context_agent.codex_app_server.sdk import SdkCodexAppServer
+    from reme.plugins.context_agent.components.codex_app_server.sdk import (
+        SdkCodexAppServer,
+    )
 
     job = make_app(jobs={"builtin.version": options}).job_manager.jobs["version"]
     server = SdkCodexAppServer()
@@ -193,7 +195,9 @@ async def test_codex_rejects_invalid_tools_before_connecting(make_app, monkeypat
 
 
 async def test_codex_context_server_closes_on_every_restart(tmp_path):
-    from reme.plugins.context_agent.codex_app_server.sdk import SdkCodexAppServer
+    from reme.plugins.context_agent.components.codex_app_server.sdk import (
+        SdkCodexAppServer,
+    )
 
     (tmp_path / "AGENTS.md").touch()
     server = SdkCodexAppServer(codex_home=tmp_path)
@@ -206,7 +210,7 @@ async def test_codex_context_server_closes_on_every_restart(tmp_path):
 
 
 async def test_codex_usage_uses_the_verified_session_path(tmp_path, monkeypatch):
-    from reme.plugins.context_agent.codex_app_server.sdk import (
+    from reme.plugins.context_agent.components.codex_app_server.sdk import (
         SdkCodexAppServer,
         _ThreadState,
     )
@@ -366,7 +370,9 @@ async def test_claude_rejects_non_text_before_creating_a_session(make_app):
 
 
 async def test_claude_session_locks_survive_wrapper_replacement(make_app):
-    from reme.plugins.context_agent.agent_wrapper.claude_code import wrapper as claude
+    from reme.plugins.context_agent.components.agent_wrapper.claude_code import (
+        wrapper as claude,
+    )
 
     with patch.object(claude, "CcSessions", wraps=claude.CcSessions) as store:
         app = make_app("default_cc")
@@ -569,10 +575,13 @@ async def test_agentscope_native_state_has_a_separate_size_budget(tmp_path):
     from agentscope.message import UserMsg
     from agentscope.permission import PermissionMode
 
-    from reme.plugins.context_agent.agent_wrapper.agentscope.session_store import (
+    from reme.plugins.context_agent.components.agent_wrapper.agentscope.session_store import (
         AsSessionStore,
     )
-    from reme.utils.workspace_files import DEFAULT_MAX_FILE_BYTES, WorkspaceFiles
+    from reme.plugins.context_agent.sessions.workspace_files import (
+        DEFAULT_MAX_FILE_BYTES,
+        WorkspaceFiles,
+    )
 
     store = AsSessionStore(tmp_path)
     session_id = str(uuid4())
@@ -704,7 +713,7 @@ def test_agentscope_validates_provider_fields_before_first_call(make_app, sectio
 async def test_agentscope_rejects_incomplete_or_unrecognized_state(tmp_path, field):
     from agentscope.permission import PermissionMode
 
-    from reme.plugins.context_agent.agent_wrapper.agentscope.session_store import (
+    from reme.plugins.context_agent.components.agent_wrapper.agentscope.session_store import (
         AsSessionStore,
     )
 

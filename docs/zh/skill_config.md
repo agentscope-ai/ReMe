@@ -24,7 +24,7 @@ description: 整理团队评审记录时核对结论、负责人和待办事项�
 每项待办保留负责人和确认时间。没有明确负责人时写“待认领”。
 ```
 
-[ReMe](../../reme/plugins/context_agent/catalog.py) 会核对 `name` 是否和目录名 `team-review` 一致，`description` 不能为空。描述要说清楚什么时候用，横线下面的正文再写具体做法。其他存储后端需要把文件写到对应的工作区路径。
+[ReMe](../../reme/plugins/context_agent/components/catalog.py) 会核对 `name` 是否和目录名 `team-review` 一致，`description` 不能为空。描述要说清楚什么时候用，横线下面的正文再写具体做法。其他存储后端需要把文件写到对应的工作区路径。
 
 ## 2. 只给会话助手添加这份说明
 
@@ -61,7 +61,7 @@ cat remefs://skills/custom/team-review/SKILL.md
 
 ## 改完文件要重启吗？
 
-[后台助手](../../reme/plugins/context_agent/base.py)先看到名称、描述和路径，需要时才读完整正文。选中了某个 Skill，也不代表每轮都要打开它。
+[后台助手](../../reme/plugins/context_agent/components/agent/base.py)先看到名称、描述和路径，需要时才读完整正文。选中了某个 Skill，也不代表每轮都要打开它。
 
 | 引用 | Agent 可读的路径 | 何时更新 |
 | --- | --- | --- |

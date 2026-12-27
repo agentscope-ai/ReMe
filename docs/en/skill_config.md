@@ -24,7 +24,7 @@ description: Check decisions, owners and action items when summarizing a team re
 Keep the owner and confirmation date for each action item. Mark missing owners as unassigned.
 ```
 
-[ReMe](../../reme/plugins/context_agent/catalog.py) checks that `name` matches the directory name `team-review` and that `description` is nonempty. Describe when to use the skill in the header and put the procedure below it. For other storage backends, save the file at the corresponding workspace path.
+[ReMe](../../reme/plugins/context_agent/components/catalog.py) checks that `name` matches the directory name `team-review` and that `description` is nonempty. Describe when to use the skill in the header and put the procedure below it. For other storage backends, save the file at the corresponding workspace path.
 
 ## 2. Assign it to the session agent
 
@@ -61,7 +61,7 @@ cat remefs://skills/custom/team-review/SKILL.md
 
 ## When do changes take effect?
 
-The [background agent](../../reme/plugins/context_agent/base.py) sees the name, description and path first. It opens the full instructions when needed, so a selected skill may go unused on a given turn.
+The [background agent](../../reme/plugins/context_agent/components/agent/base.py) sees the name, description and path first. It opens the full instructions when needed, so a selected skill may go unused on a given turn.
 
 | Reference | Read-only path for the agent | Update |
 | --- | --- | --- |

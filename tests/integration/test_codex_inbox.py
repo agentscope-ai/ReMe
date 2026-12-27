@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from reme.plugins.context.connector import Page
+from reme.plugins.context.schema.message import Page
 
 
 @pytest.mark.parametrize("language", ["en", "zh"])

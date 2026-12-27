@@ -12,13 +12,13 @@ HTTP / MCP / CLI → configured Job → Steps → Components
 | Location | Responsibility |
 | --- | --- |
 | `reme/app/` | Application, plugin discovery, dependency graph, Jobs, schedules, Tasks, services and daemon. |
-| `reme/core/application.py`, `reme/core/services/` and `reme/reme.py` | ReMe-specific assembly, CLI entry point, file transfers and native protocol rendering. |
+| `reme/core/application.py`, `reme/core/services/` and `reme/__main__.py` | ReMe-specific assembly, CLI entry point, file transfers and native protocol rendering. |
 | `reme/builtin/` | Select plugins in presets and ship the localized Skills. |
 | `reme/plugins/file_system/` | The independent File System layer owns storage, indexes, summary queries, file operations and transfers. |
 | `reme/plugins/context/` | The Context Layer shares Connector, Inbox, resource storage and collection Steps here. |
 | `reme/plugins/context_agent/`, `connector_*/` and `auto_*/` | Agent tools, source-specific collectors and individual assistants. Each plugin owns its implementation, resources and one `plugin.yaml`. |
 | `plugins/auto-finance/` | Separately distributed connector and message agent requiring only `context-agent`. |
-| `reme/core/`, `reme/schema/` and `reme/utils/` | Application-specific resources, batch scope, data contracts and helpers. |
+| `reme/core/` and `reme/schema/` | Application-specific resources, batch scope, data contracts and helpers. |
 
 Use local module paths in the manifest. Keep imports within the plugin or its dependencies. The
 File System can query saved summaries without importing any Context Layer implementations.

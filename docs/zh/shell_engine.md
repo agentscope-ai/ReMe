@@ -15,7 +15,7 @@ reme shell cmd="rg -n '^TODO ' remefs://project/mailer | head -n 1"
 
 ## 脚本在哪里执行
 
-服务内置的虚拟 Shell 执行 `cmd`，每次调用从工作区根目录开始，变量只在本次有效。存储服务器无需安装 `rg`。[解析器](../../reme/plugins/file_system/shell/parser.py)先把脚本转成语法树。
+服务内置的虚拟 Shell 执行 `cmd`，每次调用从工作区根目录开始，变量只在本次有效。存储服务器无需安装 `rg`。[解析器](../../reme/plugins/file_system/components/file_system/shell/parser.py)先把脚本转成语法树。
 
 ```text
 Pipeline
@@ -23,7 +23,7 @@ Pipeline
 └─ Command   head  -n  1
 ```
 
-[预检](../../reme/plugins/file_system/shell/preflight.py)覆盖整个脚本，包括命令替换和不会执行的分支。先检查静态命令名、选项、已知路径和管道长度。变量和通配符展开后，再检查实际路径。见 [Shell 用法](./shell.md)。
+[预检](../../reme/plugins/file_system/components/file_system/shell/preflight.py)覆盖整个脚本，包括命令替换和不会执行的分支。先检查静态命令名、选项、已知路径和管道长度。变量和通配符展开后，再检查实际路径。见 [Shell 用法](./shell.md)。
 
 ## 重定向写到哪里？
 
@@ -34,7 +34,7 @@ reme shell cmd="echo draft > remefs://project/mailer/check.txt"
 reme shell cmd="echo draft" > check.txt
 ```
 
-- **引号内**由服务[解析重定向](../../reme/plugins/file_system/shell/executor.py)。目标须唯一且可写。管道通过错误检查后，[文件操作层](../../reme/plugins/file_system/runtime/files.py)将暂存的输出写入工作区。`>` 替换，`>>` 追加。 同一次调用内，`set -C` 阻止 `>` 覆盖已有文件。`>|` 只强制覆盖一次，`set +C` 恢复默认行为。
+- **引号内**由服务[解析重定向](../../reme/plugins/file_system/components/file_system/shell/executor.py)。目标须唯一且可写。管道通过错误检查后，[文件操作层](../../reme/plugins/file_system/runtime/files.py)将暂存的输出写入工作区。`>` 替换，`>>` 追加。 同一次调用内，`set -C` 阻止 `>` 覆盖已有文件。`>|` 只强制覆盖一次，`set +C` 恢复默认行为。
 - **引号外**由当前终端写入本地的 `check.txt`。服务只收到 `echo draft`。
 
 在 `done` 或 `fi` 后使用 `>` 或 `>>`，整个块共用一次重定向和一份 `max_redirect_bytes` 额度。块内读文件失败且没有用 `||` 处理时，ReMe 丢弃暂存输出，保留目标文件原有内容。块内其他已完成的写入不会回滚。`grep -c` 没有匹配时仍会写出完整的计数 `0`。
@@ -43,7 +43,7 @@ reme shell cmd="echo draft" > check.txt
 
 **命令内部**，Storage 提供已授权的内容。Rust 的 `RemeEngine.open()` 为一项计算创建 [`RemeStream`](../../rust/src/runtime/stream.rs)。驱动按实际消耗的字节推进输入，取回事件或输出。文件搜索保留每个文件的边界，Python 把匹配事件格式化为路径、行号和文本。
 
-**命令之间**，Python 的 [Pipe](../../reme/plugins/file_system/runtime/engine.py) 按块传递输出。下游没处理完，上游就等待。下游取够一行可以关闭输入，上游就有机会少读后面的文件。普通 Shell 调用最后返回一份结果。
+**命令之间**，Python 的 [Pipe](../../reme/plugins/file_system/components/file_system/engine.py) 按块传递输出。下游没处理完，上游就等待。下游取够一行可以关闭输入，上游就有机会少读后面的文件。普通 Shell 调用最后返回一份结果。
 
 [小文件测试](../../tests/unit/test_shell_batching.py)在 Local 和 SQLite 各建 67 个文件，每个恰好命中一行。
 

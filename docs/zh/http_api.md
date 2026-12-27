@@ -55,7 +55,7 @@ curl -N "$base/jobs/version" -H 'Accept: text/event-stream' \
 
 ## 上传一份笔记，再下载核对 {#transfer}
 
-[文件传输](../../reme/plugins/file_system/http.py)有自己的格式。上传单个文件时，目标路径放在 URL 的 `remefs_path` 参数里，请求体直接放文件内容。下面的目标是 `remefs://project/http-demo.md`，在演示工作区里选一个没用过的名字。
+[文件传输](../../reme/plugins/file_system/transfer/http.py)有自己的格式。上传单个文件时，目标路径放在 URL 的 `remefs_path` 参数里，请求体直接放文件内容。下面的目标是 `remefs://project/http-demo.md`，在演示工作区里选一个没用过的名字。
 
 ```bash
 curl -sS "$base/jobs/upload?remefs_path=remefs%3A%2F%2Fproject%2Fhttp-demo.md" \

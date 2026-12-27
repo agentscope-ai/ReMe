@@ -9,11 +9,11 @@ from pydantic import Field
 from .._version import __version__
 from ..app import Application
 from ..app.schema import JobConfig
-from ..constants import FILE_TRANSFER_JOBS
-from ..schema.application_config import WorkspaceDirectories
 from ..schema.file_path import portable_filename_key
+from .constants import FILE_TRANSFER_JOBS
 from .services import cli, http, mcp
 from .services.banner import LOGO
+from .settings import WorkspaceDirectories
 
 
 class ReMeSettings(WorkspaceDirectories):
@@ -49,8 +49,8 @@ def _protect_inboxes(components, registry):
     """Cleanup protects all harness inboxes on the store, regardless of delivery grants."""
     if "connector-harness.harness" not in registry.aliases.get("components.resource_store", {}):
         return
-    from ..plugins.connector_harness.inbox import HarnessInbox
-    from ..plugins.connector_harness.store import HarnessStore
+    from ..plugins.connector_harness.components.inbox import HarnessInbox
+    from ..plugins.connector_harness.components.store import HarnessStore
 
     def file_system(binding):
         owner = binding["backend"].rpartition(".")[0]
@@ -215,7 +215,9 @@ class ReMe(Application):
             if binding.backend == "context-agent.agentscope"
         }
         if len(wrappers) > 1:
-            from ..plugins.context_agent.agent_wrapper.agentscope.session_store import DEFAULT_SESSION_MAX_BYTES
+            from ..plugins.context_agent.components.agent_wrapper.agentscope.session_store import (
+                DEFAULT_SESSION_MAX_BYTES,
+            )
 
             budgets = [options.get("session_max_bytes", DEFAULT_SESSION_MAX_BYTES) for options in wrappers.values()]
             if any(budget != budgets[0] for budget in budgets[1:]):

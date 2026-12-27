@@ -10,7 +10,7 @@ from reme.core.step import BaseStep, StepSettings
 from reme.schema.file_system import FileSystemError
 
 from .. import CallScope, FileSystem
-from ..shell.registry import validate_commands
+from ..components.file_system.shell.registry import validate_commands
 
 
 class ScopedStep(BaseStep):

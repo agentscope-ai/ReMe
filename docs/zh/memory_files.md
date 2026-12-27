@@ -160,6 +160,6 @@ PATCH
 
 :::
 
-[补丁按顺序执行](../../reme/plugins/file_system/runtime/operations.py)。若第二个文件修改失败，第一个可能已经保存。先检查 `changed_paths`，读回相关文件，合并后只重试未完成的改动。另见 [Python 编辑示例](./python.md#edits)。
+[补丁按顺序执行](../../reme/plugins/file_system/components/file_system/operations.py)。若第二个文件修改失败，第一个可能已经保存。先检查 `changed_paths`，读回相关文件，合并后只重试未完成的改动。另见 [Python 编辑示例](./python.md#edits)。
 
 后台 [Context Agent](./context_agent.md) 使用补丁时只改 Markdown 正文。它可以更新已有的 `SUMMARY.md`，新增或移动主题笔记时目标必须不存在。

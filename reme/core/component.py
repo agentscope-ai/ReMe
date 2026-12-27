@@ -2,7 +2,7 @@
 
 from ..app import BaseComponent as FrameworkComponent
 from ..app.core.dependencies import refs
-from ..schema.application_config import WorkspaceDirectories
+from .settings import WorkspaceDirectories
 
 
 class BaseComponent(FrameworkComponent):

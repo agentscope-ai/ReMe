@@ -43,14 +43,14 @@ Expect `ready=true` and `hello`. Stop the service with Ctrl+C in terminal one.
 
 ## Find the code and the closest test
 
-Trace the `cat` command above. The [file system manifest](reme/plugins/file_system/plugin.yaml) maps `shell` to `fs_shell_step`. [ShellStep](reme/plugins/file_system/steps/execution.py) resolves access and [FileSystem](reme/plugins/file_system/service.py) reads the note through its storage backend. The [default preset](reme/builtin/config/default.yaml) inherits this command.
+Trace the `cat` command above. The [file system manifest](reme/plugins/file_system/plugin.yaml) maps `shell` to `fs_shell_step`. [ShellStep](reme/plugins/file_system/steps/execution.py) resolves access and [FileSystem](reme/plugins/file_system/components/file_system/service.py) reads the note through its storage backend. The [default preset](reme/builtin/config/default.yaml) inherits this command.
 
 | Change | Where to look | What to test |
 | --- | --- | --- |
 | CLI, HTTP, MCP or Jobs | `reme/app/services/`, `reme/app/jobs/` and `reme/app/core/` | Compare HTTP and MCP access in [test_file_system.py](tests/unit/test_file_system.py). Check error reporting and final events in [test_stream_response.py](tests/unit/test_stream_response.py). |
-| Storage and file operations | [Storage contract](reme/plugins/file_system/storage/base.py) and `reme/plugins/file_system/steps/` | Try a stale write and an unauthorized path. Check that the original file survives. |
+| Storage and file operations | [Storage contract](reme/plugins/file_system/components/storage/base.py) and `reme/plugins/file_system/steps/` | Try a stale write and an unauthorized path. Check that the original file survives. |
 | Shell and Python | [Shell](docs/en/shell.md) and [Python](docs/en/python.md) | Check early pipeline termination on Local and SQLite in [test_shell_batching.py](tests/unit/test_shell_batching.py). Verify nested Python calls retain the caller’s limits. Compare output, status and files in [Linux command tests](tests/unit/test_shell_linux.py). |
-| [Memory search](docs/en/memory_search.md) | `reme/plugins/file_system/index/` | Reproduce a missed match with two notes. Verify text and line numbers after restarting and rebuilding. Workspace files remain the source of truth. |
+| [Memory search](docs/en/memory_search.md) | `reme/plugins/file_system/components/index/` | Reproduce a missed match with two notes. Verify text and line numbers after restarting and rebuilding. Workspace files remain the source of truth. |
 | Benchmarks | [Shell cases](benchmark/performance/shell/cases.py) and [published measurements](benchmark/performance/README.md) | Compare output, exit status and changed files across Bash, Local and SQLite before reporting timings. Include environment, repetitions, median and P95. |
 
 Start with a focused test. This one writes a file over HTTP and reads it back through MCP.
@@ -90,7 +90,7 @@ Follow the [installation](docs/en/plugins/index.md#install) and [offline tests](
 
 ### Harness Connector
 
-Compare the [Codex](reme/plugins/connector_harness/codex.py) and [Claude Code](reme/plugins/connector_harness/claude_code.py) parsers. Reuse the restart case above, simulate a failed write and check recovery, redaction and permissions. Verify delivery to the inboxes selected by `settings.subscriptions`.
+Compare the [Codex](reme/plugins/connector_harness/components/watcher/codex.py) and [Claude Code](reme/plugins/connector_harness/components/watcher/claude_code.py) parsers. Reuse the restart case above, simulate a failed write and check recovery, redaction and permissions. Verify delivery to the inboxes selected by `settings.subscriptions`.
 
 ```bash
 python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inbox.py -q

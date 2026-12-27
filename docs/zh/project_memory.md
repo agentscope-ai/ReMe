@@ -92,4 +92,4 @@ reme manage_project action=unbind project_name=mailer paths='["/work/mailer-ui"]
 
 正在整理的一批沿用开始时的项目。每批开始前都会重新核对绑定。改绑或解绑的输入会留到下次选批，旧项目不会接收或确认这些输入。解绑最后一个目录也会保留项目笔记和[自定义整理规则](./manage_agent.md#task)。如果解绑了子项目，记得检查父目录是否仍会接收它的新对话。
 
-受限权限下可以用 `list` 查看可见的绑定。修改绑定需要完整工作区权限。参数见[管理命令](../../reme/plugins/context_agent/steps/manage.py)，目录归属见[项目助手](../../reme/plugins/auto_project/agent.py)。
+受限权限下可以用 `list` 查看可见的绑定。修改绑定需要完整工作区权限。参数见[管理命令](../../reme/plugins/context_agent/steps/manage.py)，目录归属见[项目助手](../../reme/plugins/auto_project/components/agent.py)。

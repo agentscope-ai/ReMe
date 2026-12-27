@@ -10,9 +10,12 @@ from agentscope.message import TextBlock
 from agentscope.model import ChatResponse
 from native_cases import bind_component, invoke
 
-from reme.plugins.context_agent.agent_wrapper import CcAgentWrapper, CodexAgentWrapper
-from reme.plugins.context_agent.codex_app_server import SdkCodexAppServer
-from reme.utils import timezone as zones
+from reme.core import timezone as zones
+from reme.plugins.context_agent.components.agent_wrapper import (
+    CcAgentWrapper,
+    CodexAgentWrapper,
+)
+from reme.plugins.context_agent.components.codex_app_server import SdkCodexAppServer
 
 
 def check_instructions(prompt):

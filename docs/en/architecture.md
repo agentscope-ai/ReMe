@@ -99,4 +99,4 @@ reme list_context type=project project_name=mailer
 
 ## What can be rebuilt
 
-Indexes and [snapshots](../../reme/plugins/file_system/index/snapshot.py) can be rebuilt from source files. Rebuilding cannot recover deleted evidence or repeat an agent’s judgment.
+Indexes and [snapshots](../../reme/plugins/file_system/components/index/snapshot.py) can be rebuilt from source files. Rebuilding cannot recover deleted evidence or repeat an agent’s judgment.

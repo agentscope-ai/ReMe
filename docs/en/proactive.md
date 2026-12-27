@@ -6,10 +6,10 @@ A Friday data release moves to next week. Updating the note may be enough if you
 
 The optional [Auto Finance plugin](./plugins/auto-finance.md) illustrates this pattern. Its [configuration](../../plugins/auto-finance/src/reme_auto_finance/plugin.yaml) runs two steps in one scheduled job every five minutes by default.
 
-1. The [connector](../../plugins/auto-finance/src/reme_auto_finance/connector.py) collects news and calendar events from configured sources and queues messages in the `auto-finance` inbox.
-2. [FinanceAgent](../../plugins/auto-finance/src/reme_auto_finance/agent.py) also invokes a [market sampler](../../plugins/auto-finance/src/reme_auto_finance/market.py) while preparing inputs. A quiet news cycle still allows sampling. Quotes and messages can enter the same run, with input limits determining individual batches.
+1. The [connector](../../plugins/auto-finance/src/reme_auto_finance/components/connector.py) collects news and calendar events from configured sources and queues messages in the `auto-finance` inbox.
+2. [FinanceAgent](../../plugins/auto-finance/src/reme_auto_finance/components/agent.py) also invokes a [market sampler](../../plugins/auto-finance/src/reme_auto_finance/sources/market.py) while preparing inputs. A quiet news cycle still allows sampling. Quotes and messages can enter the same run, with input limits determining individual batches.
 
-The [domain agent](../../reme/plugins/context_agent/plugin.py) can maintain summaries and topics under `plugin/auto-finance/`. The base service alone leaves this plugin inactive. See [Domain Context Agent](./plugins/domain_context_agent.md) for custom sources.
+The [domain agent](../../reme/plugins/context_agent/components/agent/plugin.py) can maintain summaries and topics under `plugin/auto-finance/`. The base service alone leaves this plugin inactive. See [Domain Context Agent](./plugins/domain_context_agent.md) for custom sources.
 
 ## Which changes deserve attention?
 
@@ -37,13 +37,13 @@ The [reminder Jobs](../../reme/plugins/context_agent/steps/reminder.py) separate
 | `cancel` | Cancel its own pending reminder | — |
 | `mark_read` | — | Acknowledge processing |
 
-The [inbox](../../reme/plugins/context_agent/inbox.py) reuses a pending item from the same sender with identical text. The 24-hour [archive window](../../reme/plugins/context_agent/reminder_archive.py) starts at handling for read items and receipt for cancelled items. The agent checks for reworded duplicates.
+The [inbox](../../reme/plugins/context_agent/components/inbox.py) reuses a pending item from the same sender with identical text. The 24-hour [archive window](../../reme/plugins/context_agent/runtime/reminder_archive.py) starts at handling for read items and receipt for cancelled items. The agent checks for reworded duplicates.
 
 For retries, ordered reference IDs identify the batch. Without references the tool uses the current run ID.
 
 ## Has the notification reached the user?
 
-A new entry starts as `pending`. The receiving agent can mark it `read` or the original sender can cancel it (`cancelled`). Either outcome [archives the item](../../reme/plugins/context_agent/reminder_archive.py).
+A new entry starts as `pending`. The receiving agent can mark it `read` or the original sender can cancel it (`cancelled`). Either outcome [archives the item](../../reme/plugins/context_agent/runtime/reminder_archive.py).
 
 On a `default` service, inspect the full response with history to compare each status with its receipts.
 

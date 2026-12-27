@@ -6,13 +6,13 @@
 
 ## Python 如何维护反链
 
-[链接图](../../../reme/plugins/file_system/index/graph/local.py)从[正文](../../../reme/plugins/file_system/index/markdown.py)解析 Markdown 和 Wiki 链接，同时记录引用来源和目标。下面两条边都从引用方指向目标，`#Evidence` 是第一条边的锚点。
+[链接图](../../../reme/plugins/file_system/components/index/graph/local.py)从[正文](../../../reme/plugins/file_system/documents/markdown.py)解析 Markdown 和 Wiki 链接，同时记录引用来源和目标。下面两条边都从引用方指向目标，`#Evidence` 是第一条边的锚点。
 
 ```text
 review.md ──[[links#Evidence]]──▶ links.md ──[See Tuesday](tue.md)──▶ tue.md
 ```
 
-[解析器](../../../reme/plugins/file_system/index/resolver.py)以来源目录为基准。`[[tue]]` 优先找同目录文件。其他目录有多个同名候选时，使用明确的相对路径。
+[解析器](../../../reme/plugins/file_system/documents/resolver.py)以来源目录为基准。`[[tue]]` 优先找同目录文件。其他目录有多个同名候选时，使用明确的相对路径。
 
 把 `links.md` 的引用改指 `mon.md` 后，刷新会移除 `tue.md` 的这条反链，再为 `mon.md` 登记来源。只改文件头可复用原来的链接。
 

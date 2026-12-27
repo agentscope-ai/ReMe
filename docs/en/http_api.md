@@ -55,7 +55,7 @@ Each SSE `data:` line carries an event object. The last event is `done` and its 
 
 ## Upload and verify a note {#transfer}
 
-[File transfers](../../reme/plugins/file_system/http.py) use a separate format. For a single upload, put the destination in the URL query parameter `remefs_path` and the file bytes in the body. Use an unused name in a demo workspace. This example targets `remefs://project/http-demo.md`.
+[File transfers](../../reme/plugins/file_system/transfer/http.py) use a separate format. For a single upload, put the destination in the URL query parameter `remefs_path` and the file bytes in the body. Use an unused name in a demo workspace. This example targets `remefs://project/http-demo.md`.
 
 ```bash
 curl -sS "$base/jobs/upload?remefs_path=remefs%3A%2F%2Fproject%2Fhttp-demo.md" \

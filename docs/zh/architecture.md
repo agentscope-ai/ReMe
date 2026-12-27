@@ -99,4 +99,4 @@ reme list_context type=project project_name=mailer
 
 ## 哪些内容可以重建
 
-只要原文还在，就能重建索引和[快照](../../reme/plugins/file_system/index/snapshot.py)。反过来，只有索引，找不回删掉的原文。
+只要原文还在，就能重建索引和[快照](../../reme/plugins/file_system/components/index/snapshot.py)。反过来，只有索引，找不回删掉的原文。

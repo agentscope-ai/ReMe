@@ -2,8 +2,6 @@
 
 from contextvars import ContextVar
 
-from ..enumeration import ComponentEnum
-
 tool_limits = ContextVar("reme_tool_limits", default={})
 
 
@@ -14,7 +12,7 @@ def current_run(ctx):
     run_id = limits.get("_context_run_id")
     if name is None and run_id is None:
         return None
-    agent = ctx.app.graph.items.get((ComponentEnum.CONTEXT_AGENT, name))
+    agent = ctx.app.graph.items.get(("context_agent", name))
     run = agent.active if agent else None
     if run is None or run.run_id != run_id:
         raise PermissionError("Inactive context task")
@@ -26,7 +24,7 @@ def tool_content(response, result_kind="auto"):
     """Render workspace tool text and any previews for an agent SDK."""
     import json
 
-    from ..utils.execution import execution_data, tool_text
+    from .execution import execution_data, tool_text
 
     if response.success and result_kind == "image":
         return None, [response.answer]

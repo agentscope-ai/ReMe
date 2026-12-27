@@ -6,13 +6,13 @@ If Tuesday’s test result is wrong, which conclusions need a correction? Use `t
 
 ## How Python maintains backlinks
 
-The [graph](../../../reme/plugins/file_system/index/graph/local.py) tracks sources and targets of Markdown and wiki links in the [body](../../../reme/plugins/file_system/index/markdown.py). Both arrows below point from a citing note to its target. `#Evidence` is an anchor on the first edge.
+The [graph](../../../reme/plugins/file_system/components/index/graph/local.py) tracks sources and targets of Markdown and wiki links in the [body](../../../reme/plugins/file_system/documents/markdown.py). Both arrows below point from a citing note to its target. `#Evidence` is an anchor on the first edge.
 
 ```text
 review.md ──[[links#Evidence]]──▶ links.md ──[See Tuesday](tue.md)──▶ tue.md
 ```
 
-The [resolver](../../../reme/plugins/file_system/index/resolver.py) starts in the source directory. `[[tue]]` prefers a file there. Use an explicit relative path when several candidates elsewhere share a name.
+The [resolver](../../../reme/plugins/file_system/documents/resolver.py) starts in the source directory. `[[tue]]` prefers a file there. Use an explicit relative path when several candidates elsewhere share a name.
 
 When `links.md` switches to `mon.md`, the next refresh moves that backlink from `tue.md` to `mon.md`. Header-only edits reuse existing links.
 
