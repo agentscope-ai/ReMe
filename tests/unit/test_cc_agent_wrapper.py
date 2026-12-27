@@ -643,6 +643,34 @@ async def test_reply_stream_supports_output_schema(tmp_path, monkeypatch, schema
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("existing", [False, True])
+async def test_file_session_store_encoding_failure_leaves_no_partial_batch(tmp_path, existing):
+    """An unencodable tool result must not publish the preceding call or consume its UUID."""
+    store = CcFileSessionStore(tmp_path)
+    key = {"project_key": "project", "session_id": "session"}
+    path = tmp_path / "project" / "session.jsonl"
+    original = b'{"uuid":"previous"}'
+    if existing:
+        path.parent.mkdir()
+        path.write_bytes(original)
+
+    call = {"uuid": "call", "message": {"content": "lookup"}}
+    result = {"uuid": "result", "message": {"content": "\ud800"}}
+    with pytest.raises(UnicodeEncodeError):
+        await store.append(key, [call, result])
+    if existing:
+        assert path.read_bytes() == original
+    else:
+        assert await store.load(key) is None
+
+    result["message"]["content"] = "ok"
+    await store.append(key, [call, result])
+    await store.append(key, [call, result])
+    previous = [{"uuid": "previous"}] if existing else []
+    assert await store.load(key) == [*previous, call, result]
+
+
+@pytest.mark.asyncio
 async def test_store_appends_after_a_complete_record_without_a_newline(tmp_path):
     """Preserve a valid final object when extending an imported JSONL transcript."""
     store = CcFileSessionStore(tmp_path)
