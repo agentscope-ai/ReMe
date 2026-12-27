@@ -2,6 +2,8 @@
 
 ![A Shell request from client to file system](../figure/reme5/request.svg)
 
+Run the daemon on Linux or macOS. On Windows, use the Python SDK, run a local Job with `reme run`, or connect the CLI to a running service.
+
 ## Authentication {#token}
 
 Keep the listener on `127.0.0.1:2333`. For another port, set `service.port=2444` at startup. Clients use `--url http://127.0.0.1:2444` or `REME_URL`.
@@ -78,4 +80,4 @@ async def main():
 asyncio.run(main())
 ```
 
-The [application](../../app/core/application.py) closes components in reverse dependency order. Scheduling is off in this embedded example. A [supervised service](./configuration.md#framework-jobs) runs schedules and supports [worker replacement](./http_api.md#restart).
+The [application](../../reme/app/core/application.py) closes components in reverse dependency order. Scheduling is off in this embedded example. A [supervised service](./configuration.md#framework-jobs) runs schedules and supports [worker replacement](./http_api.md#restart).

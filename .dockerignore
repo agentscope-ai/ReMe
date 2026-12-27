@@ -6,9 +6,6 @@
 !scripts/reme_container.py
 !reme/
 !reme/**
-reme/app
-!app/
-!app/**
 **/.DS_Store
 **/.ssh
 **/.codex

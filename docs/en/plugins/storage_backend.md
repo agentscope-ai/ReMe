@@ -47,7 +47,7 @@ Implement these three methods in `catalog_demo/__init__.py`.
 | `cat remefs://project/hello.md` | `read_bytes` | File bytes, in order |
 
 ```python
-from reme import register
+from reme.app import register
 from reme.plugins.file_system.storage import BaseStorage
 from reme.schema.file_path import BackendPath
 from reme.schema.file_system_error import FileSystemError
@@ -104,7 +104,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-catalog-demo"
 version = "0.1"
-dependencies = ["reme-ai[core,python]"]
+dependencies = ["reme-ai>=0.5,<0.6"]
 
 [project.entry-points."reme.plugins"]
 catalog-demo = "catalog_demo"

@@ -2,6 +2,8 @@
 
 要让现有助手读写笔记，先看[接入方式](#choose)。要支持新的日志格式、事件、存储或命令，选择[相应的插件示例](#extensions)。
 
+使用文件系统和上下文层时，直接 `from reme import ReMe`。要开发有独立命令行、插件和访问凭据的应用，请用 `from reme.app import Application`，参考 [FlowLLM 开发指南](https://flowllm-ai.github.io/flowllm/zh/)。
+
 ## 选一条开发路线 {#route}
 
 | 目标 | 从这里开始 | 验证结果 |
@@ -46,10 +48,10 @@ reme shell cmd="echo hello"
 
 | 你想知道什么 | 在代码里找什么 |
 | --- | --- |
-| 终端里的命令发到哪儿了？ | [CLI 入口](../../reme/reme.py)识别命令，[客户端](../../app/services/cli/commands.py)把请求发给正在运行的服务 |
+| 终端里的命令发到哪儿了？ | [CLI 入口](../../reme/reme.py)识别命令，[客户端](../../reme/app/services/cli/commands.py)把请求发给正在运行的服务 |
 | 谁安排这件事？ | 在[内置配置](../../reme/plugins/file_system/plugin.yaml)里找 `defaults.jobs.shell`。一个 Job 就是一项任务，里面列出要按顺序执行的步骤 |
 | 哪一步处理 `cmd`？ | 找到 `fs_shell_step`，打开 [Shell 步骤](../../reme/plugins/file_system/steps/execution.py)，看它怎样检查权限并调用文件系统 |
-| 它用哪个文件系统？ | [文件步骤](../../reme/plugins/file_system/steps/_base.py)用 `Ref` 声明依赖。`shell` 省略实例名，[依赖解析](../../app/core/dependencies.py)选用 `components.file_system.file-system.default` |
+| 它用哪个文件系统？ | [文件步骤](../../reme/plugins/file_system/steps/_base.py)用 `Ref` 声明依赖。`shell` 省略实例名，[依赖解析](../../reme/app/core/dependencies.py)选用 `components.file_system.file-system.default` |
 
 切换到 SQLite 只需[改存储配置](./file_system.md)，客户端仍用 `shell`。
 

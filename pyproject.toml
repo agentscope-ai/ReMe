@@ -20,22 +20,23 @@ classifiers = [
 
 dependencies = [
     "charset-normalizer>=3.4,<4",
-    "croniter>=7.0.0",
-    "fastapi>=0.162.0",
-    "fastmcp>=4.1.4,<5",
-    "httpx[socks]>=0.28.1",
+    "croniter>=8.0.0",
+    "fastapi>=0.168.1",
+    "fastmcp>=4.2.9,<5",
+    "httpx[socks]>=0.29.0",
     "mcp>=2.3.0,<3",
     "mistletoe>=1.6.0",
+    "packaging>=24.0",
     "psutil>=7.2.2",
-    "pydantic>=2.14.1",
+    "pydantic>=2.14.4,<3",
     "pydantic-core",
-    "pyyaml>=6.0.3",
+    "pyyaml>=6.0.5",
     "reme-engine==0.1.4",
-    "starlette",
+    "starlette>=1.6.0",
     "typing-extensions",
     "tzdata>=2025.2",
     "tzlocal>=5.4.5",
-    "uvicorn>=0.54.0",
+    "uvicorn>=0.57.0",
 ]
 
 [project.optional-dependencies]
@@ -75,15 +76,14 @@ auto-memory = "reme.plugins.auto_memory"
 auto-dream = "reme.plugins.auto_dream"
 auto-project = "reme.plugins.auto_project"
 
-[tool.setuptools.package-dir]
-reme = "reme"
-"reme.app" = "app"
+[tool.setuptools.packages.find]
+include = ["reme", "reme.*"]
 
 [tool.setuptools.package-data]
-"reme" = ["builtin/skills/*/SKILL.md"]
+"reme" = ["py.typed", "builtin/skills/*/SKILL.md"]
 "reme.app" = ["py.typed"]
 "reme.plugins.file_system.index.keyword" = ["stopwords.txt"]
-"*" = ["*.yaml"]
+"*" = ["*.yaml", "*.pyi"]
 
 [tool.setuptools.dynamic]
 version = { attr = "reme._version.__version__" }

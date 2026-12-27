@@ -6,7 +6,6 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
 COPY pyproject.toml README.md LICENSE ./
 COPY reme/ reme/
-COPY app/ app/
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --upgrade pip \
     && python -m pip install --only-binary=reme-engine ".[core,python]" \
@@ -14,7 +13,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # Check installed resources away from the checkout, so source files cannot mask
 # incomplete wheels.
 WORKDIR /tmp
-RUN python -I -c "import reme_engine; from reme import ReMe; assert 'search' in reme_engine.engine_info().supported_operations; assert 'shell' in ReMe.plan({'config': 'file_system'}).config.jobs"
+RUN python -I -c "from reme.app import Application; assert not Application.plan({}).plugins.loaded; import reme_engine; from reme import ReMe; assert 'search' in reme_engine.engine_info().supported_operations; assert 'shell' in ReMe.plan({'config': 'file_system'}).config.jobs"
 
 FROM python:3.11-slim-bookworm AS runtime
 RUN apt-get update \

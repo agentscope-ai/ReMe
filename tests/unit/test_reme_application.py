@@ -13,11 +13,29 @@ from reme.application import HOST_WARNING
 from reme.core.job_scope import tool_limits
 
 
+def test_builtin_registration_is_independent_of_package_exports(tmp_path):
+    from reme.app import Application, Registry, RuntimePlan
+    from reme.app.components.client import HttpClient, MCPClient
+    from reme.app.steps import system
+
+    # Re-exported classes belong to their defining modules.
+    with pytest.raises(ValueError, match="no directly declared"):
+        Registry(system)
+
+    config = {"jobs": {"timers": {"steps": [{"backend": "schedule_status_step"}]}}}
+    plan = Application.plan(config, launch=tmp_path)
+    for current in (plan, RuntimePlan.restore(Application, plan.payload)):
+        assert current.config.jobs["timers"].steps[0]["backend"] == "builtin.schedule_status_step"
+        assert current.registry.get("step", "builtin.schedule_status_step") is system.ScheduleStatusStep
+        assert current.registry.get("client", "builtin.http") is HttpClient
+        assert current.registry.get("client", "builtin.mcp") is MCPClient
+
+
 @pytest.mark.parametrize("managed", [False, True])
 def test_framework_jobs_without_plugins(tmp_path, managed):
     plan = ReMe.plan({"plugins": []}, managed=managed, launch=tmp_path)
     public = {"version", "help", "health_check"}
-    internal = {"manage_jobs", "machine_status", "manage_components", "manage_plugins"}
+    internal = {"manage_jobs", "manage_components", "manage_plugins"}
     supervised = {"manage_task", "manage_service"} if managed else set()
     cfg = plan.config
 
@@ -34,14 +52,14 @@ def test_framework_jobs_without_plugins(tmp_path, managed):
 def test_managed_overrides_do_not_enable_daemon_jobs_locally(tmp_path):
     config = {
         "config": "file_system",
-        "jobs": {"builtin.manage_service": {"expose": True}, "builtin.machine_status": {"enabled": False}},
+        "jobs": {"builtin.manage_service": {"expose": True}, "builtin.manage_plugins": {"enabled": False}},
     }
     local = ReMe.plan(config, launch=tmp_path).config
     service = ReMe.plan(config, managed=True, launch=tmp_path).config
     assert "manage_service" not in local.jobs
     assert service.jobs["manage_service"].expose
-    assert not local.jobs["machine_status"].enabled
-    assert not service.jobs["machine_status"].enabled
+    assert not local.jobs["manage_plugins"].enabled
+    assert not service.jobs["manage_plugins"].enabled
 
 
 @pytest.mark.parametrize(
@@ -74,9 +92,14 @@ def test_fresh_interpreter_selects_only_requested_plugins(tmp_path, plugins, exp
     script = """
 import sys,asyncio,json
 from reme import ReMe
+from reme.app import builtin
+builtin_modules = {f"reme.app.{path}" for path in builtin.backends}
+assert len(builtin_modules) == len(builtin.backends)
+assert builtin_modules.isdisjoint(sys.modules)
 async def run():
     app=ReMe(plugins=json.loads(sys.argv[1]),workspace={"root":sys.argv[2]})
     async with app:
+        assert builtin_modules <= sys.modules.keys()
         assert (await app.call("version")).success
         if app.config.plugins == ["file-system"]:
             assert (await app.call("shell", cmd="echo plain > remefs://global/SUMMARY.md")).success
@@ -240,3 +263,28 @@ async def test_agent_tools_preserve_the_job_owner(tmp_path):
         assert wrapper._bound_tools({"job_tools": ["app.upload"]}) == [app.job_manager.jobs["app.upload"]]
         with pytest.raises(ValueError, match="Transfer tool unavailable"):
             wrapper._bound_tools({"job_tools": ["file-system.upload"]})
+
+
+def test_application_identity_and_outbound_credentials(tmp_path, monkeypatch):
+    from reme.app import Application
+    from reme.app.components.client.base import ClientSettings
+
+    class CustomApp(Application):
+        app_name = "my-app"
+        version = "1.2.3"
+
+    plan = CustomApp.plan({}, launch=tmp_path)
+    assert plan.paths.workspace == tmp_path / ".my-app"
+    assert plan.plugins.group == "my_app.plugins"
+    assert plan.config.service.token_env == "MY_APP_TOKEN"
+    assert plan.explain()["versions"]["version"] == "1.2.3"
+    assert ReMe.plan({"plugins": []}).config.service.token_env == "REME_TOKEN"
+    for name in ("bad_name", "A", "my--app", "0app", "a-"):
+        with pytest.raises(ValueError, match="app_name"):
+            type("Invalid", (Application,), {"app_name": name})
+
+    monkeypatch.setenv("MY_APP_TOKEN", "local")
+    monkeypatch.setenv("FLOWLLM_TOKEN", "other")
+    target = "http://localhost"
+    assert ClientSettings(url=target).token is None
+    assert ClientSettings(url=target, token_env="FLOWLLM_TOKEN").token == "other"

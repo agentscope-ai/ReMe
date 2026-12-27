@@ -16,8 +16,8 @@
 
 `config=file_system` 选择文件服务。框架会根据启动命令自动加载内置 Job，插件提供的 Job 另计。
 
-- **本地运行**时，执行 `reme run config=file_system version` 会从 [`default.yaml`](../../app/builtin/config/default.yaml) 加载 3 个基础 Job 和 4 个运维 Job。普通 Python 嵌入也会加载这 7 个 Job。
-- **启动服务**时，执行 `reme start config=file_system` 会自动叠加 [`managed.yaml`](../../app/builtin/config/managed.yaml)，再加载 `manage_service` 和 `manage_task`，共 9 个。守护进程提供 `daemon_client`，供这两个 Job 管理工作进程和独立任务。
+- **本地运行**时，执行 `reme run config=file_system version` 会从 [`default.yaml`](../../reme/app/builtin/config/default.yaml) 加载 3 个基础 Job 和 3 个运维 Job。普通 Python 嵌入也会加载这 6 个 Job。
+- **启动服务**时，执行 `reme start config=file_system` 会自动叠加 [`managed.yaml`](../../reme/app/builtin/config/managed.yaml)，再加载 `manage_service` 和 `manage_task`，共 8 个。守护进程提供 `daemon_client`，供这两个 Job 管理工作进程和独立任务。
 
 内置 Job 中，默认只有 `version`、`help` 和 `health_check` 对 CLI、HTTP 和 MCP 开放。管理类 Job 都设置了 [`expose: false`](./runtime.md#verify)。`reme config check` 和 `reme config explain` 按启动服务时的配置检查，但不会启动服务。
 
@@ -57,7 +57,7 @@ reme start config=mailer.yaml workspace.root=.reme-mailer service.port=2555
 
 启动服务时用 `service.port` 指定监听端口。客户端用 `--url` 或 `REME_URL` 选择服务。
 
-[配置合并](../../app/config/loader.py)时，改 `service.port` 会保留 `service.host`。普通列表整份替换，只有 `plugins` 在多份 YAML 间合并。比如只写 `skills: [custom/team-review]`，原来的两项 Skill 就不在列表里了。更换组件的 `backend` 时要重新填写新后端需要的设置。
+[配置合并](../../reme/app/config/loader.py)时，改 `service.port` 会保留 `service.host`。普通列表整份替换，只有 `plugins` 在多份 YAML 间合并。比如只写 `skills: [custom/team-review]`，原来的两项 Skill 就不在列表里了。更换组件的 `backend` 时要重新填写新后端需要的设置。
 
 应用、内置组件、Job 和 Step 会校验配置字段。把 `commands` 拼成 `comands` 会导致启动失败。
 
@@ -213,4 +213,4 @@ AgentScope 在同一工作区共享会话。每个会话状态文件默认最多
 
 ## 确认启动结果
 
-用 [`reme help`](../../app/steps/system/help.py) 查看当前服务允许调用的命令。沿用临时端口时运行 `reme help --url http://127.0.0.1:2555`。如果缺少预期命令，先核对[服务权限](./runtime.md)。
+用 [`reme help`](../../reme/app/steps/system/help.py) 查看当前服务允许调用的命令。沿用临时端口时运行 `reme help --url http://127.0.0.1:2555`。如果缺少预期命令，先核对[服务权限](./runtime.md)。

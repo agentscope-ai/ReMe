@@ -13,7 +13,6 @@ on:
       - 'README.md'
       - 'LICENSE'
       - 'reme/**'
-      - 'app/**'
       - 'scripts/reme_container.py'
       - 'scripts/bump_version.py'
       - 'tests/docker/smoke_image.py'

@@ -35,7 +35,7 @@ reme manage_agent action=list agent_name=auto_memory
 reme list_context type=session limit=3
 ```
 
-[`ready=true`](../../app/steps/system/health_check.py) confirms component startup only. Find the new session and check its `summary` for both the retry decision and the outstanding test. An agent may decide no update is needed. If you see nothing, check the following.
+[`ready=true`](../../reme/app/steps/system/health_check.py) confirms component startup only. Find the new session and check its `summary` for both the retry decision and the outstanding test. An agent may decide no update is needed. If you see nothing, check the following.
 
 | Symptom | First check |
 | --- | --- |

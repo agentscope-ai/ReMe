@@ -54,7 +54,7 @@ reme python < script.py
 reme apply_patch < changes.patch
 ```
 
-[Standard input](../../app/services/cli/commands.py) fills a missing argument only. It supplies `cmd` for `shell`, `code` for `python`, `patch` for `apply_patch` and `task` for `manage_agent action=update_task` or `manage_project action=update_task`. Input must be nonempty UTF-8 text up to 32 MiB. Individual tools also enforce their own execution limits.
+[Standard input](../../reme/app/services/cli/commands.py) fills a missing argument only. It supplies `cmd` for `shell`, `code` for `python`, `patch` for `apply_patch` and `task` for `manage_agent action=update_task` or `manage_project action=update_task`. Input must be nonempty UTF-8 text up to 32 MiB. Individual tools also enforce their own execution limits.
 
 ## Check success in a script
 
@@ -64,7 +64,7 @@ reme shell cmd="echo hello" --json
 
 The default output is `hello`. Over the default HTTP connection, `--json` prints the full response. Check `success` and `answer` first. For Shell, inspect `exit_code`, `stderr` and `truncated` under `metadata.reme_shell`.
 
-The [CLI](../../app/services/cli/output.py) also sets the process exit status. For example, `grep` returns `1` for no matches and `2` for a missing file. **Both set `success` to `false`.** Keep the JSON on failure and check the [Shell diagnostics](./shell.md#exit) to distinguish these outcomes. A connection failure can produce only standard error.
+The [CLI](../../reme/app/services/cli/output.py) also sets the process exit status. For example, `grep` returns `1` for no matches and `2` for a missing file. **Both set `success` to `false`.** Keep the JSON on failure and check the [Shell diagnostics](./shell.md#exit) to distinguish these outcomes. A connection failure can produce only standard error.
 
 Pass `--stream` to request [SSE](./http_api.md#stream). Intermediate events go to standard error. The `done` event contains the final response. For Python see the [embedded example](./runtime.md).
 
@@ -89,7 +89,7 @@ diff "$dir/note.md" "$dir/copy.md"
 reme run config=file_system workspace.root=.reme-version-check version
 ```
 
-[This command](../../app/services/cli/commands.py) runs `version` locally and exits. The separate workspace avoids a conflict with the running service. Use [`reme version`](../../app/services/cli/commands.py) to check the running service instead.
+[This command](../../reme/app/services/cli/commands.py) runs `version` locally and exits. The separate workspace avoids a conflict with the running service. Use [`reme version`](../../reme/app/services/cli/commands.py) to check the running service instead.
 
 ## Other ways to connect {#http-api}
 

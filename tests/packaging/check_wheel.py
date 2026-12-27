@@ -5,9 +5,9 @@ from importlib import metadata
 from importlib.resources import files
 from importlib.util import find_spec
 
-import reme_engine
 import yaml
 
+import reme
 from reme.app import Application
 
 
@@ -22,7 +22,14 @@ def check_wheel(version: str) -> None:
     for name in ("agentscope", "asyncssh", "openai_codex", "claude_agent_sdk"):
         assert find_spec(name) is None, name
 
+    assert reme.__version__ == version
+    assert not hasattr(reme, "Application")
     assert "reme.application" not in sys.modules
+    assert files("reme").joinpath("py.typed").is_file()
+    assert files("reme").joinpath("__init__.pyi").is_file()
+    assert files("reme").joinpath("app/services/__init__.pyi").is_file()
+    assert files("reme").joinpath("plugins/context_agent/agent_wrapper/__init__.pyi").is_file()
+    assert not any(path.parts[0] == "app" for path in package.files)
     configs = files("reme.app").joinpath("builtin/config")
     assert {p.name for p in configs.iterdir() if p.name.endswith(".yaml")} == {"default.yaml", "managed.yaml"}
     assert files("reme.app").joinpath("py.typed").is_file()
@@ -32,6 +39,9 @@ def check_wheel(version: str) -> None:
     assert len(entries) == 8
     for entry in entries:
         assert package.locate_file(entry.module.replace(".", "/") + "/plugin.yaml").is_file()
+
+    assert "reme_engine" not in sys.modules
+    import reme_engine
 
     engine = reme_engine.engine_info()
     assert engine.package_version == metadata.version("reme-engine")

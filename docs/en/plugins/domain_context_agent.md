@@ -22,7 +22,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-auto-mail"
 version = "0.1"
-dependencies = ["reme-ai[core,python]"]
+dependencies = ["reme-ai[core]>=0.5,<0.6"]
 
 [project.entry-points."reme.plugins"]
 auto-mail = "reme_auto_mail"
@@ -36,7 +36,7 @@ reme_auto_mail = ["*.yaml"]
 Save as `src/reme_auto_mail/connector.py`. Resume at `request.cursor` and return at most `request.limit` items. Return `None` for no change, or empty `items` with a new `next_cursor` to advance only the cursor.
 
 ```python
-from reme import register
+from reme.app import register
 from reme.plugins.context.connector import BaseMessageConnector, FetchRequest, Page
 
 
@@ -58,7 +58,7 @@ Before acknowledging a batch, ReMe checks that each queue ID still holds the mes
 Save as `src/reme_auto_mail/agent.py`. Every Context Agent must read its inputs with `read_inbox` and return `completed` before acknowledgement.
 
 ```python
-from reme import register
+from reme.app import register
 from reme.plugins.context_agent.plugin import PluginContextAgent
 
 

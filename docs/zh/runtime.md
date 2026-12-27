@@ -2,6 +2,8 @@
 
 ![A Shell request from client to file system](../figure/reme5/request.svg)
 
+守护进程请在 Linux 或 macOS 上启动。Windows 可以使用 Python SDK、用 `reme run` 在本机执行 Job，或通过 CLI 连接已启动的服务。
+
 ## 谁能连接？ {#token}
 
 默认监听 `127.0.0.1:2333`。改端口时，启动服务用 `service.port=2444`，客户端用 `--url http://127.0.0.1:2444` 或设置 `REME_URL`。
@@ -78,4 +80,4 @@ async def main():
 asyncio.run(main())
 ```
 
-[应用](../../app/core/application.py)按依赖逆序关闭组件。这个嵌入示例不会运行定时任务。[由守护进程托管的服务](./configuration.md#framework-jobs)运行定时任务，并支持[替换工作进程](./http_api.md#restart)。
+[应用](../../reme/app/core/application.py)按依赖逆序关闭组件。这个嵌入示例不会运行定时任务。[由守护进程托管的服务](./configuration.md#framework-jobs)运行定时任务，并支持[替换工作进程](./http_api.md#restart)。

@@ -17,7 +17,7 @@ codex/s42 · t7
 
 ## 收到消息后，什么时候运行？
 
-[默认预设](../../reme/builtin/config/default.yaml)收到通知就唤醒[定时任务](../../app/core/schedules/timer.py)，将一秒内的通知合并检查。没有通知时也会定期检查。能否开始整理取决于同一目录里的消息数和等待时间。
+[默认预设](../../reme/builtin/config/default.yaml)收到通知就唤醒[定时任务](../../reme/app/core/schedules/timer.py)，将一秒内的通知合并检查。没有通知时也会定期检查。能否开始整理取决于同一目录里的消息数和等待时间。
 
 | Agent | 在哪个范围内累计 | 启动处理的条件 | 定时检查 |
 | --- | --- | --- | --- |

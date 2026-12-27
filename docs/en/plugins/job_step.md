@@ -10,7 +10,7 @@ Use the [development environment](../developers.md#next) and start in an empty d
 reme run config=file_system version
 ```
 
-A **Job** names the task. A **Step** does the work. Find `version:` in the [preset](../../../app/builtin/config/default.yaml). It takes no arguments and runs one step. [VersionStep](../../../app/steps/system/version.py) puts the version into `response.answer` for the terminal to display.
+A **Job** names the task. A **Step** does the work. Find `version:` in the [preset](../../../reme/app/builtin/config/default.yaml). It takes no arguments and runs one step. [VersionStep](../../../reme/app/steps/system/version.py) puts the version into `response.answer` for the terminal to display.
 
 ## 1. Create a plugin {#package}
 
@@ -29,7 +29,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-mail-status"
 version = "0.1"
-dependencies = ["reme-ai[core,python]"]
+dependencies = ["reme-ai>=0.5,<0.6", "pydantic>=2,<3"]
 
 [project.entry-points."reme.plugins"]
 mail-status = "mail_status"
@@ -48,7 +48,7 @@ Save as `mail_status/__init__.py`.
 ```python
 from pydantic import Field
 
-from reme import BaseStep, Request, register
+from reme.app import BaseStep, Request, register
 
 
 class Lookup(Request):
@@ -118,4 +118,4 @@ Set `jobs.mail-status.mail_status.expose=false` to keep a Job internal. Set `ena
 
 ## Sharing state {#dependencies}
 
-Read inputs from `ctx.request`. Pass intermediate values through `ctx.values`. Use `ctx.metadata` for diagnostics and return the final result. A [Ref](../../../app/core/dependencies.py) on the Step resolves a component instance. See [collection and review](./domain_context_agent.md#schedule) and [packaging](./testing.md#wheel).
+Read inputs from `ctx.request`. Pass intermediate values through `ctx.values`. Use `ctx.metadata` for diagnostics and return the final result. A [Ref](../../../reme/app/core/dependencies.py) on the Step resolves a component instance. See [collection and review](./domain_context_agent.md#schedule) and [packaging](./testing.md#wheel).

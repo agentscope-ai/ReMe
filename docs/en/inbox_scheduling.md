@@ -17,7 +17,7 @@ codex/s42 · t7
 
 ## When does work start?
 
-In the [default preset](../../reme/builtin/config/default.yaml), notifications wake the [scheduled job](../../app/core/schedules/timer.py) and coalesce for one second. Periodic checks also run without a notification. Each directory has its own count and waiting time.
+In the [default preset](../../reme/builtin/config/default.yaml), notifications wake the [scheduled job](../../reme/app/core/schedules/timer.py) and coalesce for one second. Periodic checks also run without a notification. Each directory has its own count and waiting time.
 
 | Agent | Count together | Eligible when | Periodic check |
 | --- | --- | --- | --- |

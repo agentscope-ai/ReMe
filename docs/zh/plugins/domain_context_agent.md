@@ -22,7 +22,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-auto-mail"
 version = "0.1"
-dependencies = ["reme-ai[core,python]"]
+dependencies = ["reme-ai[core]>=0.5,<0.6"]
 
 [project.entry-points."reme.plugins"]
 auto-mail = "reme_auto_mail"
@@ -36,7 +36,7 @@ reme_auto_mail = ["*.yaml"]
 保存为 `src/reme_auto_mail/connector.py`。通过 `request.cursor` 续读，每页最多 `request.limit` 条。无变化返回 `None`。只推进游标时，返回空 `items` 和新 `next_cursor`。
 
 ```python
-from reme import register
+from reme.app import register
 from reme.plugins.context.connector import BaseMessageConnector, FetchRequest, Page
 
 
@@ -58,7 +58,7 @@ class MailConnector(BaseMessageConnector):
 保存为 `src/reme_auto_mail/agent.py`。助手要用 `read_inbox` 读完这批消息，再返回 `completed`，ReMe 才会把它们标成已处理。
 
 ```python
-from reme import register
+from reme.app import register
 from reme.plugins.context_agent.plugin import PluginContextAgent
 
 

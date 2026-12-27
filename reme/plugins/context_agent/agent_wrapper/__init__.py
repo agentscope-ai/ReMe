@@ -1,7 +1,5 @@
-"""Unified agent wrapper component with swappable backends."""
-
-from importlib.util import find_spec
-
+from ._exports import OPTIONAL as _OPTIONAL
+from ._exports import __getattr__  # noqa: F401
 from .base import BaseAgentWrapper
 from .claude_code import CcAgentWrapper, CcFileSessionStore
 from .codex import CodexAgentWrapper
@@ -11,9 +9,5 @@ __all__ = [
     "CcAgentWrapper",
     "CcFileSessionStore",
     "CodexAgentWrapper",
+    *_OPTIONAL,
 ]
-
-if find_spec("agentscope") is not None:
-    from .agentscope import AsAgentWrapper
-
-    __all__ += ["AsAgentWrapper"]

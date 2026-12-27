@@ -14,10 +14,13 @@ def review_plugin(monkeypatch):
     root = Path(__file__).parent / "fixtures"
     monkeypatch.syspath_prepend(str(root))
     entry = EntryPoint(name="test-review", value="review_plugin", group="reme.plugins")
-    entry = entry._for(SimpleNamespace(version="1", locate_file=root.joinpath))
+    entry = entry._for(SimpleNamespace(name="review-plugin", version="1", requires=[], locate_file=root.joinpath))
     original = manager.discover
 
     def discover(group):
-        return {**original(group), entry.name: [entry]}
+        entries = original(group)
+        if group == entry.group:
+            entries[entry.name] = [entry]
+        return entries
 
     monkeypatch.setattr(manager, "discover", discover)

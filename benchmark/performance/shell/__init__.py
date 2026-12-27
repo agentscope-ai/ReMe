@@ -1,3 +1,3 @@
-"""Run the same fixtures on Bash, ReMe Local and ReMe SQLite."""
+from .cases import NAMES
 
-NAMES = ("bash", "local", "sqlite")
+__all__ = ["NAMES"]

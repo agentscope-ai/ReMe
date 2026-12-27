@@ -23,7 +23,9 @@ backends:
   - connector
 ```
 
-这两个模块名相对 `reme_auto_finance` 解析。类在对应模块中用 `@register("name")` 声明。从其他文件导入的类不会重复注册。参见[完整 Step 示例](./job_step.md#step)。
+这两个模块名相对 `reme_auto_finance` 解析。每个模块只列一次，模块里的实现类分别用 `@register("name")` 声明。包的 `__init__.py` 可以用 `import` 和 `__all__` 对外提供这些类。注册表只从定义类的模块收集实现。参见[完整 Step 示例](./job_step.md#step)。
+
+创建或恢复运行计划时，框架会从 [`builtin.backends`](../../../reme/app/builtin/manifest.py)、`Application.backends` 和已启用插件的 `backends` 收集实现。框架和插件列出模块路径，应用提供 Python 模块对象。即使框架没有为某个 Step 配置默认 Job，应用也可以在自己的 Job 中引用它。
 
 ### 配置实例 {#defaults}
 
@@ -73,4 +75,4 @@ reme config explain config=finance-demo.yaml --path schedules.auto-finance.recor
 
 ## 启动错误 {#errors}
 
-[发现阶段](../../../app/plugin/discovery.py)查找安装包入口。[插件管理器](../../../app/plugin/manager.py)会在依赖缺失或循环时给出依赖链。[启动计划](../../../app/config/plan.py)检查已注册名称、配置与引用。启动工作进程前可用 `reme config check` 检查所选配置。
+[发现阶段](../../../reme/app/plugin/discovery.py)查找安装包入口。[插件管理器](../../../reme/app/plugin/manager.py)会在依赖缺失或循环时给出依赖链。[启动计划](../../../reme/app/config/plan.py)检查已注册名称、配置与引用。启动工作进程前可用 `reme config check` 检查所选配置。

@@ -47,7 +47,7 @@ reme shell cmd="cat remefs://project/demo/note.md"
 
 | 改动方向 | 代码入口 | 怎么验证 |
 | --- | --- | --- |
-| CLI、HTTP、MCP 或 Job | `app/services/`、`app/jobs/`、`app/core/` | 在 [test_file_system.py](tests/unit/test_file_system.py) 比较 HTTP 与 MCP 的访问权限。在 [test_stream_response.py](tests/unit/test_stream_response.py) 检查错误报告和结束事件。 |
+| CLI、HTTP、MCP 或 Job | `reme/app/services/`、`reme/app/jobs/`、`reme/app/core/` | 在 [test_file_system.py](tests/unit/test_file_system.py) 比较 HTTP 与 MCP 的访问权限。在 [test_stream_response.py](tests/unit/test_stream_response.py) 检查错误报告和结束事件。 |
 | 存储与文件操作 | [Storage 接口](reme/plugins/file_system/storage/base.py)、`reme/plugins/file_system/steps/` | 模拟读取后被别人修改的文件，再尝试提交补丁，再访问未授权路径，确认原文件保持不变。 |
 | Shell 和 Python | [Shell 指南](docs/zh/shell.md)、[Python 指南](docs/zh/python.md) | 在 [test_shell_batching.py](tests/unit/test_shell_batching.py) 验证 Local 和 SQLite 的管道能否提前结束。检查嵌套 Python 调用是否保留上层限制。 参照 [Linux 命令测试](tests/unit/test_shell_linux.py) 检查输出、退出码和文件内容。 |
 | [记忆检索](docs/zh/memory_search.md) | `reme/plugins/file_system/index/` | 用两篇笔记复现漏检。重启、重建索引后再核对原文和行号。工作区文件是事实来源。 |
@@ -107,7 +107,7 @@ python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inb
 | Auto Finance | 中文用 `plugins/auto-finance/README.md`，英文用 `docs/en/plugins/auto-finance.md` |
 | Shell 性能评测 | `benchmark/performance/README_ZH.md` 和 `benchmark/performance/README.md` |
 | 智能体与工具 | [提示词生成脚本](github-pages/scripts/agent-reference.mjs)读取的助手模板和工具定义 |
-| Job 和 Skill 参考 | `app/builtin/`、`reme/plugins/` 和 `reme/builtin/skills/` |
+| Job 和 Skill 参考 | `reme/app/builtin/`、`reme/plugins/` 和 `reme/builtin/skills/` |
 
 按[站点指南](github-pages/README.md#validate-and-publish)安装依赖，依次完成测试、构建和预览。另开一个空工作区运行示例，核对输出。
 

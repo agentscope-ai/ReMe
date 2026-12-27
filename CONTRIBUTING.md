@@ -47,7 +47,7 @@ Trace the `cat` command above. The [file system manifest](reme/plugins/file_syst
 
 | Change | Where to look | What to test |
 | --- | --- | --- |
-| CLI, HTTP, MCP or Jobs | `app/services/`, `app/jobs/` and `app/core/` | Compare HTTP and MCP access in [test_file_system.py](tests/unit/test_file_system.py). Check error reporting and final events in [test_stream_response.py](tests/unit/test_stream_response.py). |
+| CLI, HTTP, MCP or Jobs | `reme/app/services/`, `reme/app/jobs/` and `reme/app/core/` | Compare HTTP and MCP access in [test_file_system.py](tests/unit/test_file_system.py). Check error reporting and final events in [test_stream_response.py](tests/unit/test_stream_response.py). |
 | Storage and file operations | [Storage contract](reme/plugins/file_system/storage/base.py) and `reme/plugins/file_system/steps/` | Try a stale write and an unauthorized path. Check that the original file survives. |
 | Shell and Python | [Shell](docs/en/shell.md) and [Python](docs/en/python.md) | Check early pipeline termination on Local and SQLite in [test_shell_batching.py](tests/unit/test_shell_batching.py). Verify nested Python calls retain the caller’s limits. Compare output, status and files in [Linux command tests](tests/unit/test_shell_linux.py). |
 | [Memory search](docs/en/memory_search.md) | `reme/plugins/file_system/index/` | Reproduce a missed match with two notes. Verify text and line numbers after restarting and rebuilding. Workspace files remain the source of truth. |
@@ -107,7 +107,7 @@ Edit the source that owns the page. The site regenerates `github-pages/.generate
 | Auto Finance | `plugins/auto-finance/README.md` (Chinese) and `docs/en/plugins/auto-finance.md` (English) |
 | Shell benchmarks | `benchmark/performance/README.md` and `benchmark/performance/README_ZH.md` |
 | Agents and tools | Agent templates and tool definitions read by the [reference generator](github-pages/scripts/agent-reference.mjs) |
-| Job and Skill references | `app/builtin/`, `reme/plugins/` and `reme/builtin/skills/` |
+| Job and Skill references | `reme/app/builtin/`, `reme/plugins/` and `reme/builtin/skills/` |
 
 Follow the [local site guide](github-pages/README.md#validate-and-publish) for installation, checks and preview. Run example commands in a fresh workspace and compare the output.
 

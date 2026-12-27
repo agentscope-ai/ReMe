@@ -187,6 +187,8 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 
 ## 🤝 社区与贡献
 
+使用文件系统和上下文层时，直接 `from reme import ReMe`。要开发有独立命令行、插件和访问凭据的应用，请用 `from reme.app import Application`，参考 [FlowLLM 开发指南](https://flowllm-ai.github.io/flowllm/zh/)。
+
 欢迎为 ReMe 开发插件和核心功能、优化性能、补充测试或改进文档。
 
 | 贡献方向 | 你可以做什么 |

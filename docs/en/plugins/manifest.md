@@ -23,7 +23,9 @@ backends:
   - connector
 ```
 
-The two names resolve relative to `reme_auto_finance`. Declare classes in those modules with `@register("name")`. Importing a class from another file does not register it a second time. See [a complete Step](./job_step.md#step).
+The two names resolve relative to `reme_auto_finance`. List each module once and mark its implementations with `@register("name")`. A package can re-export classes with `import` and `__all__` in `__init__.py`. The registry collects each class from its defining module. See [a complete Step](./job_step.md#step).
+
+When building or restoring a plan, the framework collects implementations from [`builtin.backends`](../../../reme/app/builtin/manifest.py), `Application.backends` and the selected plugins’ `backends`. The framework and plugin manifests list module paths. The application supplies Python module objects. A Job can reference any registered Step, even if the framework has no default Job for it.
 
 ### Configure instances {#defaults}
 
@@ -73,4 +75,4 @@ reme config explain config=finance-demo.yaml --path schedules.auto-finance.recor
 
 ## Startup errors {#errors}
 
-[Discovery](../../../app/plugin/discovery.py) checks installed entry points. The [plugin manager](../../../app/plugin/manager.py) reports missing or circular dependencies with the dependency chain. [Plan validation](../../../app/config/plan.py) checks registered names, settings and references. Check the selected configuration with `reme config check` before starting a worker.
+[Discovery](../../../reme/app/plugin/discovery.py) checks installed entry points. The [plugin manager](../../../reme/app/plugin/manager.py) reports missing or circular dependencies with the dependency chain. [Plan validation](../../../reme/app/config/plan.py) checks registered names, settings and references. Check the selected configuration with `reme config check` before starting a worker.

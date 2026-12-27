@@ -1,23 +1,19 @@
-"""Session ingestion backends."""
+from .base import BaseHarnessWatcher
+from .base_jsonl import BaseJsonlWatcher
+from .base_sqlite import BaseSQLiteWatcher
+from .claude_code import ClaudeCodeWatcher
+from .codex import CodexWatcher
+from .hermes import HermesWatcher
+from .openclaw import OpenClawWatcher
+from .store import HarnessStore
 
-from importlib import import_module
-
-_MODULES = {
-    "BaseHarnessWatcher": "base",
-    "BaseJsonlWatcher": "base_jsonl",
-    "BaseSQLiteWatcher": "base_sqlite",
-    "ClaudeCodeWatcher": "claude_code",
-    "CodexWatcher": "codex",
-    "HermesWatcher": "hermes",
-    "OpenClawWatcher": "openclaw",
-    "HarnessStore": "store",
-}
-__all__ = list(_MODULES)
-
-
-def __getattr__(name):
-    if name not in _MODULES:
-        raise AttributeError(name)
-    value = getattr(import_module("." + _MODULES[name], __name__), name)
-    globals()[name] = value
-    return value
+__all__ = [
+    "BaseHarnessWatcher",
+    "BaseJsonlWatcher",
+    "BaseSQLiteWatcher",
+    "ClaudeCodeWatcher",
+    "CodexWatcher",
+    "HermesWatcher",
+    "OpenClawWatcher",
+    "HarnessStore",
+]

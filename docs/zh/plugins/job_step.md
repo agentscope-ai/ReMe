@@ -10,7 +10,7 @@
 reme run config=file_system version
 ```
 
-**Job 是别人能点名要做的事，Step 是具体怎么做。** 在[内置配置](../../../app/builtin/config/default.yaml)里搜 `version:`。这个 Job 不收参数，只有一个 Step。[VersionStep](../../../app/steps/system/version.py) 取出版本号，放进 `response.answer`，你就在终端看到了它。
+**Job 是别人能点名要做的事，Step 是具体怎么做。** 在[内置配置](../../../reme/app/builtin/config/default.yaml)里搜 `version:`。这个 Job 不收参数，只有一个 Step。[VersionStep](../../../reme/app/steps/system/version.py) 取出版本号，放进 `response.answer`，你就在终端看到了它。
 
 ## 1. 建一个小插件 {#package}
 
@@ -29,7 +29,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-mail-status"
 version = "0.1"
-dependencies = ["reme-ai[core,python]"]
+dependencies = ["reme-ai>=0.5,<0.6", "pydantic>=2,<3"]
 
 [project.entry-points."reme.plugins"]
 mail-status = "mail_status"
@@ -48,7 +48,7 @@ mail_status = ["plugin.yaml"]
 ```python
 from pydantic import Field
 
-from reme import BaseStep, Request, register
+from reme.app import BaseStep, Request, register
 
 
 class Lookup(Request):
@@ -118,4 +118,4 @@ HTTP 结果包含 `delivered`。在 [MCP 客户端](../mcp.md)中给 `mail_statu
 
 ## 多个 Step 怎么配合？ {#dependencies}
 
-从 `ctx.request` 读取输入。中间值放在 `ctx.values` 中，诊断信息写入 `ctx.metadata`，直接返回最终结果。Step 上的 [Ref](../../../app/core/dependencies.py) 负责注入组件实例。参见[采集与整理](./domain_context_agent.md#schedule)和[打包](./testing.md#wheel)。
+从 `ctx.request` 读取输入。中间值放在 `ctx.values` 中，诊断信息写入 `ctx.metadata`，直接返回最终结果。Step 上的 [Ref](../../../reme/app/core/dependencies.py) 负责注入组件实例。参见[采集与整理](./domain_context_agent.md#schedule)和[打包](./testing.md#wheel)。

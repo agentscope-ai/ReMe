@@ -187,6 +187,8 @@ With screen recording permission, run `reme start config=connector jobs.connecto
 
 ## 🤝 Community and Contributing
 
+Use `from reme import ReMe` for the file system and context layer. To build an application with its own CLI, plugins and credentials, start with `from reme.app import Application` and the [FlowLLM guide](https://flowllm-ai.github.io/flowllm/).
+
 We welcome plugins, core features, performance improvements, tests and documentation.
 
 | Contribution | What you can build |

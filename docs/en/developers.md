@@ -2,6 +2,8 @@
 
 For an existing agent, check the [integration options](#choose). To add a log format, event source, storage backend or command, choose a [plugin example](#extensions).
 
+Use `from reme import ReMe` for the file system and context layer. To build an application with its own CLI, plugins and credentials, start with `from reme.app import Application` and the [FlowLLM guide](https://flowllm-ai.github.io/flowllm/).
+
 ## Pick a development path {#route}
 
 | Goal | Start here | Verify |
@@ -46,10 +48,10 @@ reme shell cmd="echo hello"
 
 | Question | Where to look |
 | --- | --- |
-| Where does the command go? | The [CLI entry point](../../reme/reme.py) dispatches it and the [client](../../app/services/cli/commands.py) contacts the service |
+| Where does the command go? | The [CLI entry point](../../reme/reme.py) dispatches it and the [client](../../reme/app/services/cli/commands.py) contacts the service |
 | What schedules the work? | Find `defaults.jobs.shell` in the [preset](../../reme/plugins/file_system/plugin.yaml). A Job lists the steps for one task |
 | Which step handles `cmd`? | Follow `fs_shell_step` to the [Shell step](../../reme/plugins/file_system/steps/execution.py) for access checks and execution |
-| Which file system does it use? | The [file step](../../reme/plugins/file_system/steps/_base.py) declares a `Ref`. Since `shell` omits the instance name, [dependency resolution](../../app/core/dependencies.py) selects `components.file_system.file-system.default` |
+| Which file system does it use? | The [file step](../../reme/plugins/file_system/steps/_base.py) declares a `Ref`. Since `shell` omits the instance name, [dependency resolution](../../reme/app/core/dependencies.py) selects `components.file_system.file-system.default` |
 
 To use SQLite, [change the storage configuration](./file_system.md). Clients still call `shell`.
 

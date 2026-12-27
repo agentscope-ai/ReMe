@@ -13,7 +13,6 @@ on:
       - 'benchmark/performance/small.json'
       - 'docs/**'
       - 'github-pages/**'
-      - 'app/**'
       - 'pyproject.toml'
       - 'reme/**'
       - 'plugins/auto-finance/src/reme_auto_finance/*.yaml'

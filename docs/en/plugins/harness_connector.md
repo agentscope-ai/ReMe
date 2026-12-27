@@ -37,7 +37,7 @@ Implement [`parse`](../../../reme/plugins/connector_harness/base.py) in `mail_pl
 ```python
 from reme.plugins.connector_harness import BaseJsonlWatcher
 from reme.plugins.connector_harness.base import content, message
-from reme import register
+from reme.app import register
 
 @register("mail_log")
 class MailWatcher(BaseJsonlWatcher):
@@ -100,7 +100,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-mail-plugin"
 version = "0.1"
-dependencies = ["reme-ai[core,python]"]
+dependencies = ["reme-ai[core]>=0.5,<0.6"]
 
 [project.entry-points."reme.plugins"]
 mail-plugin = "mail_plugin"

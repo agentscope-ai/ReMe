@@ -18,7 +18,7 @@ http://127.0.0.1:2333/mcp
 {"cmd":"cat remefs://project/mailer/tue.md"}
 ```
 
-[MCP 适配器](../../app/services/mcp.py)默认以 Job 原名发布对外工具。连接多个服务时可用 `service.mcp.prefix=reme_` 添加前缀。`service.mcp.enabled=false` 关闭端点。文件传输通过 [CLI](./integration.md#file-transfers) 或 [HTTP](./http_api.md#transfer) 完成。
+[MCP 适配器](../../reme/app/services/mcp.py)默认以 Job 原名发布对外工具。连接多个服务时可用 `service.mcp.prefix=reme_` 添加前缀。`service.mcp.enabled=false` 关闭端点。文件传输通过 [CLI](./integration.md#file-transfers) 或 [HTTP](./http_api.md#transfer) 完成。
 
 ## 本地文件 {#stdio}
 

@@ -67,12 +67,13 @@ python -m zipfile -l "$out"/reme_auto_finance-*.whl
   python -m pip install "reme-ai[core,python]" ./reme_ai-*.whl ./reme_auto_finance-*.whl
   python -m pip check
   reme config check 'plugins=["auto-finance"]'
-    reme run 'plugins=["auto-finance"]' workspace.root=./workspace \
+  reme plugin list name=auto-finance
+  reme run 'plugins=["auto-finance"]' workspace.root=./workspace \
     manage_agent action=get_task agent_name=auto-finance
 )
 ```
 
-确认 `pip check` 无冲突，`plugin list` 列出 `run_auto_finance`。最后一次本地调用应返回 `source=default` 和完整任务，证明模板已随包安装。它不会启动定时抓取或调用模型。
+确认 `pip check` 无冲突，插件详情中的 `manifest.defaults.jobs` 包含 `run_auto_finance`。最后一次本地调用应返回 `source=default` 和完整任务，证明模板已随包安装。它不会启动定时抓取或调用模型。
 
 如果只有最后一步失败，先看报错里缺的是哪个文件，再回到第三步核对包内路径。要试真实服务，继续看 [Auto Finance](../../../plugins/auto-finance/README.md)。
 

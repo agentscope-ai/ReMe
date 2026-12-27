@@ -60,9 +60,9 @@ Replay the same ID and count deliveries.
 reme shell cmd="rg -n '^TODO ' remefs://project/mailer | head -n 1"
 ```
 
-1. **入口。** [CLI](../../app/services/cli/commands.py) 请求 HTTP 服务的 `/jobs/shell`。MCP 客户端把同一段 `cmd` 传给 `shell`。两者都受[服务授权](./runtime.md)约束。
-2. **Job。** [文件预设](../../reme/plugins/file_system/plugin.yaml)指定 `shell` 这个 [Job](../../app/jobs/base.py) 执行 `fs_shell_step`。
-3. **Step。** [Shell 步骤](../../reme/plugins/file_system/steps/execution.py)取配置权限与调用方权限的交集。[依赖解析](../../app/core/dependencies.py)把步骤声明的 [`Ref`](../../reme/plugins/file_system/steps/_base.py) 绑定到 `components.file_system.default`。
+1. **入口。** [CLI](../../reme/app/services/cli/commands.py) 请求 HTTP 服务的 `/jobs/shell`。MCP 客户端把同一段 `cmd` 传给 `shell`。两者都受[服务授权](./runtime.md)约束。
+2. **Job。** [文件预设](../../reme/plugins/file_system/plugin.yaml)指定 `shell` 这个 [Job](../../reme/app/jobs/base.py) 执行 `fs_shell_step`。
+3. **Step。** [Shell 步骤](../../reme/plugins/file_system/steps/execution.py)取配置权限与调用方权限的交集。[依赖解析](../../reme/app/core/dependencies.py)把步骤声明的 [`Ref`](../../reme/plugins/file_system/steps/_base.py) 绑定到 `components.file_system.default`。
 4. **组件。** [文件系统](./memory_fs.md)核对路径，通过存储后端读文件。[Shell](./shell_engine.md) 找到第一条待办即可停止扫描。[Python](./python_engine.md) 也能处理同一批文件。
 
 ## 从会话记录到上下文查询

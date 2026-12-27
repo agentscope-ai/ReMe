@@ -11,7 +11,7 @@ HTTP / MCP / CLI → configured Job → Steps → Components
 
 | Location | Responsibility |
 | --- | --- |
-| `app/`, packaged as `reme.app` | Application, plugin discovery, dependency graph, Jobs, schedules, Tasks, services and daemon. |
+| `reme/app/` | Application, plugin discovery, dependency graph, Jobs, schedules, Tasks, services and daemon. |
 | `reme/application.py` and `reme/reme.py` | ReMe-specific assembly, CLI entry point, file transfers and native protocol rendering. |
 | `reme/builtin/` | Select plugins in presets and ship the localized Skills. |
 | `reme/plugins/file_system/` | The independent File System layer owns storage, indexes, summary queries, file operations and transfers. |

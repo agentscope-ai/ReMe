@@ -67,12 +67,13 @@ Stay in the same terminal to keep `out`. The subshell moves to the temporary dir
   python -m pip install "reme-ai[core,python]" ./reme_ai-*.whl ./reme_auto_finance-*.whl
   python -m pip check
   reme config check 'plugins=["auto-finance"]'
-    reme run 'plugins=["auto-finance"]' workspace.root=./workspace \
+  reme plugin list name=auto-finance
+  reme run 'plugins=["auto-finance"]' workspace.root=./workspace \
     manage_agent action=get_task agent_name=auto-finance
 )
 ```
 
-Check that `pip check` finds no conflicts and `plugin list` lists `run_auto_finance`. The final local call returns `source=default` and the packaged task without starting scheduled collection or calling a model.
+Check that `pip check` finds no conflicts and the plugin details include `run_auto_finance` under `manifest.defaults.jobs`. The final local call returns `source=default` and the packaged task without starting scheduled collection or calling a model.
 
 If only the final command fails, find the missing filename in the error and compare it with the wheel contents. Continue to [Auto Finance](./auto-finance.md) to try the live service.
 

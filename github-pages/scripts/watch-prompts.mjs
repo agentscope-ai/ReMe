@@ -13,7 +13,7 @@ const next = path.join(site, ".generated/prompts-next");
 const live = path.join(site, ".generated/prompts");
 const inputs = [
   "docs/.vitepress/i18n", ...languages.map(lang => `docs/${lang}`),
-  "reme", "app",
+  "reme",
   "plugins/auto-finance/src/reme_auto_finance",
 ];
 

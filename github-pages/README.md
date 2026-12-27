@@ -37,7 +37,7 @@ For live edits, run one of these commands from `github-pages/`.
 | `npm run restart:prompts` | Rebuild the preview and start it in this terminal. |
 | `npm run stop:prompts` | Stop the watcher for this checkout. |
 
-The [watcher](./scripts/watch-prompts.mjs) tries port 4187 first. It watches the quick start examples, translation dictionaries, Python and YAML under `app/` and `reme/`, the packaged Skills and the Auto Finance source. If generation fails, the last valid preview stays available. Restart for changes to the theme, routes or generator.
+The [watcher](./scripts/watch-prompts.mjs) tries port 4187 first. It watches the quick start examples, translation dictionaries, Python and YAML under `reme/`, the packaged Skills and the Auto Finance source. If generation fails, the last valid preview stays available. Restart for changes to the theme, routes or generator.
 
 ## Validate and publish
 

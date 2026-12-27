@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, field
 
+NAMES = ("bash", "local", "sqlite")
+
 
 @dataclass(frozen=True)
 class Case:

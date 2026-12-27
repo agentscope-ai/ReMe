@@ -220,7 +220,7 @@ test("generates only callable Jobs from the default and file system presets", as
   assert.deepEqual(files.plugins, ["file-system"]);
   assert.deepEqual(config.plugins, ["file-system", "auto-memory", "auto-dream", "auto-project"]);
   const fileJobs = parseYaml(await readFile(path.join(repoDir, "reme/plugins/file_system/plugin.yaml"), "utf8")).defaults.jobs;
-  const builtinJobs = parseYaml(await readFile(path.join(repoDir, "app/builtin/config/default.yaml"), "utf8")).jobs;
+  const builtinJobs = parseYaml(await readFile(path.join(repoDir, "reme/app/builtin/config/default.yaml"), "utf8")).jobs;
   const callableJobs = [
     "shell", "apply_patch", "view_image", "python", "upload", "download", "list_frontmatter", "update_frontmatter",
     "search", "list_tags", "traverse", "health_check", "help", "version",
@@ -559,7 +559,7 @@ test("the prompt explorer assembles each localized agent and includes its tools 
   const yaml = async file => parseYaml(await readFile(path.join(repoDir, file), "utf8"));
   const manifests = await Promise.all(["file_system", "context_agent", "auto_memory", "auto_dream", "auto_project"]
     .map(name => yaml("reme/plugins/" + name + "/plugin.yaml")));
-  const builtin = await yaml("app/builtin/config/default.yaml");
+  const builtin = await yaml("reme/app/builtin/config/default.yaml");
   const jobs = Object.assign({}, builtin.jobs, ...manifests.map(entry => entry.defaults.jobs));
   const simple = [
     "list_context", "manage_agent", "manage_project", "reminder_inbox", "reminder_outbox", "help", "version", "health_check", "upload", "download",

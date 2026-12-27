@@ -16,8 +16,8 @@ YAML plugin lists combine in order. An explicit CLI list replaces the selection.
 
 `config=file_system` selects the file service. The startup command determines which built-in jobs the framework loads. Plugin jobs are counted separately.
 
-- **Run locally** with `reme run config=file_system version`. The framework loads 3 information jobs and 4 management jobs from [`default.yaml`](../../app/builtin/config/default.yaml). Regular Python embedding loads the same 7 jobs.
-- **Start a service** with `reme start config=file_system`. The framework automatically loads [`managed.yaml`](../../app/builtin/config/managed.yaml) as well, adding `manage_service` and `manage_task` for a total of 9 jobs. These two jobs use the daemon’s `daemon_client` to manage the worker and independent tasks.
+- **Run locally** with `reme run config=file_system version`. The framework loads 3 information jobs and 3 management jobs from [`default.yaml`](../../reme/app/builtin/config/default.yaml). Regular Python embedding loads the same 6 jobs.
+- **Start a service** with `reme start config=file_system`. The framework automatically loads [`managed.yaml`](../../reme/app/builtin/config/managed.yaml) as well, adding `manage_service` and `manage_task` for a total of 8 jobs. These two jobs use the daemon’s `daemon_client` to manage the worker and independent tasks.
 
 Of the built-in jobs, only `version`, `help` and `health_check` are available to CLI, HTTP and MCP clients by default. All built-in management jobs use [`expose: false`](./runtime.md#verify). Both `reme config check` and `reme config explain` use the service configuration without starting the service.
 
@@ -57,7 +57,7 @@ reme start config=mailer.yaml workspace.root=.reme-mailer service.port=2555
 
 Use `service.port` for the listener. Clients select the service with `--url` or `REME_URL`.
 
-When [merging settings](../../app/config/loader.py), overriding `service.port` preserves `service.host`. Ordinary lists replace the previous list. Only `plugins` combines across YAML files. For example, `skills: [custom/team-review]` drops both built-in skills. Supply the new backend’s settings when changing a component’s `backend`.
+When [merging settings](../../reme/app/config/loader.py), overriding `service.port` preserves `service.host`. Ordinary lists replace the previous list. Only `plugins` combines across YAML files. For example, `skills: [custom/team-review]` drops both built-in skills. Supply the new backend’s settings when changing a component’s `backend`.
 
 The application, built-in components, Jobs and Steps check configuration fields. Spelling `commands` as `comands` stops startup.
 
@@ -213,4 +213,4 @@ AgentScope wrappers share sessions in a workspace. Each state file has a 256 MiB
 
 ## Verify the active preset
 
-[`reme help`](../../app/steps/system/help.py) lists jobs available on the running service. Use `reme help --url http://127.0.0.1:2555` for the temporary port above. For missing jobs, check [service permissions](./runtime.md).
+[`reme help`](../../reme/app/steps/system/help.py) lists jobs available on the running service. Use `reme help --url http://127.0.0.1:2555` for the temporary port above. For missing jobs, check [service permissions](./runtime.md).

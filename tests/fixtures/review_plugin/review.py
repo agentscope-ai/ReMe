@@ -1,6 +1,6 @@
 """Fixture with a plugin-specific recording task."""
 
-from reme import register
+from reme.app import register
 from reme.plugins.context_agent.plugin import PluginContextAgent
 
 

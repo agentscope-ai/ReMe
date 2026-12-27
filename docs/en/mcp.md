@@ -18,7 +18,7 @@ Refresh the tools and call `shell` with `{"cmd":"echo hello"}`. After the [memor
 {"cmd":"cat remefs://project/mailer/tue.md"}
 ```
 
-The [MCP adapter](../../app/services/mcp.py) publishes exposed Jobs under their names by default. Set `service.mcp.prefix=reme_` to prefix names when connecting several servers. `service.mcp.enabled=false` disables the endpoint. File transfers use the [CLI](./integration.md#file-transfers) or [HTTP](./http_api.md#transfer).
+The [MCP adapter](../../reme/app/services/mcp.py) publishes exposed Jobs under their names by default. Set `service.mcp.prefix=reme_` to prefix names when connecting several servers. `service.mcp.enabled=false` disables the endpoint. File transfers use the [CLI](./integration.md#file-transfers) or [HTTP](./http_api.md#transfer).
 
 ## Local files {#stdio}
 

@@ -131,7 +131,6 @@ class ReMe(Application):
     version = __version__
     logo = LOGO
     defaults = "reme:builtin/config/default.yaml"
-    plugin_group = "reme.plugins"
     settings_model = ReMeSettings
     launch_env = (
         "LLM_API_KEY",
