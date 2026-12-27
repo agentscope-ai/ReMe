@@ -1,6 +1,6 @@
 """Canonical workspace summary paths and identities."""
 
-from reme.schema.file_path import RemePath
+from reme.core.schema.file_path import RemePath
 
 SUMMARY = "SUMMARY.md"
 CONTEXT_TYPES = ("global", "session", "project", "plugin")

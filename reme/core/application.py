@@ -9,8 +9,8 @@ from pydantic import Field
 from .._version import __version__
 from ..app import Application
 from ..app.schema import JobConfig
-from ..schema.file_path import portable_filename_key
 from .constants import FILE_TRANSFER_JOBS
+from .schema.file_path import portable_filename_key
 from .services import cli, http, mcp
 from .services.banner import LOGO
 from .settings import WorkspaceDirectories
@@ -50,7 +50,7 @@ def _protect_inboxes(components, registry):
     if "connector-harness.harness" not in registry.aliases.get("components.resource_store", {}):
         return
     from ..plugins.connector_harness.components.inbox import HarnessInbox
-    from ..plugins.connector_harness.components.store import HarnessStore
+    from ..plugins.connector_harness.components.store.harness import HarnessStore
 
     def file_system(binding):
         owner = binding["backend"].rpartition(".")[0]

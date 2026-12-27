@@ -8,15 +8,15 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 
-from reme.plugins.file_system.schema.storage_config import SSHStorageConfig
-from reme.schema.file_path import BackendPath, portable_filename_key
-from reme.schema.file_system_error import FileSystemError, UnsupportedFileType
-from reme.schema.storage import (
+from reme.core.schema.file_path import BackendPath, portable_filename_key
+from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
+from reme.plugins.file_system.schema.storage import (
     BackendMutationReceipt,
     StorageOperations,
     content_size,
     content_token,
 )
+from reme.plugins.file_system.schema.storage_config import SSHStorageConfig
 
 from .base import BaseStorage, WriteContent
 

@@ -14,13 +14,13 @@
 | 修订 | 摘要保留一次重试的决定，注明跨重启去重失败。主题笔记保留两次测试条件和出处 |
 | 确认 | 该读的材料都读完了，模型正常结束，这批材料也仍然有效。助手告诉收件箱“这一批处理完了” |
 
-任务和模型决定要不要改笔记。若只是转述旧报告，可以保持原样。[运行时](../../reme/plugins/context_agent/components/agent/base.py)负责核对输入、权限和确认条件。
+任务和模型决定要不要改笔记。若只是转述旧报告，可以保持原样。[运行时](../../reme/plugins/context_agent/components/agent/run.py)负责核对输入、权限和确认条件。
 
 ## 什么时候可以写记忆？
 
 调用 [`read_inbox`](../../reme/plugins/context_agent/steps/read_inbox.py) 后，运行时会检查输入是否仍然有效。会话输入先返回原文位置，拿到清单后还要把原文读完。
 
-1. 若返回 `parts`，按顺序执行每个 `cmd`，拼接[分片](../../reme/plugins/context_agent/runtime/parts.py)再解析 JSON。直接返回 `items` 时跳过这一步。
+1. 若返回 `parts`，按顺序执行每个 `cmd`，拼接[分片](../../reme/plugins/context_agent/components/agent/parts.py)再解析 JSON。直接返回 `items` 时跳过这一步。
 2. 逐条执行[清单](#inbox)中的原文命令。每条都须成功、输出非空且未截断。直接携带事件正文的消息无需回读会话。
 3. 本批必需文本全部读完后，才可写目标目录。来源和 Skill 始终只读。
 
@@ -97,7 +97,7 @@ ReMe 不在系统指令或任务中写入当前时间。需要精确时间时，
 
 AgentScope、Claude Code 和 Codex 根据本批授权展示工具和参数。
 
-- Shell 和 Python 在目标目录内操作普通文件，受 Job 和存储权限限制。Shell 内的 `python -c` 还要求本批提供 Python。
+- Shell 和 Python 在目标目录内操作普通文件，受 Job 和存储权限限制。从 `job_tools` 移除 `python` 只会隐藏独立工具。如果 Shell 允许该命令，同一文件系统上的 Python Job 也已启用，仍能通过 Shell 运行 `python -c`。要关闭这条入口，请[限制 Shell 可用命令](./configuration.md#commands)或禁用 Python Job。
 - `list_frontmatter` 查看主题描述和标签，`update_frontmatter` 更新 `description` 和 `memory_tags`。
 - [准备批次](../../tests/unit/test_context_tools.py)时缺失的 `SUMMARY.md` 会自动创建。用 `apply_patch` 的 `*** Update File` 原地修改纯正文，避免删除或改名。
 - `auto-dream` 和 `auto-finance` 还可[管理提醒](./reminder.md#roles)。

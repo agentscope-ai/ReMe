@@ -7,14 +7,14 @@ from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from pydantic import Field, PrivateAttr, model_validator
 
 from reme.app import FlowError, register
-from reme.plugins.context.schema.inbox import AgentSettings
-from reme.plugins.context_agent.components.agent.base import ContextAgent
-from reme.plugins.file_system import CallScope
-from reme.schema.file_path import (
+from reme.core.schema.file_path import (
     RemePath,
     portable_filename_key,
     validate_portable_filename,
 )
+from reme.plugins.context.schema.inbox import AgentSettings
+from reme.plugins.context_agent.components.agent.base import ContextAgent
+from reme.plugins.file_system import CallScope
 
 
 class ProjectSettings(AgentSettings):

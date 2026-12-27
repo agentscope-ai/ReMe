@@ -15,7 +15,7 @@ Start with the first failing step. If search misses a note, open it directly bef
 
 ## Can the client reach ReMe?
 
-Discover local instances, then check the target service’s health, version and available commands.
+Run these commands from the launch directory. The first checks the local daemon for this workspace. If you specified a workspace at startup, reuse that setting, for example `reme daemon status workspace.root=.reme-shell-demo/second`. The remaining commands query the service your client connects to.
 
 ```bash
 reme daemon status
@@ -24,18 +24,19 @@ reme version
 reme help
 ```
 
-- Check `answer.ready`. If false, inspect startup logs and the worker state.
-- Check that the process and port match the service you started. `reme version` reports the server version.
+- Check the daemon’s `url` and compare its `worker_id` with `answer.worker_id` from the health check. A match confirms the client reached that worker. The worker is ready when `answer.ready` is `true`.
+- If `state` is `failed`, check the service log. The default path is `.reme/logs/<instance>/app.log`. Replace `<instance>` with the name from `reme daemon status`. When you set `workspace.root`, the log directory follows the workspace by default.
 - For missing commands, check the [preset](./configuration.md) and [job visibility](./runtime.md). CLI and MCP can expose different jobs.
 
 ### How do I check a different port?
 
-For a service started with `service.port=2444`, pass `--url http://127.0.0.1:2444` on each call, such as `reme health_check --url http://127.0.0.1:2444`. `reme daemon status` only discovers local processes.
+For a service started with `service.port=2444`, check the connection with `reme health_check --url http://127.0.0.1:2444`. To use that address for subsequent client commands, run `export REME_URL=http://127.0.0.1:2444` in terminal 2.
 
 | Message | What to do |
 | --- | --- |
-| `reme already running` | Another ReMe instance owns the address. It keeps its current config. Stop it before switching settings. |
-| `port 2333 occupied` | Identify the owner. Choose another port and workspace for a second instance. Leave unfamiliar processes alone. |
+| `ERROR already_running` | This workspace already has an active instance with that name. Changing only the port still conflicts. Reuse the service or choose another workspace and port for a second one. |
+| `ERROR daemon_unavailable` | No daemon was found for this workspace. Check the launch directory, `workspace.root` and instance name. For remote services, check the connection with `--url`. |
+| `address already in use` in the log | The port is busy. Check which process owns it, stop the failed launch and retry on an available port. |
 | Refused or timed out | Probe from the service host first. If that fails, inspect startup logs. If only remote calls fail, check the listener, published port and network. |
 | HTTP 401 | The service answered. Check the client’s token. Restart any client still using an older environment. |
 | Version works but writes fail | Check [the Job’s `expose` setting, path grants and read-only mode](./runtime.md). A token change alone cannot grant write access. |

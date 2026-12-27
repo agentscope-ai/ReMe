@@ -2,9 +2,9 @@
 
 from reme.app import register
 
-from ...sessions.jsonl_replay import defer_parts
 from .base import blocks, content, message
 from .base_jsonl import BaseJsonlWatcher
+from .jsonl_replay import defer_parts
 
 
 def related_turn(turns, parent, reply_id):

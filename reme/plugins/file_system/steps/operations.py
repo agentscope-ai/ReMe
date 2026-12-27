@@ -2,9 +2,9 @@
 
 from reme.app import register
 from reme.core.job_scope import current_run
-from reme.schema.shell import PatchRequest, ViewImageRequest
+from reme.plugins.file_system.schema.shell import PatchRequest, ViewImageRequest
 
-from ._base import FileSystemStep
+from .base import FileSystemStep
 
 
 @register("fs_apply_patch_step")

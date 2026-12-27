@@ -15,7 +15,7 @@ on:
       - 'github-pages/**'
       - 'pyproject.toml'
       - 'reme/**'
-      - 'plugins/auto-finance/src/reme_auto_finance/*.yaml'
+      - 'plugins/auto-finance/src/reme_auto_finance/**/*.yaml'
       - 'plugins/auto-finance/README*.md'
   workflow_dispatch:
 

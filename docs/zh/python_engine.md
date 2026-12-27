@@ -54,12 +54,12 @@ Shell 的 `python`、`python3` 和独立的 `reme python` 共用同一个执行�
 1. [命令表](../../reme/plugins/file_system/components/file_system/shell/registry.py)定义命令名和选项。配置了 Python Job 时，即使客户端只看得见 Shell，脚本仍受[两边的限制](./runtime.md#reader)。条件判断用 `test`，脚本不能递归启动 Python。
 2. [沙箱中的 SDK](../../reme/plugins/file_system/components/file_system/python/sdk.py) 把 `reme.grep("-n", "^TODO ", path)` 转成参数列表 `["grep", "-n", "^TODO ", path]`，把可选的标准输入单独传递。参数里的空格、美元符号和竖线都按原样保留。
 3. [RemeBridge](../../reme/plugins/file_system/components/file_system/python/rpc.py) 校验请求。[执行器](../../reme/plugins/file_system/components/file_system/shell/executor.py) 把参数作为独立的字面值交给 [Shell 预检查](../../reme/plugins/file_system/components/file_system/shell/preflight.py) 和执行流程。路径、命令选项和 `xargs` 的目标仍按当前权限检查。
-4. [调用上下文](../../reme/plugins/file_system/runtime/context.py) 为每条命令分别收集标准输出、诊断信息、退出码和文件改动。沙箱把 [ShellResult](../../reme/schema/shell.py) 的 `stdout` 作为 [CommandResult](../../reme/plugins/file_system/components/file_system/python/sdk.py) 的字符串值，其余字段作为属性保留。`grep -n` 给每一行加上行号。按 `:TODO ` 切分一次，任务正文中的冒号会原样保留。
+4. [调用上下文](../../reme/plugins/file_system/runtime/context.py) 为每条命令分别收集标准输出、诊断信息、退出码和文件改动。沙箱把 [ShellResult](../../reme/plugins/file_system/schema/shell.py) 的 `stdout` 作为 [CommandResult](../../reme/plugins/file_system/components/file_system/python/sdk.py) 的字符串值，其余字段作为属性保留。`grep -n` 给每一行加上行号。按 `:TODO ` 切分一次，任务正文中的冒号会原样保留。
 
 ## 命令结果和脚本结果有什么区别？
 
 `grep` 无匹配时，`result.exit_code` 是 1，`result == ""`。脚本仍能继续处理下一份笔记。只有脚本打印的内容才进入外层输出。若希望命令的退出码也成为脚本的退出码，可用 `raise SystemExit(result.exit_code)`。
 
 - **截断。** 单条命令和外层脚本分别检查 `truncated`。每次展示默认最多 64 KiB，由标准输出和标准错误共用。用 `grep -c` 先计数，或者通过 Shell 管道将数据传给 `python -c`。Python 会先缓冲管道输入，默认上限为 8 MiB。
-- **共享限制。** 同一次脚本的命令共用超时、读写额度和命令数。[默认设置](../../reme/schema/python_execution.py)给沙箱 256 MiB 内存、最多 1,000 次宿主调用，另有[命令及管道限制](../../reme/schema/shell.py)。每次方法调用都不会重置这些限制。
+- **共享限制。** 同一次脚本的命令共用超时、读写额度和命令数。[默认设置](../../reme/plugins/file_system/schema/file_system_config.py)给沙箱 256 MiB 内存、最多 1,000 次宿主调用，另有[命令及管道限制](../../reme/plugins/file_system/schema/file_system_config.py)。每次方法调用都不会重置这些限制。
 - **写入。** 每条命令的 `changed_paths` 只记录本次改动。即使脚本随后失败，外层回执也会列出已提交的路径。重试前先读回文件，参见[编辑示例](./python.md#edits)。

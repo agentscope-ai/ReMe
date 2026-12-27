@@ -14,15 +14,16 @@ if [[ ${1:-} == --published ]]; then
     shift
     revision=402a032ae85ff3cb10d363b9488e7f17b1ceee13
     source_dir="$out/source"
-    mkdir -p "$source_dir/benchmark/performance/shell"
+    # The published driver predates the plugin split and imports the original storage API.
+    driver=0cbe694bc75fc3622e8ab68be9f21525f158719c
+    mkdir -p "$source_dir"
     git archive "$revision" reme | tar -x -C "$source_dir"
-    cp benchmark/performance/*.py "$source_dir/benchmark/performance/"
-    cp benchmark/performance/shell/*.py "$source_dir/benchmark/performance/shell/"
+    git archive "$driver" benchmark/performance | tar -x -C "$source_dir"
     cd "$source_dir"
 fi
 
-python3 -m benchmark.performance small "$@" > "$out/small.json"
-python3 -m benchmark.performance report "$out/small.json" | tee "$out/report.md"
+python -m benchmark.performance small "$@" > "$out/small.json"
+python -m benchmark.performance report "$out/small.json" | tee "$out/report.md"
 for lang in en zh; do
-    python3 -m benchmark.performance report "$out/small.json" --readme "$lang" > "$out/$lang.md"
+    python -m benchmark.performance report "$out/small.json" --readme "$lang" > "$out/$lang.md"
 done

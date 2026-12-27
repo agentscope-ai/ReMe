@@ -57,6 +57,7 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.4.1",
+    "setuptools>=84.2.1",
 ]
 
 [project.urls]

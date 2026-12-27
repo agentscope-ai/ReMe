@@ -59,10 +59,13 @@ impl<'a> Decoder<'a> {
 }
 impl RemeIndex {
     pub fn export_bytes(&self) -> RemeResult<Vec<u8>> {
+        self.check()?;
         self.encode_documents(self.documents.iter().map(|(&id, doc)| (id, doc)).collect())
     }
 
     pub fn export_documents(&self, keys: &[String]) -> RemeResult<Vec<u8>> {
+        self.check()?;
+        self.validate_keys(keys)?;
         let mut documents = Vec::with_capacity(keys.len());
         let mut seen = std::collections::HashSet::new();
         for key in keys {
@@ -79,7 +82,6 @@ impl RemeIndex {
         &self,
         mut documents: Vec<(u64, &super::index::Document)>,
     ) -> RemeResult<Vec<u8>> {
-        self.check()?;
         let mut out = Encoder {
             data: Vec::new(),
             limit: self.limits.max_snapshot_bytes,
@@ -152,7 +154,7 @@ impl RemeIndex {
             self.tokenizer.clone(),
         );
         for _ in 0..count {
-            let key = input.string(super::index::MAX_KEY_BYTES)?;
+            let key = input.string(super::MAX_KEY_BYTES)?;
             Self::validate_key(key)?;
             if restored.keys.contains_key(key) {
                 return Err(RemeError::config("duplicate snapshot document"));

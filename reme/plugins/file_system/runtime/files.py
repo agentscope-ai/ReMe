@@ -5,10 +5,16 @@ from contextlib import aclosing
 from dataclasses import replace
 from hashlib import sha256
 
-from reme.schema.file_path import BackendPath, RemePath
-from reme.schema.file_system import FileBlob, FileStat, FileSystemError, MutationReceipt, WriteCondition
-from reme.schema.file_system_error import UnsupportedFileType
-from reme.schema.storage import MUTATION_KINDS, UnsupportedEntry, listed_child
+from reme.core.schema.file_path import BackendPath, RemePath
+from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
+from reme.plugins.file_system.schema.file_system import FileBlob, MutationReceipt
+from reme.plugins.file_system.schema.storage import (
+    MUTATION_KINDS,
+    FileStat,
+    UnsupportedEntry,
+    WriteCondition,
+    listed_child,
+)
 
 SMALL_FILE_COUNT = 32
 SMALL_FILE_BYTES = 65536

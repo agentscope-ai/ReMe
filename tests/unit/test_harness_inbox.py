@@ -11,10 +11,10 @@ import pytest
 from native_cases import invoke, storage_components
 
 from reme import ReMe
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.context.schema.inbox import ExpiredSession
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.runtime.files import ScopedFileOps
-from reme.schema.file_system_error import FileSystemError
 
 IMAGES = [
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -168,7 +168,7 @@ async def test_sftp_full_inbox_can_be_acknowledged_after_restart(storage_workspa
 
 
 async def test_restart_keeps_citations_and_pending_turns(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     write_session(tmp_path, "first")
     workspace = tmp_path / "workspace"
@@ -237,7 +237,7 @@ async def test_session_checks_identity_and_digest(make_app, tmp_path, monkeypatc
             return replace(await stat(path), change_token=None)
 
         monkeypatch.setattr(storage, "stat", no_token)
-        from reme.schema.file_path import BackendPath
+        from reme.core.schema.file_path import BackendPath
 
         source = BackendPath(("resource", "codex", "first", "messages.jsonl"))
         record["change_token"] = f"sha256:{path.stat().st_size}:{sha256(path.read_bytes()).hexdigest()}"
@@ -564,7 +564,7 @@ def append_turn(tmp_path, session, turn):
 
 
 async def test_interrupted_append_defers_only_the_uncommitted_session(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.sessions import journal
+    from reme.plugins.connector_harness.components.watcher import journal
 
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
@@ -661,7 +661,7 @@ async def test_revalidate_read_turn_before_writes_and_ack(make_app, tmp_path, ch
 
 @pytest.mark.parametrize("retire", [True, False])
 async def test_session_owns_images_and_cleanup_respects_pending_turns(make_app, tmp_path, monkeypatch, storage, retire):
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     def cutoff(days):
         return float("inf") if (days == 90) == retire else 0
@@ -713,7 +713,7 @@ async def test_session_owns_images_and_cleanup_respects_pending_turns(make_app, 
 
 @pytest.mark.parametrize("after_unlink", [False, True])
 async def test_interrupted_retirement_resumes_without_replaying_messages(make_app, tmp_path, monkeypatch, after_unlink):
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     write_session(tmp_path, "first")
     folder = tmp_path / "workspace/resource/codex/first"
@@ -745,7 +745,7 @@ async def test_interrupted_retirement_resumes_without_replaying_messages(make_ap
 
 
 async def test_failed_image_cleanup_keeps_ownership_when_session_resumes(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
     folder = tmp_path / "workspace/resource/codex/chat"
@@ -945,7 +945,7 @@ async def test_attachment_preview_checks_the_bytes(evidence_app, tmp_path, monke
 
 @pytest.mark.parametrize("phase", ["publish", "ack", "metadata", "disable", "append", "image_publish", "image_ack"])
 async def test_recheck_at_publication_and_ack(evidence_app, tmp_path, monkeypatch, phase):
-    from reme.plugins.context_agent.components.agent.base import ContextRun
+    from reme.plugins.context_agent.components.agent.run import ContextRun
 
     if phase.startswith("image_"):
         write_session(tmp_path, "first", turn="pictures", images=IMAGES)
@@ -1035,7 +1035,7 @@ async def test_missing_turn_requires_matching_receipt(evidence_app):
 
 @pytest.fixture
 def draft_session(make_app, storage):
-    from reme.schema.file_path import RemePath
+    from reme.core.schema.file_path import RemePath
 
     options = immediate_inboxes()
     options.update(storage_components(storage))
@@ -1098,7 +1098,7 @@ async def test_first_cursor_survives_interrupted_metadata_cleanup(first_collecti
 
 @pytest.mark.parametrize("failure", ["reserve", "transcript", "publish", "published", "retry", "edited", "cursor"])
 async def test_first_collection_ownership(first_collection, tmp_path, monkeypatch, failure):
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     start, path, first, second = first_collection
     meta = path.parent.child("meta.json")
@@ -1179,7 +1179,7 @@ async def test_first_collection_ownership(first_collection, tmp_path, monkeypatc
 
 @pytest.mark.parametrize("name", ["messages.jsonl", "meta.json"])
 async def test_first_collection_does_not_adopt_user_files(first_collection, monkeypatch, name):
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     start, path, first, second = first_collection
     user_file = path.parent.child(name)
@@ -1203,7 +1203,7 @@ async def test_retirement_survives_interrupted_receipt_cleanup(
     first_collection, tmp_path, monkeypatch, stop_at, resume
 ):
     from reme.plugins.connector_harness.components.inbox import HarnessInbox
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     start, path, *_ = first_collection
     original = HarnessInbox.forget_retired
@@ -1374,7 +1374,7 @@ async def test_model_rejection_stops_only_its_directory(make_app, tmp_path, stor
 
 @pytest.mark.parametrize("stop", ["image", "transcript"])
 async def test_append_keeps_image_ownership_across_interruption(draft_session, tmp_path, monkeypatch, stop):
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     start, path, first, second = draft_session
     write_session(tmp_path, "draft", turn="old")
@@ -1491,7 +1491,7 @@ async def test_invalid_source_stays_unacknowledged_and_invalidates_agent_writes(
 
 async def test_lazy_cleanup_protects_all_inboxes_even_after_unsubscribe(make_app, tmp_path, monkeypatch):
     from reme.plugins.connector_harness.components.inbox import HarnessInbox
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     write_session(tmp_path, "pending")
     path = tmp_path / "workspace/resource/codex/pending/messages.jsonl"

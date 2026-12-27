@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from reme import ReMe
 from reme.plugins.file_system.components.storage import LocalStorage, SQLiteStorage
-from reme.schema.storage import WriteCondition
+from reme.plugins.file_system.schema import WriteCondition
 
 from ..fixtures import ROOT
 from . import NAMES

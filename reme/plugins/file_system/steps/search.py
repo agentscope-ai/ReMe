@@ -6,11 +6,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from reme.app import FlowError, Ref, register
-from reme.schema.file_path import RemePath, RemeUri
+from reme.core.schema.file_path import RemePath, RemeUri
 
 from ..components.index.keyword import BaseKeywordIndex
 from ..components.index.tag import BaseTagIndex
-from ._base import ScopedStep
+from .base import ScopedStep
 
 
 class SearchRequest(BaseModel):

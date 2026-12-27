@@ -54,7 +54,7 @@ docker compose --env-file "$REME_ENV_FILE" up --build -d &&
 docker compose --env-file "$REME_ENV_FILE" ps
 ```
 
-Wait for `ps` to report `healthy`. Then check that the service returns `ready=true` inside the container.
+Wait for `ps` to report `healthy`. Then check that the service returns `"ready": true` inside the container.
 
 ```bash
 docker compose --env-file "$REME_ENV_FILE" exec -T reme reme health_check

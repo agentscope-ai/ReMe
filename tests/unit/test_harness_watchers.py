@@ -1016,7 +1016,7 @@ async def test_jsonl_alternating_files_reuse_verified_history(make_app, tmp_path
 
 
 async def test_large_history_cache_checks_possible_matches_against_the_log(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.sessions import jsonl_replay
+    from reme.plugins.connector_harness.components.watcher import jsonl_replay
 
     monkeypatch.setattr(jsonl_replay, "_MAX_CACHED_MESSAGES", 4096)
     root = tmp_path / "codex"
@@ -1045,7 +1045,7 @@ async def test_claude_retirement_respects_paged_replay(make_app, tmp_path, monke
     from reme_engine import RemeJsonlWatcher
 
     from reme.plugins.connector_harness import BaseJsonlWatcher
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     path = tmp_path / "claude/project/abc.jsonl"
     expired = {"deleted": ["remefs://resource/claude_code/abc/messages.jsonl"]}
@@ -1096,7 +1096,7 @@ async def test_claude_retirement_respects_paged_replay(make_app, tmp_path, monke
 @pytest.mark.parametrize("harness", ["codex", "claude_code"])
 @pytest.mark.parametrize("restore", ["original", "append", "open_turn"])
 async def test_retirement_after_shorter_backup(make_app, tmp_path, monkeypatch, storage, harness, restore):
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     if harness == "codex":
         job = "watch_codex"

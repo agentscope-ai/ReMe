@@ -16,7 +16,7 @@ reme help name=shell
 reme shell cmd="echo hello"
 ```
 
-看到 `ready=true`，说明服务已启动。`reme help name=shell` 列出当前服务对 `shell` 的说明和参数。最后一条打印 `hello`，说明服务确实执行了命令。要看所有开放的命令，运行 `reme help`。
+看到 `"ready": true`，说明服务已启动。`reme help name=shell` 列出当前服务对 `shell` 的说明和参数。最后一条打印 `hello`，说明服务确实执行了命令。要看所有开放的命令，运行 `reme help`。
 
 本机有多个服务时，每次调用都要指定目标地址和端口。服务设置了令牌时，先在客户端环境设置相同的 [`REME_TOKEN`](./runtime.md#token)。
 

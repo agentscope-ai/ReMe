@@ -4,13 +4,15 @@ Email 42 arrived twice. Is it safe to raise the retry limit from one to three? I
 
 ## Before you start
 
-In an empty directory, [install and start the file service](./installation.md) in terminal 1. Keep the file service running. Use terminal 2 for the commands below. Copy each multiline block in full, including the closing `SH` or `PY` on its own line.
+If you tried the [README demo](../../README.md), reuse the running file service. Its task list stays in the session. This exercise creates a separate `mailer` project for the decision and its evidence.
+
+For a first run, [install and start the file service](./installation.md) in an empty directory and leave terminal 1 running. Use terminal 2 for the commands below. Copy each multiline block in full, including the closing `SH` or `PY` on its own line.
 
 ```bash
 reme health_check
 ```
 
-Once you see `ready=true`, continue. Local, SQLite, SSH and SFTP all use the same `remefs://` paths.
+Once you see `"ready": true`, continue. Local, SQLite, SSH and SFTP all use the same `remefs://` paths.
 
 ## 1. Write two project notes {#notes}
 

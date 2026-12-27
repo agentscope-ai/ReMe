@@ -115,7 +115,7 @@ Codex 和 Claude Code 只采集配置路径当前指向的真实目录。原目�
 JSONL 每条记录默认最多 **20 MiB（20,971,520 字节），包含换行符**。回放遇到更大的记录时，该文件会暂停，其他会话可以继续采集。查看 `failed_files` 和警告中的文件名。
 
 1. 核对这条记录的大小和内容。调高上限会增加内存开销。
-2. 保持工作区、日志根目录和其他设置不变，只调高受影响来源的 `max_record_bytes` 并重启。例如，记录不超过 24 MiB 时，在原启动命令后加上 `components.connector.connector-harness.local_claude.max_record_bytes=25165824`。Codex 使用 `local_codex`。
+2. 保持工作区、日志根目录和其他设置不变，只调高受影响来源的 `max_record_bytes` 并重启。例如，记录不超过 24 MiB 时，在原启动命令后加上 `components.connector.connector-harness.local_claude.settings.max_record_bytes=25165824`。Codex 使用 `local_codex`。
 3. 检查文件是否恢复采集，回复是否仍归入原来未结束的轮次。保留原始日志、基线和游标文件。删除游标无法重新导入历史对话。
 
 如果会话副本已经写入，元数据保存却中断，收件箱会保留之前排队的轮次。采集器从原始日志重放并核对尚未提交的内容后，才会恢复投递。
@@ -126,7 +126,7 @@ JSONL 每条记录默认最多 **20 MiB（20,971,520 字节），包含换行符
 
 客户端的日志仍留在原处。每个会话在 `remefs://resource/<harness>/<session_id>/` 下独立保存。查看 `messages.jsonl` 可读到处理过的消息，`images/` 存放本会话的图片。默认每条消息最多保留 1,000 个文本字符，过长时留首尾。脱敏可能漏掉敏感信息，启动前仍要确认目录范围。
 
-[默认配置](../../reme/builtin/config/default.yaml)每天凌晨 3 点运行[清理任务](../../reme/plugins/connector_harness/sessions/cleanup.py)。进行中的会话和收件箱里还有待处理输入的会话会暂缓清理。图片默认从最近一次被消息引用起保留 7 天。原文默认从最后修改起保留 90 天，到期时连同剩余图片一起清理。保留 `cursor.json` 和 `meta.json`，以便继续采集并识别失效的引用。已有摘要和笔记不受影响。清理中断后，ReMe 会保留旧副本的标识，直到所有收件箱都清除了对应的确认记录。下一次清理完成后，该会话可继续采集。
+[默认配置](../../reme/builtin/config/default.yaml)每天凌晨 3 点运行[清理任务](../../reme/plugins/connector_harness/components/store/cleanup.py)。进行中的会话和收件箱里还有待处理输入的会话会暂缓清理。图片默认从最近一次被消息引用起保留 7 天。原文默认从最后修改起保留 90 天，到期时连同剩余图片一起清理。保留 `cursor.json` 和 `meta.json`，以便继续采集并识别失效的引用。已有摘要和笔记不受影响。清理中断后，ReMe 会保留旧副本的标识，直到所有收件箱都清除了对应的确认记录。下一次清理完成后，该会话可继续采集。
 
 清理 Codex 或 Claude Code 会话副本前，ReMe 会在游标中保存已处理的消息数量和顺序摘要。客户端替换日志后，采集器先核对这段历史，再投递新轮次。历史内容被改写或缺失时，只暂停该文件的采集。用相同内容的副本替换日志不会恢复已过期的消息或图片。
 

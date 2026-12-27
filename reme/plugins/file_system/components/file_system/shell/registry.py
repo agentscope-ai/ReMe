@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Literal
 
-from reme.schema.file_system import FileSystemError
-from reme.schema.shell import command_name
+from reme.core.schema.file_system_error import FileSystemError
+from reme.plugins.file_system.schema.shell import command_name
 
 from . import commands, compare, compute, listing, xargs
 from .parser import argument_error, integer

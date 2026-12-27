@@ -29,6 +29,25 @@ The two names resolve relative to `reme_auto_finance`. List each module once and
 
 When building or restoring a plan, the framework collects implementations from [`builtin.backends`](../../../reme/app/builtin/manifest.py), `Application.backends` and the selected plugins’ `backends`. The framework and plugin manifests list module paths. The application supplies Python module objects. A Job can reference any registered Step, even if the framework has no default Job for it.
 
+### Where do the files go? {#layout}
+
+In [Auto Finance](../../../plugins/auto-finance/src/reme_auto_finance/), start at the package named by the entry point.
+
+```text
+reme_auto_finance/
+├── plugin.yaml
+├── components/
+│   ├── agent.py
+│   ├── agent.yaml
+│   └── connector.py
+└── sources/
+    ├── cls.py
+    ├── http.py
+    └── …
+```
+
+The manifest registers the agent and connector. The agent reads its task from the adjacent YAML file. The connector calls ordinary Python clients in `sources/`. Add `steps/` for a [custom Job](./job_step.md) or `tasks/` for standalone Tasks only when the plugin defines them. Include the subpackages and data files in the [wheel](./testing.md#wheel).
+
 ### Configure instances {#defaults}
 
 Only `components`, `jobs` and `schedules` belong under `defaults`. This excerpt from the [manifest](../../../plugins/auto-finance/src/reme_auto_finance/plugin.yaml) shows how a schedule calls a Job. Its Steps name their dependencies under `refs`. Component and Step options belong under `settings`.

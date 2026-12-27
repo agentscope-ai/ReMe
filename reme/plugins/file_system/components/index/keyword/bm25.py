@@ -9,9 +9,9 @@ from pydantic import Field
 
 from reme.app import register
 from reme.app.utils.concurrency import complete_in_thread, finish_cleanup
+from reme.core.schema.file_path import RemePath
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.documents.markdown import FRONTMATTER_PARSER
-from reme.schema.file_path import RemePath
-from reme.schema.file_system import FileSystemError
 
 from ..base import IndexSettings
 from ..snapshot import InvalidSnapshot, bucket_for

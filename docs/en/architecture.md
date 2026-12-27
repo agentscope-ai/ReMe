@@ -62,7 +62,7 @@ reme shell cmd="rg -n '^TODO ' remefs://project/mailer | head -n 1"
 
 1. **Entry point.** The [CLI](../../reme/app/services/cli/commands.py) calls HTTP `/jobs/shell`. An MCP client passes the same `cmd` to `shell`. Both follow [service permissions](./runtime.md).
 2. **Job.** The [file preset](../../reme/plugins/file_system/plugin.yaml) tells the `shell` [job](../../reme/app/jobs/base.py) to run `fs_shell_step`.
-3. **Step.** The [Shell step](../../reme/plugins/file_system/steps/execution.py) intersects configured access with the caller’s grants. [Dependency resolution](../../reme/app/core/dependencies.py) binds the step’s [`Ref`](../../reme/plugins/file_system/steps/_base.py) to `components.file_system.default`.
+3. **Step.** The [Shell step](../../reme/plugins/file_system/steps/execution.py) intersects configured access with the caller’s grants. [Dependency resolution](../../reme/app/core/dependencies.py) binds the step’s [`Ref`](../../reme/plugins/file_system/steps/base.py) to `components.file_system.file-system.default`.
 4. **Component.** The [file system](./memory_fs.md) checks paths and reads through storage. [Shell](./shell_engine.md) can stop at the first matching task. [Python](./python_engine.md) can process the same files.
 
 ## From conversation logs to context queries

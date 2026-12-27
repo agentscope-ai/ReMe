@@ -18,7 +18,7 @@ reme health_check --url http://127.0.0.1:2444 --json
 
 查看 JSON 中的 `answer.ready`。服务就绪时，索引仍可能在重建。用 `reme help` 查看可用 Job，`reme help name=python` 或 `reme help name=shell` 展开单个 Job 的方法、参数和示例，`reme version` 查看服务端版本。需要启动本地文件服务时，在另一个终端运行 `reme start config=file_system`。采集会话和管理提醒需要完整服务。
 
-普通输出方便阅读和使用管道。需要检查 `success`、`answer` 或 `metadata` 时，普通 Job 可传 `--json`。Shell 和 Python 还要查看 `metadata.reme_shell` 或 `metadata.reme_python` 中的 `exit_code`、`timed_out`、`truncated` 和 `changed_paths`。`rg` 退出码为 1 表示没有匹配。写入失败或部分完成时，先核对受影响的文件，再决定如何重试。
+普通输出方便阅读和使用管道。需要检查 `success`、`answer` 或 `metadata` 时，普通 Job 可传 `--json`。Shell 和 Python 还要查看 `metadata.reme_shell` 或 `metadata.reme_python` 中的 `exit_code`、`timed_out`、`truncated` 和 `changed_paths`。使用 `--json` 时，CLI 退出码 1 表示 Job 失败。命令本身的退出码要从元数据里读取。`rg` 的命令退出码为 1 表示没有匹配。写入失败或部分完成时，先核对受影响的文件，再决定如何重试。
 
 ## 2. 用 list_context 找回上下文
 
@@ -167,7 +167,7 @@ SH
 
 显式指定 `rg -g '*.md'` 时可能匹配隐藏文件。用 `-g '!**/.*'` 排除，Python 里传 `"-g", "!**/.*"`。`jq '."503"'` 读取数字键，`jq -s 'length'` 统计 JSONL 中的 JSON 值数量。
 
-只开放 Shell 时，`python` 和 `python3` 默认仍可用。两者都在 WASI 沙箱中预置 `reme`，无需导入。`-c` 接收代码，管道传数据。多行脚本可用 `python3 - <<'PY'` 开始，`PY` 单独一行结束。中间数据按管道预算处理，最终展示受显示预算限制。
+Python Job 已启用且 Shell 允许时，也可在 Shell 中调用 `python` 和 `python3`。以下示例使用预置 `reme` 的 WASI 沙箱。如果 ReMe 提示在宿主机执行，只运行可信代码。`-c` 接收代码，管道传数据。多行脚本可用 `python3 - <<'PY'` 开始，`PY` 单独一行结束。中间数据按管道预算处理，最终展示受显示预算限制。
 
 ```bash
 reme shell <<'SH'
@@ -235,7 +235,7 @@ PY
 | 替换整个模板 | `action=update_task agent_name=auto-dream < task.md` |
 | 恢复内置任务 | `action=reset_task agent_name=auto-dream` |
 
-绑定项目时，`paths` 填来源机器上的绝对工作目录。项目专属任务使用 `reme manage_project action=get_task project_name=mailer`。也可用 `update_task` 或 `reset_task`。修改前先读原模板。可选的 `TASK.md` 完整替换默认任务，可用 `{memory_dir}` 和 `{path}` 引用目录和摘要。
+绑定项目时，`paths` 填来源机器上的绝对工作目录。先用 `reme manage_project action=list project_name=mailer` 确认目录已绑定，再用 `reme manage_project action=get_task project_name=mailer` 读取项目模板。也可用 `update_task` 或 `reset_task`。修改前先读原模板。可选的 `TASK.md` 完整替换默认任务，可用 `{memory_dir}` 和 `{path}` 引用目录和摘要。
 
 | 目标 | 在 `reme manage_project` 后追加 |
 | --- | --- |

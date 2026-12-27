@@ -7,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import AsyncExitStack, aclosing
 
 from reme.app.utils.concurrency import finish_cleanup
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.schema.file_system_config import EngineConfig
-from reme.schema.file_system import FileSystemError
 
 from ...runtime.text import FileBatch
 

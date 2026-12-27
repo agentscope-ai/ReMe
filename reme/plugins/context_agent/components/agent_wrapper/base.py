@@ -14,6 +14,7 @@ from reme.app import Settings
 from reme.core.component import BaseComponent
 from reme.core.constants import FILE_TRANSFER_JOBS
 from reme.core.prompt import PromptHandler
+from reme.core.schema.file_path import PathRestrictions
 from reme.plugins.context_agent.schema.agent_reply import (
     AgentOutcome,
     AgentReply,
@@ -24,7 +25,6 @@ from reme.plugins.context_agent.schema.chunk_enum import ChunkEnum
 from reme.plugins.context_agent.schema.stream_chunk import StreamChunk
 from reme.plugins.context_agent.schema.token_usage import TokenUsage
 from reme.plugins.file_system.transfer.client import TransferTool, transfer_directory
-from reme.schema.file_path import PathRestrictions
 
 from ...runtime.environment import agent_environment
 from ...runtime.tools import agent_tools, configured_job_arguments

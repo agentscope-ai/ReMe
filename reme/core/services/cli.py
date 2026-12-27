@@ -29,7 +29,7 @@ async def transfer(job, params, *, client=None, app=None):
 
     from reme.plugins.file_system.transfer.client import transfer as transfer_file
 
-    from ...schema.file_transfer import TransferRequest
+    from ..schema.file_transfer import TransferRequest
 
     async def run(**args):
         return await app.call(job, **args)

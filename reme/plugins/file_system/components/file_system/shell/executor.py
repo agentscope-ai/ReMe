@@ -4,10 +4,10 @@ import asyncio
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from reme.core.schema.file_path import RemePath
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.runtime.files import ScopedFileOps
 from reme.plugins.file_system.runtime.text import bytes_source
-from reme.schema.file_path import RemePath
-from reme.schema.file_system import FileSystemError
 
 from ..engine import EarlyClose, Pipe, close_source, consumes_all
 from ..operations import OperandFailure

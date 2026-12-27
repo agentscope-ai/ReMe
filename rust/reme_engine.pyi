@@ -3,11 +3,13 @@ from __future__ import annotations
 from os import PathLike
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Literal, TypeAlias
+from typing import Any, Literal, TypeAlias, final
 
-RemeConfiguration: TypeAlias = dict[str, Any]
-RemeStopScope: TypeAlias = Literal["input", "operation"]
+_Names: TypeAlias = list[str] | tuple[str, ...]
+_Configuration: TypeAlias = dict[str, Any]
+_StopScope: TypeAlias = Literal["input", "operation"]
 
+@final
 class ImagePreview:
     @property
     def image_url(self) -> str: ...
@@ -16,13 +18,14 @@ class ImagePreview:
     @property
     def height(self) -> int: ...
 
+@final
 class PatchEdit:
     @property
     def path(self) -> str: ...
     @property
     def destination(self) -> str | None: ...
     @property
-    def kind(self) -> str: ...
+    def kind(self) -> Literal["add", "update", "delete"]: ...
     def render(self, original: str) -> str: ...
 
 def parse_patch(patch: str) -> list[PatchEdit]: ...
@@ -34,6 +37,7 @@ class RemeEngineError(Exception):
     message: str
     details: dict[str, str]
 
+@final
 class RemeEngineInfo:
     @property
     def package_version(self) -> str: ...
@@ -42,6 +46,7 @@ class RemeEngineInfo:
     @property
     def supported_features(self) -> tuple[str, ...]: ...
 
+@final
 class RemeMatchEvent:
     @property
     def path(self) -> str: ...
@@ -50,6 +55,7 @@ class RemeMatchEvent:
     @property
     def text(self) -> str: ...
 
+@final
 class RemeContextEvent:
     @property
     def path(self) -> str: ...
@@ -58,6 +64,7 @@ class RemeContextEvent:
     @property
     def text(self) -> str: ...
 
+@final
 class RemeCountsEvent:
     @property
     def lines(self) -> int: ...
@@ -66,6 +73,7 @@ class RemeCountsEvent:
     @property
     def bytes(self) -> int: ...
 
+@final
 class RemeSearchFileEvent:
     @property
     def path(self) -> str: ...
@@ -74,15 +82,16 @@ class RemeSearchFileEvent:
     @property
     def matched_parts(self) -> int: ...
 
-RemeEvent: TypeAlias = RemeMatchEvent | RemeContextEvent | RemeCountsEvent | RemeSearchFileEvent
+_Event: TypeAlias = RemeMatchEvent | RemeContextEvent | RemeCountsEvent | RemeSearchFileEvent
 
+@final
 class RemeBatch:
     @property
     def consumed(self) -> int: ...
     @property
     def output(self) -> bytes: ...
     @property
-    def events(self) -> tuple[RemeEvent, ...]: ...
+    def events(self) -> tuple[_Event, ...]: ...
     @property
     def status(self) -> int | None: ...
     @property
@@ -90,8 +99,9 @@ class RemeBatch:
     @property
     def done(self) -> bool: ...
     @property
-    def stop_scope(self) -> RemeStopScope | None: ...
+    def stop_scope(self) -> _StopScope | None: ...
 
+@final
 class RemeStream:
     @property
     def operation(self) -> str: ...
@@ -109,28 +119,29 @@ class RemeStream:
     def __enter__(self) -> RemeStream: ...
     def __exit__(
         self,
-        exception_type: type[BaseException] | None,
-        exception: BaseException | None,
-        traceback: TracebackType | None,
+        _exception_type: type[BaseException] | None,
+        _exception: BaseException | None,
+        _traceback: TracebackType | None,
     ) -> None: ...
 
+@final
 class RemeEngine:
     @staticmethod
     def resolve_limits(
-        engine_limits: RemeConfiguration | None = None, operation_limits: RemeConfiguration | None = None
+        engine_limits: _Configuration | None = None, operation_limits: _Configuration | None = None
     ) -> tuple[dict[str, int], dict[str, int]]: ...
-    def __init__(self, engine_limits: RemeConfiguration | None = None) -> None: ...
+    def __init__(self, engine_limits: _Configuration | None = None) -> None: ...
     def validate(
         self,
         operation: str,
-        configuration: RemeConfiguration | None = None,
-        operation_limits: RemeConfiguration | None = None,
+        configuration: _Configuration | None = None,
+        operation_limits: _Configuration | None = None,
     ) -> None: ...
     def open(
         self,
         operation: str,
-        configuration: RemeConfiguration | None = None,
-        operation_limits: RemeConfiguration | None = None,
+        configuration: _Configuration | None = None,
+        operation_limits: _Configuration | None = None,
     ) -> RemeStream: ...
     @property
     def allocated_bytes(self) -> int: ...
@@ -140,11 +151,12 @@ class RemeEngine:
     def __enter__(self) -> RemeEngine: ...
     def __exit__(
         self,
-        exception_type: type[BaseException] | None,
-        exception: BaseException | None,
-        traceback: TracebackType | None,
+        _exception_type: type[BaseException] | None,
+        _exception: BaseException | None,
+        _traceback: TracebackType | None,
     ) -> None: ...
 
+@final
 class RemeIndexHit:
     @property
     def document(self) -> str: ...
@@ -157,6 +169,7 @@ class RemeIndexHit:
     @property
     def lines_truncated(self) -> bool: ...
 
+@final
 class RemeIndexStats:
     @property
     def documents(self) -> int: ...
@@ -167,9 +180,11 @@ class RemeIndexStats:
     @property
     def allocated_bytes(self) -> int: ...
 
+@final
 class RemeIndexUpdate:
     def document_ids(self) -> list[str]: ...
 
+@final
 class RemeIndex:
     def __init__(
         self,
@@ -178,12 +193,12 @@ class RemeIndex:
         encoding: str | None = None,
         lowercase: bool | None = None,
         split_identifiers: bool | None = None,
-        stopwords: list[str] | tuple[str, ...] | None = None,
+        stopwords: _Names | None = None,
         k1: float | None = None,
         b: float | None = None,
-        index_limits: RemeConfiguration | None = None,
+        index_limits: _Configuration | None = None,
     ) -> None: ...
-    def __contains__(self, key: str) -> bool: ...
+    def __contains__(self, key: str, /) -> bool: ...
     def document_ids(self) -> list[str]: ...
     def is_indexable(self, text: str) -> bool: ...
     def upsert(self, document: str, content: bytes | str) -> None: ...
@@ -193,14 +208,14 @@ class RemeIndex:
         query: str,
         limit: int = 5,
         *,
-        allowed_documents: list[str] | tuple[str, ...] | None = None,
+        allowed_documents: _Names | None = None,
         window_lines: int | None = None,
         min_score: float = 0.0,
     ) -> tuple[RemeIndexHit, ...]: ...
     def export_bytes(self) -> bytes: ...
     def empty_like(self) -> RemeIndex: ...
-    def export_documents(self, keys: list[str]) -> bytes: ...
-    def prepare_update(self, removed: list[str], snapshots: list[bytes]) -> RemeIndexUpdate: ...
+    def export_documents(self, keys: _Names) -> bytes: ...
+    def prepare_update(self, removed: _Names, snapshots: list[bytes] | tuple[bytes, ...]) -> RemeIndexUpdate: ...
     def apply_update(self, update: RemeIndexUpdate) -> None: ...
     def import_bytes(self, data: bytes) -> None: ...
     def stats(self) -> RemeIndexStats: ...
@@ -208,15 +223,15 @@ class RemeIndex:
     def __enter__(self) -> RemeIndex: ...
     def __exit__(
         self,
-        exception_type: type[BaseException] | None,
-        exception: BaseException | None,
-        traceback: TracebackType | None,
+        _exception_type: type[BaseException] | None,
+        _exception: BaseException | None,
+        _traceback: TracebackType | None,
     ) -> None: ...
 
 _WatchPath: TypeAlias = str | PathLike[str]
 _WatchPaths: TypeAlias = list[_WatchPath] | tuple[_WatchPath, ...]
-_Names: TypeAlias = list[str] | tuple[str, ...]
 
+@final
 class RemeFileStamp:
     @property
     def identity(self) -> tuple[int, int]: ...
@@ -225,6 +240,7 @@ class RemeFileStamp:
     @property
     def mtime_ns(self) -> int: ...
 
+@final
 class RemeFileChange:
     @property
     def path(self) -> Path: ...
@@ -235,6 +251,7 @@ class RemeFileChange:
     @property
     def after(self) -> RemeFileStamp | None: ...
 
+@final
 class RemeWatchError:
     @property
     def path(self) -> Path: ...
@@ -243,12 +260,14 @@ class RemeWatchError:
     @property
     def errno(self) -> int | None: ...
 
+@final
 class RemeFileDelta:
     @property
     def changes(self) -> tuple[RemeFileChange, ...]: ...
     @property
     def errors(self) -> tuple[RemeWatchError, ...]: ...
 
+@final
 class RemeFileWatcher:
     def __init__(
         self,
@@ -266,11 +285,12 @@ class RemeFileWatcher:
     def __enter__(self) -> RemeFileWatcher: ...
     def __exit__(
         self,
-        exception_type: type[BaseException] | None,
-        exception: BaseException | None,
-        traceback: TracebackType | None,
+        _ty: type[BaseException] | None,
+        _exc: BaseException | None,
+        _tb: TracebackType | None,
     ) -> None: ...
 
+@final
 class RemeJsonlChunk:
     @property
     def path(self) -> Path: ...
@@ -286,6 +306,7 @@ class RemeJsonlChunk:
     def data(self) -> bytes: ...
     def cursor_at(self, offset: int) -> bytes: ...
 
+@final
 class RemeJsonlBatch:
     @property
     def id(self) -> int: ...
@@ -296,6 +317,7 @@ class RemeJsonlBatch:
     @property
     def has_more(self) -> bool: ...
 
+@final
 class RemeJsonlWatcher:
     def __init__(
         self,
@@ -313,7 +335,7 @@ class RemeJsonlWatcher:
     def candidate(self, batch: RemeJsonlBatch, offsets: dict[_WatchPath, int] | None = None) -> bytes: ...
     def checkpoint(self) -> bytes: ...
     @property
-    def root(self) -> str: ...
+    def root(self) -> Path: ...
     def restore_files(self, files: bytes) -> None: ...
     def restore(self, checkpoint: bytes) -> None: ...
     def previous_record(self, path: _WatchPath, cursor: bytes | None = None) -> bytes | None: ...
@@ -322,9 +344,9 @@ class RemeJsonlWatcher:
     def __enter__(self) -> RemeJsonlWatcher: ...
     def __exit__(
         self,
-        exception_type: type[BaseException] | None,
-        exception: BaseException | None,
-        traceback: TracebackType | None,
+        _ty: type[BaseException] | None,
+        _exc: BaseException | None,
+        _tb: TracebackType | None,
     ) -> None: ...
 
 def engine_info() -> RemeEngineInfo: ...

@@ -48,6 +48,14 @@ reme manage_agent action=enable agent_name=auto-dream
 
 用 `manage_agent` 和 `agent_name` 管理助手状态和开关。用 `manage_project` 和 `project_name` 管理[目录绑定](./project_memory.md#bind)和项目模板。
 
+先确认当前服务能看到 `mailer` 绑定的目录。仅写入项目摘要不会建立目录绑定。
+
+```bash
+reme manage_project action=list project_name=mailer
+```
+
+如果列表为空，先[绑定项目目录](./project_memory.md#bind)，或选择你有权访问的已绑定项目，再读取任务模板。
+
 ```bash
 reme manage_project action=get_task project_name=mailer
 ```

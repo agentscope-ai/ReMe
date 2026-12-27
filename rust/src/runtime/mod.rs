@@ -2,7 +2,6 @@
 
 mod budget;
 mod engine;
-pub(crate) mod inputs;
 pub(crate) mod line_buffer;
 pub(crate) mod operation;
 pub(crate) mod output;

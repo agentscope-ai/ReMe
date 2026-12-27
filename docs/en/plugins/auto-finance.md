@@ -2,6 +2,8 @@
 
 A meeting moves from Wednesday to Friday. Update the date now and assess the decision when it is published. Auto Finance is an optional ReMe plugin that checks news, calendars and prices, maintains topic notes and sends reminders to the `remy` inbox.
 
+Install `reme-auto-finance` separately. Selecting only `auto-finance` loads `context-agent`, `context` and `file-system` as dependencies. It leaves local session and screenshot collectors off. The [offline setup](./index.md#start) also disables the scheduled finance Job.
+
 ## Follow a rescheduled meeting
 
 Use Python 3.11+ at the repository root. Installation needs a network connection. Tests use simulated time and data without a model key or market account.

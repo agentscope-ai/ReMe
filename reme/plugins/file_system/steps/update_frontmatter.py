@@ -4,14 +4,14 @@ from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 
 from reme.app import FlowError, Ref, Request, register
 from reme.core.job_scope import current_run
-from reme.schema.file_path import RemePath, RemeUri
-from reme.schema.file_system import FileSystemError
+from reme.core.schema.file_path import RemePath, RemeUri
+from reme.core.schema.file_system_error import FileSystemError
 
 from ..components.index.tag import BaseTagIndex
 from ..documents.markdown import editable_frontmatter, render_markdown
 from ..documents.summary import SUMMARY, summary_identity
 from ..runtime.records import save
-from ._base import FileSystemStep
+from .base import FileSystemStep
 
 _JSON_VALUE = TypeAdapter(JsonValue)
 

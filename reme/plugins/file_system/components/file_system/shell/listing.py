@@ -6,8 +6,8 @@ from contextlib import aclosing
 from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.runtime.files import ScopedFileOps
-from reme.schema.file_system import FileSystemError
 
 from ..operations import OperandErrors
 from .parser import argument_error, integer

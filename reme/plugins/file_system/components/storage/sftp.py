@@ -5,9 +5,13 @@ from contextlib import asynccontextmanager
 
 from reme.app import register
 from reme.app.utils.concurrency import finish_cleanup
-from reme.schema.file_path import BackendPath
-from reme.schema.file_system_error import FileSystemError
-from reme.schema.storage import FileStat, UnsupportedEntry, listed_child
+from reme.core.schema.file_path import BackendPath
+from reme.core.schema.file_system_error import FileSystemError
+from reme.plugins.file_system.schema.storage import (
+    FileStat,
+    UnsupportedEntry,
+    listed_child,
+)
 
 from ._remote import RemoteStorage
 

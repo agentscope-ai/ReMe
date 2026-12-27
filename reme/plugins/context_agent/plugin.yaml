@@ -15,7 +15,7 @@ backends:
   - components.as_llm.xai
   - components.codex_app_server.sdk
   - components.catalog
-  - components.inbox
+  - components.inbox.reme
   - steps.manage
   - steps.run
   - steps.reminder

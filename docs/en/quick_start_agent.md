@@ -6,7 +6,7 @@ Test the connection in two sessions. Ask your agent to save a project convention
 
 ## 1. Terminal 1 · Install and start ReMe {#connect}
 
-If your service is running, [verify the CLI](#cli). For a first run, use Python 3.11+ in terminal 1 and leave the service running.
+If your service is running, [verify the CLI](#cli). For a first run, use Python 3.11+ on Linux or macOS. Leave the service running in terminal 1.
 
 ```bash
 pip install "reme-ai[core,python]>=0.5"
@@ -24,7 +24,7 @@ command -v reme
 reme health_check
 ```
 
-Note the absolute path to `reme`. If the health check does not return `ready=true`, [check the connection](#troubleshooting).
+Note the absolute path to `reme`. If the health check does not return `"ready": true`, [check the connection](#troubleshooting).
 
 ## 3. Install the `reme-cli` skill {#skill}
 
@@ -77,7 +77,7 @@ For Codex CLI and Claude Code, the scripts create only missing files. Once `cmp`
 
 Run `codex` and type `$` to select `reme-cli`, or run `claude` and type `/reme-cli`. In the QwenPaw console, select the agent where you installed the skill and start a new chat.
 
-Ask your agent to use `reme-cli` to run `reme health_check` in its terminal. Once it returns `ready=true`, try writing and reading a note.
+Ask your agent to use `reme-cli` to run `reme health_check` in its terminal. Once it returns `"ready": true`, try writing and reading a note.
 
 ### First conversation · Save a convention
 
@@ -101,7 +101,9 @@ reme shell cmd="cat remefs://project/mailer/release.md"
 
 ## Hand the email investigation to another client {#handoff}
 
-If you finished [Explore memory](./quick_start.md#summary), the project already contains a decision. Imagine you used Codex to investigate the duplicate email and now want Claude Code to take over. Keep the same ReMe service running, [install the skill](#skill) in the second client and open a new session. If you only use one client, a fresh session works too.
+If you only tried the [README demo](../../README.md), [look up the session tasks](./context.md#examples) first. For the handoff below, finish [Explore memory](./quick_start.md#summary) to save the team’s decision in the project summary.
+
+Imagine you used Codex to investigate the duplicate email and now want Claude Code to take over. Keep the same ReMe service running, [install the skill](#skill) in the second client and open a new session. If you only use one client, a fresh session works too.
 
 > Use ReMe to read the mailer project summary. Should we increase the retry limit to three? Follow the link in the summary and quote the evidence and file path. What do we still need to verify? Leave the files unchanged.
 

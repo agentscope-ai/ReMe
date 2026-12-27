@@ -2,6 +2,8 @@
 
 会议从周三改到周五，助手应该更新日程。等正式公告发布，再判断是否提醒。Auto Finance 是 ReMe 的可选插件，定时读取新闻、日历和行情，整理主题笔记，把重要变化发到 `remy` 的收件箱。
 
+`reme-auto-finance` 需要单独安装。只选择 `auto-finance` 时，框架会加载它依赖的 `context-agent`、`context` 和 `file-system`，不会启动本地会话采集或截图。[离线练习](../../docs/zh/plugins/index.md#start)还会关闭定时财经任务。
+
 ## 先看一次改期是怎么处理的
 
 在仓库根目录用 Python 3.11+ 安装并验证插件。安装需要联网，测试使用模拟时间和数据，无需模型密钥或行情账号。

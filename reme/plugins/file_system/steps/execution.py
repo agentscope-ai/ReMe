@@ -5,8 +5,8 @@ from dataclasses import replace
 from reme.app import register
 from reme.core.job_scope import current_run
 from reme.core.prompt import PromptHandler
-from reme.schema.python_execution import PythonRequest
-from reme.schema.shell import ShellRequest
+from reme.plugins.file_system.schema.python_execution import PythonRequest
+from reme.plugins.file_system.schema.shell import ShellRequest
 
 from .. import CallScope
 from ..components.file_system.shell.registry import (
@@ -15,7 +15,7 @@ from ..components.file_system.shell.registry import (
     WRITE_COMMANDS,
     CommandRegistry,
 )
-from ._base import FileSettings, FileSystemStep
+from .base import FileSettings, FileSystemStep
 
 
 @register("fs_shell_step")

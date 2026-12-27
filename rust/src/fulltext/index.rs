@@ -1,10 +1,9 @@
-use super::{RemeIndexConfig, RemeIndexLimits, tokenizer::Tokenizer};
+use super::{MAX_KEY_BYTES, RemeIndexConfig, RemeIndexLimits, tokenizer::Tokenizer};
 use crate::api::{RemeError, RemeResult};
 use encoding_rs::Encoding;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
-pub(super) const MAX_KEY_BYTES: usize = 4128;
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap},
@@ -165,6 +164,22 @@ impl RemeIndex {
         }
         Ok(())
     }
+
+    /// Bound the complete batch before allocating a lookup set or skipping unknown keys.
+    pub(super) fn validate_keys(&self, keys: &[String]) -> RemeResult<()> {
+        if keys.len() > self.limits.max_documents {
+            return Err(RemeError::limit("document key count"));
+        }
+        let mut remaining = self.limits.max_index_bytes;
+        for key in keys {
+            Self::validate_key(key)?;
+            remaining = remaining
+                .checked_sub(key.len())
+                .ok_or_else(|| RemeError::limit("document key bytes"))?;
+        }
+        Ok(())
+    }
+
     pub fn upsert(&mut self, document: &str, content: &[u8]) -> RemeResult<()> {
         self.check()?;
         Self::validate_key(document)?;
@@ -255,6 +270,7 @@ impl RemeIndex {
         snapshots: &[&[u8]],
     ) -> RemeResult<IndexUpdate> {
         self.check()?;
+        self.validate_keys(&removed)?;
         let mut remove: HashSet<String> = removed.into_iter().collect();
         let mut documents = BTreeMap::new();
         let mut bytes = 0usize;

@@ -1,4 +1,4 @@
-from .components.store import HarnessStore
+from .components.store.harness import HarnessStore
 from .components.watcher.base import BaseHarnessWatcher
 from .components.watcher.base_jsonl import BaseJsonlWatcher
 from .components.watcher.base_sqlite import BaseSQLiteWatcher

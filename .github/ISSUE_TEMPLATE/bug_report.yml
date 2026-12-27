@@ -51,6 +51,15 @@ body:
     validations:
       required: true
 
+  - type: textarea
+    id: packages
+    attributes:
+      label: Engine and plugin versions
+      description: |
+        Run `python -m pip show reme-ai reme-engine` in the environment that runs the service.
+        Include the affected plugin distribution (for example, `reme-auto-finance`).
+        Paste only the Name and Version lines. Omit local paths.
+
   - type: input
     id: python-version
     attributes:

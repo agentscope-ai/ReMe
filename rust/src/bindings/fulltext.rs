@@ -1,15 +1,25 @@
-use super::{convert, error::exception, handle::Handle};
+use super::{
+    convert::{self, StringLimits},
+    error::exception,
+    handle::Handle,
+};
+use crate::fulltext::{MAX_KEY_BYTES, MAX_STOPWORD_BYTES, MAX_STOPWORD_LIST_BYTES, MAX_STOPWORDS};
 use crate::{RemeIndex, RemeIndexConfig, RemeIndexLimits, RemeIndexStats, RemeTokenizer, api::*};
 use pyo3::{
     prelude::*,
     types::{PyBytes, PyDict, PyString, PyTuple},
 };
 
+const STOPWORDS: StringLimits = StringLimits {
+    count: MAX_STOPWORDS,
+    item_bytes: MAX_STOPWORD_BYTES,
+    total_bytes: MAX_STOPWORD_LIST_BYTES,
+};
+
 #[pyclass(name = "RemeIndex", module = "reme_engine", frozen)]
 pub(crate) struct Index {
     inner: Handle<RemeIndex>,
-    max_documents: usize,
-    max_filter_bytes: usize,
+    document_keys: StringLimits,
 }
 #[pymethods]
 impl Index {
@@ -46,29 +56,30 @@ impl Index {
             split_identifiers: split_identifiers.unwrap_or(defaults.split_identifiers),
             stopwords: match stopwords {
                 None => defaults.stopwords,
-                Some(words) => convert::strings(py, Some(words), 32768, 1024 * 1024)?,
+                Some(words) => STOPWORDS.extract(py, words)?,
             },
             k1: k1.unwrap_or(defaults.k1),
             b: b.unwrap_or(defaults.b),
         };
         let limits: RemeIndexLimits = convert::model(py, index_limits)?;
-        let max_documents = limits.max_documents;
-        let max_filter_bytes = limits.max_index_bytes;
+        let document_keys = StringLimits {
+            count: limits.max_documents,
+            item_bytes: MAX_KEY_BYTES,
+            total_bytes: limits.max_index_bytes,
+        };
         let index = py
             .detach(|| RemeIndex::new(configuration, limits))
             .map_err(|error| exception(py, error))?;
         Ok(Self {
             inner: Handle::new(index, "index"),
-            max_documents,
-            max_filter_bytes,
+            document_keys,
         })
     }
     fn empty_like(&self, py: Python<'_>) -> PyResult<Self> {
         let index = self.inner.with(py, |index| index.empty_like())?;
         Ok(Self {
             inner: Handle::new(index, "index"),
-            max_documents: self.max_documents,
-            max_filter_bytes: self.max_filter_bytes,
+            document_keys: self.document_keys,
         })
     }
     fn upsert(&self, py: Python<'_>, document: &str, content: &Bound<'_, PyAny>) -> PyResult<()> {
@@ -100,9 +111,7 @@ impl Index {
         min_score: f64,
     ) -> PyResult<Py<PyTuple>> {
         let allowed = allowed_documents
-            .map(|value| {
-                convert::strings(py, Some(value), self.max_documents, self.max_filter_bytes)
-            })
+            .map(|value| self.document_keys.extract(py, value))
             .transpose()?;
         let hits = self.inner.with(py, |index| {
             index.search_ranked(query, limit, allowed.as_deref(), window_lines, min_score)
@@ -130,7 +139,7 @@ impl Index {
         Ok(PyBytes::new(py, &bytes).unbind())
     }
     fn export_documents(&self, py: Python<'_>, keys: &Bound<'_, PyAny>) -> PyResult<Py<PyBytes>> {
-        let keys = convert::strings(py, Some(keys), self.max_documents, self.max_filter_bytes)?;
+        let keys = self.document_keys.extract(py, keys)?;
         let bytes = self.inner.with(py, |index| index.export_documents(&keys))?;
         Ok(PyBytes::new(py, &bytes).unbind())
     }
@@ -141,8 +150,7 @@ impl Index {
         removed: &Bound<'_, PyAny>,
         snapshots: Vec<Bound<'_, PyBytes>>,
     ) -> PyResult<Update> {
-        let removed =
-            convert::strings(py, Some(removed), self.max_documents, self.max_filter_bytes)?;
+        let removed = self.document_keys.extract(py, removed)?;
         let parts: Vec<_> = snapshots.iter().map(|part| part.as_bytes()).collect();
         let prepared = self
             .inner

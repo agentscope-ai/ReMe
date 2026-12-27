@@ -38,7 +38,7 @@ reme health_check --json
 
 如果原工作进程停止后才发现新端口被占用，恢复时会丢弃这次失败的 CLI 覆盖参数。如果端口写在 YAML 里，每次重试仍会读取该端口。重试耗尽后服务保持离线。释放端口或修正 YAML 后，在同一工作区运行 `reme daemon restart`。
 
-只对受信任的管理员启用 `jobs.builtin.manage_service.expose=true`。向 `POST /jobs/manage_service` 发送 `{"action":"get_launch"}` 检查启动配置，发送 `{"action":"restart"}` 申请重启。带上 `expected_worker_id` 可以避免重启已更新的工作进程。HTTP 202 表示请求已受理。等到 `ready=true` 且 `worker_id` 已改变，再确认切换成功。
+只对受信任的管理员启用 `jobs.builtin.manage_service.expose=true`。向 `POST /jobs/manage_service` 发送 `{"action":"get_launch"}` 检查启动配置，发送 `{"action":"restart"}` 申请重启。带上 `expected_worker_id` 可以避免重启已更新的工作进程。HTTP 202 表示请求已受理。等到 `"ready": true` 且 `worker_id` 已改变，再确认切换成功。
 
 ## 检查执行结果 {#response}
 

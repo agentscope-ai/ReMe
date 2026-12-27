@@ -5,10 +5,10 @@ from hashlib import sha256
 
 from reme.app import register
 
-from ...sessions.jsonl_replay import defer_parts
-from ...sessions.sessions import encode
+from ...sessions.transcript import encode
 from .base import blocks, content, message
 from .base_jsonl import BaseJsonlWatcher
+from .jsonl_replay import defer_parts
 
 _AUTOMATIC_CONTEXT = ("agents_md.instructions", "environments.environment_context")
 

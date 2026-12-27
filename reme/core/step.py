@@ -4,9 +4,9 @@ from functools import cached_property
 
 from ..app import BaseStep as FrameworkStep
 from ..app import Settings
-from ..schema.file_path import PathRestrictions
 from .job_scope import tool_limits
 from .prompt import PromptHandler
+from .schema.file_path import PathRestrictions
 
 
 class StepSettings(Settings):

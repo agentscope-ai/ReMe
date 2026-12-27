@@ -27,16 +27,31 @@ def check_wheel(version: str) -> None:
     assert "ReMe" in dir(reme)
     assert "reme.core" not in sys.modules
     assert files("reme").joinpath("py.typed").is_file()
-    assert not any(path.parts[0] == "app" for path in package.files)
+    assert {e.name: e.value for e in package.entry_points if e.group == "console_scripts"} == {
+        "reme": "reme.__main__:main"
+    }
+    assert {path.parts[0] for path in package.files if path.suffix == ".py"} == {"reme"}
+    assert not any(path.parts[1] in {"schema", "enumeration"} for path in package.files if path.parts[0] == "reme")
     configs = files("reme.app").joinpath("builtin/config")
     assert {p.name for p in configs.iterdir() if p.name.endswith(".yaml")} == {"default.yaml", "managed.yaml"}
     assert not Application.plan({}).plugins.loaded
     assert not any(n.startswith("reme.plugins.") for n in sys.modules)
     entries = [e for e in package.entry_points if e.group == "reme.plugins"]
-    assert len(entries) == 8
+    manifests = {str(p.parent): p for p in package.files if p.name == "plugin.yaml"}
+    assert len(entries) == len(manifests) == 8
     for entry in entries:
-        assert package.locate_file(entry.module.replace(".", "/") + "/plugin.yaml").is_file()
+        assert entry.value == "reme.plugins." + entry.name.replace("-", "_")
+        root = entry.value.replace(".", "/")
+        manifest = manifests[root]
+        # Read the installed files without importing optional SDKs or activating any plugin.
+        for module in yaml.safe_load(manifest.read_text(encoding="utf-8"))["backends"]:
+            backend = manifest.parent / (module.replace(".", "/") + ".py")
+            assert package.locate_file(backend).is_file(), backend
 
+    from reme.core import schema as host
+
+    assert set(host.__all__) == {"BackendPath", "FileSystemError", "RemePath", "RemeUri", "ViewImageResult"}
+    assert not any(name.startswith("reme.plugins.") for name in sys.modules)
     assert "reme_engine" not in sys.modules
     import reme_engine
 
@@ -48,6 +63,8 @@ def check_wheel(version: str) -> None:
 
     builtin = files("reme").joinpath("builtin")
     assert builtin == package.locate_file("reme/builtin")
+    presets = {p.stem for p in builtin.joinpath("config").iterdir() if p.suffix == ".yaml"}
+    assert presets == {"file_system", "connector", "default", "default_as", "default_cc"}, presets
     skills = ("reme-cli", "reme-fs-mcp", "reme-record")
     assert {entry.name for entry in builtin.joinpath("skills").iterdir() if entry.is_dir()} == {
         name + suffix for name in skills for suffix in ("", "_zh")
@@ -85,6 +102,31 @@ def check_wheel(version: str) -> None:
         assert "manage_service" not in plan.config.jobs
         if name == "connector":
             assert "connector-screenshot" in plan.plugins.loaded
+    from reme.plugins.file_system import schema as fs
+
+    assert set(fs.__all__) == {
+        "BackendMutationReceipt",
+        "FileFrontMatter",
+        "FileLink",
+        "FileNode",
+        "FileStat",
+        "LinkScopeEnum",
+        "MutationReceipt",
+        "MutationResult",
+        "PatchRequest",
+        "PythonRequest",
+        "ShellRequest",
+        "ShellResult",
+        "StorageOperations",
+        "TraverseGraph",
+        "TraverseGraphEdge",
+        "TraverseGraphNode",
+        "ViewImageRequest",
+        "WriteCondition",
+    }
+    for module in (host, fs):
+        assert all(hasattr(module, name) for name in module.__all__)
+    assert {member.value for member in fs.LinkScopeEnum} == {"all", "real", "virtual"}
     assert "manage_service" in ReMe.plan({"config": "file_system"}, managed=True).config.jobs
     empty = ReMe.plan({"plugins": []})
     assert set(empty.explain()["http"]) == {"version", "help", "health_check"}

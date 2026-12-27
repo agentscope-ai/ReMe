@@ -9,7 +9,7 @@ from reme.app.schema import Actions
 from reme.core.job_scope import current_run
 from reme.plugins.context_agent.steps.manage import AgentScope, Name, Task
 from reme.plugins.file_system import CallScope
-from reme.plugins.file_system.steps._base import ScopedStep
+from reme.plugins.file_system.steps.base import ScopedStep
 
 from ..components.agent import ProjectContextAgent
 

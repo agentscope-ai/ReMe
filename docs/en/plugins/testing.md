@@ -51,7 +51,7 @@ python -m zipfile -l "$out"/reme_auto_finance-*.whl
 
 If YAML files are missing, check `[tool.setuptools.package-data]` and rebuild. A step-only plugin does not need an agent template.
 
-**Getting `Multiple top-level packages` after running a demo?** Automatic package discovery can pick up `logs/` and workspace directories. For a flat layout like the [mail lookup example](./job_step.md#package), specify `packages = ["mail_status"]` under `[tool.setuptools]` with your package name. Keep your workspace, rebuild and check that no logs or notes appear in the archive.
+**Getting `Multiple top-level packages` after running a demo?** Automatic package discovery can pick up `logs/` and workspace directories. For a flat layout like the [mail lookup example](./job_step.md#package), specify `packages = ["mail_status", "mail_status.steps"]` under `[tool.setuptools]` and include every subpackage that defines a backend. Omitting `mail_status.steps` leaves the manifest pointing to a missing module. Keep your workspace, rebuild and check that no logs or notes appear in the archive.
 
 ## 4. Test as a first-time user {#install}
 

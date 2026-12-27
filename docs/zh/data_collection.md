@@ -20,7 +20,7 @@ Hermes 压缩会话后，如果保留的原行和副本具有相同的 UID、角
 
 ## 一行日志不等于一轮对话
 
-原始日志可能包含用户输入、中间进度、工具事件和最终回复。各个 Connector 分别解释客户端事件，再交给各自的[采集日志](../../reme/plugins/connector_harness/sessions/journal.py)。
+原始日志可能包含用户输入、中间进度、工具事件和最终回复。各个 Connector 分别解释客户端事件，再交给各自的[采集日志](../../reme/plugins/connector_harness/components/watcher/journal.py)。
 
 | 来源 | 怎样识别结束 | 如何避免过早投递 |
 | --- | --- | --- |
@@ -42,13 +42,13 @@ Claude Code 会在日志中标记本地命令和任务通知。采集器按这�
 | `resource/codex/s42/meta.json` | 记录来自哪里、是哪一版，用来核对引用是否仍然有效 |
 | `resource/codex/s42/cursor.json` | 已提交的来源读取位置，供下次轮询恢复 |
 
-`ranges=[[8,10]]` 指副本的第 8 至 10 行，一轮对话可以有多段范围。文件被替换后，相同行号可能指向不同的话，所以[引用](../../reme/plugins/context/schema/inbox.py)还包含 `generation` 用来核对版本。
+`ranges=[[8,10]]` 指副本的第 8 至 10 行，一轮对话可以有多段范围。文件被替换后，相同行号可能指向不同的话，所以[引用](../../reme/plugins/connector_harness/sessions/identity.py)还包含 `generation` 用来核对版本。
 
 副本经过脱敏和长度限制。遇到省略标记，回到获准访问的原始日志核对关键数字。文字和图片按原顺序保留。通过校验的内嵌图片在同一会话内只保存一份。不同会话各自保留副本，清理时互不影响。外部图片链接、本机图片路径、音频、视频和文档只保留 `missing: true` 占位。采集器不会打开这些链接或路径。如果 Hermes 写入数据库时已把图片转成 `[screenshot]`，ReMe 只能保留这个标记。
 
 ## 中断后从哪里继续
 
-[采集器](../../reme/plugins/connector_harness/sessions/journal.py)依次保存消息、投递引用、提交游标，无需等待模型。如果投递后还没保存游标就重启，收件箱会识别重放的引用，避免重复排队。
+[采集器](../../reme/plugins/connector_harness/components/watcher/journal.py)依次保存消息、投递引用、提交游标，无需等待模型。如果投递后还没保存游标就重启，收件箱会识别重放的引用，避免重复排队。
 
 副本过期后，已生成的记忆仍会保留，原文引用却可能打不开。见[清理任务](../../reme/plugins/context/steps/cleanup_resource.py)和[保留期限](./connector.md#retention)。
 

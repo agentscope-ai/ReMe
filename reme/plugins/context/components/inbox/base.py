@@ -5,14 +5,14 @@ import asyncio
 from reme.app import Ref
 from reme.core.component import BaseComponent
 from reme.core.constants import INBOX_DIR
-from reme.plugins.context.schema.inbox import AgentSettings
-from reme.plugins.file_system import FileSystem
-from reme.plugins.file_system.runtime.records import writable
-from reme.schema.file_path import (
+from reme.core.schema.file_path import (
     RemePath,
     portable_filename_key,
     validate_portable_filename,
 )
+from reme.plugins.context.schema.inbox import AgentSettings
+from reme.plugins.file_system import FileSystem
+from reme.plugins.file_system.runtime.records import writable
 
 
 class BaseInbox(BaseComponent):

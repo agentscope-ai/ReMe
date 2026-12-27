@@ -4,8 +4,8 @@ from dataclasses import replace
 
 from pydantic import ConfigDict, Field, ValidationError
 
-from reme.schema.common import StrictModel
-from reme.schema.file_system import FileSystemError
+from reme.core.schema.file_system_error import FileSystemError
+from reme.core.schema.validation import StrictModel
 
 from ..shell.registry import PYTHON_COMMANDS
 

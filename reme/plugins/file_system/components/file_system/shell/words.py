@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, replace
 from itertools import product
 
-from reme.schema.file_system import FileSystemError
+from reme.core.schema.file_system_error import FileSystemError
 
 from ..patterns import alternatives
 

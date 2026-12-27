@@ -37,13 +37,13 @@ The [reminder Jobs](../../reme/plugins/context_agent/steps/reminder.py) separate
 | `cancel` | Cancel its own pending reminder | — |
 | `mark_read` | — | Acknowledge processing |
 
-The [inbox](../../reme/plugins/context_agent/components/inbox.py) reuses a pending item from the same sender with identical text. The 24-hour [archive window](../../reme/plugins/context_agent/runtime/reminder_archive.py) starts at handling for read items and receipt for cancelled items. The agent checks for reworded duplicates.
+The [inbox](../../reme/plugins/context_agent/components/inbox/reme.py) reuses a pending item from the same sender with identical text. The 24-hour [archive window](../../reme/plugins/context_agent/components/inbox/reminder_archive.py) starts at handling for read items and receipt for cancelled items. The agent checks for reworded duplicates.
 
 For retries, ordered reference IDs identify the batch. Without references the tool uses the current run ID.
 
 ## Has the notification reached the user?
 
-A new entry starts as `pending`. The receiving agent can mark it `read` or the original sender can cancel it (`cancelled`). Either outcome [archives the item](../../reme/plugins/context_agent/runtime/reminder_archive.py).
+A new entry starts as `pending`. The receiving agent can mark it `read` or the original sender can cancel it (`cancelled`). Either outcome [archives the item](../../reme/plugins/context_agent/components/inbox/reminder_archive.py).
 
 On a `default` service, inspect the full response with history to compare each status with its receipts.
 

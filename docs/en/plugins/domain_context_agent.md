@@ -113,8 +113,21 @@ defaults:
       auto-mail:
         backend: auto-mail
         settings:
-          job_tools: [read_inbox, shell, view_image, python, apply_patch, list_frontmatter, list_tags, update_frontmatter, search, traverse, reminder_outbox]
-          skills: [reme-fs-mcp, reme-record]
+          job_tools:
+            - read_inbox
+            - shell
+            - view_image
+            - python
+            - apply_patch
+            - list_frontmatter
+            - list_tags
+            - update_frontmatter
+            - search
+            - traverse
+            - reminder_outbox
+          skills:
+            - reme-fs-mcp
+            - reme-record
         refs:
           inbox: auto-mail
           personal: remy

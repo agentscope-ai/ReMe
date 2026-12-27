@@ -31,7 +31,7 @@ For example, `touch` changes timestamps. If a file has the same size but a diffe
 | Reconcile | Startup, scheduled checks, subtree changes or queue overflow | Skip reads only for unchanged reliable tokens. Otherwise check the bytes. Infer deletions from missing paths only after a complete scan |
 | Rebuild | Missing or invalid snapshot | Regenerate the affected index from source files |
 
-Direct edits to Local files may bypass notifications. By default `reconcile_indexes` checks files at startup and daily at 03:00. A queue exceeding 8,192 paths also triggers reconciliation.
+Direct edits to Local files may bypass notifications. By default `reconcile_indexes` checks files at startup and daily at 03:00 UTC. A queue exceeding 8,192 paths also triggers reconciliation.
 
 Source scans skip symbolic links and special files. If a link replaces an indexed note, reconciliation removes the old record without reading the target. Shell still rejects access through the link.
 

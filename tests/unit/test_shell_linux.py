@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 import pytest
 
 from benchmark.performance.fixtures import BACKENDS, project
-from reme.schema.shell import ShellRequest
+from reme.plugins.file_system.schema.shell import ShellRequest
 
 pytestmark = pytest.mark.parametrize("backend", BACKENDS)
 ROOT = "remefs://project"
@@ -147,8 +147,9 @@ async def test_noclobber_is_local_to_shell_redirects(tmp_path, backend):
 
 async def test_competing_creates_and_stale_update(tmp_path, backend):
     import asyncio
-    from reme.schema.storage import WriteCondition
-    from reme.schema.file_system import FileSystemError
+
+    from reme.core.schema.file_system_error import FileSystemError
+    from reme.plugins.file_system.schema.storage import WriteCondition
 
     async with project(backend, tmp_path) as (fs, scope):
         writes = await asyncio.gather(*(run(fs, scope, f"set -C && echo {n} > @/a") for n in range(2)))

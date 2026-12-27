@@ -23,7 +23,10 @@ components:
     file-system.default:
       settings:
         read_only: true
-        commands: [cat, ls, rg]
+        commands:
+          - cat
+          - ls
+          - rg
 jobs:
   file-system.refresh_indexes:
     enabled: false
@@ -35,7 +38,8 @@ jobs:
     steps:
       - backend: fs_shell_step
         settings:
-          read_paths: [project_dir]
+          read_paths:
+            - project_dir
           write_paths: []
 ```
 

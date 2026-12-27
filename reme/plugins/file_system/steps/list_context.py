@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from reme.app import FlowError, Ref, register
-from reme.schema.file_system_error import FileSystemError
+from reme.core.schema.file_system_error import FileSystemError
 
 from ..components.index.context import BaseContextIndex
 from .search import IndexQueryStep, require_indexes

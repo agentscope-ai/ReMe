@@ -5,9 +5,9 @@ import asyncio
 from pydantic import Field
 
 from reme.app import FlowError, Request, register
-from reme.schema.file_path import RemeUri
+from reme.core.schema.file_path import RemeUri
 
-from ._base import FileSystemStep
+from .base import FileSystemStep
 
 
 class _TransferStep(FileSystemStep):
@@ -18,7 +18,7 @@ class _TransferStep(FileSystemStep):
 
     async def execute(self, ctx):
         self.ctx = ctx
-        from reme.schema.file_path import RemePath
+        from reme.core.schema.file_path import RemePath
 
         from ..transfer.files import export, receive
         from ..transfer.stream import FILE, collect_stream, transfer_input

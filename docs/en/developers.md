@@ -13,6 +13,15 @@ Use `from reme import ReMe` for the file system and context layer. To build an a
 | Connect several components | [Auto Finance](./plugins/auto-finance.md) | Trace an event into memory and the reminder inbox |
 | Contribute upstream | [Project README](../../README.md) → [Trace a call](#trace) → [Contributing](../../CONTRIBUTING.md) | Run the relevant checks |
 
+## Where does a change belong? {#ownership}
+
+| What changes? | Owner |
+| --- | --- |
+| All applications need the same behavior | [`reme.app`](../../reme/app/__init__.py) ships with `reme-ai`. It can run with no ReMe plugins and imports no ReMe application code. |
+| ReMe needs workspace directories or its own protocol output | [`reme.core`](../../reme/core/application.py) assembles ReMe. Its [component base](../../reme/core/component.py) adds `workspace_dirs` and `agent_root` to `reme.app.BaseComponent`. |
+| One feature needs a new backend, Step or Task | Keep its code and resources beside the plugin’s [manifest](./plugins/manifest.md). Put a helper used by one backend inside that backend’s package. |
+| Only the choice of plugins or their settings changes | Select a [preset](./configuration.md) or override it in your own YAML file. |
+
 ## Check what already works {#choose}
 
 | Goal | Start here |
@@ -51,9 +60,18 @@ reme shell cmd="echo hello"
 | Where does the command go? | The [CLI entry point](../../reme/__main__.py) dispatches it and the [client](../../reme/app/services/cli/commands.py) contacts the service |
 | What schedules the work? | Find `defaults.jobs.shell` in the [preset](../../reme/plugins/file_system/plugin.yaml). A Job lists the steps for one task |
 | Which step handles `cmd`? | Follow `fs_shell_step` to the [Shell step](../../reme/plugins/file_system/steps/execution.py) for access checks and execution |
-| Which file system does it use? | The [file step](../../reme/plugins/file_system/steps/_base.py) declares a `Ref`. Since `shell` omits the instance name, [dependency resolution](../../reme/app/core/dependencies.py) selects `components.file_system.file-system.default` |
+| Which file system does it use? | The [file step](../../reme/plugins/file_system/steps/base.py) declares a `Ref`. Since `shell` omits the instance name, [dependency resolution](../../reme/app/core/dependencies.py) selects `components.file_system.file-system.default` |
 
 To use SQLite, [change the storage configuration](./file_system.md). Clients still call `shell`.
+
+## Import data types {#schemas}
+
+The [host](../../reme/core/schema/__init__.py) provides paths, errors and image previews without loading plugins. The [File System](../../reme/plugins/file_system/schema/__init__.py) defines storage, document, link, graph and file tool contracts. Plugins using those contracts declare `file-system` in their manifest dependencies.
+
+```python
+from reme.core.schema import BackendPath, FileSystemError, RemePath, ViewImageResult
+from reme.plugins.file_system.schema import FileNode, FileStat, ShellRequest, TraverseGraph
+```
 
 ## Prepare a development environment {#next}
 

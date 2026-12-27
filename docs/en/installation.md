@@ -2,14 +2,14 @@
 
 ## Terminal 1 · Install and start the file service {#start}
 
-Use Python 3.11+ and run these commands in an empty directory. The file service requires no model or API key. If it’s already running, [check the connection](#verify).
+On Linux or macOS, open two terminals using the same Python 3.11+ environment. Run these commands in an empty directory. The file service needs no model or API key. If it’s already running, [check the connection](#verify). On Windows, [connect to a running service or run a single job locally](./runtime.md).
 
 ```bash
 pip install "reme-ai[core,python]>=0.5"
 reme start config=file_system
 ```
 
-When you see `127.0.0.1:2333`, leave terminal 1 running. Local storage saves notes in `.reme` under the current directory. Set `workspace.root` at startup to choose another workspace.
+Leave terminal 1 running. Even if you only see the ReMe logo, you can check the connection in terminal 2. The service listens on `127.0.0.1:2333` by default and stores notes in `.reme` under the launch directory. Set `workspace.root` at startup to choose another workspace.
 
 ## Terminal 2 · Check the connection {#verify}
 
@@ -17,7 +17,7 @@ When you see `127.0.0.1:2333`, leave terminal 1 running. Local storage saves not
 reme health_check
 ```
 
-Once you see `ready=true`, [explore memory](./quick_start.md) or [connect your agent](./quick_start_agent.md). To summarize new conversations automatically, stop the file service, [configure a model and choose which logs to share](./quick_start_context.md#model), then run `reme start` for the full service.
+Look for `"ready": true`, then [explore memory](./quick_start.md) or [connect your agent](./quick_start_agent.md). Startup can take a few seconds. If the connection keeps failing, [check the service and port](./troubleshooting.md#connection). To summarize new conversations, stop the file service and [choose a model and session sources](./quick_start_context.md#model).
 
 ::: details Check Shell and Python
 Expect `Hello from ReMe` followed by `42`.
@@ -32,8 +32,8 @@ reme python code="print(6 * 7)"
 
 The [PyPI package](https://pypi.org/project/reme-ai/) is called `reme-ai`. It provides the `reme` command.
 
-- For file storage with Local or SQLite only, install the base package with `pip install "reme-ai>=0.5"`.
-- To run from source, [download and extract the source ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip) and run `pip install -e ".[core,python]"` in the repository root. For engine changes, see the [Rust guide](../../rust/README.md).
+- For reading, writing and searching notes with Local or SQLite, install the base package with `pip install "reme-ai>=0.5"`. The Python example above also needs the `python` extra on the server.
+- To run from source, use a ReMe 0.5 checkout. If you [download the source ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip), extract it and check that the version in `reme/_version.py` matches this guide. Run `pip install -e ".[core,python]"` in the repository root. For engine changes, see the [Rust guide](../../rust/README.md).
 
 ## Other storage backends {#storage}
 
@@ -78,7 +78,7 @@ Press Ctrl+C in terminal 1 to stop the service. To restart, return to the origin
 | What to check | Command |
 | --- | --- |
 | Package in the current Python environment | `pip show reme-ai` |
-| ReMe service discovered on this machine | `reme daemon status` |
+| Daemon and service address for this workspace | `reme daemon status` |
 | Version of the connected service | `reme version` |
 | Commands available to this client | `reme help` |
 
@@ -86,17 +86,18 @@ Press Ctrl+C in terminal 1 to stop the service. To restart, return to the origin
 
 ::: details The service is already running or the port is busy
 
-If you see `reme already running`, a ReMe service already owns that address. The new command leaves its configuration and workspace unchanged. Run `reme daemon status` to check the host, port and process ID discovered locally.
+`ERROR already_running` means the same instance is already active in this workspace. Run `reme daemon status` in the launch directory and check `url` and `ready`. If you set `workspace.root` at startup, pass it here too.
 
-To keep the existing service running, or if you see `port 2333 occupied`, choose a free port and a separate workspace. Run this in terminal 1.
+If `state` is `failed`, [check the service log](./troubleshooting.md#connection). If the port is busy, press Ctrl+C to stop this attempt and retry on a free port. To run a second service alongside the first, give it a separate port and workspace. For example, run this in terminal 1.
 
 ```bash
 reme start config=file_system service.port=2444 workspace.root=.reme-shell-demo/second
 ```
 
-In terminal 2, specify the same port on each client command, including those in later tutorials. Use `service.port` to start the service and `--url` to call it.
+In terminal 2, use `workspace.root` from the same directory to check the local daemon. Use `--url` to connect to the service on the chosen port. Include that address in later client commands too.
 
 ```bash
+reme daemon status workspace.root=.reme-shell-demo/second
 reme health_check --url http://127.0.0.1:2444
 reme version --url http://127.0.0.1:2444
 ```
@@ -105,7 +106,7 @@ reme version --url http://127.0.0.1:2444
 
 ::: details Why is search empty when the service is healthy?
 
-A `ready=true` response means the components have started. Indexes may still be rebuilding. Inspect the detailed status with this command.
+A `"ready": true` response means the components have started. Indexes may still be rebuilding. Inspect the detailed status with this command.
 
 ```bash
 reme health_check --json

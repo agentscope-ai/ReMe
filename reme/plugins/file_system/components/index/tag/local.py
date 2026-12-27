@@ -2,7 +2,7 @@
 
 from reme.app import register
 from reme.plugins.file_system import CallScope
-from reme.schema import FileFrontMatter
+from reme.plugins.file_system.schema import FileFrontMatter
 
 from .base import (
     BaseTagIndex,

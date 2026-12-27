@@ -6,11 +6,15 @@ from contextlib import asynccontextmanager, nullcontext
 from reme.app import Ref, register
 from reme.app.utils.concurrency import finish_cleanup
 from reme.core.component import BaseComponent
+from reme.core.schema.file_path import PathRestrictions, RemePath, portable_filename_key
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.schema.file_system_config import FileSystemConfig
-from reme.schema.file_path import PathRestrictions, RemePath, portable_filename_key
-from reme.schema.file_system_error import FileSystemError
-from reme.schema.python_execution import PythonRequest
-from reme.schema.shell import PatchRequest, ShellRequest, ViewImageRequest
+from reme.plugins.file_system.schema.python_execution import PythonRequest
+from reme.plugins.file_system.schema.shell import (
+    PatchRequest,
+    ShellRequest,
+    ViewImageRequest,
+)
 
 from ...runtime.context import CallScope, ExecutionContext, intersect_paths
 from ...runtime.files import ScopedFileOps
@@ -156,7 +160,7 @@ class FileSystem(BaseComponent):
 
     def subscribe(self, *, kinds, source_dirs, enqueue):
         """Observe committed changes under directory roots on this storage."""
-        from reme.schema.storage import FileChange
+        from reme.plugins.file_system.schema.storage import FileChange
 
         roots = tuple(map(RemePath.parse, source_dirs))
 

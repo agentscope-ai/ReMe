@@ -38,7 +38,7 @@ The daemon reuses the CLI arguments and environment from the last successful lau
 
 If the new port is busy after the old worker stops, a failed CLI override is discarded. A port set in YAML still applies on each retry. If retries run out, the service stays offline. Free the port or correct the YAML, then run `reme daemon restart` in the same workspace.
 
-Only expose `jobs.builtin.manage_service.expose=true` to trusted administrators. Use `POST /jobs/manage_service` with `{"action":"get_launch"}` to inspect the launch settings or `{"action":"restart"}` to request a replacement. Include `expected_worker_id` to guard against restarting a newer worker. HTTP 202 acknowledges the request. Wait for `ready=true` with a new `worker_id` to confirm the change.
+Only expose `jobs.builtin.manage_service.expose=true` to trusted administrators. Use `POST /jobs/manage_service` with `{"action":"get_launch"}` to inspect the launch settings or `{"action":"restart"}` to request a replacement. Include `expected_worker_id` to guard against restarting a newer worker. HTTP 202 acknowledges the request. Wait for `"ready": true` with a new `worker_id` to confirm the change.
 
 ## Inspect a result {#response}
 

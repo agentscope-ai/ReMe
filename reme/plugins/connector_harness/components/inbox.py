@@ -3,13 +3,13 @@
 from dataclasses import replace
 
 from reme.app import register
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.connector_harness.sessions.identity import Reference, Session
 from reme.plugins.context.components.inbox.batch import BatchInbox
 from reme.plugins.context.schema.inbox import Delivery, ExpiredSession
 from reme.plugins.file_system import CallScope
-from reme.schema.file_system import FileSystemError
 
-from ..sessions.sessions import PendingAppend, check_generation, intervals, transcript
+from ..sessions.transcript import PendingAppend, check_generation, intervals, transcript
 
 
 @register("harness")

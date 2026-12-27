@@ -4,7 +4,7 @@ Why can a session show a test result before the project summary does? Agents rec
 
 ## How a turn reaches multiple agents
 
-The [collector](../../reme/plugins/connector_harness/sessions/journal.py) sends complete-turn references to each enabled [inbox](../../reme/plugins/connector_harness/components/inbox.py). Each checks the session, version and line ranges, skipping queued or acknowledged references. If `codex/s42` belongs to `mailer`, the three destinations are as follows.
+The [collector](../../reme/plugins/connector_harness/components/watcher/journal.py) sends complete-turn references to each enabled [inbox](../../reme/plugins/connector_harness/components/inbox.py). Each checks the session, version and line ranges, skipping queued or acknowledged references. If `codex/s42` belongs to `mailer`, the three destinations are as follows.
 
 An [inbox](../../reme/plugins/auto_memory/plugin.yaml) selects sources with `settings.subscriptions`. `connector-harness.*` includes all built-in session sources. Listing `connector-harness.local_codex` as well still delivers just one copy. Disabling the processing Job allows deliveries to accumulate. Pausing an agent stops new deliveries. Removing its plugin removes the subscription.
 
@@ -34,7 +34,7 @@ The [inbox](../../reme/plugins/context/components/inbox/batch.py) fixes the inpu
 - `min_items` counts references to determine eligibility.
 - `batch_size` and `batch_max_bytes` bound each model batch. Defaults are five items or 32 KiB encoded, whichever comes first.
 
-A long turn can produce several items. An oversized item runs alone, with [InboxParts](../../reme/plugins/context_agent/runtime/parts.py) supplying read commands for chunks when needed. If a batch fails or an earlier input is temporarily unavailable, the remaining inputs stay eligible without waiting for five more references. New arrivals wait for their own batch.
+A long turn can produce several items. An oversized item runs alone, with [InboxParts](../../reme/plugins/context_agent/components/agent/parts.py) supplying read commands for chunks when needed. If a batch fails or an earlier input is temporarily unavailable, the remaining inputs stay eligible without waiting for five more references. New arrivals wait for their own batch.
 
 ## Which progress survives independently?
 

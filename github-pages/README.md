@@ -27,7 +27,7 @@ For technical illustrations, edit [figures.mjs](./scripts/figures.mjs), run `npm
 
 ## Preview generated references
 
-[generate-content.mjs](./scripts/generate-content.mjs) runs [reference.py](./scripts/reference.py) to read resolved input models and visibility from the `file_system` and `default` presets. [agent-reference.mjs](./scripts/agent-reference.mjs) reads the agent, tool and plugin definitions and localized Skills. The tool catalog includes private batch tools that the public Job API omits. The task templates keep their placeholders until runtime.
+[generate-content.mjs](./scripts/generate-content.mjs) runs [reference.py](./scripts/reference.py) to read resolved input models and visibility from the `file_system` and `default` presets. [agent-reference.mjs](./scripts/agent-reference.mjs) reads the agent, tool and plugin definitions and localized Skills. Auto Finance reads its manifest from [plugin.yaml](../plugins/auto-finance/src/reme_auto_finance/plugin.yaml) and its task from [components/agent.yaml](../plugins/auto-finance/src/reme_auto_finance/components/agent.yaml). The tool catalog includes private batch tools that the public Job API omits. The task templates keep their placeholders until runtime.
 
 For live edits, run one of these commands from `github-pages/`.
 
@@ -49,6 +49,6 @@ npm run build
 npm run preview
 ```
 
-Check both languages on desktop and mobile. Follow a sidebar link, search for the page title and compare **Copy Markdown** with the page’s `llms.txt`. The build verifies routes, anchors, images, source links and text exports.
+Check both languages on desktop and mobile. Follow a sidebar link, search for the page title and compare **Copy Markdown** with the page’s `llms.txt`. [Guide checks](./scripts/check_guides.py) parse the examples in both languages. They check Python imports, plugin package lists, configuration and Job arguments without starting a model or executing the documented commands. The build verifies routes, anchors, images, source links and text exports.
 
 The [Pages workflow](../.github/workflows/deploy-docs.yml) publishes `dist/` to [reme.agentscope.io](https://reme.agentscope.io/) on matching changes to `main`. For a manual deployment from `gh-pages`, source links use the deployed commit so they keep working after the temporary branch is removed.

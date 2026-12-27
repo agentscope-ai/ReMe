@@ -58,7 +58,7 @@ reme shell cmd="echo draft" > check.txt
 reme shell cmd="cat remefs://project/mailer/*.md | grep '^TODO ' | sort -u | wc -l"
 ```
 
-[默认限制](../../reme/schema/shell.py)为每条管道最多 8 个命令，每次调用管道累计传输 8 MiB，最终显示 64 KiB。显示不全时检查 `truncated`。管道中的 Python 也共用传输额度，下游提前结束时会关闭隔离环境。见[引擎协议](../../rust/README_ZH.md)和[小文件实测](../../benchmark/performance/README_ZH.md)。
+[默认限制](../../reme/plugins/file_system/schema/file_system_config.py)为每条管道最多 8 个命令，每次调用管道累计传输 8 MiB，最终显示 64 KiB。显示不全时检查 `truncated`。管道中的 Python 也共用传输额度，下游提前结束时会关闭隔离环境。见[引擎协议](../../rust/README_ZH.md)和[小文件实测](../../benchmark/performance/README_ZH.md)。
 
 ## 为什么脚本失败了，文件还在
 

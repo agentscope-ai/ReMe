@@ -13,10 +13,11 @@ from contextlib import (
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 
-from reme.schema.file_path import PathGrant, RemePath
-from reme.schema.file_system import FileSystemError, MutationReceipt
-from reme.schema.shell import ShellResult, command_name
-from reme.schema.storage import FileChange
+from reme.core.schema.file_path import PathGrant, RemePath
+from reme.core.schema.file_system_error import FileSystemError
+from reme.plugins.file_system.schema.file_system import MutationReceipt
+from reme.plugins.file_system.schema.shell import ShellResult, command_name
+from reme.plugins.file_system.schema.storage import FileChange
 
 from .files import ReadOnlyTree
 

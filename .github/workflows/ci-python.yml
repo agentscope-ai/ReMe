@@ -3,14 +3,16 @@ name: CI / Python
 on:
   push:
     branches: [main]
-    paths-ignore: &docs
-      - 'docs/**'
-      - 'github-pages/**'
-      - 'rust/**'
-      - '**/*.md'
+    paths: &sources
+      - '**'
+      - '!docs/**'
+      - '!github-pages/**'
+      - '!rust/**'
+      - '!**/*.md'
+      - 'reme/builtin/skills/**/SKILL.md'
   pull_request:
     branches: [main]
-    paths-ignore: *docs
+    paths: *sources
   workflow_dispatch:
 
 permissions:

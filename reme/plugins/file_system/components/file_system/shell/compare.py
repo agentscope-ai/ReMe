@@ -3,9 +3,9 @@
 from contextlib import aclosing
 from fnmatch import fnmatchcase
 
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.runtime.files import ScopedFileOps
 from reme.plugins.file_system.runtime.text import source
-from reme.schema.file_system import FileSystemError
 
 
 async def _different(left, right, limit):

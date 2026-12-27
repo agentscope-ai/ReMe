@@ -44,16 +44,16 @@ The three workers rotated on the same four physical cores of an Intel Xeon Plati
 To verify the tables, use Python 3.11+ at the repository root to render the published samples.
 
 ```bash
-python3 -m benchmark.performance report benchmark/performance/small.json
+python -m benchmark.performance report benchmark/performance/small.json
 ```
 
-For new timings on Linux, install Git, Bash, GNU coreutils, grep, sed and ripgrep. The [script](run.sh) uses `--published` to export `reme/` from [402a032a](https://github.com/agentscope-ai/ReMe/commit/402a032ae85ff3cb10d363b9488e7f17b1ceee13). It uses the current benchmark scripts and active environment. Install that revision in a separate environment to match the engine.
+For new timings on Linux, install Git, Bash, GNU coreutils, grep, sed and ripgrep. The [script](run.sh) uses `--published` to export `reme/` from [402a032a](https://github.com/agentscope-ai/ReMe/commit/402a032ae85ff3cb10d363b9488e7f17b1ceee13). It pairs that source with the benchmark scripts from [0cbe694b](https://github.com/agentscope-ai/ReMe/commit/0cbe694bc75fc3622e8ab68be9f21525f158719c). Use a full Git checkout containing both revisions and install the source revision in a separate environment for its pinned engine.
 
 ```bash
 git worktree add --detach ../reme-perf 402a032ae85ff3cb10d363b9488e7f17b1ceee13
 python3 -m venv ../reme-perf/.venv
 source ../reme-perf/.venv/bin/activate
-python3 -m pip install -e "../reme-perf[core,dev]"
+python -m pip install -e "../reme-perf[core,dev]"
 bash benchmark/performance/run.sh --published
 ```
 

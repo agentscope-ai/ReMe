@@ -355,7 +355,7 @@ async def test_ambiguous_or_changed_selection_cannot_record_partial_receipts(mak
 
 
 async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, storage):
-    from reme.schema.file_system import FileSystemError
+    from reme.core.schema.file_system_error import FileSystemError
 
     async with application(make_app, storage) as app:
         box = await app.component("inbox", "review")

@@ -9,15 +9,16 @@ from reme.app import Ref, register
 from reme.core.component import BaseComponent
 from reme.core.constants import SKILLS_DIR
 from reme.core.prompt import PromptHandler
-from reme.plugins.file_system import CallScope, FileSystem
-from reme.plugins.file_system.documents.markdown import editable_frontmatter
-from reme.schema.file_path import (
+from reme.core.schema.file_path import (
     PathGrant,
     RemePath,
     portable_filename_key,
     validate_portable_filename,
 )
-from reme.schema.file_system import FileBlob, FileSystemError
+from reme.core.schema.file_system_error import FileSystemError
+from reme.plugins.file_system import CallScope, FileSystem
+from reme.plugins.file_system.documents.markdown import editable_frontmatter
+from reme.plugins.file_system.schema.file_system import FileBlob
 
 SKILL_ROOT = RemePath((SKILLS_DIR,))
 BUILTIN = SKILL_ROOT.child("builtin")

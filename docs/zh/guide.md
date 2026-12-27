@@ -2,7 +2,7 @@
 
 ## 第一次使用 {#first-run}
 
-先[启动文件服务](./installation.md#start)。当 `reme health_check` 返回 `ready=true`，按目标选一个练习。每个练习都能从空工作区开始。
+先[启动文件服务](./installation.md#start)。当 `reme health_check` 返回 `"ready": true`，按目标选一个练习。每个练习都能从空工作区开始。
 
 | 练习 | 准备工作 | 如何确认成功 |
 | --- | --- | --- |

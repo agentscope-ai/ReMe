@@ -44,16 +44,16 @@ Bash 直接读 Linux 文件。ReMe Shell 用同一组命令读两种存储，Loc
 只核对表格，在仓库根目录用 Python 3.11+ 读取已发布的样本即可。
 
 ```bash
-python3 -m benchmark.performance report benchmark/performance/small.json
+python -m benchmark.performance report benchmark/performance/small.json
 ```
 
-要重新计时，在 Linux 上准备 Git、Bash、GNU coreutils、grep、sed 和 ripgrep。[运行脚本](run.sh)的 `--published` 从 [402a032a](https://github.com/agentscope-ai/ReMe/commit/402a032ae85ff3cb10d363b9488e7f17b1ceee13) 导出 `reme/`，使用当前评测脚本和已安装的依赖。为匹配当时的引擎，在独立环境安装该提交的依赖。
+要重新计时，在 Linux 上准备 Git、Bash、GNU coreutils、grep、sed 和 ripgrep。[运行脚本](run.sh)的 `--published` 从 [402a032a](https://github.com/agentscope-ai/ReMe/commit/402a032ae85ff3cb10d363b9488e7f17b1ceee13) 导出 `reme/`，并从 [0cbe694b](https://github.com/agentscope-ai/ReMe/commit/0cbe694bc75fc3622e8ab68be9f21525f158719c) 导出配套的评测脚本。请使用包含这两个提交的完整 Git 仓库，在独立环境安装源码版本锁定的引擎。
 
 ```bash
 git worktree add --detach ../reme-perf 402a032ae85ff3cb10d363b9488e7f17b1ceee13
 python3 -m venv ../reme-perf/.venv
 source ../reme-perf/.venv/bin/activate
-python3 -m pip install -e "../reme-perf[core,dev]"
+python -m pip install -e "../reme-perf[core,dev]"
 bash benchmark/performance/run.sh --published
 ```
 

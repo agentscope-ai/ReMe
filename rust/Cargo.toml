@@ -15,12 +15,12 @@ repository = "https://github.com/agentscope-ai/ReMe"
 include = [
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "pyproject.toml",
     "/README.md", "/README_ZH.md", "LICENSE", "THIRD_PARTY_NOTICES", "reme_engine.pyi",
-    "src/**/*.rs", "tests/*.rs", "python_tests/*.py",
+    "src/**/*.rs", "tests/native/**/*.rs", "tests/python/**/*.py",
 ]
 
 [[test]]
 name = "engine"
-path = "tests/main.rs"
+path = "tests/native/main.rs"
 
 [lib]
 name = "reme_engine"

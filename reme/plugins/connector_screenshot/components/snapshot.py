@@ -9,6 +9,8 @@ from time import time
 from pydantic import Field
 
 from reme.app import Ref, Settings, register
+from reme.core.schema.file_path import validate_portable_filename
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.context.components.connector import BaseConnector
 from reme.plugins.context.components.store import (
     BaseResourceStore,
@@ -18,8 +20,6 @@ from reme.plugins.context.components.store import (
 )
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.runtime.records import encode_record, existing, save
-from reme.schema.file_path import validate_portable_filename
-from reme.schema.file_system import FileSystemError
 
 
 class SnapshotSettings(Settings):

@@ -10,9 +10,9 @@ from time import time_ns
 
 from pydantic import Field
 
-from ...sessions.jsonl_replay import HistoryCache, JsonlBatch, records
-from ...sessions.sessions import encode
+from ...sessions.transcript import encode
 from .base import BaseHarnessWatcher, WatcherSettings
+from .jsonl_replay import HistoryCache, JsonlBatch, records
 
 
 def _unsigned(value, bits=64):

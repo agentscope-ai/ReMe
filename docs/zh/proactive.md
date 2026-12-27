@@ -37,13 +37,13 @@
 | `cancel` | 撤销自己仍在等待处理的提醒 | — |
 | `mark_read` | — | 确认已处理 |
 
-[收件箱](../../reme/plugins/context_agent/components/inbox.py)按发送方和正文查重。相同正文复用待办。[归档记录](../../reme/plugins/context_agent/runtime/reminder_archive.py)的 24 小时窗口，已读从处理时算，撤销从接收时算。换了措辞的同一事件由助手判断。
+[收件箱](../../reme/plugins/context_agent/components/inbox/reme.py)按发送方和正文查重。相同正文复用待办。[归档记录](../../reme/plugins/context_agent/components/inbox/reminder_archive.py)的 24 小时窗口，已读从处理时算，撤销从接收时算。换了措辞的同一事件由助手判断。
 
 重试同一批材料时，工具按顺序使用引用 ID 标识批次。没有引用时使用本次运行的 ID。
 
 ## 写入收件箱是否代表通知送达？
 
-写入只代表有一条 `pending` 待办。接收助手确认后变为 `read`，原发送方撤销后变为 `cancelled`。两种结果都会[归档](../../reme/plugins/context_agent/runtime/reminder_archive.py)。
+写入只代表有一条 `pending` 待办。接收助手确认后变为 `read`，原发送方撤销后变为 `cancelled`。两种结果都会[归档](../../reme/plugins/context_agent/components/inbox/reminder_archive.py)。
 
 在 `default` 服务上查询包含历史记录的完整响应，对照每条提醒的状态和回执。
 

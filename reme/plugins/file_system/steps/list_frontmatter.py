@@ -5,12 +5,12 @@ from contextlib import aclosing
 from pydantic import Field
 
 from reme.app import Request, register
-from reme.schema.file_path import RemeUri
-from reme.schema.file_system import FileSystemError
+from reme.core.schema.file_path import RemeUri
+from reme.core.schema.file_system_error import FileSystemError
 
 from ..documents.markdown import read_frontmatter
 from ..runtime.text import utf8
-from ._base import FileSystemStep
+from .base import FileSystemStep
 
 
 class FrontmatterRequest(Request):

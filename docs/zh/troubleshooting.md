@@ -15,7 +15,7 @@
 
 ## 客户端能连接 ReMe 吗？
 
-先找本机实例，再查目标服务的状态、版本和可用命令。
+在启动目录运行以下命令。第一条只查询当前工作区的本地守护进程。如果启动时指定了工作区，请沿用相同的参数，例如 `reme daemon status workspace.root=.reme-shell-demo/second`。后面三条查询客户端连接的服务。
 
 ```bash
 reme daemon status
@@ -24,18 +24,19 @@ reme version
 reme help
 ```
 
-- 查看 `answer.ready`。如果为 `false`，检查启动日志及工作进程状态。
-- 检查服务进程和端口是否与预期一致。`reme version` 返回服务端版本。
+- 先看 `reme daemon status` 返回的 `url`，再核对它的 `worker_id` 和健康检查里的 `answer.worker_id` 是否一致。`answer.ready` 为 `true` 时，工作进程已就绪。
+- 如果 `state` 为 `failed`，查看服务日志。默认路径是 `.reme/logs/<instance>/app.log`，其中 `<instance>` 是 `reme daemon status` 返回的实例名。指定 `workspace.root` 时，日志默认跟随工作区。
 - 缺命令时核对[预设](./configuration.md)和 [Job 可见范围](./runtime.md)。CLI 可用的命令未必会出现在 MCP 中。
 
 ### 换了端口，怎么确认连对了？
 
-服务用 `service.port=2444` 启动时，每次调用都加 `--url http://127.0.0.1:2444`，例如 `reme health_check --url http://127.0.0.1:2444`。`reme daemon status` 只查本机进程。
+服务用 `service.port=2444` 启动时，可用 `reme health_check --url http://127.0.0.1:2444` 验证连接。要让后续客户端命令都使用这个地址，在终端二设置 `export REME_URL=http://127.0.0.1:2444`。
 
 | 提示 | 怎么处理 |
 | --- | --- |
-| `reme already running` | 已有服务占着目标地址。新命令没有把新配置套到旧进程上。想换配置，先停原服务。 |
-| `port 2333 occupied` | 先确认是谁在用。另开服务时，端口和工作区都要换，别直接结束不认识的进程。 |
+| `ERROR already_running` | 该工作区已有同名实例。仅换端口仍会冲突。复用原服务，或给第二个服务另选工作区和端口。 |
+| `ERROR daemon_unavailable` | 当前工作区找不到守护进程。核对启动目录、`workspace.root` 和实例名。连接远程服务时直接用 `--url` 检查。 |
+| 日志里有 `address already in use` | 端口被占用。先确认哪个进程在用，停止这次失败的启动，再用空闲端口重试。 |
 | 连接被拒绝或超时 | 在服务所在机器上先测一次。本机也失败就看启动日志，只有远程失败再查监听地址、映射端口和网络。 |
 | HTTP 401 | 已经连到了服务。确认客户端进程拿到了同一个令牌。改过环境变量后，重启仍在用旧值的客户端。 |
 | 能查版本，不能写文件 | 依次看 [Job 是否开放、目录权限和只读设置](./runtime.md)。换个令牌不会自动获得写权限。 |

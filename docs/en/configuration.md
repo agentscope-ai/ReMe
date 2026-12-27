@@ -40,7 +40,7 @@ Start it in terminal one. The demo uses a separate workspace to keep your regula
 reme start config=mailer.yaml workspace.root=.reme-mailer
 ```
 
-Verify in terminal two. Expect `ready=true`, then a Chinese description of `shell`. Command and parameter names stay in English.
+Verify in terminal two. Expect `"ready": true`, then a Chinese description of `shell`. Command and parameter names stay in English.
 
 ```bash
 reme health_check --url http://127.0.0.1:2444
@@ -80,8 +80,10 @@ The full service captures new Codex and Claude Code conversations by default. **
 ```yaml
 extends: default
 jobs:
-  connector-harness.watch_openclaw: {enabled: true}
-  connector-harness.watch_hermes: {enabled: true}
+  connector-harness.watch_openclaw:
+    enabled: true
+  connector-harness.watch_hermes:
+    enabled: true
 ```
 
 ```bash
@@ -92,7 +94,7 @@ Changing a directory leaves the capture settings unchanged. See [Capture session
 
 ## Enable screen capture {#screen-capture}
 
-Install [`reme-ai[core,python]`](./installation.md#start) and obtain screen recording permission before running this command. Selecting `config=connector` alone leaves capture off.
+Install [`reme-ai[core,python]`](./installation.md#start) and grant screen recording permission. Stop any ReMe service using the same workspace or port before running this command. Selecting `config=connector` alone leaves capture off.
 
 ```bash
 reme start config=connector jobs.connector-screenshot.capture_screen.enabled=true
@@ -102,7 +104,9 @@ The service checks each display every five minutes. To stop capture, restart the
 
 ## Set retention periods {#retention}
 
-While the service is running, `cleanup_resources` runs daily at 03:00 UTC. Override a default at startup, for example with `reme start config=connector components.resource_store.connector-screenshot.screenshots.settings.ttl_days=1`. Use a positive integer for days or `null` to disable that expiry check.
+The `default` preset runs `cleanup_resources` for session data. The `connector` preset runs `cleanup_screenshots` for screen captures. Both schedules run daily at 03:00 UTC. Changing `app.timezone` leaves the schedules in UTC.
+
+Override a default at startup, for example with `reme start config=connector components.resource_store.connector-screenshot.screenshots.settings.ttl_days=1`. Use a positive integer for days or `null` to disable that expiry check.
 
 | Preset | Setting | Default days |
 | --- | --- | --- |
@@ -128,7 +132,11 @@ components:
   file_system:
     file-system.default:
       settings:
-        commands: [cat, grep, rg, python]
+        commands:
+          - cat
+          - grep
+          - rg
+          - python
 ```
 
 Omitting `commands` inherits the parent setting. With `commands: []`, the standalone `reme python` job can still perform calculations. Shell treats `python` and `python3` as one permission. To disable Python entirely, see the [read-only example](./runtime.md#reader).
@@ -141,8 +149,11 @@ jobs:
     steps:
       - backend: fs_python_step
         settings:
-          commands: [cat, rg]
-          read_paths: [project_dir]
+          commands:
+            - cat
+            - rg
+          read_paths:
+            - project_dir
           write_paths: []
 ```
 
@@ -179,7 +190,8 @@ components:
       settings:
         model: ${LLM_MODEL_NAME:-qwen4-35b-a3b}
         base_system_prompt: Report the service version in one sentence.
-        job_tools: [version]
+        job_tools:
+          - version
         native_tools: false
 ```
 

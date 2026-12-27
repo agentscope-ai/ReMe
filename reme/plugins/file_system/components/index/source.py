@@ -5,9 +5,9 @@ import hashlib
 from dataclasses import dataclass
 from sys import getsizeof
 
+from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
 from reme.plugins.file_system.runtime.encoding import detect
-from reme.schema.file_front_matter import FileFrontMatter
-from reme.schema.file_system_error import FileSystemError, UnsupportedFileType
+from reme.plugins.file_system.schema.file_front_matter import FileFrontMatter
 
 from ...documents.markdown import frontmatter, split_frontmatter
 

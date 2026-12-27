@@ -10,7 +10,7 @@ cd mail-sample
 touch mail_plugin/__init__.py mail_plugin/components/__init__.py
 ```
 
-按来源选择基类。每个文件一个会话时，继承 [BaseJsonlWatcher](../../../reme/plugins/connector_harness/components/watcher/base_jsonl.py)，设置 `pattern` 并实现 `parse`。消息存储在 SQLite 时，继承 [BaseSQLiteWatcher](../../../reme/plugins/connector_harness/components/watcher/base_sqlite.py)，参考 [Hermes](../../../reme/plugins/connector_harness/components/watcher/hermes.py) 定义会话查询、记录查询、会话编号和解码方法。两者通过 [BaseHarnessWatcher](../../../reme/plugins/connector_harness/components/watcher/base.py) 绑定存储和收件箱。各来源的 [Journal](../../../reme/plugins/connector_harness/sessions/journal.py) 维护自己的游标并投递引用，共用的 [HarnessStore](../../../reme/plugins/connector_harness/components/store.py) 按会话保存消息和图片。
+按来源选择基类。每个文件一个会话时，继承 [BaseJsonlWatcher](../../../reme/plugins/connector_harness/components/watcher/base_jsonl.py)，设置 `pattern` 并实现 `parse`。消息存储在 SQLite 时，继承 [BaseSQLiteWatcher](../../../reme/plugins/connector_harness/components/watcher/base_sqlite.py)，参考 [Hermes](../../../reme/plugins/connector_harness/components/watcher/hermes.py) 定义会话查询、记录查询、会话编号和解码方法。两者通过 [BaseHarnessWatcher](../../../reme/plugins/connector_harness/components/watcher/base.py) 绑定存储和收件箱。各来源的 [Journal](../../../reme/plugins/connector_harness/components/watcher/journal.py) 维护自己的游标并投递引用，共用的 [HarnessStore](../../../reme/plugins/connector_harness/components/store/harness.py) 按会话保存消息和图片。
 
 ## 先约定一小段输入
 
@@ -21,7 +21,7 @@ touch mail_plugin/__init__.py mail_plugin/components/__init__.py
 {"sessionId":"s1","turn":"t1","cwd":"/work/mailer","id":"m2","role":"assistant","text":"Accepted before timeout","time":"2026-01-02T09:00:02Z"}
 ```
 
-首行 `sessionId` 决定会话编号 `s1`。[采集器](../../../reme/plugins/connector_harness/sessions/journal.py)要求 `state["session_id"]` 与它一致。来源若没有这个字段，采集器会回退到文件名 `mail`，示例解析器也要相应调整。
+首行 `sessionId` 决定会话编号 `s1`。[采集器](../../../reme/plugins/connector_harness/components/watcher/journal.py)要求 `state["session_id"]` 与它一致。来源若没有这个字段，采集器会回退到文件名 `mail`，示例解析器也要相应调整。
 
 ## 哪些记录要留下？ {#parse}
 
@@ -117,14 +117,21 @@ mail_plugin = ["plugin.yaml"]
 把以下内容保存为 `mail.yaml`。将 `mail_log` 加入共享存储的来源列表，采集和清理才会覆盖新目录。配置会替换整个列表，所以要保留原有来源。
 
 ```yaml
-plugins: [mail-plugin]
+plugins:
+  - mail-plugin
 jobs:
-  mail-plugin.watch_mail: {expose: true}
+  mail-plugin.watch_mail:
+    expose: true
 components:
   resource_store:
     connector-harness.harness:
       settings:
-        sources: [codex, claude_code, openclaw, hermes, mail_log]
+        sources:
+          - codex
+          - claude_code
+          - openclaw
+          - hermes
+          - mail_log
 ```
 
 `expose: true` 允许 CLI 调用此 Job。`reme run` 单次执行，不启动定时计划或模型。

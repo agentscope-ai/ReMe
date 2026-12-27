@@ -20,7 +20,7 @@ When Hermes compacts a session and carries a message forward with the same UID, 
 
 ## A log line and a completed turn
 
-Logs can contain user input, progress reports, tool events and final answers. Each connector interprets its own events before passing messages to a [shared journal](../../reme/plugins/connector_harness/sessions/journal.py).
+Logs can contain user input, progress reports, tool events and final answers. Each connector interprets its own events before passing messages to a [shared journal](../../reme/plugins/connector_harness/components/watcher/journal.py).
 
 | Source | Completion signal | Avoiding premature delivery |
 | --- | --- | --- |
@@ -42,13 +42,13 @@ Suppose you send a picture, the assistant says “Checking” and calls a tool, 
 | `resource/codex/s42/meta.json` | Source identity, generation and validation data |
 | `resource/codex/s42/cursor.json` | Committed source position for the next poll |
 
-`ranges=[[8,10]]` identifies lines 8 through 10 in the copy. A turn can span multiple ranges. [References](../../reme/plugins/context/schema/inbox.py) also carry `generation` because the same lines can mean something else after file replacement.
+`ranges=[[8,10]]` identifies lines 8 through 10 in the copy. A turn can span multiple ranges. [References](../../reme/plugins/connector_harness/sessions/identity.py) also carry `generation` because the same lines can mean something else after file replacement.
 
 Copies are redacted and length-limited. For omissions, check key details against the authorized original log. Text and images keep their original order. ReMe stores each validated inline image once per session. Different sessions keep independent copies so cleanup in one session leaves others intact. External image URLs, local image paths, audio, video and documents leave a `missing: true` placeholder. The watcher never opens these URLs or paths. When Hermes has already replaced an image with `[screenshot]` in its database, ReMe preserves that marker.
 
 ## Recovery after an interruption
 
-The [collector](../../reme/plugins/connector_harness/sessions/journal.py) saves messages, delivers references and then commits the cursor without waiting for the model. If it restarts between delivery and commit, the inbox recognizes replayed references.
+The [collector](../../reme/plugins/connector_harness/components/watcher/journal.py) saves messages, delivers references and then commits the cursor without waiting for the model. If it restarts between delivery and commit, the inbox recognizes replayed references.
 
 When a copy expires, saved notes can outlive the source they cite. See the [cleanup job](../../reme/plugins/context/steps/cleanup_resource.py) and [retention periods](./connector.md#retention).
 

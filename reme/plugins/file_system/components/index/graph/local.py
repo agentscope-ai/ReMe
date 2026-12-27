@@ -4,10 +4,10 @@ from collections import defaultdict
 from posixpath import basename
 
 from reme.app import register
+from reme.core.schema.file_path import RemePath
 from reme.plugins.file_system.documents.markdown import LINK_PARSER, file_links
-from reme.schema.file_link import FileLink
-from reme.schema.file_node import FileNode
-from reme.schema.file_path import RemePath
+from reme.plugins.file_system.schema.file_link import FileLink
+from reme.plugins.file_system.schema.file_node import FileNode
 
 from .base import BaseFileGraph
 

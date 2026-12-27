@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from reme.schema.file_path import (
+from reme.core.schema.file_path import (
     RemePath,
     portable_filename_key,
     validate_portable_filename,

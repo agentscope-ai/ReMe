@@ -10,9 +10,9 @@ from time import perf_counter
 
 from reme_engine import RemeIndex
 
+from reme.core.schema import RemePath
 from reme.plugins.file_system.components.index.source import SourceDocument
-from reme.schema.file_path import RemePath
-from reme.schema.file_system import FileBlob
+from reme.plugins.file_system.schema.file_system import FileBlob
 
 from .common import latency, rounds
 

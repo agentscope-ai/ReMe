@@ -26,7 +26,7 @@ reme list_context type=project project_name=mailer
 
 ## 哪些文件能作为摘要？
 
-[路径识别规则](../../../reme/plugins/context/schema/inbox.py)先检查文件名 `SUMMARY.md`，再按配置的根目录和层级确定身份。以下路径相对于 `remefs://`，使用默认目录名。
+[路径识别规则](../../../reme/plugins/file_system/documents/summary.py)先检查文件名 `SUMMARY.md`，再按配置的根目录和层级确定身份。以下路径相对于 `remefs://`，使用默认目录名。
 
 | 范围 | 示例路径 | 从目录提取的字段 |
 | --- | --- | --- |

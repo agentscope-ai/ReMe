@@ -132,7 +132,7 @@ remefs://project/mailer/tue.md
 
 ## 只用 Shell 也能运行 Python
 
-只给 Agent 开放 `shell` 时，默认也能在脚本里用 `python` 和 `python3`。两个名字都运行 [Python CodeAct](./python.md) 的 WASI 沙箱，预置同一个 `reme` 对象。给 `-c` 传代码，管道就可以把数据送进 `sys.stdin`。
+默认命令权限下，只要启用了 Python Job，`shell` 就能调用 `python` 和 `python3`。两个名字共用同一个 [Python 运行环境](./python.md)，预置了 `reme` 对象。这里假设已安装 WASI。未安装时 Python 默认关闭，若显式开启宿主执行，脚本会拥有服务账号的权限。用 `-c` 传入代码，管道数据会送进 `sys.stdin`。
 
 ```bash
 reme shell <<'SH'
@@ -169,7 +169,7 @@ reme shell cmd="grep -c '^DONE ' remefs://project/mailer/mon.md"
 reme shell cmd="grep -c '^TODO ' remefs://project/mailer/missing.md" --json
 ```
 
-第一条找到一行，打印 `1`，退出码为 `0`。第二条没匹配到，打印 `0`，退出码为 `1`。第三条读不到文件，退出码为 `2`。检查 `metadata.reme_shell.error.code` 是否为 `not_found`，其他读取错误也可能返回 `2`。
+第一条找到一行，打印 `1`，退出码为 `0`。第二条没匹配到，打印 `0`，退出码为 `1`。第三条加了 `--json`，Job 失败时 CLI 退出码是 `1`。查看响应可见 `metadata.reme_shell.exit_code` 为 `2`，`metadata.reme_shell.error.code` 为 `not_found`。去掉 `--json` 就能直接拿到 Shell 的退出码 `2`。
 
 在脚本里用 `$?` 取上一条命令的退出码。`2>&1` 将标准错误并入标准输出，`2>/dev/null` 丢弃标准错误。要按结果分别处理，见 [Python 示例](./python.md#counts)。
 
@@ -231,7 +231,7 @@ reme shell cmd="rg -n TODO remefs://project/mailer" --json
 
 - **命令被拒绝。** 检查 Shell 和 Python 共用的[命令白名单](./configuration.md#commands)、当前步骤和目录权限。
 - **选项不支持。** 以 ReMe 的[命令帮助](../../reme/plugins/file_system/components/file_system/shell/help.py)为准。电脑上装了某个程序，不代表 ReMe 也能运行它。
-- **输出不完整。** 在 `metadata.reme_shell` 里看 `truncated`，默认[显示上限](../../reme/schema/shell.py)是 64 KiB。只看几行可以加 `head`，统计匹配行数可以用 `grep -c`，自定义统计可以通过管道交给 [Python](./python.md)。
+- **输出不完整。** 在 `metadata.reme_shell` 里看 `truncated`，默认[显示上限](../../reme/plugins/file_system/schema/file_system_config.py)是 64 KiB。只看几行可以加 `head`，统计匹配行数可以用 `grep -c`，自定义统计可以通过管道交给 [Python](./python.md)。
 - **脚本中途失败。** 先查 `exit_code`、`stderr` 和 `changed_paths`，再打开改过的文件。前面成功的写入可能还在，重跑前尤其要检查追加操作。
 
 ## 用补丁改一行

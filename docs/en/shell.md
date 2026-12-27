@@ -132,7 +132,7 @@ A successful block with no output empties its target with ordinary `>`. To prote
 
 ## Run Python with just the Shell tool
 
-An agent with only `shell` can run `python` and `python3` by default. Both names use the [Python CodeAct](./python.md) WASI sandbox and its preloaded `reme` object. With `-c` the code comes from the argument and piped data goes to `sys.stdin`.
+With the default command permissions and an enabled Python Job, `shell` can call `python` or `python3`. Both names use the same [Python runtime](./python.md) with `reme` preloaded. These examples assume WASI. Without WASI, Python is disabled by default. Opting into host execution gives scripts the service account’s permissions. With `-c` the code comes from the argument and piped data goes to `sys.stdin`.
 
 ```bash
 reme shell <<'SH'
@@ -169,7 +169,7 @@ reme shell cmd="grep -c '^DONE ' remefs://project/mailer/mon.md"
 reme shell cmd="grep -c '^TODO ' remefs://project/mailer/missing.md" --json
 ```
 
-The first finds one line, prints `1` and exits with `0`. The second finds no matches, prints `0` and exits with `1`. The third cannot read the file and exits with `2`. Check for `not_found` in `metadata.reme_shell.error.code` because other errors can also return `2`.
+The first command prints `1` and exits with `0`. The second prints `0` and exits with `1` because nothing matched. The third uses `--json`. The CLI exits with `1` for the failed Job. In the response, `metadata.reme_shell.exit_code` is `2` and `metadata.reme_shell.error.code` is `not_found`. Omit `--json` to get the Shell status `2` directly.
 
 In a script, use `$?` for the previous exit status. `2>&1` sends stderr to the current stdout destination. `2>/dev/null` discards stderr. See the [Python example](./python.md#counts) for handling each case.
 
@@ -231,7 +231,7 @@ reme shell cmd="rg -n TODO remefs://project/mailer" --json
 
 - **Permission denied.** Check the [shared command allowlist](./configuration.md#commands), the current Step and path grants.
 - **Unsupported option.** Check [ReMe’s own help](../../reme/plugins/file_system/components/file_system/shell/help.py). Programs installed on your computer are not automatically available.
-- **Incomplete display.** Check `metadata.reme_shell.truncated`. The default [display limit](../../reme/schema/shell.py) is 64 KiB. Use `head` for a preview, `grep -c` for counts or a pipe into [Python](./python.md) for custom summaries.
+- **Incomplete display.** Check `metadata.reme_shell.truncated`. The default [display limit](../../reme/plugins/file_system/schema/file_system_config.py) is 64 KiB. Use `head` for a preview, `grep -c` for counts or a pipe into [Python](./python.md) for custom summaries.
 - **Partial failure.** Inspect `exit_code`, `stderr` and `changed_paths`. Earlier writes may persist. Check for appended text before retrying.
 
 ## Patch a line

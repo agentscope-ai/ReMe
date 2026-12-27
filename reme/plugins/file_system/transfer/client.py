@@ -11,9 +11,9 @@ import httpx
 from reme.app import FlowError, Response
 from reme.core.constants import FILE_TRANSFER_JOBS
 from reme.core.prompt import PromptHandler
-from reme.schema.file_path import RemePath
-from reme.schema.file_system_error import FileSystemError
-from reme.schema.file_transfer import TransferRequest
+from reme.core.schema.file_path import RemePath
+from reme.core.schema.file_system_error import FileSystemError
+from reme.core.schema.file_transfer import TransferRequest
 
 from .. import CallScope, FileSystem
 from ..components.storage import LocalStorage

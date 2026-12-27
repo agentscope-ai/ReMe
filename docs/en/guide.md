@@ -2,7 +2,7 @@
 
 ## First run {#first-run}
 
-Start with the [file service](./installation.md#start). Once `reme health_check` reports `ready=true`, choose the exercise that matches your goal. Each works from an empty workspace.
+Start with the [file service](./installation.md#start). Once `reme health_check` reports `"ready": true`, choose the exercise that matches your goal. Each works from an empty workspace.
 
 | Exercise | What you need | How to check it worked |
 | --- | --- | --- |

@@ -17,7 +17,7 @@
 
 ## 如何从一轮对话找到目录
 
-[会话记忆](../../reme/plugins/auto_memory/components/agent.py)使用来源和会话 ID 共同定位。即使两个客户端碰巧都使用 `s42`，[会话标识](../../reme/plugins/context/schema/inbox.py) `codex/s42` 和 `claude_code/s42` 也会指向不同目录。
+[会话记忆](../../reme/plugins/auto_memory/components/agent.py)使用来源和会话 ID 共同定位。即使两个客户端碰巧都使用 `s42`，[会话标识](../../reme/plugins/connector_harness/sessions/identity.py) `codex/s42` 和 `claude_code/s42` 也会指向不同目录。
 
 [项目记忆](../../reme/plugins/auto_project/components/agent.py)根据来源记录的工作目录查找绑定。假设 `/work` 绑定到 `platform`，`/work/mailer` 和 `/review/mail` 都绑定到 `mailer`。
 

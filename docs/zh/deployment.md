@@ -54,7 +54,7 @@ docker compose --env-file "$REME_ENV_FILE" up --build -d &&
 docker compose --env-file "$REME_ENV_FILE" ps
 ```
 
-等到 `ps` 显示 `healthy`，再在容器内执行以下命令，确认服务返回 `ready=true`。
+等到 `ps` 显示 `healthy`，再在容器内执行以下命令，确认服务返回 `"ready": true`。
 
 ```bash
 docker compose --env-file "$REME_ENV_FILE" exec -T reme reme health_check

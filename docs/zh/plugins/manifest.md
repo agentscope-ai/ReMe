@@ -29,6 +29,25 @@ backends:
 
 创建或恢复运行计划时，框架会从 [`builtin.backends`](../../../reme/app/builtin/manifest.py)、`Application.backends` 和已启用插件的 `backends` 收集实现。框架和插件列出模块路径，应用提供 Python 模块对象。即使框架没有为某个 Step 配置默认 Job，应用也可以在自己的 Job 中引用它。
 
+### 文件放在哪里？ {#layout}
+
+以 [Auto Finance](../../../plugins/auto-finance/src/reme_auto_finance/) 为例，从入口点指向的 Python 包看起。
+
+```text
+reme_auto_finance/
+├── plugin.yaml
+├── components/
+│   ├── agent.py
+│   ├── agent.yaml
+│   └── connector.py
+└── sources/
+    ├── cls.py
+    ├── http.py
+    └── …
+```
+
+清单注册了助手和采集器。助手从同目录的 YAML 文件读取任务，采集器调用 `sources/` 中的普通 Python 客户端。插件需要为[自定义 Job](./job_step.md) 实现 Step 时再建 `steps/`，需要独立 Task 时再建 `tasks/`。[打包](./testing.md#wheel)时记得包含子包和资源文件。
+
 ### 配置实例 {#defaults}
 
 `defaults` 下只允许 `components`、`jobs` 和 `schedules`。以下[清单](../../../plugins/auto-finance/src/reme_auto_finance/plugin.yaml)片段展示定时计划如何调用 Job。Step 用 `refs` 指定依赖实例，组件和 Step 的配置项放入 `settings`。

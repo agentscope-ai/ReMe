@@ -92,7 +92,7 @@ Wait a little and retry. If several sessions are active, add `page=2` to see mor
 reme manage_agent action=list agent_name=auto_memory
 ```
 
-The `has_pending` field indicates waiting input and `running` indicates an active task. If results stay empty, [check session collection](./connector.md#check) and look for model errors in terminal 1. Only accessible summaries with a nonempty body appear in the results.
+The `has_pending` field indicates waiting input and `running` indicates an active task. If results stay empty, [check session collection](./connector.md#check) and look for model errors in the [service log](./troubleshooting.md#connection). Only accessible summaries with a nonempty body appear in the results.
 :::
 
 ## 4. Add evidence and check the same session {#check}

@@ -10,7 +10,7 @@ cd mail-sample
 touch mail_plugin/__init__.py mail_plugin/components/__init__.py
 ```
 
-For one JSONL file per session, extend [BaseJsonlWatcher](../../../reme/plugins/connector_harness/components/watcher/base_jsonl.py), set `pattern` and implement `parse`. For SQLite, extend [BaseSQLiteWatcher](../../../reme/plugins/connector_harness/components/watcher/base_sqlite.py). See [Hermes](../../../reme/plugins/connector_harness/components/watcher/hermes.py) for session and record queries, session identity and decoding. Both inherit store and inbox bindings from [BaseHarnessWatcher](../../../reme/plugins/connector_harness/components/watcher/base.py). Each source’s [Journal](../../../reme/plugins/connector_harness/sessions/journal.py) tracks its cursor and delivers references. The shared [HarnessStore](../../../reme/plugins/connector_harness/components/store.py) stores messages and images per session.
+For one JSONL file per session, extend [BaseJsonlWatcher](../../../reme/plugins/connector_harness/components/watcher/base_jsonl.py), set `pattern` and implement `parse`. For SQLite, extend [BaseSQLiteWatcher](../../../reme/plugins/connector_harness/components/watcher/base_sqlite.py). See [Hermes](../../../reme/plugins/connector_harness/components/watcher/hermes.py) for session and record queries, session identity and decoding. Both inherit store and inbox bindings from [BaseHarnessWatcher](../../../reme/plugins/connector_harness/components/watcher/base.py). Each source’s [Journal](../../../reme/plugins/connector_harness/components/watcher/journal.py) tracks its cursor and delivers references. The shared [HarnessStore](../../../reme/plugins/connector_harness/components/store/harness.py) stores messages and images per session.
 
 ## Define a small input
 
@@ -21,7 +21,7 @@ Assume one session per file with one question and one final answer per turn. Sav
 {"sessionId":"s1","turn":"t1","cwd":"/work/mailer","id":"m2","role":"assistant","text":"Accepted before timeout","time":"2026-01-02T09:00:02Z"}
 ```
 
-The first `sessionId` gives session `s1`. The [collector](../../../reme/plugins/connector_harness/sessions/journal.py) checks that `state["session_id"]` matches. For logs without the field, adapt the parser to the collector’s fallback, the file stem `mail`.
+The first `sessionId` gives session `s1`. The [collector](../../../reme/plugins/connector_harness/components/watcher/journal.py) checks that `state["session_id"]` matches. For logs without the field, adapt the parser to the collector’s fallback, the file stem `mail`.
 
 ## Which records should you keep? {#parse}
 
@@ -117,14 +117,21 @@ mail_plugin = ["plugin.yaml"]
 Save the following as `mail.yaml`. Include `mail_log` in the shared store’s source list so both collection and cleanup cover the new directory. Keep the existing sources when replacing the list.
 
 ```yaml
-plugins: [mail-plugin]
+plugins:
+  - mail-plugin
 jobs:
-  mail-plugin.watch_mail: {expose: true}
+  mail-plugin.watch_mail:
+    expose: true
 components:
   resource_store:
     connector-harness.harness:
       settings:
-        sources: [codex, claude_code, openclaw, hermes, mail_log]
+        sources:
+          - codex
+          - claude_code
+          - openclaw
+          - hermes
+          - mail_log
 ```
 
 Set `expose: true` for CLI access. Each `reme run` invokes the Job once, without starting schedules or a model.

@@ -3,14 +3,14 @@
 from collections import Counter
 
 from reme.app import register
+from reme.core.schema.file_path import RemePath
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.documents.markdown import starts_frontmatter
 from reme.plugins.file_system.documents.summary import (
     CONTEXT_TYPES,
     SUMMARY,
     summary_identity,
 )
-from reme.schema.file_path import RemePath
-from reme.schema.file_system import FileSystemError
 
 from .base import BaseContextIndex
 

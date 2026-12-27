@@ -36,7 +36,10 @@ components:
   context_agent:
     auto-memory.auto_memory:
       settings:
-        skills: [reme-fs-mcp, reme-record, custom/team-review]
+        skills:
+          - reme-fs-mcp
+          - reme-record
+          - custom/team-review
 ```
 
 Choose the parent preset (`default`, `default_as` or `default_cc`) for your [model](./model_config.md). Stop the previous service and review [approved directories](./connector.md#start). This example captures only new Codex conversations. For Claude Code only, replace `watch_claude` with `watch_codex`.

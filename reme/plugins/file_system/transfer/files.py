@@ -9,14 +9,14 @@ from os import urandom
 from pathlib import Path
 
 from reme.app.utils.concurrency import complete_in_thread
-from reme.plugins.file_system.transfer.stream import DIRECTORY, FILE
-from reme.schema.file_path import (
+from reme.core.schema.file_path import (
     RemePath,
     portable_filename_key,
     validate_portable_filename,
 )
-from reme.schema.file_system_error import FileSystemError
-from reme.schema.storage import WriteCondition
+from reme.core.schema.file_system_error import FileSystemError
+from reme.plugins.file_system.schema.storage import WriteCondition
+from reme.plugins.file_system.transfer.stream import DIRECTORY, FILE
 
 from ..components.storage import LocalStorage
 

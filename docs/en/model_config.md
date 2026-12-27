@@ -35,14 +35,14 @@ reme manage_agent action=list agent_name=auto_memory
 reme list_context type=session limit=3
 ```
 
-[`ready=true`](../../reme/app/steps/system/health_check.py) confirms component startup only. Find the new session and check its `summary` for both the retry decision and the outstanding test. An agent may decide no update is needed. If you see nothing, check the following.
+[`"ready": true`](../../reme/app/steps/system/health_check.py) confirms component startup only. Find the new session and check its `summary` for both the retry decision and the outstanding test. An agent may decide no update is needed. If you see nothing, check the following.
 
 | Symptom | First check |
 | --- | --- |
 | Missing `manage_agent` | Check the preset and public job list |
 | Model API returns 401 | Check the key name and any old shell exports |
 | Model API returns 404 | Check for a duplicated URL suffix or unknown model |
-| No new record | Check [capture roots](./connector.md), start time, agent state and model errors in terminal one |
+| No new record | Check [capture roots](./connector.md), start time, agent state and model errors in the [service log](./troubleshooting.md#connection) |
 
 ## Model defaults and reasoning effort
 

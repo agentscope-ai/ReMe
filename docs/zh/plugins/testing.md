@@ -51,7 +51,7 @@ python -m zipfile -l "$out"/reme_auto_finance-*.whl
 
 漏了 YAML 就检查 `[tool.setuptools.package-data]`，改完重新打包。自己的插件只提供 Step 时，不需要照搬助手模板。
 
-**演示跑完了，再打包却报 `Multiple top-level packages`？** 服务启动后，项目里可能多了 `logs/` 和工作区目录。打包工具自动查找 Python 包时可能把它们也算进去。像[邮件查询示例](./job_step.md#package)那样，在 `[tool.setuptools]` 下写明 `packages = ["mail_status"]`，换成自己的包名即可。保留工作区，重新打包，检查清单里没有日志和笔记。
+**演示跑完了，再打包却报 `Multiple top-level packages`？** 服务启动后，项目里可能多了 `logs/` 和工作区目录。打包工具自动查找 Python 包时可能把它们也算进去。像[邮件查询示例](./job_step.md#package)那样，在 `[tool.setuptools]` 下写明 `packages = ["mail_status", "mail_status.steps"]`，把实现后端的子包也列进去。漏掉 `mail_status.steps`，安装后就找不到清单指向的模块。保留工作区，重新打包，检查清单里没有日志和笔记。
 
 ## 4. 换个环境，像第一次安装的人一样试 {#install}
 

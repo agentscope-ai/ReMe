@@ -6,7 +6,7 @@ import struct
 from collections.abc import Mapping
 from itertools import chain
 
-from reme.schema.file_system import FileSystemError
+from reme.core.schema.file_system_error import FileSystemError
 
 from ..snapshot import InvalidSnapshot, SnapshotStore, bucket_for, encode
 

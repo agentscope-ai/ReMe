@@ -2,7 +2,7 @@
 
 import codecs
 
-from reme.schema.file_system_error import FileSystemError
+from reme.core.schema.file_system_error import FileSystemError
 
 BOMS = (
     (codecs.BOM_UTF32_LE, "utf-32-le"),

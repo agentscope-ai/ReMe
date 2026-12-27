@@ -36,7 +36,10 @@ components:
   context_agent:
     auto-memory.auto_memory:
       settings:
-        skills: [reme-fs-mcp, reme-record, custom/team-review]
+        skills:
+          - reme-fs-mcp
+          - reme-record
+          - custom/team-review
 ```
 
 按[模型配置](./model_config.md)选择继承的预设（`default`、`default_as` 或 `default_cc`）。停止旧服务后，下面的命令只采集 Codex 新对话。如需只采集 Claude Code，把 `watch_claude` 换成 `watch_codex`。启动前确认[允许采集的目录](./connector.md#start)。

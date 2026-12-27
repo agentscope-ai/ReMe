@@ -11,6 +11,8 @@ from jsonschema import Draft202012Validator
 from native_cases import bind_component, invoke, storage_components
 
 from reme.core.prompt import PromptHandler
+from reme.core.schema.file_path import RemePath
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.context.schema.message import Page
 from reme.plugins.context_agent.components.agent.base import ContextAgent
 from reme.plugins.context_agent.components.agent_wrapper import (
@@ -19,8 +21,6 @@ from reme.plugins.context_agent.components.agent_wrapper import (
 )
 from reme.plugins.context_agent.runtime.tools import agent_tools
 from reme.plugins.file_system.documents.markdown import editable_frontmatter
-from reme.schema.file_path import RemePath
-from reme.schema.file_system import FileSystemError
 
 pytestmark = pytest.mark.usefixtures("review_plugin")
 ROOT = "remefs://plugin/review"
@@ -706,7 +706,9 @@ async def test_each_agent_inherits_the_role_and_loads_its_own_task(make_app, lan
             agent = agents[name]
             assert agent.backend == app.registry.resolve("context_agent", backend)
             assert type(agent).__module__ == (
-                "review_plugin.review" if name == "review" else f"reme.plugins.auto_{backend}.components.agent"
+                "review_plugin.components.review"
+                if name == "review"
+                else f"reme.plugins.auto_{backend}.components.agent"
             )
             task = agent.prompt.get_prompt("task")
             assert (chinese if language == "zh-CN" else english) in task

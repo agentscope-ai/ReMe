@@ -8,10 +8,10 @@ from unittest.mock import Mock
 import pytest
 from native_cases import invoke, storage_components
 
+from reme.core.schema.file_path import RemePath
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.runtime.files import ScopedFileOps
-from reme.schema.file_path import RemePath
-from reme.schema.file_system_error import FileSystemError
 
 workspaces = pytest.mark.parametrize("storage_workspace", ["local", "sftp"], indirect=True)
 A = "remefs://project/A/SUMMARY.md"
@@ -534,7 +534,7 @@ async def test_content_hashes_skip_oversized_replacements(storage_workspace):
 
 
 async def test_local_content_guard_without_precise_metadata(make_app, tmp_path, monkeypatch):
-    from reme.schema.storage import WriteCondition
+    from reme.plugins.file_system.schema.storage import WriteCondition
 
     async with make_app() as app:
         app.scheduler = True
@@ -611,7 +611,7 @@ async def test_conflicted_rebuild_keeps_published_snapshots(make_app, tmp_path, 
 
 
 async def test_coarse_local_checks_share_budget_without_rereading_writes(make_app, tmp_path, monkeypatch):
-    from reme.schema.storage import WriteCondition
+    from reme.plugins.file_system.schema.storage import WriteCondition
 
     async with make_app() as app:
         fs = indexes(app)[0].file_system

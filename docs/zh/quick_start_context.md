@@ -94,7 +94,7 @@ reme list_context type=session limit=3
 reme manage_agent action=list agent_name=auto_memory
 ```
 
-`has_pending` 表示还有待处理的输入，`running` 表示任务正在执行。一直没有结果时，先[检查采集进度](./connector.md#check)，再看终端一是否有模型调用错误。只有你有权读取且正文非空的摘要才会返回。
+`has_pending` 表示还有待处理的输入，`running` 表示任务正在执行。一直没有结果时，先[检查采集进度](./connector.md#check)，再看[服务日志](./troubleshooting.md#connection)里是否有模型调用错误。只有你有权读取且正文非空的摘要才会返回。
 :::
 
 ## 4. 补充证据，核对同一次会话 {#check}

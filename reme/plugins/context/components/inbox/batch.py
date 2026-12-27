@@ -10,6 +10,7 @@ from uuid import uuid4
 from pydantic import Field
 
 from reme.app import Settings
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.runtime.records import (
     encode_record,
     existing,
@@ -17,7 +18,6 @@ from reme.plugins.file_system.runtime.records import (
     update_json,
     writable,
 )
-from reme.schema.file_system import FileSystemError
 
 from .base import BaseInbox
 

@@ -6,8 +6,8 @@ from zoneinfo import ZoneInfo
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from ..app import Settings
-from ..schema.file_path import RemePath, portable_filename_key, workspace_relative
 from .constants import INBOX_DIR, LOCATION_DIR, SKILLS_DIR
+from .schema.file_path import RemePath, portable_filename_key, workspace_relative
 
 _FILE_DIRS = ("project_dir", "resource_dir", "session_dir", "global_dir", "plugin_dir")
 

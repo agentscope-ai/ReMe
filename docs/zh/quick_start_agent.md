@@ -6,7 +6,7 @@
 
 ## 1. 终端一 · 安装并启动 ReMe {#connect}
 
-服务已在运行时，直接[验证 CLI](#cli)。首次使用需要 Python 3.11+。在终端一运行以下命令并保持服务运行。
+服务已在运行时，直接[验证 CLI](#cli)。首次启动请在 Linux 或 macOS 上使用 Python 3.11+。在终端一运行以下命令并保持服务运行。
 
 ```bash
 pip install "reme-ai[core,python]>=0.5"
@@ -24,7 +24,7 @@ command -v reme
 reme health_check
 ```
 
-记下 `reme` 的绝对路径。健康检查应返回 `ready=true`，否则先[检查连接](#troubleshooting)。
+记下 `reme` 的绝对路径。健康检查应返回 `"ready": true`，否则先[检查连接](#troubleshooting)。
 
 ## 3. 给助手安装 `reme-cli` Skill {#skill}
 
@@ -77,7 +77,7 @@ Codex CLI 和 Claude Code 的脚本只创建缺少的文件。`cmp` 确认安装
 
 运行 `codex` 后输入 `$` 选择 `reme-cli`，或运行 `claude` 后输入 `/reme-cli`。使用 QwenPaw 时，在控制台选择刚刚安装了 Skill 的 Agent，新开对话。
 
-先让 Agent 使用 `reme-cli` 在终端执行 `reme health_check`。看到 `ready=true` 后，再试着写入和读取笔记。
+先让 Agent 使用 `reme-cli` 在终端执行 `reme health_check`。看到 `"ready": true` 后，再试着写入和读取笔记。
 
 ### 第一次对话 · 写入约定
 
@@ -101,7 +101,9 @@ reme shell cmd="cat remefs://project/mailer/release.md"
 
 ## 换个客户端，接着排查邮件问题 {#handoff}
 
-完成[体验记忆](./quick_start.md#summary)后，项目里已经有了一份决定。假设之前用 Codex 排查邮件问题，现在改用 Claude Code 接手。保持同一服务运行，在另一个客户端里[安装 Skill](#skill)，新开会话问它下面的问题。只用一个客户端时，直接开新会话也可以。
+如果只做过 [README 练习](../../README_ZH.md)，请先[查回会话待办](./context.md#examples)。下面的交接需要完成[体验记忆](./quick_start.md#summary)，把团队决定存入项目摘要。
+
+假设之前用 Codex 排查邮件问题，现在改用 Claude Code 接手。保持同一服务运行，在另一个客户端里[安装 Skill](#skill)，新开会话问它下面的问题。只用一个客户端时，直接开新会话也可以。
 
 > 请用 ReMe 查看 mailer 项目的摘要。现在应该把重试次数加到三次吗？沿摘要中的链接核对依据，引用原文和文件路径。哪些事还没验证？请保持文件不变。
 

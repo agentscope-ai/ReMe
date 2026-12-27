@@ -1,7 +1,7 @@
 """Check the whole program, including nested and inactive branches, without running it."""
 
-from reme.schema.file_path import RemePath
-from reme.schema.file_system import FileSystemError
+from reme.core.schema.file_path import RemePath
+from reme.core.schema.file_system_error import FileSystemError
 
 from .parser import Assignment, Control, For, If, Noclobber, Pipeline
 from .paths import RemePathPattern

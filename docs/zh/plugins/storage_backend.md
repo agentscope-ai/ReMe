@@ -14,7 +14,8 @@
 extends: file_system
 components:
   storage:
-    notes: {backend: sqlite}
+    notes:
+      backend: sqlite
   file_system:
     file-system.default:
       refs:
@@ -49,10 +50,9 @@ touch catalog_demo/__init__.py catalog_demo/components/__init__.py
 
 ```python
 from reme.app import register
+from reme.core.schema import BackendPath, FileSystemError
 from reme.plugins.file_system.components.storage import BaseStorage
-from reme.schema.file_path import BackendPath
-from reme.schema.file_system_error import FileSystemError
-from reme.schema.storage import FileStat
+from reme.plugins.file_system.schema import FileStat
 
 ROOT = BackendPath()
 PROJECT = ROOT.child("project")
@@ -82,7 +82,7 @@ class CatalogStorage(BaseStorage):
 
 `FileStat[BackendPath]` 使用相对于存储根目录的路径。时间用整数纳秒，未知属性留为 `None`。只有能可靠识别变化时才提供 `change_token`，否则调用方会读取内容。读取期间检测到文件被替换时报告 `file_conflict`。限制符号链接和对象键映射的范围，取消时释放连接和游标。
 
-在 `iterdir` 中处理外部存储的名称时，可使用 `reme.schema.storage` 的 `listed_child(parent, name)`。如果返回 `UnsupportedEntry`，用 `yield` 交出该项后继续枚举。这样索引扫描可以跳过单个名称，普通目录访问仍会报告路径错误。读取目录本身的错误应向上报告。
+在 `iterdir` 中处理外部存储的名称时，可使用 `reme.plugins.file_system.schema.storage` 的 `listed_child(parent, name)`。如果返回 `UnsupportedEntry`，用 `yield` 交出该项后继续枚举。这样索引扫描可以跳过单个名称，普通目录访问仍会报告路径错误。读取目录本身的错误应向上报告。
 
 ## 注册并验证 {#verify}
 
@@ -121,10 +121,12 @@ catalog_demo = ["plugin.yaml"]
 
 ```yaml
 extends: file_system
-plugins: [catalog-demo]
+plugins:
+  - catalog-demo
 components:
   storage:
-    notes: {backend: catalog_demo}
+    notes:
+      backend: catalog_demo
   file_system:
     file-system.default:
       refs:
@@ -132,8 +134,10 @@ components:
       settings:
         read_only: true
 jobs:
-  file-system.refresh_indexes: {enabled: false}
-  file-system.reconcile_indexes: {enabled: false}
+  file-system.refresh_indexes:
+    enabled: false
+  file-system.reconcile_indexes:
+    enabled: false
 ```
 
 安装并启动。发布前[检查 wheel](./testing.md#wheel) 是否包含 `catalog_demo/plugin.yaml`。
@@ -179,7 +183,7 @@ PY
 | 条件写入 | `WriteCondition` 有 `any`、`missing` 和 `match` 三种模式。`WriteCondition.match(token, require_writable=True)` 还要求已有文件可写。`BackendMutationReceipt` 记录变更路径、可选标识和原子性。 | 验证独占创建和过期写入不会覆盖原文，移动后核对两端。 |
 | 快照 | 先写数据页，再独占创建 `head.bin`。后续发布要核对旧标识并原子替换。清理前确认页面已废弃。 | 测试连续发布、并发竞争、重启和缺页重建。 |
 
-[BaseStorage](../../../reme/plugins/file_system/components/storage/base.py)根据已实现的方法推断可用操作。用 [StorageOperations](../../../reme/schema/storage.py) 分别声明 `exclusive_create`、`atomic_replace` 和 `condition_check`。Local 的条件检查为 `optimistic`，SQLite 事务为 `atomic`，不支持时用 `none`。
+[BaseStorage](../../../reme/plugins/file_system/components/storage/base.py)根据已实现的方法推断可用操作。用 [StorageOperations](../../../reme/plugins/file_system/schema/storage.py) 分别声明 `exclusive_create`、`atomic_replace` 和 `condition_check`。Local 的条件检查为 `optimistic`，SQLite 事务为 `atomic`，不支持时用 `none`。
 
 支持条件写入的后端应在写入回执中返回对应本次提交内容的标识。若元信息无法提供可靠标识，可用 [WriteContent](../../../reme/plugins/file_system/components/storage/base.py) 在消费输入时计算内容标识。发布后再打开路径，可能读到其他写入者的新内容。
 

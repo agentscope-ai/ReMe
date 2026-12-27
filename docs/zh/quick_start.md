@@ -4,13 +4,15 @@
 
 ## 开始之前
 
-在空目录中[启动文件服务](./installation.md)，保持终端一运行。在终端二执行以下命令。多行命令请整段复制，包括最后单独一行的 `SH` 或 `PY`。
+如果做过 [README 练习](../../README_ZH.md)，可以继续用原来的文件服务。那份待办保存在会话里，这次会另建 `mailer` 项目，记录判断和依据。
+
+首次使用时，在空目录中[启动文件服务](./installation.md)，保持终端一运行。在终端二执行以下命令。多行命令请整段复制，包括最后单独一行的 `SH` 或 `PY`。
 
 ```bash
 reme health_check
 ```
 
-看到 `ready=true` 就可以开始。Local、SQLite、SSH 和 SFTP 使用相同的 `remefs://` 路径。
+看到 `"ready": true` 就可以开始。Local、SQLite、SSH 和 SFTP 使用相同的 `remefs://` 路径。
 
 ## 1. 写入两份项目笔记 {#notes}
 

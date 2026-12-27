@@ -48,6 +48,14 @@ Switching `auto-project` affects every project. To change how one project is han
 
 Use `manage_agent` with `agent_name` for status and switches. Use `manage_project` with `project_name` for [project bindings](./project_memory.md#bind) and templates.
 
+Check that the service can see a directory bound to `mailer`. A summary file alone does not create a binding.
+
+```bash
+reme manage_project action=list project_name=mailer
+```
+
+If the list is empty, [bind the project directory](./project_memory.md#bind) or choose a project you can access. Then read its task.
+
 ```bash
 reme manage_project action=get_task project_name=mailer
 ```

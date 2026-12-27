@@ -9,7 +9,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from reme.app.utils.concurrency import finish_cleanup
-from reme.schema.file_system import FileSystemError
+from reme.core.schema.file_system_error import FileSystemError
 
 from .rpc import RemeBridge
 from .worker import HEADER, Message, packet

@@ -6,8 +6,13 @@ from typing import Literal
 from pydantic import Field
 
 from reme.app import Ref, Request, register
-from reme.schema import FileNode, TraverseGraph, TraverseGraphEdge, TraverseGraphNode
-from reme.schema.file_path import RemePath, RemeUri
+from reme.core.schema.file_path import RemePath, RemeUri
+from reme.plugins.file_system.schema import (
+    FileNode,
+    TraverseGraph,
+    TraverseGraphEdge,
+    TraverseGraphNode,
+)
 
 from ..components.index.graph import BaseFileGraph
 from .search import IndexQueryStep, require_indexes

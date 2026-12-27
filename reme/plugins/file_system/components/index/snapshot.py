@@ -7,8 +7,9 @@ import logging
 import re
 from itertools import chain
 
-from reme.schema.file_path import validate_portable_filename
-from reme.schema.file_system import FileSystemError, WriteCondition
+from reme.core.schema.file_path import validate_portable_filename
+from reme.core.schema.file_system_error import FileSystemError
+from reme.plugins.file_system.schema.storage import WriteCondition
 
 from ...runtime.records import writable
 

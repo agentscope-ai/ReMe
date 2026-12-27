@@ -47,7 +47,8 @@ Trace the `cat` command above. The [file system manifest](reme/plugins/file_syst
 
 | Change | Where to look | What to test |
 | --- | --- | --- |
-| CLI, HTTP, MCP or Jobs | `reme/app/services/`, `reme/app/jobs/` and `reme/app/core/` | Compare HTTP and MCP access in [test_file_system.py](tests/unit/test_file_system.py). Check error reporting and final events in [test_stream_response.py](tests/unit/test_stream_response.py). |
+| Shared CLI, HTTP, MCP or Job execution | [Application framework](reme/app/) | Test with an empty plugin list in [the framework suite](tests/unit/framework/). Keep imports inside `reme.app` except for the distribution version. |
+| ReMe presets, file transfers or rendering | [ReMe](reme/core/application.py) and [protocol adapters](reme/core/services/) | Compare HTTP and MCP access in [test_file_system.py](tests/unit/test_file_system.py). Check error reporting and final events in [test_stream_response.py](tests/unit/test_stream_response.py). |
 | Storage and file operations | [Storage contract](reme/plugins/file_system/components/storage/base.py) and `reme/plugins/file_system/steps/` | Try a stale write and an unauthorized path. Check that the original file survives. |
 | Shell and Python | [Shell](docs/en/shell.md) and [Python](docs/en/python.md) | Check early pipeline termination on Local and SQLite in [test_shell_batching.py](tests/unit/test_shell_batching.py). Verify nested Python calls retain the caller’s limits. Compare output, status and files in [Linux command tests](tests/unit/test_shell_linux.py). |
 | [Memory search](docs/en/memory_search.md) | `reme/plugins/file_system/components/index/` | Reproduce a missed match with two notes. Verify text and line numbers after restarting and rebuilding. Workspace files remain the source of truth. |

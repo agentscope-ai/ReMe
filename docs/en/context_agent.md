@@ -14,13 +14,13 @@ Suppose both tests ran in directories bound to `mailer`. The [scheduled step](..
 | Revise | Keep the one-retry decision and flag the failure across restarts. Preserve both test conditions and sources in a topic note |
 | Acknowledge | Confirm consumption once all required input has been read, the model completes and the batch is still valid |
 
-The task and model determine whether anything needs editing. A repeated report can leave the note unchanged. The [runtime](../../reme/plugins/context_agent/components/agent/base.py) checks inputs, access and acknowledgement conditions.
+The task and model determine whether anything needs editing. A repeated report can leave the note unchanged. The [runtime](../../reme/plugins/context_agent/components/agent/run.py) checks inputs, access and acknowledgement conditions.
 
 ## When can the agent write?
 
 The runtime checks that inputs are current when the agent calls [`read_inbox`](../../reme/plugins/context_agent/steps/read_inbox.py). Session inputs provide references, so the agent still has to read the cited text.
 
-1. For `parts`, execute each `cmd` in order, concatenate the [chunks](../../reme/plugins/context_agent/runtime/parts.py) and parse the JSON. Skip this for inline `items`.
+1. For `parts`, execute each `cmd` in order, concatenate the [chunks](../../reme/plugins/context_agent/components/agent/parts.py) and parse the JSON. Skip this for inline `items`.
 2. Run each [source command](#inbox). It must succeed with nonempty, untruncated output. Self-contained event messages require no transcript read.
 3. Only after all required text has been read can the agent write to the target directory. Sources and skills remain read-only.
 
@@ -97,7 +97,7 @@ Compare each agent’s task template, system prompt, skills and tools in [Contex
 
 AgentScope, Claude Code and Codex expose tools and parameters for the current batch.
 
-- Shell and Python operate on ordinary files in the target directory under job and storage limits. Shell’s `python -c` also requires Python in the batch.
+- Shell and Python operate on ordinary files in the target directory under job and storage limits. Removing `python` from `job_tools` hides the separate tool. Shell can still call `python -c` when its commands allow Python and the Python Job is enabled on the same file system. To block that route, [restrict Shell commands](./configuration.md#commands) or disable the Python Job.
 - `list_frontmatter` reads topic descriptions and tags. `update_frontmatter` changes `description` and `memory_tags`.
 - [Batch preparation](../../tests/unit/test_context_tools.py) creates a missing `SUMMARY.md`. Edit its plain body in place with `*** Update File` in `apply_patch`. Keep its name and location.
 - `auto-dream` and `auto-finance` can also [manage reminders](./reminder.md#roles).

@@ -7,9 +7,9 @@ from pathlib import Path
 
 from reme.app.utils.concurrency import complete_in_thread
 
-from ...sessions.journal import SessionBatch
-from ...sessions.sessions import encode
+from ...sessions.transcript import encode
 from .base import BaseHarnessWatcher
+from .journal import SessionBatch
 
 
 @contextmanager

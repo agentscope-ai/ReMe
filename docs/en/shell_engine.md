@@ -58,7 +58,7 @@ These counts measure calls to the storage interface. Matches near the end may st
 reme shell cmd="cat remefs://project/mailer/*.md | grep '^TODO ' | sort -u | wc -l"
 ```
 
-[Defaults](../../reme/schema/shell.py) allow eight stages per pipeline, 8 MiB of cumulative pipe traffic per call and 64 KiB of displayed output. Check `truncated` for omitted output. Piped Python shares the traffic limit and its sandbox closes when downstream stops early. See the [engine protocol](../../rust/README.md) and [small-file measurements](../../benchmark/performance/README.md).
+[Defaults](../../reme/plugins/file_system/schema/file_system_config.py) allow eight stages per pipeline, 8 MiB of cumulative pipe traffic per call and 64 KiB of displayed output. Check `truncated` for omitted output. Piped Python shares the traffic limit and its sandbox closes when downstream stops early. See the [engine protocol](../../rust/README.md) and [small-file measurements](../../benchmark/performance/README.md).
 
 ## Why a failed script can leave a file behind
 

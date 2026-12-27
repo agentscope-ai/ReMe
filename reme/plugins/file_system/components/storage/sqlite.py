@@ -9,9 +9,9 @@ from contextlib import contextmanager
 
 from reme.app import register
 from reme.app.utils.concurrency import finish_cleanup
-from reme.schema.file_path import BackendPath, validate_portable_filename
-from reme.schema.file_system_error import FileSystemError
-from reme.schema.storage import (
+from reme.core.schema.file_path import BackendPath, validate_portable_filename
+from reme.core.schema.file_system_error import FileSystemError
+from reme.plugins.file_system.schema.storage import (
     BackendMutationReceipt,
     FileStat,
     StorageOperations,

@@ -5,6 +5,8 @@ import re
 from contextlib import aclosing
 from dataclasses import dataclass
 
+from reme.core.schema.file_path import RemePath
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.runtime.files import ScopedFileOps
 from reme.plugins.file_system.runtime.text import (
     bytes_source,
@@ -14,8 +16,7 @@ from reme.plugins.file_system.runtime.text import (
     snapshot,
     source,
 )
-from reme.schema.file_path import RemePath
-from reme.schema.file_system import FileSystemError, WriteCondition
+from reme.plugins.file_system.schema.storage import WriteCondition
 
 from ..engine import consumes_all
 from ..operations import OperandErrors

@@ -8,8 +8,12 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from reme.app import register
-from reme.schema.file_system_error import FileSystemError
-from reme.schema.storage import FileStat, UnsupportedEntry, listed_child
+from reme.core.schema.file_system_error import FileSystemError
+from reme.plugins.file_system.schema.storage import (
+    FileStat,
+    UnsupportedEntry,
+    listed_child,
+)
 
 from ._remote import RemoteStorage
 

@@ -15,15 +15,14 @@ from pathlib import Path
 from weakref import WeakValueDictionary
 
 from reme.app import register
-from reme.plugins.file_system.schema.storage_config import LocalStorageConfig
-from reme.schema.file_path import (
+from reme.core.schema.file_path import (
     BackendPath,
     PathGrant,
     RemePath,
     validate_portable_filename,
 )
-from reme.schema.file_system_error import FileSystemError, UnsupportedFileType
-from reme.schema.storage import (
+from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
+from reme.plugins.file_system.schema.storage import (
     BackendMutationReceipt,
     FileStat,
     StorageOperations,
@@ -32,6 +31,7 @@ from reme.schema.storage import (
     content_token,
     listed_child,
 )
+from reme.plugins.file_system.schema.storage_config import LocalStorageConfig
 
 from .base import BaseStorage, WriteContent
 

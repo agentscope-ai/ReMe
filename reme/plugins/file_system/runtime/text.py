@@ -4,9 +4,9 @@ import codecs
 from contextlib import aclosing
 from dataclasses import dataclass
 
+from reme.core.schema.file_path import RemePath
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.runtime.encoding import BOMS, detect
-from reme.schema.file_path import RemePath
-from reme.schema.file_system import FileSystemError
 
 from .files import SMALL_FILE_COUNT, ScopedFileOps
 

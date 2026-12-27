@@ -1,6 +1,6 @@
 """Give each plugin agent its own memory directory."""
 
-from reme.schema.file_path import validate_portable_filename
+from reme.core.schema.file_path import validate_portable_filename
 
 from .base import ContextAgent
 

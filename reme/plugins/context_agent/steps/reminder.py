@@ -9,7 +9,7 @@ from reme.app.schema import Actions
 from reme.core.job_scope import current_run
 from reme.core.step import BaseStep
 
-from ..components.inbox import ReMeInbox
+from ..components.inbox.reme import ReMeInbox
 
 _Text = Annotated[str, Field(pattern=r"\S")]
 _NoticeId = Annotated[

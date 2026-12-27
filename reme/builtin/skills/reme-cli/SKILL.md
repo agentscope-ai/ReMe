@@ -18,7 +18,7 @@ reme health_check --url http://127.0.0.1:2444 --json
 
 Check `answer.ready` in the JSON response. Indexes may still be rebuilding. Use `reme help` to discover available jobs, `reme help name=python` or `reme help name=shell` for detailed methods, arguments and examples, and `reme version` for the server version. To start a local file service, run `reme start config=file_system` in another terminal. Session collection and reminders require the full service.
 
-Ordinary CLI output is convenient for reading and pipelines. Pass `--json` to ordinary jobs when checking `success`, `answer` or `metadata`. For Shell and Python, also check `exit_code`, `timed_out`, `truncated` and `changed_paths` in `metadata.reme_shell` or `metadata.reme_python`. An `rg` exit code of 1 means no match. After a failed or partial write, read the affected files before retrying.
+Ordinary CLI output is convenient for reading and pipelines. Pass `--json` to ordinary jobs when checking `success`, `answer` or `metadata`. For Shell and Python, also check `exit_code`, `timed_out`, `truncated` and `changed_paths` in `metadata.reme_shell` or `metadata.reme_python`. With `--json`, a CLI status of 1 reports a failed Job. Read the command status from its metadata. For `rg`, a command status of 1 means no match. After a failed or partial write, read the affected files before retrying.
 
 ## 2. Recover context with list_context
 
@@ -167,7 +167,7 @@ SH
 
 An explicit `rg -g '*.md'` may match hidden files. Exclude them with `-g '!**/.*'` in Shell or `"-g", "!**/.*"` in Python. `jq '."503"'` accesses a numeric key and `jq -s 'length'` counts JSON values in JSONL.
 
-With only Shell exposed, `python` and `python3` both run in WASI by default with `reme` preloaded. Pass code with `-c` and pipe in data, or use `python3 - <<'PY'` with the closing `PY` on its own line for multiline code. Intermediate data uses the pipe budget and the final display uses the display budget.
+An enabled Python Job can also be reached through `python` and `python3` when Shell allows them. These examples assume WASI with `reme` preloaded. If ReMe warns of host execution, only run trusted code. Pass code with `-c` and pipe in data, or use `python3 - <<'PY'` with the closing `PY` on its own line for multiline code. Intermediate data uses the pipe budget and the final display uses the display budget.
 
 ```bash
 reme shell <<'SH'
@@ -235,7 +235,7 @@ Use each returned `notice_id`. Combine related updates without losing decisions 
 | Replace entire template | `action=update_task agent_name=auto-dream < task.md` |
 | Restore built-in task | `action=reset_task agent_name=auto-dream` |
 
-Use absolute source-machine directories in `paths` when binding a project. Use `reme manage_project action=get_task project_name=mailer` for a project template. The same command accepts `update_task` or `reset_task`. Read before editing. Optional `TASK.md` replaces the entire default task. Use `{memory_dir}` for the directory and `{path}` for the summary.
+Use absolute source-machine directories in `paths` when binding a project. Check `reme manage_project action=list project_name=mailer` for a binding before reading the template with `reme manage_project action=get_task project_name=mailer`. The same command accepts `update_task` or `reset_task`. Read before editing. Optional `TASK.md` replaces the entire default task. Use `{memory_dir}` for the directory and `{path}` for the summary.
 
 | Goal | Arguments after `reme manage_project` |
 | --- | --- |

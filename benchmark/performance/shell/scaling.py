@@ -9,8 +9,7 @@ from time import perf_counter
 from unittest.mock import patch
 
 from reme.plugins.file_system.components.storage import LocalStorage, SQLiteStorage
-from reme.schema.shell import ShellRequest
-from reme.schema.storage import WriteCondition
+from reme.plugins.file_system.schema import ShellRequest, WriteCondition
 
 from ..common import latency
 from ..fixtures import ROOT, project

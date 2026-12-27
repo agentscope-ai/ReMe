@@ -598,7 +598,7 @@ async def test_rolling_backlog_survives_restart_and_failed_source(tmp_path, cloc
 
 
 async def test_capacity_failure_keeps_the_whole_previous_page(tmp_path, monkeypatch, clock, feeds):
-    from reme.schema.file_system import FileSystemError
+    from reme.core.schema.file_system_error import FileSystemError
 
     async with application(tmp_path) as app:
         feed = await app.component("connector", "finance_sources")

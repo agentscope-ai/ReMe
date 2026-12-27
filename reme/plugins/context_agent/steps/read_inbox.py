@@ -15,7 +15,7 @@ class ReadInboxStep(BaseStep):
             message=scope is not None and not scope.uses_harness,
         )
 
-        if scope is not None and scope.active and scope.active.parts.paths:
+        if scope is not None and scope.active and scope.active.has_parts:
             description += "\n" + self.prompt.get_prompt("read_inbox_parts")
         if scope is not None and "input_description" in scope.prompt.data:
             return description + "\n\n" + scope.prompt.get_prompt("input_description")

@@ -35,14 +35,14 @@ reme manage_agent action=list agent_name=auto_memory
 reme list_context type=session limit=3
 ```
 
-[`ready=true`](../../reme/app/steps/system/health_check.py) 只能说明组件启动了。找到刚才那次会话，核对 `summary` 里是否写明“先重试一次”和“重启后还要测”。助手也可能判断无需更新，所以没看到摘要时，再检查以下几项。
+[`"ready": true`](../../reme/app/steps/system/health_check.py) 只能说明组件启动了。找到刚才那次会话，核对 `summary` 里是否写明“先重试一次”和“重启后还要测”。助手也可能判断无需更新，所以没看到摘要时，再检查以下几项。
 
 | 现象 | 先检查什么 |
 | --- | --- |
 | 找不到 `manage_agent` | 核对启动预设和服务允许的命令 |
 | 模型端报 401 | 核对密钥变量名和终端里已经导出的旧值 |
 | 模型端报 404 | 看地址有没有重复拼接接口路径，模型名是否存在 |
-| 一直没有新记录 | 检查[采集目录](./connector.md)、启动时间、助手状态和终端一里的调用错误 |
+| 一直没有新记录 | 检查[采集目录](./connector.md)、启动时间、助手状态和[服务日志](./troubleshooting.md#connection)里的模型调用错误 |
 
 ## 模型和思考强度的默认值
 

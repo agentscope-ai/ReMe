@@ -4,7 +4,7 @@ from time import perf_counter_ns
 from unittest.mock import patch
 
 from reme.plugins.file_system import CallScope, FileSystem
-from reme.schema.shell import ShellRequest
+from reme.plugins.file_system.schema import ShellRequest
 
 from ..common import latency, rounds
 from .cases import Case

@@ -18,8 +18,11 @@ HTTP / MCP / CLI → configured Job → Steps → Components
 | `reme/plugins/context/` | The Context Layer shares Connector, Inbox, resource storage and collection Steps here. |
 | `reme/plugins/context_agent/`, `connector_*/` and `auto_*/` | Agent tools, source-specific collectors and individual assistants. Each plugin owns its implementation, resources and one `plugin.yaml`. |
 | `plugins/auto-finance/` | Separately distributed connector and message agent requiring only `context-agent`. |
-| `reme/core/` and `reme/schema/` | Application-specific resources, batch scope, data contracts and helpers. |
+| `reme/core/schema/` | Host contracts for paths, errors, file transfers, validation and rendered images. |
+| `reme/plugins/file_system/schema/` | Storage, document, graph and file tool contracts owned by the File System. |
 
+Keep `reme/app/` independent of `reme/core/` and plugins. It ships in `reme-ai` and can be extracted later.
+Use `reme.app.BaseComponent` for reusable components. The ReMe subclass adds `workspace_dirs` and `agent_root`.
 Use local module paths in the manifest. Keep imports within the plugin or its dependencies. The
 File System can query saved summaries without importing any Context Layer implementations.
 Follow `shell` from `reme/plugins/file_system/plugin.yaml` to `fs_shell_step`. The Step declares a `Ref`
@@ -36,7 +39,8 @@ The `file_system` preset selects one plugin. `default` selects four and activate
   Override another source's definition by full name. Put options in `settings` and references in `refs`.
 - Use `Ref` for fixed dependencies. For dynamic selection, use `component_names(kind)` and
   `await component(kind, name)` on the host or context. Read `self.paths` and `self.logger` from component
-  startup onward. Declare component options in a `Settings` model and read them through `self.settings`. Start dependencies first and close in reverse, including after failure.
+  startup onward. Declare component options in a `Settings` model and read them through `self.settings`.
+  Start dependencies first and close in reverse, including after failure.
   Steps use `input_model` and `execute(self, ctx)`. Read `ctx.request`, share `ctx.values` between Steps,
   write diagnostics to `ctx.metadata` and return the answer. Use `await ctx.emit(data)` for stream events.
 - `enabled` controls execution and `expose` controls external visibility. HTTP uses `POST /jobs/{name}`.
@@ -61,6 +65,9 @@ runtime state and build output out of commits. Use isolated workspaces and mock 
   `python -m pytest tests/unit tests/integration tests/docker -q --tb=short --durations=20`.
 - For built images, run `python tests/docker/smoke_image.py --image reme:smoke`.
 - Check moved packages in an installed wheel outside the checkout. Verify resources, CLI, HTTP and MCP.
-  Exercise a stand-alone file workspace, the finance plugin and the default memory agents separately.
-- Use the published engine pinned in `pyproject.toml`. Build Rust only in the engine workflow.
+  Exercise a stand-alone file workspace and the default memory agents separately. Install
+  `./plugins/auto-finance` and run `python -m pytest plugins/auto-finance/tests -q` for the independent plugin.
+- Use the published engine pinned in `pyproject.toml`. For engine changes, follow the
+  [engine workflow](.github/workflows/_build-engine.yml) and the [Rust guide](rust/README.md).
+  Run the native suite in `rust/tests/native` and test the matching wheel in `rust/tests/python` in isolation.
   Keep English and Chinese guides in sync. Follow the [site checks](github-pages/README.md#validate-and-publish).

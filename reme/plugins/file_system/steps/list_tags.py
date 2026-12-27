@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import Field
 
 from reme.app import Ref, Request, register
-from reme.schema.file_path import RemeUri
+from reme.core.schema.file_path import RemeUri
 
 from ..components.index.tag import BaseTagIndex
 from .search import IndexQueryStep, require_indexes

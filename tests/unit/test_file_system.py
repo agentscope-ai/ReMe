@@ -20,12 +20,12 @@ from fastmcp import Client
 from native_cases import invoke, storage_components
 
 from reme.app.services import HttpService
+from reme.core.schema.file_path import BackendPath
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.runtime.files import ScopedFileOps
 from reme.plugins.file_system.transfer.client import TransferTool, local_files
 from reme.plugins.file_system.transfer.stream import DIRECTORY, FILE, run_transfer
-from reme.schema.file_path import BackendPath
-from reme.schema.file_system_error import FileSystemError
 
 
 @asynccontextmanager

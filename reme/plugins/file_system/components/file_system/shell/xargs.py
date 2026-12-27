@@ -2,8 +2,8 @@
 
 import codecs
 
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.runtime.text import bytes_source
-from reme.schema.file_system import FileSystemError
 
 from ..operations import OperandErrors, OperandFailure
 from .parser import argument_error, integer

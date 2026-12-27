@@ -9,10 +9,10 @@ import asyncssh
 import pytest
 from native_cases import invoke
 
+from reme.core.schema.file_path import BackendPath
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system import CallScope
-from reme.schema.file_path import BackendPath
-from reme.schema.file_system_error import FileSystemError
-from reme.schema.storage import WriteCondition
+from reme.plugins.file_system.schema.storage import WriteCondition
 
 
 @pytest.fixture

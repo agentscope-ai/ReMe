@@ -2,7 +2,7 @@
 
 from fnmatch import fnmatchcase
 
-from reme.schema.file_system import FileSystemError
+from reme.core.schema.file_system_error import FileSystemError
 
 
 def _alternatives(text):

@@ -166,7 +166,7 @@
     "seeExample": "See examples",
     "layerTitle": "Context Layer",
     "contextTitle": "How does new evidence change a decision?",
-    "contextIntro": "Explore four examples of how Context Agents update summaries. Each query reads your own workspace, so your results may differ.",
+    "contextIntro": "Explore four examples of how new evidence changes a decision. Each command reads summaries saved in your own workspace. A fresh workspace may return an empty list.",
     "memoryScope": "Choose a context example",
     "previous": "Earlier note",
     "evidence": "New evidence",
@@ -207,7 +207,7 @@
         "action": "Update the date and source in the note. Assess the announcement for an alert once it is published."
       }
     },
-    "setup": "For automatic summaries, configure a model and choose which sessions to share.",
+    "setup": "Automatic summaries send selected conversation content to your configured model. Choose which sessions to share before starting.",
     "filesTitle": "Memory Infrastructure",
     "labTitle": "Open the files behind the decision",
     "labIntro": "Use two Markdown notes to trace the duplicate delivery of email 42 and find the outstanding tests.",
@@ -258,7 +258,7 @@
     "output": "Output",
     "run": "Try it locally without a model",
     "install": "Installation guide",
-    "prepare": "Use Python 3.11+. If you finished the memory tutorial, reuse its service and notes.",
+    "prepare": "Use the same Python 3.11+ environment in both terminals on Linux or macOS. If you finished the memory tutorial, reuse its service and notes.",
     "start": "Terminal 1 · Install ReMe and leave the file service running",
     "notes": "Terminal 2 · Create the sample notes without replacing existing files",
     "check": "Run the examples above in terminal 2. The final count should be 2.",

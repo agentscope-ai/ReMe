@@ -13,6 +13,15 @@
 | 连接多个组件 | [Auto Finance](../../plugins/auto-finance/README.md) | 追踪一个事件如何进入记忆和提醒收件箱 |
 | 参与主仓库开发 | [项目 README](../../README_ZH.md) → [跟踪调用](#trace) → [贡献指南](../../CONTRIBUTING_ZH.md) | 运行对应检查 |
 
+## 改动放在哪里？ {#ownership}
+
+| 要改什么 | 由谁负责 |
+| --- | --- |
+| 所有应用都需要的行为 | [`reme.app`](../../reme/app/__init__.py) 随 `reme-ai` 发布。它可以不加载任何 ReMe 插件运行，也不引用 ReMe 的应用代码。 |
+| ReMe 的工作目录或协议输出 | [`reme.core`](../../reme/core/application.py) 负责组装 ReMe。它的[组件基类](../../reme/core/component.py)在 `reme.app.BaseComponent` 上增加了 `workspace_dirs` 和 `agent_root`。 |
+| 某个功能需要新后端、Step 或 Task | 代码和资源跟着插件的[清单](./plugins/manifest.md)放。只有一个后端用的辅助代码就放在该后端的包里。 |
+| 只想换一组插件或修改参数 | 选择[预设](./configuration.md)，或用自己的 YAML 文件覆盖配置。 |
+
 ## 先看看现有功能够不够 {#choose}
 
 | 想做到什么 | 从哪里开始 |
@@ -51,9 +60,18 @@ reme shell cmd="echo hello"
 | 终端里的命令发到哪儿了？ | [CLI 入口](../../reme/__main__.py)识别命令，[客户端](../../reme/app/services/cli/commands.py)把请求发给正在运行的服务 |
 | 谁安排这件事？ | 在[内置配置](../../reme/plugins/file_system/plugin.yaml)里找 `defaults.jobs.shell`。一个 Job 就是一项任务，里面列出要按顺序执行的步骤 |
 | 哪一步处理 `cmd`？ | 找到 `fs_shell_step`，打开 [Shell 步骤](../../reme/plugins/file_system/steps/execution.py)，看它怎样检查权限并调用文件系统 |
-| 它用哪个文件系统？ | [文件步骤](../../reme/plugins/file_system/steps/_base.py)用 `Ref` 声明依赖。`shell` 省略实例名，[依赖解析](../../reme/app/core/dependencies.py)选用 `components.file_system.file-system.default` |
+| 它用哪个文件系统？ | [文件步骤](../../reme/plugins/file_system/steps/base.py)用 `Ref` 声明依赖。`shell` 省略实例名，[依赖解析](../../reme/app/core/dependencies.py)选用 `components.file_system.file-system.default` |
 
 切换到 SQLite 只需[改存储配置](./file_system.md)，客户端仍用 `shell`。
+
+## 导入数据类型 {#schemas}
+
+[应用协议](../../reme/core/schema/__init__.py)提供路径、错误和图片预览。导入这些类型不会加载插件。[文件系统协议](../../reme/plugins/file_system/schema/__init__.py)提供存储、文档、链接、图遍历和文件工具的请求与结果。扩展插件使用这些类型时，在清单中声明对 `file-system` 的依赖。
+
+```python
+from reme.core.schema import BackendPath, FileSystemError, RemePath, ViewImageResult
+from reme.plugins.file_system.schema import FileNode, FileStat, ShellRequest, TraverseGraph
+```
 
 ## 准备示例环境 {#next}
 

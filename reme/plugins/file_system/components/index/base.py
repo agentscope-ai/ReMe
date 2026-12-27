@@ -10,8 +10,8 @@ from pydantic import Field
 from reme.app import Application, Ref, Settings
 from reme.app.utils.concurrency import finish_cleanup
 from reme.core.component import BaseComponent
-from reme.schema.file_path import RemePath
-from reme.schema.file_system_error import FileSystemError
+from reme.core.schema.file_path import RemePath
+from reme.core.schema.file_system_error import FileSystemError
 
 from ... import CallScope, FileSystem
 from ...documents.markdown import FRONTMATTER_PARSER

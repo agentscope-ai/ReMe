@@ -9,8 +9,8 @@ from mistletoe import Document, block_token, span_token
 from mistletoe.html_renderer import HTMLRenderer
 from pydantic_core import to_jsonable_python
 
-from reme.schema.file_front_matter import FileFrontMatter
-from reme.schema.file_link import FileLink
+from reme.plugins.file_system.schema.file_front_matter import FileFrontMatter
+from reme.plugins.file_system.schema.file_link import FileLink
 
 from .resolver import document_target
 

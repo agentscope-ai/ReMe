@@ -5,7 +5,7 @@ backends:
   - components.watcher.codex
   - components.watcher.hermes
   - components.watcher.openclaw
-  - components.store
+  - components.store.harness
   - components.inbox
 defaults:
   components:

@@ -5,7 +5,7 @@ def image_content(answer):
     """Convert a model-ready preview to a single MCP image block."""
     from mcp.types import ImageContent
 
-    from ...schema.shell import ViewImageResult
+    from ..schema.image import ViewImageResult
 
     preview = ViewImageResult.model_validate(answer)
     header, separator, data = preview.image_url.partition(",")

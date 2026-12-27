@@ -8,9 +8,10 @@ from time import time
 
 from reme.app import Ref
 from reme.core.component import BaseComponent
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system import CallScope, FileSystem
 from reme.plugins.file_system.runtime.records import encode_record, existing, save
-from reme.schema.file_system import FileBlob, FileSystemError
+from reme.plugins.file_system.schema.file_system import FileBlob
 
 
 def cutoff_time(days):

@@ -9,8 +9,8 @@ from unittest.mock import AsyncMock
 import pytest
 from native_cases import invoke, storage_components
 
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.context.schema.message import FetchRequest, Page
-from reme.schema.file_system import FileSystemError
 
 
 async def test_default_context_agents(make_app):

@@ -309,7 +309,7 @@ async def test_sqlite_rejects_link_outside_root(make_app, tmp_path):
 
 
 async def test_cleanup_waits_for_ack_and_preserves_sqlite_progress(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
     with hermes(tmp_path) as db:
@@ -479,7 +479,7 @@ async def test_empty_stop_does_not_pair_the_next_question_with_an_unanswered_tur
 
 
 async def test_replayed_message_cannot_restore_an_expired_attachment(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.sessions import cleanup
+    from reme.plugins.connector_harness.components.store import cleanup
 
     monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf") if days == 7 else None)
     with hermes(tmp_path) as db:

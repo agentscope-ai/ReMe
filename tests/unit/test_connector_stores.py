@@ -170,7 +170,7 @@ async def test_snapshot_verifies_reused_content(make_app, monkeypatch, storage, 
     async with make_app("connector", components=options) as app:
         target = await app.component("resource_store", "screenshots")
         if damage in ("change", "directory"):
-            from reme.schema.file_system import FileSystemError
+            from reme.core.schema.file_system_error import FileSystemError
 
             with pytest.raises(FileSystemError):
                 await target.record(target.scope, {"screen": b"first"})
@@ -205,8 +205,8 @@ async def test_reusing_an_existing_snapshot_does_not_claim_ownership(make_app, s
 
 @pytest.mark.parametrize("failure", ["budget", "checkpoint", "concurrent"])
 async def test_snapshot_publication_tracks_only_its_own_images(make_app, monkeypatch, storage, failure):
+    from reme.core.schema.file_system_error import FileSystemError
     from reme.plugins.file_system.runtime.files import ScopedFileOps
-    from reme.schema.file_system import FileSystemError
 
     data = b"x" * 1024
     options = storage_components(storage)

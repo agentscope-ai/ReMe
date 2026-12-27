@@ -6,11 +6,15 @@
 *.code-workspace
 .codegraph/
 .claude/skills/
+/.agents/skills/reme-cli/
 /.doc/
+/docs/plans/reme-framework.md
 
 # Local environment
 .env
 .env.*
+*.env
+!example.env
 .venv/
 venv/
 env/
@@ -47,6 +51,10 @@ temp*/
 # ReMe runtime data
 .reme/
 .reme-shell-demo/
+.reme-demo-*/
+.reme-mailer/
+.reme-review/
+.reme-version-check/
 reme_workspace/
 daily/
 vault/

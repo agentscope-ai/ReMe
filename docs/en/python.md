@@ -4,6 +4,8 @@
 
 ## Read one line first
 
+These examples use the WASI sandbox in `reme-ai[python]` on the server. Without WASI, Python is disabled by default. If an administrator explicitly enables [host execution](./python_engine.md) on a server without WASI, scripts run with the service account’s permissions and can access files outside the workspace. This also applies to Python invoked through Shell.
+
 Prepare the [original quick start notes](./quick_start.md#notes). Send this block to `reme python` in terminal two.
 
 ```bash
@@ -172,4 +174,4 @@ PY
 
 - **A variable is missing.** Each `reme python` starts fresh. Put related code in one script and save persistent results to a file.
 - **Too much output.** Print counts and a few sources. Put `--json` between `reme python` and `<<'PY'` to inspect `metadata.reme_python`.
-- **Memory or time limit reached.** Narrow the directory or file pattern and process smaller batches. The detailed report stores every source. Use counters if you need only totals. [Default limits](../../reme/schema/python_execution.py) include 256 MiB memory. Check for completed writes before retrying.
+- **Memory or time limit reached.** Narrow the directory or file pattern and process smaller batches. The detailed report stores every source. Use counters if you need only totals. [Default limits](../../reme/plugins/file_system/schema/file_system_config.py) include 256 MiB memory. Check for completed writes before retrying.

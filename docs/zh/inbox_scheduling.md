@@ -4,7 +4,7 @@
 
 ## 同一轮对话如何分发
 
-[采集器](../../reme/plugins/connector_harness/sessions/journal.py)把完整轮次的引用交给各个启用的[收件箱](../../reme/plugins/connector_harness/components/inbox.py)。收件箱核对会话、版本和行号，跳过排队中或已确认的引用。假设 `codex/s42` 来自绑定到 `mailer` 的目录，三个去向如下。
+[采集器](../../reme/plugins/connector_harness/components/watcher/journal.py)把完整轮次的引用交给各个启用的[收件箱](../../reme/plugins/connector_harness/components/inbox.py)。收件箱核对会话、版本和行号，跳过排队中或已确认的引用。假设 `codex/s42` 来自绑定到 `mailer` 的目录，三个去向如下。
 
 [收件箱](../../reme/plugins/auto_memory/plugin.yaml)用 `settings.subscriptions` 选择来源。`connector-harness.*` 订阅所有内置会话来源。同时指定 `connector-harness.local_codex` 也只投递一份。关闭整理 Job 期间依旧收件，暂停助手期间不收新消息。移除插件会撤掉对应的订阅。
 
@@ -34,7 +34,7 @@ codex/s42 · t7
 - `min_items` 决定何时可以开始，按引用计数。
 - `batch_size` 和 `batch_max_bytes` 决定一次给模型多少材料，默认最多 5 项或打包后 32 KiB，先达到哪项就先分批。
 
-一轮长对话能拆成多项。单项超限会单独处理，必要时由 [InboxParts](../../reme/plugins/context_agent/runtime/parts.py) 分段提供读取命令。如果某一批失败，或排在前面的材料暂时无法读取，剩余材料恢复后不用重新等到满 5 条。新到的材料单独排队。
+一轮长对话能拆成多项。单项超限会单独处理，必要时由 [InboxParts](../../reme/plugins/context_agent/components/agent/parts.py) 分段提供读取命令。如果某一批失败，或排在前面的材料暂时无法读取，剩余材料恢复后不用重新等到满 5 条。新到的材料单独排队。
 
 ## 哪些进度可以独立恢复？
 

@@ -30,7 +30,7 @@ Take Tuesday’s [quick start note](./quick_start.md#notes). With the default Lo
 | ReMe Shell, Python, MCP or HTTP | `remefs://project/mailer/tue.md` |
 | Local editor, relative to the launch directory | `.reme/project/mailer/tue.md` |
 
-The `remefs://` path stays the same when the workspace moves. A local file named `a b.md` may appear as `a%20b.md`. Pass the [returned path](../../reme/schema/file_path.py) unchanged to the next tool.
+The `remefs://` path stays the same when the workspace moves. A local file named `a b.md` may appear as `a%20b.md`. Pass the [returned path](../../reme/core/schema/file_path.py) unchanged to the next tool.
 
 ## How Shell and Python share files
 

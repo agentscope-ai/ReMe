@@ -100,4 +100,4 @@ reme list_context harness=codex limit=5 page=2
 
 只看会话不需要绑定项目。要把几个仓库里的决定汇总到一起，见[绑定项目目录](./project_memory.md)。绑定后没有摘要时，按[项目检查步骤](./project_memory.md#verify)定位。
 
-参数见[查询实现](../../reme/plugins/file_system/steps/list_context.py)，引用如何校验见[会话版本检查](../../reme/plugins/connector_harness/sessions/sessions.py)和 [Shell 读取逻辑](../../reme/plugins/file_system/steps/execution.py)。
+参数见[查询实现](../../reme/plugins/file_system/steps/list_context.py)，引用如何校验见[会话版本检查](../../reme/plugins/connector_harness/sessions/transcript.py)和 [Shell 读取逻辑](../../reme/plugins/file_system/steps/execution.py)。

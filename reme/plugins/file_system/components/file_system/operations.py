@@ -4,9 +4,11 @@ import asyncio
 from contextlib import aclosing
 from functools import partial
 
-from reme.schema.file_path import RemePath
-from reme.schema.file_system import FileSystemError, WriteCondition
-from reme.schema.shell import MutationResult, ViewImageResult
+from reme.core.schema.file_path import RemePath
+from reme.core.schema.file_system_error import FileSystemError
+from reme.core.schema.image import ViewImageResult
+from reme.plugins.file_system.schema.shell import MutationResult
+from reme.plugins.file_system.schema.storage import WriteCondition
 
 from ...runtime.files import ScopedFileOps
 from ...runtime.text import text_files

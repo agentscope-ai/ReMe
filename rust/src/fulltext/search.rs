@@ -72,6 +72,9 @@ impl RemeIndex {
         if limit == 0 || limit > self.limits.max_results {
             return Err(RemeError::config("limit outside configured result range"));
         }
+        if let Some(keys) = keys {
+            self.validate_keys(keys)?;
+        }
         let mut query_terms = BTreeSet::new();
         self.tokenizer.scan(query, &self.limits, |word, _| {
             if let Some((word, _)) = self.terms.get_key_value(word.as_ref()) {
@@ -79,19 +82,6 @@ impl RemeIndex {
             }
             Ok(())
         })?;
-        if let Some(keys) = keys {
-            if keys.len() > self.limits.max_documents {
-                return Err(RemeError::limit("allowed documents"));
-            }
-            let mut bytes = 0usize;
-            for key in keys {
-                Self::validate_key(key)?;
-                bytes = bytes
-                    .checked_add(key.len())
-                    .filter(|n| *n <= self.limits.max_index_bytes)
-                    .ok_or_else(|| RemeError::limit("allowed document bytes"))?;
-            }
-        }
         if self.documents.is_empty() || keys.is_some_and(|k| k.is_empty()) {
             return Ok(Vec::new());
         }

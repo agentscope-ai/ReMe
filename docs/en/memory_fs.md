@@ -29,8 +29,8 @@ reme shell cmd="head -n 1 remefs://project/mailer/tue.md"
 The server accepted mail 42 before the client timed out.
 ```
 
-1. **Parse the path.** [RemePath](../../reme/schema/file_path.py) identifies the components under `remefs://`. Here `project` is a workspace directory. The service selects the workspace at startup. Changing the client’s current directory has no effect on this read.
-2. **Check access.** The [file Step](../../reme/plugins/file_system/steps/_base.py) determines the request scope. [ScopedFileOps](../../reme/plugins/file_system/runtime/files.py) checks the operation and path before accessing storage. A caller allowed to read a note may still lack permission to redirect output into its directory.
+1. **Parse the path.** [RemePath](../../reme/core/schema/file_path.py) identifies the components under `remefs://`. Here `project` is a workspace directory. The service selects the workspace at startup. Changing the client’s current directory has no effect on this read.
+2. **Check access.** The [file Step](../../reme/plugins/file_system/steps/base.py) determines the request scope. [ScopedFileOps](../../reme/plugins/file_system/runtime/files.py) checks the operation and path before accessing storage. A caller allowed to read a note may still lack permission to redirect output into its directory.
 3. **Read the bytes.** [FileSystem](../../reme/plugins/file_system/components/file_system/service.py) uses the configured Storage. With default Local settings and the tutorial workspace, the file is `.reme/project/mailer/tue.md` relative to the service launch directory.
 
 | Backend | Where the path resolves | How it works |

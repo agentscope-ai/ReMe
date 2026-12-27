@@ -30,7 +30,7 @@ reme shell cmd="ls remefs://project"
 | ReMe 的 Shell、Python、MCP 或 HTTP | `remefs://project/mailer/tue.md` |
 | 本机编辑器，从启动目录算起 | `.reme/project/mailer/tue.md` |
 
-工作区换了位置，`remefs://` 路径仍然相同。文件名有空格时，ReMe 可能返回 `a%20b.md`。把[返回的路径](../../reme/schema/file_path.py)原样传给下一个工具，编辑器里看到的文件名是 `a b.md`。
+工作区换了位置，`remefs://` 路径仍然相同。文件名有空格时，ReMe 可能返回 `a%20b.md`。把[返回的路径](../../reme/core/schema/file_path.py)原样传给下一个工具，编辑器里看到的文件名是 `a b.md`。
 
 ## Shell 与 Python 如何共享文件
 

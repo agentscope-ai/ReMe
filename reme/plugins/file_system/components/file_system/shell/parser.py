@@ -4,8 +4,8 @@ import re
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from reme.schema.file_system import FileSystemError
-from reme.schema.shell import command_name
+from reme.core.schema.file_system_error import FileSystemError
+from reme.plugins.file_system.schema.shell import command_name
 
 from .words import DYNAMIC, HereDocument, Lexer, Part, Word, syntax
 

@@ -9,9 +9,9 @@ from pydantic import Field, field_validator
 from reme.app import Ref, Settings
 from reme.plugins.context.components.connector import BaseConnector
 
-from ...sessions.redaction import redact_text
 from ..inbox import HarnessInbox
-from ..store import HarnessStore
+from ..store.harness import HarnessStore
+from .redaction import redact_text
 
 
 class WatcherSettings(Settings):
@@ -65,7 +65,7 @@ class BaseHarnessWatcher(BaseConnector):
             raise ValueError("Watchers and recipients must share the configured file system")
 
     async def collect(self, scope):
-        from ...sessions.journal import Journal
+        from .journal import Journal
 
         for grant in self.scope.write_paths:
             scope.require(grant.path, write=True)

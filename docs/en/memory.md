@@ -17,7 +17,7 @@ The [default preset](../../reme/builtin/config/default.yaml) delivers a referenc
 
 ## How a turn selects a directory
 
-[Session memory](../../reme/plugins/auto_memory/components/agent.py) uses both the harness and session ID. Two clients may both use `s42`, but the [session keys](../../reme/plugins/context/schema/inbox.py) `codex/s42` and `claude_code/s42` point to distinct directories.
+[Session memory](../../reme/plugins/auto_memory/components/agent.py) uses both the harness and session ID. Two clients may both use `s42`, but the [session keys](../../reme/plugins/connector_harness/sessions/identity.py) `codex/s42` and `claude_code/s42` point to distinct directories.
 
 [Project memory](../../reme/plugins/auto_project/components/agent.py) matches the working directory recorded by the source. Suppose `/work` maps to `platform`, while both `/work/mailer` and `/review/mail` map to `mailer`.
 

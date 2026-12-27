@@ -4,8 +4,8 @@ import re
 from posixpath import splitext
 from urllib.parse import unquote
 
-from reme.schema.file_path import RemePath, decode_part
-from reme.schema.file_system_error import FileSystemError
+from reme.core.schema.file_path import RemePath, decode_part
+from reme.core.schema.file_system_error import FileSystemError
 
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 

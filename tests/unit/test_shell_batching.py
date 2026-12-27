@@ -12,13 +12,13 @@ from unittest.mock import patch
 import pytest
 
 from benchmark.performance.fixtures import BACKENDS, ROOT, project
+from reme.core.schema.file_path import RemePath
+from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system import CallScope, ReadOnlyTree
 from reme.plugins.file_system.components.storage import LocalStorage, SQLiteStorage
-from reme.schema.file_path import RemePath
-from reme.schema.file_system import FileBlob
-from reme.schema.file_system_error import FileSystemError
-from reme.schema.shell import ShellRequest
-from reme.schema.storage import WriteCondition
+from reme.plugins.file_system.schema.file_system import FileBlob
+from reme.plugins.file_system.schema.shell import ShellRequest
+from reme.plugins.file_system.schema.storage import WriteCondition
 
 
 async def put(storage, name, data):

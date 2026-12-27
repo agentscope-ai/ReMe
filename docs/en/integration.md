@@ -16,7 +16,7 @@ reme help name=shell
 reme shell cmd="echo hello"
 ```
 
-Look for `ready=true`, then check the description and parameters returned by `reme help name=shell`. The last command prints `hello`, confirming that the service ran the command. Run `reme help` for all available jobs.
+Look for `"ready": true`, then check the description and parameters returned by `reme help name=shell`. The last command prints `hello`, confirming that the service ran the command. Run `reme help` for all available jobs.
 
 If several services are running, specify the host and port on each call. For an authenticated service, set the matching [`REME_TOKEN`](./runtime.md#token) in the client environment first.
 

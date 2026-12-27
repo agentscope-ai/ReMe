@@ -12,32 +12,79 @@ Rust 和 Python 都提供以下独立入口。
 | `RemeEngine` | 管理文件计算的共享预算和生命周期，通过 `RemeStream` 增量执行 21 种操作。 |
 | `RemeFileWatcher` | 轮询文件元数据，识别新增、修改、替换和删除。 |
 | `RemeJsonlWatcher` | 增量读取完整的 JSONL 记录，按处理成功的字节范围确认进度。 |
+| `parse_patch`、`apply_patch` | 解析补丁交给自有存储后端，或直接应用到本地工作区。 |
+| `view_image_bytes` | 将调用方提供的图片字节转换为预览。 |
 
 索引、流式计算和图片预览处理调用方提供的文本或字节。监控器和 `apply_patch` 直接访问调用方授权的目录。
+
+## 安装
+
+### 开发 ReMe 应用
+
+在仓库根目录安装应用及开发依赖。[应用的依赖清单](../pyproject.toml)锁定了已发布的 `reme-engine` 版本。支持的平台由 pip 安装预编译 wheel，无需编译本目录。
+
+```bash
+python -m pip install -e '.[core,dev,python]'
+```
+
+### 单独使用引擎
+
+在独立环境里只安装引擎，然后检查该版本支持的操作和功能。
+
+```bash
+python -m pip install --only-binary=:all: reme-engine
+```
+
+```python
+import reme_engine
+
+info = reme_engine.engine_info()
+assert info.package_version == reme_engine.__version__
+print(info.supported_operations, info.supported_features)
+```
+
+[Maturin 配置](pyproject.toml)启用 crate 的可选 `python` 功能。`abi3-py311` wheel 支持标准 CPython 3.11+，覆盖 Linux（glibc）、macOS 和 Windows 的 x86_64 与 ARM64 架构。当前构建范围不含 PyPy、自由线程 CPython 或 musl。
+
+修改 [Rust 源码](src/lib.rs)或 [Python 绑定](src/bindings/mod.rs)后，需要重新构建 wheel。按[开发和发布](#开发和发布)的步骤在隔离环境中验证同一份源码生成的 wheel。
 
 ## 在 Python 中轮询
 
 两个监控器都能独立创建，不需要先创建 `RemeEngine`。每次 `poll()` 同步扫描一次，释放 GIL。调用方安排轮询间隔，也可以在另一个线程调用 `cancel()` 中断当前扫描。监控器不订阅系统事件，不启动后台线程，不向来源目录写文件。
 
 ```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from reme_engine import RemeFileWatcher, RemeJsonlWatcher
 
-with RemeFileWatcher("notes", suffixes=["md"]) as files:
-    baseline = files.poll()
-    for change in files.poll().changes:
-        print(change.kind, change.path)
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    with RemeFileWatcher(root, suffixes=["md"]) as files:
+        assert not files.poll().errors
+        (root / "note.md").write_text("Hello", encoding="utf-8")
+        delta = files.poll()
+        assert not delta.errors
+        change, = delta.changes
+        assert (change.kind, change.path) == ("added", Path("note.md"))
 
-with RemeJsonlWatcher("sessions", pattern="*/*/*/rollout-*.jsonl") as sessions:
-    sessions.baseline()  # 仅首次启用时跳过历史
-    batch = sessions.poll()
-    for chunk in batch.chunks:
-        print(chunk.path, chunk.start, chunk.end, len(chunk.data))
-    sessions.ack(batch)  # 示例将打印视为处理成功
+    with RemeJsonlWatcher(root, suffixes=["jsonl"]) as sessions:
+        sessions.baseline()
+        (root / "chat.jsonl").write_bytes(b'{"id":1}\n')
+        batch = sessions.poll()
+        assert not batch.errors
+        chunk, = batch.chunks
+        assert chunk.data == b'{"id":1}\n'
+        saved = sessions.candidate(batch)
+        sessions.ack(batch)
+
+    with RemeJsonlWatcher(root, suffixes=["jsonl"]) as resumed:
+        resumed.restore(saved)
+        assert not resumed.poll().chunks
 ```
 
 - 根目录必须存在。返回的路径是相对根目录的 `pathlib.Path`。`pattern` 用 `/` 分层，单个 `*` 只匹配一层内的字符。可以组合 `recursive`、`suffixes` 和 `filenames` 过滤文件。
 - `RemeFileWatcher` 首次全扫只建立快照。之后用 `poll(files=[...])` 检查活跃文件，`poll(subtrees=[...])` 发现目录下的新文件，定期用 `poll()` 全扫。检查每次结果的 `errors`，区分读取失败和文件删除。
-- `watcher.root` 返回监听目录。通过 `watcher.restore_files(files_json)` 从 JSON 字节恢复各文件的游标。要保留轮询顺序，用 `restore(checkpoint)` 恢复完整检查点。
+- `RemeJsonlWatcher.root` 返回监听目录，类型为 `pathlib.Path`。`restore_files(files_json)` 从 JSON 字节恢复各文件的游标。`restore(checkpoint)` 还会恢复扫描位置。`previous_record(path, cursor=None)` 读取指定游标或上次确认位置之前的一条记录。
 - `RemeJsonlWatcher` 默认从头读。每个 `chunk.data` 是以换行结束的原始字节，可能为空。看到 `chunk.reset` 后先重置该文件的解析状态。调用方负责 JSON 解码。默认每轮最多读取 256 个文件、32 MiB 新数据，单行含换行最多 20 MiB。可用 `limits` 中的 `max_files`、`max_scan_bytes`、`max_record_bytes` 调整。检查 `batch.errors`，有积压时 `batch.has_more` 为真。
 - 需要持久进度时，保存首次基线的 `sessions.checkpoint()`（JSON 字节）。用 `offsets = {chunk.path: end}` 指定已处理的完整行末尾。先将 `sessions.candidate(batch, offsets)` 返回的候选进度与解析状态一起持久保存，再调用 `sessions.ack(batch, offsets)` 确认。两处省略偏移量表示处理整批。只需追加单文件进度时，可用 `chunk.cursor_at(end)`。再次轮询会使上一批失效，未确认的内容会重试。重启时用 `sessions.restore(saved_checkpoint)` 恢复已提交的进度。
 
@@ -67,37 +114,33 @@ sessions.ack(&batch, &batch.end_offsets())?;
 ## 工作区补丁与图片预览
 
 ```python
-from reme_engine import apply_patch, view_image_bytes
+from base64 import b64decode
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-apply_patch(workspace, "*** Begin Patch\n*** Add File: notes/a.md\n+你好\n*** End Patch")
-# image_bytes 由调用方通过已获授权的存储读取提供。
-preview = view_image_bytes(image_bytes, detail="high")
-# preview.image_url 可直接作为图片输入。width 和 height 是返回图片的尺寸。
+from reme_engine import apply_patch, parse_patch, view_image_bytes
+
+patch = "*** Begin Patch\n*** Add File: note.md\n+Hello\n*** End Patch"
+edit, = parse_patch(patch)
+assert edit.kind == "add"
+with TemporaryDirectory() as workspace:
+    apply_patch(workspace, patch)
+    note = Path(workspace, edit.path)
+    assert note.read_text(encoding="utf-8") == edit.render("")
+
+gif = b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+preview = view_image_bytes(gif, detail="high")
+assert (preview.width, preview.height) == (1, 1)
+assert preview.image_url.startswith("data:image/png;base64,")
 ```
+
+[`parse_patch(patch)`](src/tools/patch/mod.rs) 按顺序返回 `PatchEdit` 列表，解析时不写文件。每项包含 `path`、`kind` 和可选的移动目标 `destination`。对 `add` 和 `update` 调用 `render(original)` 得到新文本。`delete` 没有可生成的文本。自定义存储后端写入前应检查每个源路径和目标路径的权限。
 
 `apply_patch` 支持新增、修改、移动和删除 UTF-8 文件，路径均相对于传入的工作区。移动通过修改块中的 `*** Move to:` 指定。修改支持多个按顺序匹配的 `@@` 块和 `*** End of File`。补丁和单个文本文件上限均为 8 MiB。各项修改依次执行，失败时报告出错路径和已完成的修改。更新保留文件权限和未修改行的换行符，成功后每项返回一行 A/M/D 摘要。
 
 [`view_image_bytes(data, detail="high")`](src/tools/image.rs) 接收 PNG、JPEG、GIF 和 WebP 字节，按图片方向生成第一帧预览。输入上限为 32 MiB、3200 万像素。`high` 最长边为 2048 像素，最多容纳 2500 个 32 像素见方的小块。`original` 的对应上限为 6000 像素和 10000 块。静态 PNG、JPEG 和 WebP 经过解码校验，尺寸合适且无须旋转时直接返回原图字节。缩放保留原格式，GIF 取第一帧输出 PNG。文件访问和授权由调用方负责；ReMe 通过带权限限制的 FileSystem 后端读取图片。
 
-调用方应通过自己的存储后端读取已获授权的图片字节，再传给 `view_image_bytes(data, ...)`。
-
-## 安装
-
-支持标准 CPython 3.11+。安装匹配平台的预编译 wheel 时，不需要 Rust：
-
-```bash
-python -m pip install reme-engine
-```
-
-Maturin 从 `rust/Cargo.toml` 读取引擎版本。引擎发布到 PyPI 后，ReMe 需要使用新版时，再更新根目录 `pyproject.toml` 的 `reme-engine` 依赖。
-
-从源码构建时，先安装[指定的 Rust 工具链](rust-toolchain.toml)和本机链接工具，再从仓库根目录运行以下命令。
-
-```bash
-python -m pip install ./rust
-```
-
-`rust/pyproject.toml` 使用 Maturin，启用同一个 crate 的可选 `python` feature。`abi3-py311` 让每个平台的一个稳定 ABI wheel 支持标准 CPython 3.11 及更新版本。wheel 构建配置覆盖 Linux（glibc）、macOS 和 Windows 的 x86_64 和 ARM64 两种架构。未配置 PyPy、自由线程 Python 和 musl wheel。
+`preview.width` 和 `preview.height` 表示返回图片的尺寸。`preview.image_url` 是可直接使用的 data URL。
 
 ## 全文检索
 
@@ -121,17 +164,23 @@ with RemeIndex(tokenizer="jieba", encoding="utf-8") as restored:
 | --- | --- |
 | `upsert(document, content)` | 新增或整篇替换文档，接受 `bytes` / `str`。没有有效词时移除旧记录；校验失败保留旧记录。 |
 | `delete(document) -> bool` | 删除文档及其倒排记录，不存在返回 `False`。 |
-| `search(query, limit=5, *, allowed_documents=None)` | 返回只读结果元组，包含 `document`、`score`、`coverage`、`lines`、`lines_truncated`。 |
+| `key in index`、`document_ids()` | 判断键是否存在，或列出已索引的文档键。 |
+| `is_indexable(text)` | 检查当前分词配置能否从文本中提取有效词。 |
+| `search(query, limit=5, *, allowed_documents=None, window_lines=None, min_score=0.0)` | 返回只读命中项组成的元组。每项包含 `document`、`score`、`coverage`、`lines` 和 `lines_truncated`。 |
 | `export_bytes() -> bytes` | 将内存索引及其分析配置编码为字节。 |
 | `import_bytes(data)` | 校验后整体替换内存索引，导入实例的配置必须一致；失败保留旧索引。 |
 | `empty_like()` | 创建共享配置和分词器的暂存索引。 |
 | `export_documents(keys)` | 导出选定文件的倒排记录和配置指纹。 |
 | `prepare_update(removed, snapshots)`、`apply_update(update)` | 先按全库容量校验本批增删，再一次性提交到准备这批更新的索引。 |
-| `search(query, limit, allowed_documents=[uri], window_lines=8, min_score=0)` | 先过滤文件和整篇 BM25 分数。多词查询按局部不同词的 IDF 总和、文件 BM25、文档键依次排序。命中行按局部证据强度排列，同强度优先保留最强窗口中不同词的代表行，最后按行号排序。 |
+| `window_lines=8`、`min_score=0.0` | 先按 BM25 分数过滤。指定窗口后，多词查询依次按最强窗口内不同词的 IDF 总和、整篇 BM25 分数和文档键排序。优先保留该窗口内不同词的代表行。 |
 | `stats()` | 只读的文档数、不同词数、有效词次总数和计费状态字节数。 |
 | `close()` / 上下文管理器 | 释放实例，重复关闭安全；已经返回的结果仍然可用。 |
 
 `document` 是调用者提供的不透明标识，通常使用 workspace 相对逻辑路径，长度为 1–4128 个 UTF-8 字节，不包含 NUL。Rust 内部自动分配数字文档 ID，保存共享词文本、词频、去重行号及文档长度；不保留源文本，也不要求 Python 维护数字 ID 映射。
+
+Python 绑定的 `allowed_documents`、`export_documents(keys)` 和 `prepare_update(removed, snapshots)` 接受文档键列表或元组。每个键都要满足单个文档键的要求。Rust 和 Python 先校验整批输入，再忽略未知键、合并重复键。键的数量不得超过 `max_documents`，UTF-8 总字节数不得超过 `max_index_bytes`。任何一项不合法，原索引都保持不变。
+
+停用词最多 32,768 项，每项最多 4096 字节，合计最多 1 MiB。规范化之后也要满足这两项字节限制。
 
 ### 分词和评分
 
@@ -157,13 +206,28 @@ with RemeIndex(tokenizer="jieba", encoding="utf-8") as restored:
 
 ### Python 负责加载和保存
 
-Rust 只进行内存转换。Python 自己的存储可以直接接收和提供字节：
+调用方决定索引字节保存在何处。下面以字典模拟存储，替换一份文档并确认另一份仍然可查。
 
 ```python
-# read / write 属于调用方的存储实现。
-storage.write("fulltext.index", index.export_bytes())
-index.import_bytes(storage.read("fulltext.index"))
+from reme_engine import RemeIndex
+
+with RemeIndex() as index:
+    index.upsert("a", "first draft")
+    index.upsert("b", "unchanged")
+    storage = {"fulltext.index": index.export_bytes()}
+
+with RemeIndex() as live, live.empty_like() as staging:
+    live.import_bytes(storage["fulltext.index"])
+    staging.upsert("a", "final version")
+    part = staging.export_documents(("a",))
+    update = live.prepare_update(removed=(), snapshots=(part,))
+    assert update.document_ids() == ["a"]
+    live.apply_update(update)
+    assert live.search("final")[0].document == "a"
+    assert "b" in live and not live.search("draft")
 ```
+
+`RemeIndexUpdate.document_ids()` 列出即将写入的文档键，请在提交前读取。同一份更新只能交给准备它的索引使用一次。提交失败后，应重新准备更新再重试。
 
 不需要 Python `json.dumps()` 或整个索引的 dict/list 转换，也不向 Rust 传物理路径、文件句柄和存储回调。二进制缓存内部包含格式标识和校验和，导出顺序不依赖临时数字文档 ID。缓存缺失、配置不一致或损坏时，由 Python 从源文档重建。源文件变更、索引更新、tags、Markdown links 之间的协调也由 Python 负责。
 
@@ -172,7 +236,9 @@ index.import_bytes(storage.read("fulltext.index"))
 ```python
 from reme_engine import RemeEngine
 
-with RemeEngine() as engine:
+limits, _ = RemeEngine.resolve_limits()
+chunk_size = limits["input_chunk_bytes"]
+with RemeEngine(limits) as engine:
     with engine.open("digest", {"algorithm": "md5"}) as stream:
         output = bytearray()
 
@@ -187,7 +253,7 @@ with RemeEngine() as engine:
         source = b"abc"
         offset = 0
         while offset < len(source) and not batch.done:
-            batch = stream.feed(source[offset:offset + 65536])
+            batch = stream.feed(source[offset:offset + chunk_size])
             offset += batch.consumed
             batch = collect(batch)
         batch = collect(stream.finish())
@@ -212,7 +278,7 @@ with RemeEngine() as engine:
 
 `RemeEngine.resolve_limits(engine_limits, operation_limits)` 校验覆盖值，返回引擎和算子实际使用的数值配置。单算子的状态上限留空时沿用引擎限制。分块时使用返回的 `input_chunk_bytes`。
 
-每个 `RemeBatch` 包含 `consumed`、`output`、`events`、`status`、`busy`、`done`、`stop_scope`。每次最多供给 64 KiB，按实际 `consumed` 推进；`busy=True` 时先继续 `drain`，再供给输入。事件与字节输出分开处理。字节输出遵守 `output_chunk_bytes`；不可拆分的事件超过这个目标时，单独占用一个批次。事件按原生内容与结构开销计费，不乘 JSON 转义膨胀系数，仍受状态和输出总量限制；搜索行继续受 `max_record_bytes` 限制。最终状态只在 `finish` 且排空剩余工作后出现；search 无匹配、diff 有差异时返回状态 1。
+每个 `RemeBatch` 包含 `consumed`、`output`、`events`、`status`、`busy`、`done`、`stop_scope`。每次最多供给 `input_chunk_bytes` 字节（默认 64 KiB），按实际 `consumed` 推进；`busy=True` 时先继续 `drain`，再供给输入。事件与字节输出分开处理。字节输出遵守 `output_chunk_bytes`；不可拆分的事件超过这个目标时，单独占用一个批次。事件按原生内容与结构开销计费，不乘 JSON 转义膨胀系数，仍受状态和输出总量限制；搜索行继续受 `max_record_bytes` 限制。最终状态只在 `finish` 且排空剩余工作后出现；search 无匹配、diff 有差异时返回状态 1。
 
 | 输入形式 | 驱动顺序 |
 | --- | --- |
@@ -261,13 +327,16 @@ jq 算术和比较运算先计算右侧，再按右侧结果的顺序分别组�
 
 原生工作释放 GIL。同一个可变索引或流句柄由调用者串行调度；重叠调用立即报 `INVALID_STATE`。不同句柄可在不同工作线程上运行。同步方法仍需等待结果；asyncio 应用应使用自己管理的有界 worker，并协调同一句柄的调用顺序。模块不创建线程池，Rust 和 Python 共享进程的 CPU 资源；单个操作不会自动拆成多核算法。
 
-资源限制和协作分步不是硬超时或 RSS 限制，部分库调用无法在中途打断，协程取消也不会终止已经运行的原生线程。异常使用 `RemeEngineError.code/message/details`；结果只读，句柄关闭后仍然有效。
+资源限制和分步执行不能保证硬超时或限制进程总内存。有些库调用无法中途打断，取消协程也不会终止已在运行的原生线程。
+
+- 引擎和索引错误提供 `RemeEngineError.code`、`message` 和 `details`。句柄关闭后仍可读取命中项和批次等结果。
+- 轮询结果的 `errors` 可能包含单个路径的错误。监控参数无效时可能抛出 `ValueError`。文件操作、补丁和无效图片字节可能引发 `OSError`。不支持的图片 `detail` 会引发 `ValueError`。
 
 每次流调用中，输入与待执行的 VM、排序工作共享一份工作额度。Rust 内部会连续处理多条记录，直到额度耗尽或达到输出批次目标，减少往返 Python 的次数，并保留部分消费、背压和停止边界。一个批次不一定对应一条记录。
 
 ## 开发和发布
 
-从仓库根目录运行。括号中的命令在 `rust/` 目录执行，rustup 会读取该目录下的工具链配置。
+开发独立引擎时，先安装[指定的 Rust 工具链](rust-toolchain.toml)和本机链接工具。从仓库根目录打开 POSIX 终端。[tests/native/main.rs](tests/native/main.rs) 是原生测试入口。
 
 ```bash
 (
@@ -278,28 +347,45 @@ jq 算术和比较运算先计算右侧，再按右侧结果的顺序分别组�
   cargo clippy --locked --all-targets --features python -- -D warnings
   cargo test --locked
 )
-pre-commit run --all-files
-
-python -m pip install build pytest
-python -m build rust --outdir rust/dist
-python -m pip install --force-reinstall rust/dist/reme_engine-*.whl
-python -I -m pytest -c rust/pyproject.toml rust/python_tests -q
 ```
 
-构建先生成 sdist，再从 sdist 构建 wheel。Rust 测试覆盖操作行为、流生命周期、预算、独立 BM25 公式对照、分词、更新原子性和缓存校验。Python 测试调用实际安装的扩展，检查包信息、类型文件和线程调用。引擎 CI 检查 rustfmt 和 Clippy。在 `rust/` 目录运行 `cargo fmt --all` 可自动格式化代码。
+在独立虚拟环境里构建并验证当前源码。先生成源码包，再使用全新的 Cargo 构建目录从源码包构建 wheel，避免复用旧的二进制文件。[Python 测试](tests/python/)验收这个刚安装的 wheel。即便版本号相同，应用环境里的已发布扩展也可能缺少当前改动。
+
+```bash
+(
+  set -e
+  work=$(mktemp -d)
+  python -m venv "$work/venv"
+  . "$work/venv/bin/activate"
+  python -m pip install build 'pytest>=9.2'
+  (cd rust && CARGO_TARGET_DIR="$work/target" python -m build --outdir "$work/dist")
+  python -m pip install "$work"/dist/reme_engine-*.whl
+  python -I -m pytest -c rust/pyproject.toml rust/tests/python -q
+)
+```
+
+Rust 测试覆盖流协议、资源预算、BM25 评分与更新、监听器和内嵌程序。Python 测试检查安装后的包元数据、类型声明、原生调用与并发行为。提交改动前，在仓库开发环境中运行 `pre-commit run --all-files`。
 
 参见[小文件读取与搜索评测](https://reme.agentscope.io/zh/research/performance)。
 
-`ci-rust.yml` 验证原生包。`_build-engine.yml` 为独立的 `release-engine.yml` 构建 crate、sdist 和各平台 wheel。`engine-v<VERSION>` 标签对应 Cargo 版本；手动运行可以选择发布目标，也可以只构建。发布需要仓库配置 crates.io token 和 PyPI trusted publisher。
+[引擎 CI](../.github/workflows/ci-rust.yml) 调用[共享构建流程](../.github/workflows/_build-engine.yml)验证 crate、源码包和各平台 wheel。[发布流程](../.github/workflows/release-engine.yml)核对 `engine-v<VERSION>` 标签与 [Cargo.toml](Cargo.toml) 中的版本。手动运行时可只构建或选择发布目标。发布需要 crates.io 令牌和 PyPI 可信发布者配置。引擎发布后，应用需要采用该版本时再更新[应用依赖](../pyproject.toml)。
+
+## 源码入口
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/api/` | 公共配置类型、限制、批次、异常和能力信息。 |
-| `src/runtime/` | 流生命周期、共享预算、输入记录和输出背压。 |
-| `src/ops/` | 固定操作实现，以及内嵌语言的解析器和 VM。 |
-| `src/fulltext/` | 分词、文档与倒排表、BM25、内存缓存编解码。 |
-| `src/bindings/` | Python 转换、共享句柄锁、GIL 边界和只读结果。 |
-| `tests/`、`python_tests/` | Rust 测试与安装后的 Python 扩展测试。 |
-| `reme_engine.pyi` | 由 Maturin 打包的 Python 公共类型声明。 |
+| [`src/lib.rs`](src/lib.rs) | Rust 公共模块和对外导出。 |
+| [`src/api/`](src/api/) | 算子配置、限制、批次、错误与能力清单。 |
+| [`src/runtime/`](src/runtime/) | 流生命周期、预算、输入记录与输出背压。 |
+| [`src/ops/`](src/ops/) | 各算子、内嵌语言与[多输入处理](src/ops/merge/inputs.rs)。 |
+| [AWK](src/ops/awk/vm/) 和 [jq](src/ops/jq/vm/) | AWK 将变量存储、内置函数和待输出记录分开。jq 将表达式求值和结果收集分开。暂停后都从上次进度继续。 |
+| [`src/fulltext/`](src/fulltext/) | 分词、倒排表、BM25 和快照。 |
+| [`src/watcher/`](src/watcher/) | 文件扫描、JSONL 记录与游标。 |
+| [`src/tools/`](src/tools/) | 补丁解析、工作区编辑和图片预览。 |
+| [`src/bindings/mod.rs`](src/bindings/mod.rs) | Python 导出入口。同目录的模块负责类型转换、句柄锁和 GIL 管理。 |
+| [`src/bindings/watcher/`](src/bindings/watcher/) | `mod.rs` 共享元数据，`files.rs` 绑定文件轮询，`jsonl.rs` 绑定 JSONL 进度管理。 |
+| [`reme_engine.pyi`](reme_engine.pyi) | Python 公共类型。Maturin 将其安装为 `reme_engine/__init__.pyi`，并带上 `py.typed`。 |
+| [原生集成测试](tests/native/) | 从 `main.rs` 运行算子、协议、索引和监听器测试。 |
+| [Python 绑定测试](tests/python/) | 使用与当前源码匹配的 wheel 验证公开接口、输入校验和句柄生命周期。 |
 
 [Cargo.toml](Cargo.toml) 声明依赖，[Cargo.lock](Cargo.lock) 锁定版本。依赖许可证见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)。

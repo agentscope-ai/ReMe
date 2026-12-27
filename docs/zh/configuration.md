@@ -40,7 +40,7 @@ service:
 reme start config=mailer.yaml workspace.root=.reme-mailer
 ```
 
-在终端二验证。第一条应该返回 `ready=true`，第二条应该用中文解释 `shell`。命令名和参数名仍然用英文。
+在终端二验证。第一条应该返回 `"ready": true`，第二条应该用中文解释 `shell`。命令名和参数名仍然用英文。
 
 ```bash
 reme health_check --url http://127.0.0.1:2444
@@ -80,8 +80,10 @@ CLI 先读取启动目录中的 `.env`，然后应用启动进程的环境变量
 ```yaml
 extends: default
 jobs:
-  connector-harness.watch_openclaw: {enabled: true}
-  connector-harness.watch_hermes: {enabled: true}
+  connector-harness.watch_openclaw:
+    enabled: true
+  connector-harness.watch_hermes:
+    enabled: true
 ```
 
 ```bash
@@ -92,7 +94,7 @@ reme start config=watchers.yaml
 
 ## 开启屏幕采集 {#screen-capture}
 
-安装 [`reme-ai[core,python]`](./installation.md#start) 并取得录屏权限后，运行以下命令。仅指定 `config=connector` 时不会截屏。
+安装 [`reme-ai[core,python]`](./installation.md#start) 并取得录屏权限。先停止占用同一工作区或端口的服务，再运行以下命令。仅指定 `config=connector` 时不会截屏。
 
 ```bash
 reme start config=connector jobs.connector-screenshot.capture_screen.enabled=true
@@ -102,7 +104,9 @@ reme start config=connector jobs.connector-screenshot.capture_screen.enabled=tru
 
 ## 配置采集副本的保留时间 {#retention}
 
-`cleanup_resources` 在服务运行期间每天 UTC 03:00执行。下表列出各预设的默认值。启动时可以单独修改天数，例如 `reme start config=connector components.resource_store.connector-screenshot.screenshots.settings.ttl_days=1`。保留天数必须为正整数，设为 `null` 可关闭对应的到期检查。
+`default` 预设用 `cleanup_resources` 清理会话数据。`connector` 预设用 `cleanup_screenshots` 清理截图。两项计划都在每天 UTC 03:00 运行，修改 `app.timezone` 不会改变计划的时区。
+
+下表列出各预设的默认值。启动时可以单独修改天数，例如 `reme start config=connector components.resource_store.connector-screenshot.screenshots.settings.ttl_days=1`。保留天数必须为正整数，设为 `null` 可关闭对应的到期检查。
 
 | 预设 | 配置项 | 默认天数 |
 | --- | --- | --- |
@@ -128,7 +132,11 @@ components:
   file_system:
     file-system.default:
       settings:
-        commands: [cat, grep, rg, python]
+        commands:
+          - cat
+          - grep
+          - rg
+          - python
 ```
 
 省略 `commands` 会继承上层设置，`commands: []` 禁用命令，但独立的 `reme python` 仍能做计算。`python` 和 `python3` 共用一项权限。要完全关闭 Python，见[只读服务示例](./runtime.md#reader)。
@@ -141,8 +149,11 @@ jobs:
     steps:
       - backend: fs_python_step
         settings:
-          commands: [cat, rg]
-          read_paths: [project_dir]
+          commands:
+            - cat
+            - rg
+          read_paths:
+            - project_dir
           write_paths: []
 ```
 
@@ -179,7 +190,8 @@ components:
       settings:
         model: ${LLM_MODEL_NAME:-qwen4-35b-a3b}
         base_system_prompt: 用一句话说明当前服务版本。
-        job_tools: [version]
+        job_tools:
+          - version
         native_tools: false
 ```
 

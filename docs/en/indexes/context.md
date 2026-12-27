@@ -26,7 +26,7 @@ The `path` field points to a directory. Resolve the relative `tue.md` link again
 
 ## Which files qualify as summaries?
 
-The [identity rules](../../../reme/plugins/context/schema/inbox.py) check for `SUMMARY.md` and derive the identity from the configured roots and directory depth. These examples use default names relative to `remefs://`.
+The [identity rules](../../../reme/plugins/file_system/documents/summary.py) check for `SUMMARY.md` and derive the identity from the configured roots and directory depth. These examples use default names relative to `remefs://`.
 
 | Scope | Example path | Fields derived from the directory |
 | --- | --- | --- |
