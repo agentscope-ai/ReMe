@@ -74,15 +74,17 @@ class CcFileSessionStore:
         path = self._path_for_key(key)
         existing = read_entries(path, key["session_id"]) if path.exists() else []
         seen = {entry.get("uuid") for entry in existing if entry.get("uuid")}
-        new_entries = []
+        # Encode the whole batch before touching the file. A bad later entry
+        # must not leave earlier UUIDs committed on a failed append.
+        new_lines = []
         for entry in entries:
             uuid = entry.get("uuid")
             if uuid and uuid in seen:
                 continue
             if uuid:
                 seen.add(uuid)
-            new_entries.append(entry)
-        if not new_entries:
+            new_lines.append(json.dumps(entry, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
+        if not new_lines:
             return
 
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -91,8 +93,7 @@ class CcFileSessionStore:
                 file.seek(-1, 2)
                 if file.read(1) != b"\n":
                     file.write(b"\n")
-            for entry in new_entries:
-                file.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
+            file.writelines(new_lines)
             file.flush()
             sync_file(file.fileno())
         sync_directory(path.parent)
