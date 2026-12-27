@@ -135,6 +135,37 @@ async def read_sources(app, injected, items):
         assert result.success and not result.metadata["reme_shell"]["truncated"], result.answer
 
 
+async def test_sftp_full_inbox_can_be_acknowledged_after_restart(storage_workspace, tmp_path):
+    start, _ = storage_workspace
+
+    def inbox(app):
+        box = app.component_group("inbox")["auto_memory"]
+        fs = box.file_system
+        fs.limits = fs.limits.model_copy(update={"max_total_read_bytes": 16384})
+        return box
+
+    async with start("default", plugins=["auto-memory"]) as app:
+        box = inbox(app)
+        assert (await invoke(app, "watch_codex")).success
+        for index in range(15):
+            write_session(tmp_path, f"session-{index:02d}")
+        result = await invoke(app, "watch_codex")
+        accepted = (await box.state())["ready"]
+        assert 1 < len(accepted) < 15
+        assert result.metadata["collection"]["failed_files"] == 15 - len(accepted)
+
+    async with start("default", plugins=["auto-memory"]) as app:
+        box = inbox(app)
+        assert (await box.state())["ready"] == accepted
+        await box.ack(accepted[:1])
+        await box.ack(accepted[1:])
+        assert not await box.has_pending()
+        assert (await invoke(app, "watch_codex")).success
+        retried = (await box.state())["ready"]
+        assert len(retried) == 15 - len(accepted)
+        assert len({ref["item"]["session_key"] for ref in accepted + retried}) == 15
+
+
 async def test_restart_keeps_citations_and_pending_turns(make_app, tmp_path, monkeypatch):
     from reme.plugins.connector_harness import cleanup
 

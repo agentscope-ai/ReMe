@@ -119,6 +119,7 @@ class ServiceManager:
         self.last_seen = time.monotonic()
         if self.state == "starting":
             if self.pending and (not self.restart or self.restart["worker_id"] == self.wid):
+                # Adopt restart overrides only after the new worker signals readiness.
                 self.server.activate(self.pending)
                 self.pending = None
             self.state = "running"

@@ -70,6 +70,7 @@ def _committed(*paths):
 @register("local")
 class LocalStorage(BaseStorage):
     settings_model = LocalStorageConfig
+    record_read_passes = (1, 1)
 
     def __init__(self, *, backend="local", **kwargs):
         super().__init__(backend=backend, **kwargs)
@@ -181,16 +182,18 @@ class LocalStorage(BaseStorage):
             kind = "symlink"
         if kind not in ("file", "directory") and not listing:
             raise UnsupportedFileType("invalid_path", f"symlinks and special files are not allowed: {path}")
+        # Reparse points are listed without opening a handle to query ChangeTime.
+        changed = None if os.name == "nt" and kind == "symlink" else info.st_ctime_ns
         return FileStat(
             path,
             kind,
             info.st_size,
             info.st_mtime_ns,
-            _token(info) if os.name != "nt" and info.st_ctime_ns % 10**9 else None,
+            _token(info) if changed and changed % 10**9 else None,
             info.st_atime_ns,
             (info.st_blocks * 512 if hasattr(info, "st_blocks") else getattr(info, "allocated_bytes", None)),
             f"{info.st_dev:x}:{info.st_ino:x}",
-            ctime_ns=info.st_ctime_ns if os.name != "nt" else None,
+            ctime_ns=changed,
             btime_ns=getattr(
                 info, "st_birthtime_ns", int(info.st_birthtime * 10**9) if hasattr(info, "st_birthtime") else None
             ),
@@ -288,7 +291,7 @@ class LocalStorage(BaseStorage):
             charge(size)
 
     def _guard_token(self, info, expected):
-        # Whole-second status times and Windows creation times cannot rule out a rewrite.
+        # Whole-second status times cannot rule out a rewrite.
         if info.change_token is not None or info.kind != "file":
             return info.change_token
         if content_size(expected) != info.size:
@@ -348,8 +351,11 @@ class LocalStorage(BaseStorage):
                     temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | self._os.O_NOFOLLOW, 0o600, dir_fd=parent
                 )
                 try:
-                    self._reserve_verification(condition.change_token)
-                    await self._io(self._condition, path, condition)
+                    # Check streams before consuming them. For buffered bytes, one digest
+                    # check under the publish lock is enough, even on coarse filesystems.
+                    if not isinstance(data, bytes) or content_size(condition.change_token) is None:
+                        self._reserve_verification(condition.change_token)
+                        await self._io(self._condition, path, condition)
                     content = WriteContent(data)
                     async for chunk in content:
                         await self._io(self._write_all, descriptor, chunk)
@@ -533,12 +539,33 @@ class Directory:
 
 
 class WindowsIO:
+    EPOCH_TICKS = 116444736000000000
+    FILE_BASIC_INFO = 0
+    FILE_STANDARD_INFO = 1
     FILE_RENAME_INFO_EX = 22
     FILE_RENAME_REPLACE_IF_EXISTS = 0x01
     FILE_RENAME_POSIX_SEMANTICS = 0x02
     DELETE = 0x10000
     FILE_READ_ATTRIBUTES = 0x80
     O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK = 1 << 28, 1 << 29, 1 << 30
+
+    class BasicInfo(ctypes.Structure):
+        _fields_ = [
+            ("created", ctypes.c_longlong),
+            ("accessed", ctypes.c_longlong),
+            ("written", ctypes.c_longlong),
+            ("changed", ctypes.c_longlong),
+            ("attributes", wintypes.DWORD),
+        ]
+
+    class StandardInfo(ctypes.Structure):
+        _fields_ = [
+            ("allocation", ctypes.c_longlong),
+            ("size", ctypes.c_longlong),
+            ("links", wintypes.DWORD),
+            ("deleting", ctypes.c_ubyte),
+            ("directory", ctypes.c_ubyte),
+        ]
 
     def __init__(self):
         self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -602,7 +629,7 @@ class WindowsIO:
         if flags & self.O_DIRECTORY:
             return Directory(path, self._handle(path, directory=True))
         write = bool(flags & (os.O_WRONLY | os.O_RDWR))
-        access = 0x40000000 if write else 0x80000000
+        access = (0x40000000 | self.FILE_READ_ATTRIBUTES) if write else 0x80000000
         create = 1 if flags & os.O_EXCL else 2 if flags & os.O_TRUNC else 4 if flags & os.O_CREAT else 3
         # Readers pin the file contents, not its name. A replacement is detected at EOF.
         handle = self._handle(path, access=access, create=create, share_delete=True)
@@ -628,33 +655,31 @@ class WindowsIO:
         handle = self._handle(path, directory=True)
         descriptor = self._descriptor(handle, os.O_RDONLY)
         try:
-            # Use the same file identity and timestamp source as read_bytes on all Python versions.
-            result = os.fstat(descriptor)
-
-            class StandardInfo(ctypes.Structure):
-                _fields_ = [
-                    ("allocation", ctypes.c_longlong),
-                    ("size", ctypes.c_longlong),
-                    ("links", wintypes.DWORD),
-                    ("deleting", ctypes.c_ubyte),
-                    ("directory", ctypes.c_ubyte),
-                ]
-
-            allocation = StandardInfo()
-            if not self.kernel.GetFileInformationByHandleEx(
-                handle, 1, ctypes.byref(allocation), ctypes.sizeof(allocation)
-            ):
-                raise ctypes.WinError(ctypes.get_last_error())
-
-            class Stat:
-                allocated_bytes = allocation.allocation
-
-                def __getattr__(self, key):
-                    return getattr(result, key)
-
-            return Stat()
+            return self.fstat(descriptor)
         finally:
             os.close(descriptor)
+
+    def fstat(self, descriptor):
+        import msvcrt
+
+        result = os.fstat(descriptor)
+        handle = msvcrt.get_osfhandle(descriptor)
+        basic = self.BasicInfo()
+        standard = self.StandardInfo()
+        for kind, info in ((self.FILE_BASIC_INFO, basic), (self.FILE_STANDARD_INFO, standard)):
+            if not self.kernel.GetFileInformationByHandleEx(handle, kind, ctypes.byref(info), ctypes.sizeof(info)):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+        class Stat:
+            # Windows st_ctime can mean creation time. Use the handle's actual metadata change time.
+            st_ctime_ns = (basic.changed - self.EPOCH_TICKS) * 100
+            st_birthtime_ns = (basic.created - self.EPOCH_TICKS) * 100
+            allocated_bytes = standard.allocation
+
+            def __getattr__(self, key):
+                return getattr(result, key)
+
+        return Stat()
 
     def listdir(self, descriptor):
         return os.listdir(descriptor.path)
@@ -713,7 +738,7 @@ class WindowsIO:
             _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
 
         def timestamp(value):
-            ticks = value // 100 + 116444736000000000
+            ticks = value // 100 + self.EPOCH_TICKS
             return FileTime(ticks & 0xFFFFFFFF, ticks >> 32)
 
         atime, mtime = map(timestamp, ns)

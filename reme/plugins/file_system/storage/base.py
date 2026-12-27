@@ -59,6 +59,8 @@ class BaseStorage(BaseComponent):
     component_type = ComponentEnum.STORAGE
     settings_model = StorageConfig
     guarantees = StorageOperations()
+    # Full reads per record load and conditional replacement, including verification.
+    record_read_passes = (1, 0)
 
     def __init__(self, *, name=None, backend="", app_context=None, **settings):
         super().__init__(name=name, backend=backend, app_context=app_context, settings=settings)

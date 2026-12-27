@@ -224,6 +224,7 @@ class BaseJob:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+        # Check both maps for conflicts before publishing any branch writes.
         changes = []
         for attr in ("values", "metadata"):
             base = getattr(ctx, attr)

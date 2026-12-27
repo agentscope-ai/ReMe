@@ -8,7 +8,7 @@ from hashlib import blake2s
 from time import time
 from uuid import uuid4
 
-from reme.plugins.file_system.records import existing, update_json, writable
+from reme.plugins.file_system.records import encode_record, existing, record_capacity, update_json, writable
 from reme.schema.file_system import FileSystemError
 
 from .base import BaseInbox
@@ -126,13 +126,11 @@ class BatchInbox(BaseInbox):
         state.setdefault("ready", []).append({"id": uuid4().hex, "queued_at": time(), "item": item})
 
     def check_capacity(self, state):
-        # The versioned write already enforces both write limits. Only check
-        # readability separately when it can be more restrictive.
+        # Loading the queue and acknowledging it share one read budget.
+        limit = record_capacity(self.file_system, shared_budget=True)
         limits = self.file_system.limits
-        if limits.max_total_read_bytes < min(limits.max_file_bytes, limits.max_total_write_bytes):
-            size = len(json.dumps(state, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode())
-            if size > limits.max_total_read_bytes:
-                raise FileSystemError("limit_exceeded", "max_total_read_bytes exceeded")
+        if limit < min(limits.max_file_bytes, limits.max_total_write_bytes) and len(encode_record(state)) > limit:
+            raise FileSystemError("limit_exceeded", "max_total_read_bytes exceeded")
 
     async def snapshot(self, destination):
         """Freeze eligible groups by their actual memory directory, in arrival order."""

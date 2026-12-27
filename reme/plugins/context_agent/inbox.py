@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from reme.app import register
 from reme.plugins.context.inbox.base import BaseInbox
-from reme.plugins.file_system.records import existing, writable
+from reme.plugins.file_system.records import encode_record, existing, record_capacity, writable
 from reme.schema.file_system import FileSystemError, WriteCondition
 from reme.schema.notice import Notice
 
@@ -39,8 +39,7 @@ class ReMeInbox(BaseInbox):
 
     @property
     def record_capacity(self):
-        limits = self.file_system.limits
-        return min(limits.max_file_bytes, limits.max_total_read_bytes, limits.max_total_write_bytes)
+        return record_capacity(self.file_system, shared_budget=False)
 
     async def _pending(self, files):
         blob = await existing(files, self.state_path)
@@ -48,7 +47,7 @@ class ReMeInbox(BaseInbox):
 
     async def _write_pending(self, rows, token, *, closed=None):
         condition = WriteCondition.match(token) if token is not None else WriteCondition("missing")
-        data = json.dumps(rows, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+        data = encode_record(rows)
         # A full inbox must still fit after all pending reminders receive their receipts.
         missing = sum(row[field] is None for row in rows.values() if row["status"] == "pending" for field in _RECEIPTS)
         if len(data) + missing * _RECEIPT_GROWTH > self.record_capacity:

@@ -117,6 +117,7 @@ def validate_graph(config, registry, borrowed):
         for i, data in enumerate(_bindings(job.steps)):
             b = Binding.model_validate(data)
             bindings.append((None, registry.get("step", b.backend), b, f"jobs.{name}.steps[{i}]"))
+    # Collect shared defaults first so injection is independent of declaration order.
     origins = {}
     for _, cls, b, path in bindings:
         for attr, ref in refs(cls).items():

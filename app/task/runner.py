@@ -68,6 +68,7 @@ async def run(spec, report):
     threading.Thread(target=parent_closed, daemon=True).start()
     try:
         try:
+            # Keep the event loop free to handle cancellation while synchronous task code runs.
             output = await asyncio.to_thread(cls().execute, ctx)
         finally:
             await ctx.graph.close()

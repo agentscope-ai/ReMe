@@ -26,13 +26,17 @@ curl -sS "$base/jobs/health_check" \
 
 ## Restart a worker {#restart}
 
-The supervised service keeps `manage_service` internal by default. From the launch directory, use the local daemon commands below. Include the same `workspace.root` if you chose a different workspace. A restart reuses the initial environment and CLI arguments and reads the selected YAML again.
+The supervised service keeps `manage_service` internal by default. From the launch directory, use the local daemon commands below. Include the same `workspace.root` if you chose a different workspace.
 
 ```bash
 reme daemon status
 reme daemon restart
 reme health_check --json
 ```
+
+The daemon reuses the CLI arguments and environment from the last successful launch. The application rereads the selected YAML on every restart and recovery attempt. If preflight fails, the current worker keeps serving.
+
+If the new port is busy after the old worker stops, a failed CLI override is discarded. A port set in YAML still applies on each retry. If retries run out, the service stays offline. Free the port or correct the YAML, then run `reme daemon restart` in the same workspace.
 
 Only expose `jobs.builtin.manage_service.expose=true` to trusted administrators. Use `POST /jobs/manage_service` with `{"action":"get_launch"}` to inspect the launch settings or `{"action":"restart"}` to request a replacement. Include `expected_worker_id` to guard against restarting a newer worker. HTTP 202 acknowledges the request. Wait for `ready=true` with a new `worker_id` to confirm the change.
 

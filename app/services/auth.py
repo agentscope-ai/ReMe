@@ -24,7 +24,7 @@ class Access:
         self.token = service_tokens(app.config, os.environ)
         self.subject = "admin" if self.token else "public"
         self.web_basic = None
-        if app.config.service.web.enabled:
+        if app.config.service.web.enabled and self.token:
             self.web_basic = b"Basic " + b64encode(("studio:" + self.token).encode())
 
     def authenticate(self, headers, protocol):

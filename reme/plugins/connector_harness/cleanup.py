@@ -102,7 +102,8 @@ class HarnessCleanup:
             # Future native resets must match this prefix before accepting new turns.
             if progress.get("processed"):
                 progress["prefix"] = progress["processed"]
-                progress.pop("recent", None)
+                for key in ("recent", "seen", "head"):
+                    progress.pop(key, None)
                 await save(files, folder.child("cursor.json"), progress, checkpoint)
             # Invalidate citations before removing the transcript.
             meta.pop("creation", None)

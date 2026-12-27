@@ -161,9 +161,9 @@ class Workspace(Settings):
     @classmethod
     def relative_resource_dir(cls, value):
         path = Path(value)
-        if not value.strip() or not path.parts or path.is_absolute() or ".." in path.parts or "\x00" in value:
+        if not value.strip() or not path.parts or path.anchor or ".." in path.parts or "\x00" in value:
             raise ValueError("resource_dir must be a relative directory inside the workspace")
-        return str(path)
+        return path.as_posix()
 
 
 class ApplicationConfig(Settings):

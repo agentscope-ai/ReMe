@@ -18,6 +18,8 @@ from .base import BaseStorage, WriteContent
 
 class RemoteStorage(BaseStorage):
     settings_model = SSHStorageConfig
+    # A remote read can require a second pass, and both write guards can reread the target.
+    record_read_passes = (2, 2)
     guarantees = StorageOperations(
         exclusive_create=True,
         atomic_replace=True,

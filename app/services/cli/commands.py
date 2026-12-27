@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from ...config import ServiceConfig, parse
 from ...config.environment import LaunchEnvironment
-from ...config.loader import expand_environment, locate
+from ...config.loader import expand_environment, locate, service_settings
 from ...core import Caller, Paths
 from ...schema import FlowError
 from ...schema.config import Workspace
@@ -123,8 +123,8 @@ async def invoke_remote(cls, job, params, options):
     import httpx
 
     env = cls.env_prefix or cls.app_name.upper().replace("-", "_")
-    service = expand_environment(locate(cls, {}).get("service", {}), "service")
-    svc = ServiceConfig.model_validate({"port": cls.default_port, "token_env": env + "_TOKEN", **service})
+    service = service_settings(cls, locate(cls, {}))
+    svc = ServiceConfig.model_validate(expand_environment(service, "service"))
     base = options.url or os.getenv(env + "_URL")
     if not base:
         try:

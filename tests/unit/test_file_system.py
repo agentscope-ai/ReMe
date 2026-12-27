@@ -1005,3 +1005,42 @@ async def test_resource_mutations_wait_for_publication(make_app, monkeypatch, st
             assert (await invoke(app, "shell", cmd="echo ok > remefs://project/unrelated")).success
         result = await writer
         assert result.success, result.answer
+
+
+def test_windows_file_change_uses_handle_change_time(tmp_path, monkeypatch):
+    import ctypes
+    from types import SimpleNamespace
+
+    from reme.plugins.file_system.storage.local import LocalStorage, WindowsIO
+
+    api = WindowsIO.__new__(WindowsIO)
+    storage = LocalStorage()
+    path = BackendPath(("note",))
+    epoch = 116444736000000000
+
+    def query(handle, kind, buffer, size):
+        assert handle == 42
+        if kind == 0:
+            # FILE_BASIC_INFO starts with creation, access, write and change times.
+            times = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_longlong))
+            times[0] = epoch + 1
+            times[3] = epoch + change
+        else:
+            assert kind == 1
+        return True
+
+    api.kernel = SimpleNamespace(GetFileInformationByHandleEx=query)
+    monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(get_osfhandle=lambda fd: 42))
+    with (tmp_path / "note").open("wb") as file:
+
+        def observe():
+            return storage._info(path, api.fstat(file.fileno()))
+
+        change = 10_001
+        first = observe()
+        assert first.btime_ns == 100 and first.ctime_ns == 1_000_100
+        assert first.change_token and first.change_token == observe().change_token
+        change += 1
+        assert observe().change_token != first.change_token
+        change = 10_000_000
+        assert observe().change_token is None

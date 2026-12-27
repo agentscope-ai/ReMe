@@ -117,6 +117,7 @@ class Supervisor:
         try:
             if not all(isinstance(v, str) and "\x00" not in v for v in values.values()):
                 raise ValueError("Invalid environment value")
+            # Replay CLI arguments and environment. The application rereads YAML on every attempt.
             with worker_environment(values):
                 plan = self.application.plan(args, True, launch=self.paths.launch)
             if plan.paths != self.paths:

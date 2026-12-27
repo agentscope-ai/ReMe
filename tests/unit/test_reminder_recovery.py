@@ -1,10 +1,50 @@
 """Exercise paged reminder history and recovery on both persistent stores."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
 import pytest
+
+from reme.plugins.file_system.storage.local import LocalStorage
+from reme.schema.file_system import FileSystemError
+
+
+@pytest.mark.parametrize("storage_workspace", ["local", "sftp"], indirect=True)
+async def test_full_content_verified_inbox_keeps_room_for_receipts(storage_workspace, monkeypatch):
+    start, _ = storage_workspace
+    original = LocalStorage._info
+
+    def coarse_stat(self, *args, **kwargs):
+        info = original(self, *args, **kwargs)
+        return replace(info, change_token=None) if info.kind == "file" else info
+
+    monkeypatch.setattr(LocalStorage, "_info", coarse_stat)
+
+    def inbox(app):
+        box = app.component_group("inbox")["remy"]
+        fs = box.file_system
+        fs.limits = fs.limits.model_copy(update={"max_total_read_bytes": 4096})
+        return box
+
+    accepted = []
+    async with start("default") as app:
+        box = inbox(app)
+        with pytest.raises(FileSystemError, match="inbox capacity"):
+            for i in range(10):
+                row = await box.manage("add", source="news", priority="P1", content=f"{i}" + "x" * 350)
+                accepted.append(row["notice_id"])
+        assert len(accepted) >= 2
+
+    async with start("default") as app:
+        box = inbox(app)
+        assert [row["notice_id"] for row in await box.manage()] == accepted
+        for key in accepted:
+            await box.record_receipt(key, "delivered")
+            await box.record_receipt(key, "user_read")
+            assert (await box.manage("mark_read", notice_id=key))["status"] == "read"
+        assert await box.manage() == []
 
 
 @pytest.fixture

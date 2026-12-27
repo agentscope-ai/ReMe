@@ -19,7 +19,7 @@ from ..core.registry import Registry, public_names, resolve_name
 from ..jobs.base import BaseJob
 from ..plugin import PluginManager
 from ..schema import ApplicationConfig, FlowError
-from .loader import expand_environment, layers, merge, resource
+from .loader import expand_environment, layers, merge, resource, service_settings
 
 
 def web_root(spec, cfg, launch):
@@ -328,10 +328,7 @@ def compile_plan(
             data.pop("jobs", None)
     merged, sources = assemble(registry, parts)
     merged["plugins"] = list(names)
-    merged.setdefault("service", {}).setdefault(
-        "token_env", (cls.env_prefix or cls.app_name.upper().replace("-", "_")) + "_TOKEN"
-    )
-    merged["service"].setdefault("port", cls.default_port)
+    merged["service"] = service_settings(cls, merged)
     cls.configure(merged, registry)
     merged["plugins"] = list(plugins.loaded)
 

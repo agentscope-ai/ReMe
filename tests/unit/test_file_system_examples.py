@@ -29,9 +29,10 @@ def created(root):
 def scripts(root):
     def extract(zh):
         if root == SESSION:
-            page = (ROOT / ("README_ZH.md" if zh else "README.md")).read_text()
+            path = ROOT / ("README_ZH.md" if zh else "README.md")
         else:
-            page = (ROOT / "docs" / ("zh" if zh else "en") / "quick_start.md").read_text()
+            path = ROOT / "docs" / ("zh" if zh else "en") / "quick_start.md"
+        page = path.read_text(encoding="utf-8")
         commands = [s for s in blocks(page, "bash") if s.startswith(("reme shell <<", "reme python <<"))]
         expected = json.loads(blocks(page, "json")[0])
         outputs = [blocks(item, "text")[0] for item in page.split("<!-- home-demo -->")[1:]]

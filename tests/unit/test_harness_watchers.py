@@ -1090,3 +1090,82 @@ async def test_claude_retirement_respects_paged_replay(make_app, tmp_path, monke
             append(path, claude("user", "new", None, "in flight"))
         append(path, claude("assistant", "reply", "new", "done", reason="end_turn"))
         assert await watch(app, "watch_claude") == [("new", [[1, 2]])]
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude_code"])
+@pytest.mark.parametrize("restore", ["original", "append", "open_turn"])
+async def test_retirement_after_shorter_backup(make_app, tmp_path, monkeypatch, storage, harness, restore):
+    from reme.plugins.connector_harness import cleanup
+
+    if harness == "codex":
+        job = "watch_codex"
+        path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+        append(path, {"type": "session_meta", "payload": {"id": "abc"}})
+    else:
+        job = "watch_claude"
+        path = tmp_path / "claude/project/abc.jsonl"
+
+    def pair(key):
+        text = "private history" if key == "b" else key
+        if harness == "codex":
+            question = codex_event("user_message", message=text)
+            if key == "b":
+                question["payload"]["images"] = ["data:image/png;base64," + PNG]
+            reply = codex_event("task_complete", last_agent_message="done")
+            question["payload"]["turn_id"] = reply["payload"]["turn_id"] = key
+            return question, reply
+        content = [{"type": "text", "text": text}]
+        if key == "b":
+            content.append({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG}})
+        return (
+            claude("user", key, None, content),
+            claude("assistant", key + "-reply", key, "done", reason="end_turn"),
+        )
+
+    def replace(data):
+        copy = path.with_suffix(".tmp")
+        copy.write_bytes(data)
+        copy.replace(path)
+
+    append(path, *pair("a"))
+    backup = path.read_bytes()
+    append(path, *pair("b"))
+    options = storage_components(storage)
+    async with make_app("default", components=options) as app:
+        assert await watch(app, job) == []
+        question, reply = pair("c")
+        append(path, question)
+        if restore != "open_turn":
+            append(path, reply)
+            assert await watch(app, job) == [("c", [[1, 2]])]
+            store = app.component_group("resource_store")["harness"]
+            for box in store.inboxes:
+                await box.ack((await box.state())["ready"])
+        else:
+            assert await watch(app, job) == []
+        original = path.read_bytes()
+        replace(backup)
+        assert await watch(app, job) == []
+        monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
+        assert (await invoke(app, "cleanup_resources")).answer == {
+            "deleted": [f"remefs://resource/{harness}/abc/messages.jsonl"]
+        }
+
+    if restore == "append":
+        append(path, *pair("b"))
+    else:
+        replace(original)
+    if restore == "open_turn":
+        append(path, reply)
+        expected = "c"
+    else:
+        append(path, *pair("d"))
+        expected = "d"
+    async with make_app("default", components=options) as app:
+        assert await watch(app, job) == [(expected, [[1, 2]])]
+        store = app.component_group("resource_store")["harness"]
+        folder = store.resource.child(harness).child("abc")
+        async with store.file_system.files(scope=store.scope) as files:
+            rows = await files.collect(folder.child("messages.jsonl"))
+            assert [json.loads(row)["turn_id"] for row in rows.splitlines()] == [expected, expected]
+            assert not await files.exists(folder.child("images"))

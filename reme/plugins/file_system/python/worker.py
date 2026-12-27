@@ -111,8 +111,8 @@ def run_host():
     bridge.call = call
     sys.modules["_host"] = bridge
     sys.stdin = io.TextIOWrapper(io.BytesIO(stdin), encoding="utf-8")
-    sys.stdout = io.TextIOWrapper(Output(Message.STDOUT), encoding="utf-8", write_through=True)
-    sys.stderr = io.TextIOWrapper(Output(Message.STDERR), encoding="utf-8", write_through=True)
+    sys.stdout = io.TextIOWrapper(Output(Message.STDOUT), encoding="utf-8", newline="\n", write_through=True)
+    sys.stderr = io.TextIOWrapper(Output(Message.STDERR), encoding="utf-8", newline="\n", write_through=True)
     sys.argv = ["<reme_python>", config["code"], *config["commands"]]
     status = 0
     try:

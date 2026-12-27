@@ -24,6 +24,14 @@ async def existing(files, path):
     return None
 
 
+def record_capacity(file_system, *, shared_budget):
+    """A full record must still fit the next conditional update."""
+    limits = file_system.limits
+    reads = file_system.storage.record_read_passes
+    passes = sum(reads) if shared_budget else max(reads)
+    return min(limits.max_file_bytes, limits.max_total_write_bytes, limits.max_total_read_bytes // passes)
+
+
 def encode_record(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
 

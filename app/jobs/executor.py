@@ -31,6 +31,7 @@ class JobManager:
         return {n: j for n, j in self.jobs.items() if visible(self.app, caller, j)}
 
     def get_visible(self, name, caller):
+        # Resolve names first so hiding a job cannot redirect a short name.
         name = self.aliases.get(name, name)
         if name not in self.jobs and "." not in name:
             candidates = [key for key in self.jobs if key.endswith("." + name)]

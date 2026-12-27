@@ -98,7 +98,17 @@ def selection(parts, overrides):
         if not isinstance(group, list) or not all(isinstance(n, str) and n for n in group):
             raise ValueError("plugins must be a list of names")
         names.extend(group)
+    # YAML layers add plugins in order. An explicit list replaces the selection, even when empty.
     return overrides.get("plugins", list(dict.fromkeys(names)))
+
+
+def service_settings(cls, config):
+    """Use the same service defaults for the server and remote CLI."""
+    service = config.get("service", {})
+    if not isinstance(service, dict):
+        raise FlowError("invalid_config", "service must be a mapping")
+    prefix = cls.env_prefix or cls.app_name.upper().replace("-", "_")
+    return {"port": cls.default_port, "token_env": prefix + "_TOKEN", **service}
 
 
 def locate(cls, config):

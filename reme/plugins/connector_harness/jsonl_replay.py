@@ -52,6 +52,10 @@ def defer_parts(record, parts):
     ]
 
 
+def _turn_key(turn_id):
+    return sha256(encode(turn_id)).hexdigest()
+
+
 def _identity(row):
     return sha256(encode([row["turn_id"], row["message_id"]])).hexdigest()
 
@@ -128,8 +132,19 @@ class JsonlBatch(SessionBatch):
     def reset_state(self, progress):
         # Native resets replay from zero, possibly across several pages.
         pending = {_identity(row) for row in progress.get("pending", [])}
-        recent = [entry for entry in progress.get("recent", []) if entry[0] not in pending]
-        prefix = progress.get("prefix")
+        prefix = progress.get("head") or progress.get("prefix")
+        # A shorter replacement can omit both skipped and delivered messages.
+        # Keep only their fingerprints until each identity has really reappeared.
+        missing = progress.get("missing", {})
+        # An unfinished turn must be able to recover its question after the transcript expires.
+        parser = progress.get("parser", {})
+        active = parser.get("open_turns", [parser.get("turn_id")]) if parser.get("active") else ()
+        unfinished = {_turn_key(turn) for turn in active}
+        for key, digest, turn, _ in progress.get("recent", []):
+            if key not in pending and turn not in unfinished:
+                missing[key] = digest
+        if len(missing) > 2 * _RECENT_MESSAGES:
+            raise ValueError("Too many unresolved JSONL history changes")
         # Keep the transcript available for deduplication until a paged reset
         # has caught up to the previously committed messages.
         count = progress.get("reset_count", progress.get("processed", {}).get("count", 0))
@@ -138,8 +153,8 @@ class JsonlBatch(SessionBatch):
             progress["reset_count"] = count
         if prefix:
             progress.update(prefix=prefix, replay={})
-        if recent:
-            progress["recent"] = recent
+        if missing:
+            progress["missing"] = missing
 
     def accept(self, progress, row, historical):
         # Once a transcript expires, its rows can no longer deduplicate a reset.
@@ -153,16 +168,27 @@ class JsonlBatch(SessionBatch):
             return historical
 
         _extend(progress.setdefault("processed", {}), key, digest)
-        recent = progress.setdefault("recent", []) if historical else progress.get("recent", [])
-        duplicate = next((value for previous, value in recent if previous == key), None)
+        recent = progress.setdefault("recent", [])
+        missing = progress.get("missing", {}).pop(key, None)
+        duplicate = missing or progress.get("seen", {}).get(key)
+        if not duplicate:
+            duplicate = next((value for previous, value, _, _ in recent if previous == key), None)
         if duplicate and duplicate != digest:
             raise ValueError("Conflicting JSONL message identity")
-        if historical:
-            # Count every occurrence so replay sees the same ordered sequence.
-            recent.append([key, digest])
-            if len(recent) > _RECENT_MESSAGES:
-                _extend(progress.setdefault("prefix", {}), *recent.pop(0))
-        elif not duplicate and "prefix" in progress:
+
+        # Track every occurrence in order, including live messages whose
+        # transcript may expire before a restored backup catches up.
+        recent.append([key, digest, _turn_key(row["turn_id"]), historical or bool(missing)])
+        if len(recent) > _RECENT_MESSAGES:
+            old_key, old_digest, _, protected = recent.pop(0)
+            head = progress.setdefault("head", progress.get("prefix", {}).copy())
+            _extend(head, old_key, old_digest)
+            if historical:
+                progress["prefix"] = head.copy()
+            elif protected:
+                # A skipped row has no transcript to catch duplicate appends.
+                progress.setdefault("seen", {})[old_key] = old_digest
+        if not historical and not duplicate and "prefix" in progress:
             if self.live.setdefault(key, digest) != digest:
                 raise ValueError("Conflicting JSONL message identity")
         return not duplicate

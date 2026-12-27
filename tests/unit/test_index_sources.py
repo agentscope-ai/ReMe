@@ -636,6 +636,13 @@ async def test_coarse_local_checks_share_budget_without_rereading_writes(make_ap
                         await files.set_times(B, mtime_ns=1, expected_token=token)
                 assert error.value.code == "limit_exceeded" and path.read_bytes() == b"old"
 
+        # Buffered writes check the actual contents at publication, even for same-size edits.
+        path.write_bytes(b"bad")
+        async with fs.files(scope=scope) as files:
+            with pytest.raises(FileSystemError) as error:
+                await files.write_bytes(B, b"new", condition=WriteCondition.match(token))
+            assert error.value.code == "file_conflict" and path.read_bytes() == b"bad"
+
         async def chunks():
             yield b"n"
             yield b"ew"
