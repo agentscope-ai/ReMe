@@ -5,10 +5,9 @@ from decimal import Decimal
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from finance_mcp.components.market import binance, commodities
-from finance_mcp.components.news import cls, rolling
-from finance_mcp.components.news.catalog import SOURCES
 from reme_auto_finance import agent, connector
+from reme_auto_finance.sources import cls, prices, rolling
+from reme_auto_finance.sources.time import SHANGHAI
 
 from reme import ReMe
 from reme.app.core import Caller
@@ -16,7 +15,7 @@ from reme.plugins.context_agent.codex_app_server.tool_config import bind_dynamic
 from reme.plugins.context_agent.tools import invoke_tool
 
 pytestmark = pytest.mark.asyncio
-START = datetime(2026, 6, 1, 12, 30, tzinfo=connector.SHANGHAI)
+START = datetime(2026, 6, 1, 12, 30, tzinfo=SHANGHAI)
 TARGET = "remefs://plugin/auto-finance/SUMMARY.md"
 
 
@@ -66,9 +65,7 @@ def article(i, *, title="央行公布利率决议", stamp=START - timedelta(minu
 
 
 def candle(price, day=START):
-    return dict(
-        symbol="BTCUSDT", closed=False, open_time=day.replace(hour=0, minute=0), open=Decimal(100), close=Decimal(price)
-    )
+    return dict(open_time=day.replace(hour=0, minute=0), open=Decimal(100), close=Decimal(price))
 
 
 @pytest.fixture
@@ -76,10 +73,10 @@ def feeds(monkeypatch):
     news = AsyncMock(return_value=[])
     btc = AsyncMock(return_value=candle("101.2"))
     monkeypatch.setattr(rolling, "download", AsyncMock(return_value=[]))
-    monkeypatch.setattr(binance, "history", AsyncMock(side_effect=TimeoutError()))
-    monkeypatch.setattr(commodities, "wti", AsyncMock(side_effect=TimeoutError()))
+    monkeypatch.setattr(prices, "history", AsyncMock(side_effect=TimeoutError()))
+    monkeypatch.setattr(prices, "wti", AsyncMock(side_effect=TimeoutError()))
     monkeypatch.setattr(cls, "download", news)
-    monkeypatch.setattr(binance, "current_day", btc)
+    monkeypatch.setattr(prices, "current_day", btc)
     return news, btc
 
 
@@ -150,7 +147,7 @@ async def test_plugin_agents_follow_the_application(tmp_path):
 
 
 async def test_single_private_job_and_disabled_stops_polling(tmp_path, feeds, monkeypatch):
-    monkeypatch.setitem(SOURCES, "extra", {"interval_minutes": 1})
+    monkeypatch.setitem(rolling.SOURCES, "extra", ("https://example.org", 1))
     news, btc = feeds
     async with application(tmp_path) as app:
         assert app.config.plugins == ["file-system", "context", "context-agent", "auto-finance"]
@@ -177,7 +174,7 @@ async def test_single_private_job_and_disabled_stops_polling(tmp_path, feeds, mo
         await call(app, "manage_agent", action="enable", agent_name="auto-finance")
         assert (await call(app, "run_auto_finance"))["status"] == "completed"
         news.assert_awaited_once_with(start=START - timedelta(minutes=5), end=START)
-        btc.assert_awaited_once_with("BTCUSDT")
+        btc.assert_awaited_once_with()
         polled = {call.args[0] for call in rolling.download.await_args_list}
         assert polled == set(app.component_group("connector")["finance_sources"].feeds) - {"cls"}
         assert "extra" not in polled
@@ -188,10 +185,10 @@ async def test_single_private_job_and_disabled_stops_polling(tmp_path, feeds, mo
 async def test_all_quotes_and_news_reach_agent_without_automatic_alerts(tmp_path, clock, feeds):
     news, btc = feeds
     news.return_value = [article(1, title="央行降息，BTC 上涨"), article(2, title="普通快讯")]
-    prices = [("105.001", "5.001"), ("94", "-6"), ("100", "0"), ("100", "0")]
+    observations = [("105.001", "5.001"), ("94", "-6"), ("100", "0"), ("100", "0")]
     async with application(tmp_path) as app:
         batches = reviewer(app)
-        for price, expected in prices:
+        for price, expected in observations:
             btc.return_value = candle(price)
             await call(app, "run_auto_finance")
             quote = batches[-1][-1]
@@ -202,7 +199,7 @@ async def test_all_quotes_and_news_reach_agent_without_automatic_alerts(tmp_path
             clock.return_value += timedelta(minutes=5)
         assert [r["news_id"] for r in batches[0][:-1]] == ["1", "2"]
         assert all(len(b) == 1 for b in batches[1:])
-        assert btc.await_count == len(batches) == len(prices)
+        assert btc.await_count == len(batches) == len(observations)
         assert not await call(app, "reminder_inbox", action="list")
 
 
@@ -394,8 +391,7 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
     polls.side_effect = lambda source: [bulletin(source)]
     minute_counts = []
 
-    async def bars(symbol, start, end, *, daily):
-        assert symbol == "BTCUSDT"
+    async def bars(start, end, *, daily):
         if daily:
             assert end.hour == 0 and end - start == timedelta(days=2)
             return [candle(100, start), candle(105, start + timedelta(days=1))]
@@ -405,8 +401,8 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
 
     history = AsyncMock(side_effect=bars)
     oil = AsyncMock(return_value=[{"trade_date": START.date() - timedelta(days=3), "close": Decimal(61)}])
-    monkeypatch.setattr(binance, "history", history)
-    monkeypatch.setattr(commodities, "wti", oil)
+    monkeypatch.setattr(prices, "history", history)
+    monkeypatch.setattr(prices, "wti", oil)
     monkeypatch.setenv("FINANCE_METALS_ENABLED", "1")
     monkeypatch.setenv("GOLD_API_KEY", "test-history-token")
 
@@ -416,8 +412,8 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
 
     metals = AsyncMock(side_effect=daily)
     spot = AsyncMock(return_value={"quoted_at": START, "price": 241})
-    monkeypatch.setattr(commodities, "daily", metals)
-    monkeypatch.setattr(commodities, "spot", spot)
+    monkeypatch.setattr(prices, "daily", metals)
+    monkeypatch.setattr(prices, "spot", spot)
     async with application(tmp_path, sqlite=sqlite) as app:
         batch = reviewer(app)
         await call(app, "run_auto_finance")
@@ -442,7 +438,6 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
         assert len(state["gold_requests"]) == 2
         assert "test-history-token" not in str(state)
         assert len(state["market"]["minutes"]["closes"]) == 1441
-    assert not (tmp_path / ".finance-mcp").exists()
     assert not (tmp_path / "resource/market").exists()
     assert (tmp_path / "agents/plugin/auto-finance/inbox.json").is_file() is not sqlite
     assert (tmp_path / "plugin/auto-finance/SUMMARY.md").is_file() is not sqlite
@@ -505,14 +500,14 @@ async def test_news_overflow_age_revision_and_independent_errors(tmp_path, clock
 async def test_no_false_24h_quote_and_history_quota_survives_restart(tmp_path, clock, feeds, monkeypatch):
     monkeypatch.setenv("FINANCE_METALS_ENABLED", "1")
     monkeypatch.setenv("GOLD_API_KEY", "fixture")
-    monkeypatch.setattr(binance, "history", AsyncMock(return_value=[{"close": Decimal(1)}]))
+    monkeypatch.setattr(prices, "history", AsyncMock(return_value=[{"close": Decimal(1)}]))
 
     async def history(symbol, day, admit):
         await admit()
         raise TimeoutError
 
-    monkeypatch.setattr(commodities, "daily", history)
-    monkeypatch.setattr(commodities, "spot", AsyncMock(side_effect=TimeoutError()))
+    monkeypatch.setattr(prices, "daily", history)
+    monkeypatch.setattr(prices, "spot", AsyncMock(side_effect=TimeoutError()))
     for _ in range(2):
         async with application(tmp_path, sqlite=True) as app:
             batches = reviewer(app)
@@ -532,7 +527,7 @@ async def test_schedule_times_and_rescheduled_events(tmp_path, clock, feeds, mon
 
     rolling.download.side_effect = download
     oil = AsyncMock(return_value=[{"trade_date": START.date(), "close": Decimal("60")}])
-    monkeypatch.setattr(commodities, "wti", oil)
+    monkeypatch.setattr(prices, "wti", oil)
     async with application(tmp_path) as app:
         batches = reviewer(app)
         for hour, minute, expected in [(12, 30, 1), (20, 0, 1), (20, 5, 2)]:

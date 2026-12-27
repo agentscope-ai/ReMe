@@ -6,8 +6,8 @@ from reme.app import register
 from reme.plugins.context.inbox.batch import Delivery
 from reme.plugins.context_agent.plugin import PluginContextAgent
 
-from .connector import now
 from .market import MarketSampler
+from .sources.time import now
 
 
 @register("auto-finance")

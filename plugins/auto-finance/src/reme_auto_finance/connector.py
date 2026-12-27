@@ -4,19 +4,12 @@ import asyncio
 import hashlib
 import json
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
-
-from finance_mcp.components.news import cls, rolling
-from finance_mcp.components.news.catalog import SOURCES
 
 from reme.app import register
 from reme.plugins.context.connector import BaseMessageConnector, Page
 
-SHANGHAI = ZoneInfo("Asia/Shanghai")
-
-
-def now():
-    return datetime.now(SHANGHAI).replace(microsecond=0)
+from .sources import cls, rolling
+from .sources.time import now
 
 
 def fingerprint(value):
@@ -24,7 +17,7 @@ def fingerprint(value):
 
 
 def slot(source, at, releases):
-    minutes = SOURCES[source]["interval_minutes"]
+    _, minutes = rolling.SOURCES[source]
     if minutes is None:
         return (at - timedelta(hours=6, minutes=5)).date().isoformat()
     if source == "nbs" and any(abs(datetime.fromisoformat(stamp) - at) <= timedelta(minutes=10) for stamp in releases):
@@ -82,6 +75,9 @@ class FinanceConnector(BaseMessageConnector):
     def __init__(self, *, feeds, **kwargs):
         super().__init__(**kwargs)
         self.feeds = tuple(dict.fromkeys(feeds))
+        for source in self.feeds:
+            if source != "cls" and source not in rolling.SOURCES:
+                raise ValueError(f"Unknown finance source: {source}")
 
     async def poll(self, source, prior, at, limit, releases):
         try:

@@ -5,11 +5,10 @@ import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from finance_mcp.components.market import binance, commodities
+from .sources import prices
 
 MINUTE = timedelta(minutes=1)
 DAY = timedelta(days=1)
-BTC = "BTCUSDT"
 
 
 def change(last, first):
@@ -17,16 +16,16 @@ def change(last, first):
 
 
 async def live_btc(clock):
-    bar = await binance.current_day(BTC)
+    bar = await prices.current_day()
     sampled = clock()
     day = bar["open_time"].astimezone(sampled.tzinfo).date()
-    if day != sampled.date() or bar["closed"] or bar["symbol"] != BTC:
+    if day != sampled.date():
         raise ValueError("BTCUSDT daily candle is not for today")
-    opened, close = Decimal(bar["open"]), Decimal(bar["close"])
+    opened, close = bar["open"], bar["close"]
     return {
         "kind": "btc",
         "dataset": "binance_daily",
-        "symbol": BTC,
+        "symbol": prices.BTC,
         "closed": False,
         "day": day.isoformat(),
         "sampled_at": sampled.isoformat(),
@@ -49,14 +48,14 @@ async def minutes(at, prior):
         closes = []
     # Recheck the recent overlap for exchange corrections.
     keep = max(0, len(closes) - 5)
-    rows = await binance.history(BTC, start + keep * MINUTE, stop, daily=False)
+    rows = await prices.history(start + keep * MINUTE, stop, daily=False)
     closes = closes[:keep] + [str(row["close"]) for row in rows]
     if len(closes) != 1441:
         raise ValueError("Incomplete minute window")
     item = {
         "kind": "market",
         "dataset": "binance_1min",
-        "symbol": BTC,
+        "symbol": prices.BTC,
         "as_of": stop.isoformat(),
         "close": closes[-1],
         "change_24h_pct": change(Decimal(closes[-1]), Decimal(closes[0])),
@@ -66,7 +65,7 @@ async def minutes(at, prior):
 
 
 async def spot(symbol):
-    quote = await commodities.spot(symbol)
+    quote = await prices.spot(symbol)
     return {
         "kind": "market",
         "dataset": "metals_spot",
@@ -110,18 +109,18 @@ class MarketSampler:
             return prior["item"]
         if dataset == "binance_daily":
             end = self.at.replace(hour=0, minute=0, second=0, microsecond=0)
-            before, last = await binance.history(BTC, end - 2 * DAY, end, daily=True)
+            before, last = await prices.history(end - 2 * DAY, end, daily=True)
             day = last["open_time"].date()
             unit = "USDT"
         elif dataset == "wti_daily":
-            rows = await commodities.wti()
+            rows = await prices.wti()
             last = rows[-1]
             before = rows[-2] if len(rows) > 1 else None
             day = last["trade_date"]
             unit = "USD/barrel"
         else:
             day = self.at.astimezone(UTC).date() - DAY
-            last = await commodities.daily(symbol, day, self.reserve)
+            last = await prices.daily(symbol, day, self.reserve)
             before = None
             unit = "USD/oz"
         item = {
@@ -155,7 +154,7 @@ class MarketSampler:
         state = (await self.state()).get("market", {})
         requests = {
             "binance_1min": self.minute_summary(state.get("minutes", {})),
-            "binance_daily": self.daily("binance_daily", BTC, state.get(BTC, {})),
+            "binance_daily": self.daily("binance_daily", prices.BTC, state.get(prices.BTC, {})),
             "wti_daily": self.daily("wti_daily", "WTI", state.get("WTI", {})),
         }
         if self.metals:

@@ -5,7 +5,11 @@ description = "Monitor financial news, release calendars and market prices with 
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
-dependencies = ["reme-ai[core]>=0.5,<0.6", "finance-mcp>=0.3.0,<0.4"]
+dependencies = [
+    "reme-ai[core]>=0.5,<0.6",
+    "httpx>=0.29.0",
+    "lxml>=5.3,<7",
+]
 
 [project.entry-points."reme.plugins"]
 auto-finance = "reme_auto_finance"

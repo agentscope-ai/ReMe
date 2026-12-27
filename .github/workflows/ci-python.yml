@@ -131,6 +131,7 @@ jobs:
         if: matrix.python-version == '3.11'
         run: |
           python -m pip install ./plugins/auto-finance
+          python -m pip check
           cd "$RUNNER_TEMP"
           python -I -m pytest -o pythonpath= "$GITHUB_WORKSPACE/plugins/auto-finance/tests" -q --tb=short
           python -I - <<'PY'
@@ -140,7 +141,6 @@ jobs:
 
           for dist, name in (
               ("reme-ai", "reme"),
-              ("finance-mcp", "finance_mcp"),
               ("reme-auto-finance", "reme_auto_finance"),
           ):
               installed = distribution(dist).locate_file(f"{name}/__init__.py")

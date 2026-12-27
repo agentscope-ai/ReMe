@@ -4,7 +4,7 @@ A meeting moves from Wednesday to Friday. Update the date now and assess the dec
 
 ## Follow a rescheduled meeting
 
-Use Python 3.11+ at the repository root. Installation needs a network connection. Tests use simulated time and data without a model key, market account or Finance MCP service.
+Use Python 3.11+ at the repository root. Installation needs a network connection. Tests use simulated time and data without a model key or market account.
 
 ```bash
 pip install -e ".[core,dev,python]" -e ./plugins/auto-finance
@@ -71,7 +71,7 @@ For the rescheduled meeting, check that the summary gives the new date and keeps
 
 ## Data and storage
 
-Every five minutes `run_auto_finance` collects news and calendar changes, then passes them to the agent with available prices. It calls `finance_mcp` providers directly. ReMe owns the schedule, cursors, retries and storage. Times below use Beijing time.
+Every five minutes `run_auto_finance` collects news and calendar changes, then passes them to the agent with available prices. The plugin [reads each source directly](../../../plugins/auto-finance/src/reme_auto_finance/sources/) and retries transient network errors. ReMe schedules the job and saves each batch with its cursor in the inbox. No other service is needed. Times below use Beijing time.
 
 - CLS runs every five minutes. Fed and China News run every ten minutes, ECB and CoinDesk every fifteen, HKMA every thirty. NBS runs hourly and every five minutes within ten minutes of a scheduled release.
 - NBS and FOMC calendars refresh at 06:05 Shanghai time. The agent sees upcoming dates through seven days ahead and changes to watched events. Date-only items and calendars cannot trigger breaking-news alerts.

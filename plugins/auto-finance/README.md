@@ -4,7 +4,7 @@
 
 ## 先看一次改期是怎么处理的
 
-在仓库根目录用 Python 3.11+ 安装并验证插件。安装需要联网，测试使用模拟时间和数据，无需模型密钥、行情账号或 Finance MCP 服务。
+在仓库根目录用 Python 3.11+ 安装并验证插件。安装需要联网，测试使用模拟时间和数据，无需模型密钥或行情账号。
 
 ```bash
 pip install -e ".[core,dev,python]" -e ./plugins/auto-finance
@@ -71,7 +71,7 @@ reme reminder_inbox action=list status=pending
 
 ## 采集和存储
 
-`run_auto_finance` 每 5 分钟采集一次，先处理新闻和日程，再结合行情交给助手。插件直接调用 `finance_mcp` 的数据接口，进度、重试和存储由 ReMe 管理。
+`run_auto_finance` 每 5 分钟采集一次，先处理新闻和日程，再结合行情交给助手。插件[直接读取各数据源](src/reme_auto_finance/sources/)并重试临时网络错误。ReMe 负责调度，将消息和采集进度一起写入收件箱。无需启动其他服务。
 
 [新闻采集](src/reme_auto_finance/connector.py)与[行情采样](src/reme_auto_finance/market.py)按下表处理，调度时间均为北京时间。首次调度时请求可用来源。金银默认关闭，设置 `FINANCE_METALS_ENABLED=1` 开启实时报价。日线另需在 ReMe 进程环境设置 `GOLD_API_KEY`。每个工作区每小时最多发出 10 次金银历史请求，计入重试。多个工作区共用一个密钥时额度各自统计。
 
