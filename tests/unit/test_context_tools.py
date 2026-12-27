@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from jsonschema import Draft202012Validator
-from native_cases import invoke, storage_components
+from native_cases import bind_component, invoke, storage_components
 
 from reme.plugins.context.connector import Page
 from reme.plugins.context_agent.agent_wrapper import CcAgentWrapper, CodexAgentWrapper
@@ -48,7 +48,7 @@ def application(make_app, tools=TOOLS, *, preset="default", skills=("reme-record
 
 
 async def pending_agent(app, cursor=1):
-    agent = app.component_group("context_agent")["review"]
+    agent = await app.component("context_agent", "review")
     page = Page(items=[{"title": "test"}], next_cursor={"id": cursor})
     await agent.inbox.collect(SimpleNamespace(name="test", fetch=AsyncMock(return_value=page)))
     return agent
@@ -84,7 +84,7 @@ async def test_plugin_and_regular_inboxes_are_independent(make_app, storage):
         **storage_components(storage),
     }
     async with make_app("default", components=components) as app:
-        inbox = app.component_group("inbox")["review"]
+        inbox = await app.component("inbox", "review")
         assert str(inbox.root) == "remefs://agents/review"
         await inbox.control.switch(False)
 
@@ -98,16 +98,16 @@ async def test_plugin_and_regular_inboxes_are_independent(make_app, storage):
         assert agent.task_path() == root.child("TASK.md")
         await agent.manage_task("update_task", task="Review pending events.")
         assert not (await invoke(app, "shell", cmd=f"cat {root}/TASK.md")).success
-        assert str(app.component_group("inbox")["auto-project"].root) == "remefs://agents/auto-project"
-        assert str(app.component_group("inbox")["remy"].root) == "remefs://agents/remy"
+        assert str((await app.component("inbox", "auto-project")).root) == "remefs://agents/auto-project"
+        assert str((await app.component("inbox", "remy")).root) == "remefs://agents/remy"
 
     async with make_app("default", components=components) as app:
-        inbox = app.component_group("inbox")["review"]
+        inbox = await app.component("inbox", "review")
         assert not inbox.control.enabled
         assert not await inbox.has_pending()
 
     async with application(make_app, storage=storage) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         assert agent.inbox.control.enabled
         assert await agent.inbox.has_pending()
         assert await agent.manage_task("get_task") == {"source": "workspace", "task": "Review pending events."}
@@ -115,7 +115,7 @@ async def test_plugin_and_regular_inboxes_are_independent(make_app, storage):
 
 async def test_prepare_creates_empty_summary_once(make_app, storage):
     async with application(make_app, storage=storage) as app:
-        assert await app.component_group("context_agent")["review"].run() == "skipped"
+        assert await (await app.component("context_agent", "review")).run() == "skipped"
         assert not (await invoke(app, "shell", cmd=f"cat {SUMMARY}")).success
 
         async def review(call, query, options):
@@ -363,13 +363,13 @@ async def test_note_lifecycle_and_protected_metadata(make_app):
 async def test_agent_prompt_override_replaces_the_localized_default(make_app, monkeypatch, language, job_tools):
     config = {"base_system_prompt": "Test prompt", "job_tools": job_tools}
     async with make_app("default_as", language=language, components={"agent_wrapper": {"default": config}}) as app:
-        wrapper = app.component_group("agent_wrapper")["default"]
+        wrapper = await app.component("agent_wrapper")
         wrapper.as_llm.model = AsyncMock(model="test", context_size=200000)
         monkeypatch.setattr(wrapper, "_create_agent", lambda **kwargs: kwargs)
         options = wrapper._session_options({})
         agent, _ = await wrapper._build_agent("hello", **options)
-        claude = CcAgentWrapper(app_context=app, **config)._build_options(**options)
-        codex = CodexAgentWrapper(app_context=app, **config)._thread_options(options)
+        claude = bind_component(app, CcAgentWrapper(**config))._build_options(**options)
+        codex = bind_component(app, CodexAgentWrapper(**config))._thread_options(options)
         assert agent["system_prompt"] == claude.system_prompt["prompt"] == "Test prompt"
         assert agent["injection_config"].inject_runtime_state
         assert "CLAUDE_CODE_SIMPLE" not in claude.env
@@ -381,17 +381,19 @@ async def test_agent_prompt_override_replaces_the_localized_default(make_app, mo
 @pytest.mark.parametrize("language", ["en", "zh"])
 async def test_sdk_descriptions_and_sender_schema_are_batch_local(make_app, monkeypatch, language):
     async with application(make_app, preset="default_as", language=language) as app:
-        wrapper = app.component_group("agent_wrapper")["default"]
+        wrapper = await app.component("agent_wrapper")
         monkeypatch.setattr(wrapper, "native_tools", True)
-        claude = CcAgentWrapper(
-            app_context=app,
-            native_tools=True,
-            tools=["Bash"],
-            allowed_tools=["Bash"],
-            extra_args={"tools": "Bash"},
-            mcp_servers={"external": {"command": "unused"}},
+        claude = bind_component(
+            app,
+            CcAgentWrapper(
+                native_tools=True,
+                tools=["Bash"],
+                allowed_tools=["Bash"],
+                extra_args={"tools": "Bash"},
+                mcp_servers={"external": {"command": "unused"}},
+            ),
         )
-        codex = CodexAgentWrapper(app_context=app, native_tools=True)
+        codex = bind_component(app, CodexAgentWrapper(native_tools=True))
         wrapper.as_llm.model = AsyncMock(model="test", context_size=200000)
         monkeypatch.setattr(wrapper, "_create_agent", lambda **kwargs: kwargs)
         captured = []
@@ -515,14 +517,15 @@ async def test_role_and_skills_are_local_to_each_concurrent_batch(make_app, monk
 
     monkeypatch.setattr(PromptHandler, "load_skill", track)
     async with application(make_app) as app:
-        agents = app.component_group("context_agent")
-        wrapper = app.component_group("agent_wrapper")["default"]
+        agents = {key: await app.component("context_agent", key) for key in app.component_names("context_agent")}
+        wrapper = await app.component("agent_wrapper")
         first, second = agents["review"], agents["auto-project"]
         assert first.agent_wrapper is second.agent_wrapper is wrapper
         assert first.skills != second.skills
         first.prompt.load_prompt_dict({"system_prompt": "Review this topic."})
         assert second.system_prompt != first.system_prompt
-        assert all(a.skill_catalog is app.component_group("skill_catalog")["default"] for a in agents.values())
+        catalog = await app.component("skill_catalog")
+        assert all(a.skill_catalog is catalog for a in agents.values())
 
         async def render(agent):
             agent.active = SimpleNamespace(skills=await agent.skill_catalog.select(agent.skills))
@@ -550,7 +553,7 @@ async def test_role_and_skills_are_local_to_each_concurrent_batch(make_app, monk
 
 async def test_replacing_catalog_rebinds_agents_and_refreshes_builtins(make_app, monkeypatch):
     async with application(make_app) as app:
-        first = app.component_group("context_agent")["review"]
+        first = await app.component("context_agent", "review")
         previous = await first.skill_catalog.select(first.skills)
         original = PromptHandler.load_skill
 
@@ -560,8 +563,8 @@ async def test_replacing_catalog_rebinds_agents_and_refreshes_builtins(make_app,
         monkeypatch.setattr(PromptHandler, "load_skill", updated)
         assert (await first.skill_catalog.select(first.skills))[0] is previous[0]
     async with application(make_app) as app:
-        catalog = app.component_group("skill_catalog")["default"]
-        agents = app.component_group("context_agent")
+        catalog = await app.component("skill_catalog")
+        agents = {key: await app.component("context_agent", key) for key in app.component_names("context_agent")}
         assert all(agent.skill_catalog is catalog for agent in agents.values())
         assert not first.skill_catalog.is_started
         assert (await catalog.select(agents["review"].skills))[0].blob.data.endswith(b"New version")
@@ -604,8 +607,8 @@ async def test_shell_grants_do_not_publish_unreadable_skills(make_app, shell):
 
 async def test_empty_skills_still_bind_catalog(make_app):
     async with application(make_app, skills=[]) as app:
-        agent = app.component_group("context_agent")["review"]
-        assert agent.skill_catalog is app.component_group("skill_catalog")["default"]
+        agent = await app.component("context_agent", "review")
+        assert agent.skill_catalog is await app.component("skill_catalog")
 
         async def review(call, query, options):
             assert agent.agent_wrapper.system_prompt == agent.system_prompt
@@ -643,7 +646,7 @@ async def test_custom_skill_changes_between_batches_only(make_app, storage):
     from reme.plugins.file_system.records import writable
 
     async with application(make_app, skills=["custom/review", "custom/review"], storage=storage) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         path = RemePath.parse(CUSTOM)
 
         async def write(version):
@@ -684,7 +687,7 @@ async def test_bad_skill_references_are_rejected(make_app, skills):
 @pytest.mark.parametrize("language", ["zh-CN", "en"])
 async def test_each_agent_inherits_the_role_and_loads_its_own_task(make_app, language):
     async with application(make_app, language=language) as app:
-        agents = app.component_group("context_agent")
+        agents = {key: await app.component("context_agent", key) for key in app.component_names("context_agent")}
         role = PromptHandler.for_class(ContextAgent, language).get_prompt("system_prompt")
         assert ("后台" if language == "zh-CN" else "background") in role
         assert "`read_inbox`" in role
@@ -698,7 +701,7 @@ async def test_each_agent_inherits_the_role_and_loads_its_own_task(make_app, lan
             ("review", "review", "plugin", "插件"),
         ):
             agent = agents[name]
-            assert agent.backend == backend
+            assert agent.backend == app.registry.resolve("context_agent", backend)
             assert type(agent).__module__ == (
                 "review_plugin.review" if name == "review" else f"reme.plugins.auto_{backend}.agent"
             )
@@ -722,7 +725,8 @@ async def test_plugin_agent_requires_its_own_default_task(make_app, monkeypatch,
 
     monkeypatch.setattr(PromptHandler, "_parse_prompt_file", staticmethod(without_task))
     with pytest.raises(ValueError, match="ReviewAgent must define a non-empty 'task'"):
-        application(make_app, language="zh")
+        async with application(make_app, language="zh"):
+            pytest.fail("A missing default task must prevent startup")
 
 
 @pytest.mark.parametrize("language,expected", [("zh-CN", "本地角色"), ("en", "Local role")])
@@ -737,7 +741,7 @@ async def test_subclass_yaml_can_replace_the_inherited_role(make_app, monkeypatc
 
     monkeypatch.setattr(PromptHandler, "_parse_prompt_file", staticmethod(with_role))
     async with application(make_app, language=language) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
 
         async def review(call, query, options):
             assert agent.agent_wrapper.system_prompt.startswith(expected + "\n\n")
@@ -762,7 +766,7 @@ async def test_task_override_is_the_entire_query_and_renders_only_known_variable
         assert saved["source"] == "workspace" and saved["task"] == template
 
         async def review(call, query, options):
-            agent = app.component_group("context_agent")["review"]
+            agent = await app.component("context_agent", "review")
             assert agent.agent_wrapper.system_prompt.startswith(agent.system_prompt)
             assert "`read_inbox`" in agent.system_prompt and "[sample]" not in agent.system_prompt
             assert query == template.replace("{path}", SUMMARY).replace("{memory_dir}", ROOT).replace(
@@ -776,7 +780,7 @@ async def test_task_override_is_the_entire_query_and_renders_only_known_variable
 
 async def test_retries_share_one_budget_but_never_share_read_access(make_app):
     async with application(make_app) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         await agent.manage_task("update_task", task="Review {path}")
         attempts = []
 
@@ -827,7 +831,7 @@ async def test_denial_and_cancellation_stop_retries(make_app, error):
 
 async def test_ack_failure_retries_only_the_ack(make_app, monkeypatch):
     async with application(make_app) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         ack = agent.inbox.ack
         calls = 0
 

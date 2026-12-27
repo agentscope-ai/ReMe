@@ -98,6 +98,13 @@ class Registry:
     def get(self, kind, name):
         return self._groups.get(kind, {})[self.resolve(kind, name)]
 
+    def component_name(self, kind, name, owner=None):
+        """Resolve a declared reference without loading its component."""
+        aliases = self.aliases.get("components." + kind, {})
+        if "." not in name and name in aliases.values():
+            return name
+        return aliases[resolve_name(aliases, name, owner)]
+
     def full_name(self, section, name):
         aliases = self.aliases.get(section, {})
         return next((full for full, public in aliases.items() if public == name), name)

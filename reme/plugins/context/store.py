@@ -14,12 +14,6 @@ from reme.plugins.file_system.records import encode_record, existing, save
 from reme.schema.file_system import FileBlob, FileSystemError
 
 
-def retention_days(days):
-    if days is not None and (type(days) is not int or days < 1):
-        raise ValueError("Expected a positive retention period or null")
-    return days
-
-
 def cutoff_time(days):
     return None if days is None else time() - days * 86400
 
@@ -68,9 +62,9 @@ class BaseResourceStore(BaseComponent, ABC):
     file_system = Ref(FileSystem)
     scope: CallScope
 
-    def __init__(self, *, file_system="default", **kwargs):
-        super().__init__(**kwargs)
-        self.resource = self.app.settings.workspace_path("resource_dir")
+    @property
+    def resource(self):
+        return self.workspace_dirs.workspace_path("resource_dir")
 
     async def expire_images(self, scope, folder, seen, cutoff):
         """Prune only files recorded by this store whose contents still match their name."""

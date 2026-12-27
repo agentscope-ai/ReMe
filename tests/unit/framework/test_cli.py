@@ -4,9 +4,9 @@ from functools import partial
 
 import httpx
 import pytest
-from pydantic import ValidationError
+from pydantic import ValidationError, field_validator
 
-from reme.app import Application, FlowError
+from reme.app import Application, BaseTask, FlowError, Request, register
 from reme.app.daemon import Supervisor
 from reme.app.schema import ManageJobsRequest
 from reme.app.services.cli import cli, run_cli
@@ -257,3 +257,100 @@ async def test_remote_cli_honors_the_configured_token_name(monkeypatch):
     )
     mock_http(monkeypatch, reply)
     await cli(Client, ["query", "--url", "http://explicit"])
+
+
+@pytest.mark.parametrize("answer", [None, {}, {"name": "read"}, {"name": "other.write"}, {"name": "../bad.read"}])
+async def test_invalid_help_target_does_not_consume_stdin(monkeypatch, answer):
+    import io
+
+    source = io.StringIO("private")
+    monkeypatch.setattr(sys, "stdin", source)
+
+    def reply(request):
+        assert request.url.path == "/jobs/builtin.help"
+        assert json.loads(request.content) == {"name": "read"}
+        return httpx.Response(200, json={"success": True, "answer": answer})
+
+    mock_http(monkeypatch, reply)
+    with pytest.raises(FlowError, match="fully qualified"):
+        await cli(Application, ["read", "--stdin", "text", "--url", "http://example.invalid"])
+    assert source.tell() == 0
+
+
+class TaskArgs(Request):
+    value: int
+
+
+class PositiveArgs(TaskArgs):
+    @field_validator("value")
+    @classmethod
+    def positive(cls, value):
+        if value <= 0:
+            raise ValueError("must be positive")
+        return value
+
+
+@register("one")
+class FirstTask(BaseTask):
+    direct = True
+    input_model = TaskArgs
+
+
+@register("two")
+class SecondTask(BaseTask):
+    direct = True
+    input_model = PositiveArgs
+
+
+@register("scheduled_only")
+class ScheduledTask(BaseTask):
+    pass
+
+
+class TaskDemo(Application):
+    backends = (sys.modules[__name__],)
+
+    @classmethod
+    def task_sequences(cls, registry):
+        return {"both": ["one", "two"]}
+
+
+@pytest.mark.parametrize(
+    "name,members", [("one", ["two"]), ("empty", []), ("bad", ["missing"]), ("bad", ["scheduled_only"])]
+)
+async def test_task_sequence_catalog_rejects_invalid_definitions(monkeypatch, name, members):
+    monkeypatch.setattr(TaskDemo, "task_sequences", classmethod(lambda cls, registry: {name: members}))
+    for cmd in ("help", name):
+        with pytest.raises(ValueError, match=name):
+            await cli(TaskDemo, ["task", cmd])
+
+
+async def test_task_sequence_preflights_every_member_before_launch(monkeypatch):
+    calls = []
+
+    async def run_local(cls, plan, name, params, values):
+        calls.append(name)
+        return name
+
+    monkeypatch.setattr("reme.app.daemon.task_process.run_local", run_local)
+    with pytest.raises(FlowError, match="invalid task arguments"):
+        await cli(TaskDemo, ["task", "both", "value=0"])
+    assert calls == []
+    assert await cli(TaskDemo, ["task", "one", "value=0"]) == "one"
+    assert calls == ["one"]
+    assert await cli(TaskDemo, ["task", "both", "value=1"]) == ["one", "two"]
+
+
+async def test_task_sequence_help_and_execution_reject_incompatible_inputs(monkeypatch):
+    class MoreArgs(TaskArgs):
+        extra_input: str
+
+    async def unexpected_launch(*args):
+        pytest.fail("A malformed sequence must not start its first task")
+
+    assert (await cli(TaskDemo, ["task", "help", "name=both"]))["tasks"] == ["one", "two"]
+    monkeypatch.setattr(SecondTask, "input_model", MoreArgs)
+    monkeypatch.setattr("reme.app.daemon.task_process.run_local", unexpected_launch)
+    for cmd in ("help", "both"):
+        with pytest.raises(ValueError, match="both: tasks must share an input schema"):
+            await cli(TaskDemo, ["task", cmd, "value=1"])

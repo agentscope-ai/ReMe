@@ -11,7 +11,7 @@ from reme.schema.agent_reply import collect_reply, replay_reply
 async def test_codex_reply_end_uses_final_status(codex, schema, status):
     make_app, _ = codex
     async with asyncio.timeout(60), make_app("file_system") as app:
-        wrapper = app.component_group("agent_wrapper")["default"]
+        wrapper = await app.component("agent_wrapper")
         reply = await wrapper.reply("Say done.", output_schema=schema)
 
     (start,) = [event for event in reply["events"] if event["chunk_type"] == "reply_start"]
@@ -39,7 +39,7 @@ async def test_codex_usage_counts_each_turn_once(codex):
     make_app, _ = codex
     app = make_app("file_system", ("reme_version", {}), wrappers={"default": {"job_tools": ["version"]}})
     async with asyncio.timeout(60), app:
-        wrapper = app.component_group("agent_wrapper")["default"]
+        wrapper = await app.component("agent_wrapper")
         first = await wrapper.reply("Get the version.")
         second = await wrapper.reply("Say done.", resume=first["session_id"])
 

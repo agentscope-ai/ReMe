@@ -19,16 +19,12 @@ class MaintainIndexesStep(BaseStep):
         failed = []
         for target in dict.fromkeys(self.settings.targets):
             kind, name = target.split(".", 1)
-            guard = ctx.app.component_guard(kind, name)
-            if self.settings.mode == "refresh" and guard.locked():
-                continue
-            async with guard:
-                index = await ctx.app.graph.get(kind, name)
-                operation = index.reconcile if self.settings.mode == "reconcile" else index.refresh
-                try:
-                    await operation(batches=batches)
-                except Exception:
-                    ctx.logger.exception("Failed to maintain %s", target)
-                    failed.append(target)
+            index = await ctx.component(kind, name)
+            operation = index.reconcile if self.settings.mode == "reconcile" else index.refresh
+            try:
+                await operation(batches=batches)
+            except Exception:
+                ctx.logger.exception("Failed to maintain %s", target)
+                failed.append(target)
         if failed:
             raise FlowError("index_error", "Failed indexes: " + ", ".join(failed))

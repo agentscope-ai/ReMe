@@ -45,7 +45,7 @@ async def test_sftp_directory_moves_check_actual_content(sftp_app, cached):
 
     other = f"{root}/other/nested/note.md"
     incoming = f"{root}/next/nested/note.md"
-    fs = app.component_group("file_system")["default"]
+    fs = await app.component("file_system")
     scope = CallScope([root], [root])
     async with fs.files(scope=scope) as files:
         assert (await files.stat(path)).change_token is None
@@ -155,7 +155,7 @@ async def test_sftp_cleanup_failure_reports_published_file(sftp_app, monkeypatch
 
 async def test_sftp_cancellation_during_cleanup_reports_published_file(sftp_app, monkeypatch):
     app, project = sftp_app
-    storage = app.component_group("storage")["remote"]
+    storage = await app.component("storage", "remote")
     change = storage._change
     cleaning, release = asyncio.Event(), asyncio.Event()
 
@@ -202,7 +202,7 @@ async def test_sftp_upload_guards_only_its_ancestors(sftp_app, monkeypatch, outc
     note.parent.mkdir(parents=True)
     note.write_bytes(b"original\n")
     (project / "work-other").mkdir()
-    storage = app.component_group("storage")["remote"]
+    storage = await app.component("storage", "remote")
     upload = storage._upload
     staged, release = asyncio.Event(), asyncio.Event()
 
@@ -245,7 +245,7 @@ async def test_failed_sftp_cleanup_keeps_only_the_draft_private(sftp_app, monkey
     root = "remefs://project"
     (project / "work").mkdir()
     (project / "work/.reme-notes").write_bytes(b"user file")
-    storage = app.component_group("storage")["remote"]
+    storage = await app.component("storage", "remote")
     change = storage._change
 
     async def fail_publish_and_cleanup(method, path, *args, **kwargs):
@@ -271,7 +271,7 @@ async def test_failed_sftp_cleanup_keeps_only_the_draft_private(sftp_app, monkey
 @pytest.mark.parametrize("operation", ["blob", "cp", "redirect"])
 async def test_same_size_rewrite_during_sftp_read(sftp_app, monkeypatch, operation):
     app, project = sftp_app
-    fs = app.component_group("file_system")["default"]
+    fs = await app.component("file_system")
     source = project / "source.md"
     target = project / "copy.md"
     source.parent.mkdir(parents=True, exist_ok=True)
@@ -317,7 +317,7 @@ async def test_same_size_rewrite_during_sftp_read(sftp_app, monkeypatch, operati
 
 async def test_sftp_verification_shares_read_budget(sftp_app, monkeypatch):
     app, project = sftp_app
-    fs = app.component_group("file_system")["default"]
+    fs = await app.component("file_system")
     project.mkdir(parents=True, exist_ok=True)
     note = project / "note.md"
     note.write_bytes(b"original\n")

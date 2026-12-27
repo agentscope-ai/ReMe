@@ -36,7 +36,7 @@ class ProjectContextAgent(ContextAgent):
 
     async def configure_project(self, action: str, project_name: str, **options) -> dict:
         """Serialize edits with batch selection so a batch keeps its chosen project."""
-        async with self.app.component_guard(self.component_type, self.name):
+        async with self.batch_lock:
             if not self.is_current():
                 raise PermissionError("Project agent was replaced")
             if action in {"bind", "replace", "unbind"}:

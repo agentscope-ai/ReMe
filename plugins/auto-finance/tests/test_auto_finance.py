@@ -81,7 +81,7 @@ def feeds(monkeypatch):
 
 
 def reviewer(app, *, review=None, status="completed"):
-    wrapper = app.component_group("agent_wrapper")["default"]
+    wrapper = app.graph.items["agent_wrapper", "default"]
     batches = []
 
     async def reply(query, **kwargs):
@@ -99,8 +99,8 @@ def reviewer(app, *, review=None, status="completed"):
 
 async def test_finance_tools_match_the_message_batch(tmp_path, feeds):
     async with application(tmp_path, combined=True) as app:
-        wrapper = app.component_group("agent_wrapper")["default"]
-        memory = app.component_group("context_agent")["auto_memory"]
+        wrapper = await app.component("agent_wrapper")
+        memory = await app.component("context_agent", "auto_memory")
 
         async def review(query, options):
             args = options["injected_job_kwargs"]
@@ -132,15 +132,15 @@ async def test_plugin_agents_follow_the_application(tmp_path):
     async with application(tmp_path, combined=True) as app:
         agents = await call(app, "manage_agent", action="list")
         assert {row["agent_name"] for row in agents} == builtins | {"auto-finance"}
-        inbox = app.component_group("inbox")["auto-finance"]
+        inbox = await app.component("inbox", "auto-finance")
         assert str(inbox.root) == "remefs://agents/plugin/auto-finance"
         assert not (tmp_path / "agents/auto-finance").exists()
         for name in ("local_codex", "local_claude"):
-            connector = app.component_group("connector")[name]
+            connector = await app.component("connector", name)
             assert {inbox.name for inbox in connector.recipients} == builtins
 
     async with application(tmp_path, enabled=False) as app:
-        assert "finance_sources" not in app.component_group("connector")
+        assert "finance_sources" not in app.component_names("connector")
         agents = await call(app, "manage_agent", action="list")
         assert {row["agent_name"] for row in agents} == builtins
         assert not (await invoke(app, "manage_agent", action="get_task", agent_name="auto-finance")).success
@@ -151,7 +151,7 @@ async def test_single_private_job_and_disabled_stops_polling(tmp_path, feeds, mo
     news, btc = feeds
     async with application(tmp_path) as app:
         assert app.config.plugins == ["file-system", "context", "context-agent", "auto-finance"]
-        assert set(app.component_group("connector")) == {"finance_sources"}
+        assert set(app.component_names("connector")) == {"finance_sources"}
         agents = await call(app, "manage_agent", action="list")
         assert [row["agent_name"] for row in agents] == ["auto-finance"]
         jobs = set(app.job_manager.jobs)
@@ -176,9 +176,9 @@ async def test_single_private_job_and_disabled_stops_polling(tmp_path, feeds, mo
         news.assert_awaited_once_with(start=START - timedelta(minutes=5), end=START)
         btc.assert_awaited_once_with()
         polled = {call.args[0] for call in rolling.download.await_args_list}
-        assert polled == set(app.component_group("connector")["finance_sources"].feeds) - {"cls"}
+        assert polled == set((await app.component("connector", "finance_sources")).feeds) - {"cls"}
         assert "extra" not in polled
-        assert not await app.component_group("inbox")["auto-finance"].has_pending()
+        assert not await (await app.component("inbox", "auto-finance")).has_pending()
         assert len(batches) == 1 and batches[0][0]["change_pct"] == "1.2"
 
 
@@ -211,7 +211,7 @@ async def test_backlog_same_second_retries_fresh_quote_and_restart(tmp_path, clo
         first = reviewer(app, status="waiting")
         assert (await call(app, "run_auto_finance"))["status"] == "waiting"
         assert len(first[0]) == 5
-        assert await app.component_group("inbox")["auto-finance"].has_pending()
+        assert await (await app.component("inbox", "auto-finance")).has_pending()
     clock.return_value += timedelta(days=1)
     btc.return_value = candle("94", day=clock.return_value)
     async with application(tmp_path) as app:
@@ -228,7 +228,7 @@ async def test_backlog_same_second_retries_fresh_quote_and_restart(tmp_path, clo
             map(str, range(22))
         )
         assert btc.await_count == 2
-        assert not await app.component_group("inbox")["auto-finance"].has_pending()
+        assert not await (await app.component("inbox", "auto-finance")).has_pending()
 
 
 async def test_one_failed_feed_does_not_block_the_other(tmp_path, clock, feeds):
@@ -282,7 +282,7 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, feeds, monkeyp
         assert "{memory_dir}" in default["task"] and "{current_time}" not in default["task"]
         await call(app, "manage_agent", action="update_task", agent_name="auto-finance", task="涨幅超过 1% 时提醒我。")
         reviewer(app, review=review)
-        inbox = app.component_group("inbox")["auto-finance"]
+        inbox = await app.component("inbox", "auto-finance")
         monkeypatch.setattr(inbox, "ack", AsyncMock(side_effect=OSError("interrupted")))
         assert not (await invoke(app, "run_auto_finance")).success
         assert await inbox.has_pending()
@@ -304,20 +304,20 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, feeds, monkeyp
         assert notices[0]["source"] == "auto-finance"
         assert await call(app, "manage_agent", action="reset_task", agent_name="auto-finance") == default
         assert not task.exists()
-        assert not await app.component_group("inbox")["auto-finance"].has_pending()
+        assert not await (await app.component("inbox", "auto-finance")).has_pending()
 
 
 async def test_unread_batch_is_not_acknowledged(tmp_path, feeds):
     news, btc = feeds
     news.return_value = [article(1)]
     async with application(tmp_path) as app:
-        wrapper = app.component_group("agent_wrapper")["default"]
+        wrapper = await app.component("agent_wrapper")
         wrapper.reply = AsyncMock(return_value={"status": "completed"})
         result = await invoke(app, "run_auto_finance")
         assert not result.success and result.metadata["error"]["code"] == "agent_failed"
         assert wrapper.reply.await_count == 3
         assert news.await_count == btc.await_count == 1
-        assert await app.component_group("inbox")["auto-finance"].has_pending()
+        assert await (await app.component("inbox", "auto-finance")).has_pending()
         batches = reviewer(app)
         await call(app, "run_auto_finance")
         assert batches[0][0]["news_id"] == "1"
@@ -420,7 +420,7 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
         assert list(map(len, batch)) == [5, 5, 5, 2]
         first = [row for group in batch for row in group]
         events = [i for i in first if i["kind"] in ("news", "schedule")]
-        assert {i["source"] for i in events} == set(app.component_group("connector")["finance_sources"].feeds)
+        assert {i["source"] for i in events} == set((await app.component("connector", "finance_sources")).feeds)
         assert len(events) == 9
         assert next(i for i in events if i["source"] == "hkma")["age_seconds"] is None
         assert all("age_seconds" not in item for item in events if item["kind"] == "schedule")
@@ -433,7 +433,7 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
             assert quotes["metals_daily", symbol]["day"] == "2026-05-31"
             assert quotes["metals_spot", symbol]["price"] == "241"
         assert first[-1]["kind"] == "btc"
-        inbox = app.component_group("inbox")["auto-finance"]
+        inbox = await app.component("inbox", "auto-finance")
         state = await inbox.state()
         assert len(state["gold_requests"]) == 2
         assert "test-history-token" not in str(state)
@@ -457,7 +457,7 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
         await call(app, "run_auto_finance")
         assert all(it["kind"] in ("market", "btc") for group in resumed for it in group)
         assert sorted(c.args[0] for c in polls.await_args_list) == ["chinanews", "fed", "nbs"]
-        assert not await app.component_group("inbox")["auto-finance"].has_pending()
+        assert not await (await app.component("inbox", "auto-finance")).has_pending()
         assert not await call(app, "reminder_inbox", action="list")
 
 
@@ -515,7 +515,7 @@ async def test_no_false_24h_quote_and_history_quota_survives_restart(tmp_path, c
                 await call(app, "run_auto_finance")
                 clock.return_value += timedelta(minutes=5)
             assert all([it["kind"] for it in b] == ["btc"] for b in batches)
-            state = await app.component_group("inbox")["auto-finance"].state()
+            state = await (await app.component("inbox", "auto-finance")).state()
     assert len(state["gold_requests"]) == 10
 
 
@@ -563,7 +563,7 @@ async def test_rolling_backlog_survives_restart_and_failed_source(tmp_path, cloc
     rolling.download.side_effect = lambda source: rows if source == "fed" else [bulletin("ecb", 1)]
 
     async def collect(app):
-        feed = app.component_group("connector")["finance_sources"]
+        feed = await app.component("connector", "finance_sources")
         feed.feeds = ("fed", "ecb")
         await feed.store.collect(feed, page_size=2)
         return (await feed.store.state())["cursors"][feed.name]
@@ -599,7 +599,7 @@ async def test_capacity_failure_keeps_the_whole_previous_page(tmp_path, monkeypa
     from reme.schema.file_system import FileSystemError
 
     async with application(tmp_path) as app:
-        feed = app.component_group("connector")["finance_sources"]
+        feed = await app.component("connector", "finance_sources")
         feed.feeds = ("fed",)
         rolling.download.return_value = [bulletin("fed", 1)]
         assert await feed.store.collect(feed) == 1

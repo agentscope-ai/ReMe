@@ -12,7 +12,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from reme.app import register
 from reme.core.job_scope import tool_content
@@ -21,7 +21,7 @@ from reme.utils.concurrency import finish_cleanup
 
 from ..environment import agent_environment
 from ..tools import invoke_tool
-from .base import BaseCodexAppServer
+from .base import BaseCodexAppServer, ServerSettings
 from .tool_config import bind_dynamic_tools, reme_only_config, saved_dynamic_tools
 
 if TYPE_CHECKING:
@@ -47,36 +47,26 @@ class _ThreadState:
     turn_options: dict[str, Any] = field(default_factory=dict)
 
 
+class SdkSettings(ServerSettings):
+    auth_mode: Literal["auto", "api_key", "oauth"] = "auto"
+    api_key: str = ""
+    base_url: str = ""
+    supports_websockets: bool = False
+    codex_bin: str | None = None
+    config_overrides: tuple[str, ...] = ()
+    model_catalog: dict[str, Any] | None = None
+    cwd: str | Path | None = None
+    experimental_api: bool = True
+
+
 @register("sdk")
 class SdkCodexAppServer(BaseCodexAppServer):
     """Share one SDK client across wrappers with the same account and launch settings."""
 
-    def __init__(
-        self,
-        auth_mode: str = "auto",
-        api_key: str = "",
-        base_url: str = "",
-        supports_websockets: bool = False,
-        codex_home: str | Path | None = None,
-        codex_bin: str | None = None,
-        config_overrides: list[str] | tuple[str, ...] = (),
-        model_catalog: dict[str, Any] | None = None,
-        cwd: str | Path | None = None,
-        experimental_api: bool = True,
-        **kwargs,
-    ) -> None:
-        super().__init__(codex_home=codex_home, **kwargs)
-        if auth_mode not in {"auto", "api_key", "oauth"}:
-            raise ValueError("auth_mode must be one of: auto, api_key, oauth")
-        self._auth_mode = auth_mode
-        self._api_key = api_key
-        self._base_url = base_url
-        self._supports_websockets = supports_websockets
-        self._codex_bin = codex_bin
-        self._config_overrides = tuple(config_overrides)
-        self._model_catalog = model_catalog
-        self._cwd = cwd
-        self._experimental_api = experimental_api
+    settings_model = SdkSettings
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
         self._context_server: SdkCodexAppServer | None = None
         self._codex: AsyncCodex | None = None
         self._notifications: asyncio.Task | None = None
@@ -97,19 +87,8 @@ class SdkCodexAppServer(BaseCodexAppServer):
         if any((home / name).is_file() for name in names):
             raise ValueError(f"Context Agent requires a Codex home without AGENTS instructions: {home}")
         if self._context_server is None:
-            self._context_server = SdkCodexAppServer(
-                app_context=self.app,
-                auth_mode=self._auth_mode,
-                api_key=self._api_key,
-                base_url=self._base_url,
-                supports_websockets=self._supports_websockets,
-                codex_home=home,
-                codex_bin=self._codex_bin,
-                config_overrides=self._config_overrides,
-                model_catalog=self._model_catalog,
-                cwd=self._cwd,
-                experimental_api=self._experimental_api,
-            )
+            self._context_server = SdkCodexAppServer(settings=self.settings.model_copy(update={"codex_home": home}))
+            self._context_server.app = self.app
             self._owned.append(self._context_server)
         return self._context_server
 
@@ -155,44 +134,44 @@ class SdkCodexAppServer(BaseCodexAppServer):
         environment = agent_environment(self.app)
         environment["CODEX_HOME"] = str(self.session_path)
         # Release idle native threads promptly while retaining their durable history.
-        overrides = ["thread_unload_delay_secs=0", *self._config_overrides]
-        api_login = self._auth_mode != "oauth" and bool(self._api_key)
-        if self._auth_mode == "api_key" and not api_login:
+        overrides = ["thread_unload_delay_secs=0", *self.settings.config_overrides]
+        api_login = self.settings.auth_mode != "oauth" and bool(self.settings.api_key)
+        if self.settings.auth_mode == "api_key" and not api_login:
             raise ValueError("auth_mode='api_key' requires a non-empty API key")
         self.session_path.mkdir(parents=True, exist_ok=True)
-        if self._model_catalog is not None:
+        if self.settings.model_catalog is not None:
             if any(option.partition("=")[0].strip() == "model_catalog_json" for option in overrides):
                 raise ValueError("Configure either model_catalog or config_overrides.model_catalog_json, not both")
             catalog_path = self.session_path / "reme-model-catalog.json"
-            catalog_path.write_text(json.dumps(self._model_catalog, ensure_ascii=False), encoding="utf-8")
+            catalog_path.write_text(json.dumps(self.settings.model_catalog, ensure_ascii=False), encoding="utf-8")
             overrides.append(f"model_catalog_json={json.dumps(str(catalog_path))}")
         if api_login and not any(
             option.partition("=")[0].strip() == "cli_auth_credentials_store" for option in overrides
         ):
             overrides.append('cli_auth_credentials_store="ephemeral"')
-        if api_login and self._base_url:
+        if api_login and self.settings.base_url:
             # Custom endpoints must not inherit the built-in OpenAI provider's WebSocket capability.
             overrides = [
                 'model_provider="reme"',
                 'model_providers.reme.name="ReMe API"',
-                f"model_providers.reme.base_url={json.dumps(self._base_url)}",
+                f"model_providers.reme.base_url={json.dumps(self.settings.base_url)}",
                 'model_providers.reme.wire_api="responses"',
                 "model_providers.reme.requires_openai_auth=true",
-                f"model_providers.reme.supports_websockets={json.dumps(self._supports_websockets)}",
+                f"model_providers.reme.supports_websockets={json.dumps(self.settings.supports_websockets)}",
                 *overrides,
             ]
         overrides.append(f"forced_login_method={json.dumps('api' if api_login else 'chatgpt')}")
-        cwd = Path(self._cwd).expanduser() if self._cwd else self.workspace_path
+        cwd = Path(self.settings.cwd).expanduser() if self.settings.cwd else self.paths.workspace
         if not cwd.is_absolute():
-            cwd = self.workspace_path / cwd
+            cwd = self.paths.workspace / cwd
         return CodexConfig(
-            codex_bin=self._codex_bin,
+            codex_bin=self.settings.codex_bin,
             config_overrides=tuple(overrides),
             cwd=str(cwd),
             env=environment,
             client_name="reme",
             client_title="ReMe",
-            experimental_api=self._experimental_api,
+            experimental_api=self.settings.experimental_api,
         )
 
     async def _get_client(self) -> AsyncCodex:
@@ -209,8 +188,8 @@ class SdkCodexAppServer(BaseCodexAppServer):
                 codex = AsyncCodex(self._client_config())
                 self._attach_tool_handler(codex)
                 try:
-                    if self._auth_mode != "oauth" and self._api_key:
-                        await codex.login_api_key(self._api_key)
+                    if self.settings.auth_mode != "oauth" and self.settings.api_key:
+                        await codex.login_api_key(self.settings.api_key)
                     elif (await codex.account()).account is None:
                         raise RuntimeError(f"No ChatGPT OAuth login found in CODEX_HOME: {self.session_path}")
                 except BaseException:
@@ -500,7 +479,11 @@ class SdkCodexAppServer(BaseCodexAppServer):
                     options = deepcopy(options or {})
                     if not native_tools and state.pending is None:
                         options["config"] = await reme_only_config(
-                            codex, self.session_path, self._codex_bin, options.get("cwd"), options.get("config") or {}
+                            codex,
+                            self.session_path,
+                            self.settings.codex_bin,
+                            options.get("cwd"),
+                            options.get("config") or {},
                         )
                     prepared_turn_options = dict(state.turn_options)
                     prepared_turn_options.update(turn_options or {})

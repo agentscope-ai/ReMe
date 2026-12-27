@@ -172,10 +172,10 @@ async def test_frontmatter_scalar_types_survive_list_edit_and_index(make_app, st
             assert result.success, result.answer
             assert result.answer["items"][0]["frontmatter"] == expected
             assert (await invoke(app, "reconcile_indexes")).success
-            graph = app.component_group("file_graph")["default"]
+            graph = await app.component("file_graph")
             (node,) = await graph.get_nodes(["project/meeting.md"])
             assert node.front_matter.model_dump() == expected
-            tags = app.component_group("tag_index")["default"]
+            tags = await app.component("tag_index")
             assert await tags.tags_for_path("project/meeting.md") == expected["memory_tags"]
 
         await check_fields()
@@ -320,7 +320,7 @@ async def test_frontmatter_retry_preserves_shell_edit_after_rebuild(make_app, mo
         retry = await invoke(app, "update_frontmatter", **edit)
         assert retry.success and retry.answer["changed"]
         for name in ("keyword_index", "tag_index"):
-            await app.component_group(name)["default"].rebuild()
+            await (await app.component(name)).rebuild()
         saved = (await invoke(app, "shell", cmd=f"cat {path}")).answer
         assert "description: Meeting" in saved and saved.endswith("---\nMonday\nrescheduled\n")
         match = await invoke(app, "search", query="rescheduled", tags=["confirmed"])
@@ -371,7 +371,7 @@ async def test_edit_rejects_external_write_between_read_and_commit(make_app, mon
 @pytest.mark.parametrize("operation", ["create", "append", "move", "move_directory"])
 async def test_local_post_commit_error_reports_changes_once(make_app, tmp_path, monkeypatch, operation):
     async with make_app() as app:
-        fs = app.component_group("file_system")["default"]
+        fs = await app.component("file_system")
         project = tmp_path / "workspace/project"
         source, target = "remefs://project/src", "remefs://project/dst"
         if operation == "move_directory":
@@ -408,7 +408,7 @@ async def test_local_post_commit_error_reports_changes_once(make_app, tmp_path, 
 
 async def test_upload_cancellation_keeps_the_completed_write(make_app, monkeypatch):
     async with make_app() as app:
-        storage = app.component_group("storage")["local"]
+        storage = await app.component("storage", "local")
         write = storage.write_bytes
         channel = {"data": BytesIO(b"new-value"), "media": FILE}
 
@@ -431,7 +431,7 @@ async def test_upload_cancellation_keeps_the_completed_write(make_app, monkeypat
 @pytest.mark.parametrize("committed", [False, True])
 async def test_upload_progress_counts_only_committed_entries(make_app, tmp_path, monkeypatch, committed):
     async with make_app() as app:
-        storage = app.component_group("storage")["local"]
+        storage = await app.component("storage", "local")
         project = tmp_path / "workspace/project"
         (project / "same").write_bytes(b"same")
         data = BytesIO()
@@ -513,7 +513,7 @@ async def test_local_write_rejects_moved_parent(make_app, tmp_path, monkeypatch,
         root = "remefs://project"
         source, target = f"{root}/drafts{child}", f"{root}/published{child}"
         assert (await invoke(app, "shell", cmd=f"mkdir -p {source}; echo original > {source}/note.md")).success
-        storage = app.component_group("storage")["local"]
+        storage = await app.component("storage", "local")
         io = storage._io
         staged, resume = asyncio.Event(), asyncio.Event()
 
@@ -619,7 +619,7 @@ def test_workspace_scopes_reject_equivalent_directory_spellings(make_app):
 async def test_storage_protects_private_paths_and_their_ancestors(storage_workspace):
     start, _ = storage_workspace
     async with start(agent_dir="Privé/sessions", storage_dir="Privé/data") as app:
-        storage = app.component_group("file_system")["default"].storage
+        storage = (await app.component("file_system")).storage
         parent = BackendPath(("PRIVE\u0301",))
         for path in (parent.child("sessions"), parent.child("data").child("db"), BackendPath((".REME.LOCK",))):
             with pytest.raises(FileSystemError) as denied:
@@ -641,7 +641,7 @@ async def test_workspace_can_be_reopened_after_close(make_app):
 
 async def test_python_reads_shell_output_without_a_model(make_app):
     async with make_app() as app:
-        assert "agent_wrapper" not in {kind: app.component_group(kind) for kind in app.config.components}
+        assert not app.component_names("agent_wrapper")
         assert (await invoke(app, "shell", cmd="mkdir -p remefs://project/mailer")).success
         assert (await invoke(app, "shell", cmd="echo hello > remefs://project/mailer/a.md")).success
         result = await invoke(app, "python", code="print(reme.cat('remefs://project/mailer/a.md'), end='')")
@@ -664,7 +664,7 @@ async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset
         for root in ("daily", "digest", "project"):
             assert not (workspace / root).exists()
         for name in ("keyword_index", "tag_index", "file_graph", "context_index"):
-            index = app.component_group(name)["default"]
+            index = await app.component(name)
             assert {path.relative for path in index.source_dirs} == roots
         for root in roots | {"resource"}:
             path = f"remefs://{root}/note.md"
@@ -819,7 +819,7 @@ async def test_search_after_restart(make_app):
         cmd = "printf '%s' '---\nmemory_tags: [Live]\n---\ntoday' > remefs://project/live.md"
         assert (await invoke(app, "shell", cmd=cmd)).success
     async with make_app() as app:
-        await app.component_group("tag_index")["default"].refresh()
+        await (await app.component("tag_index")).refresh()
         result = await invoke(app, "search", tags=["Live"])
         assert [item["path"] for item in result.answer["items"]] == ["remefs://project/live.md"]
 
@@ -899,7 +899,10 @@ async def test_service_and_job_permissions_intersect(make_app, tmp_path):
 
 async def test_index_reconciliation_and_resource_cleanup_are_independent(make_app, monkeypatch):
     async with make_app("default") as app:
-        groups = {kind: app.component_group(kind) for kind in app.config.components}
+        groups = {
+            kind: {key: await app.component(kind, key) for key in app.component_names(kind)}
+            for kind in app.config.components
+        }
         monkeypatch.setattr(groups["tag_index"]["default"], "reconcile", AsyncMock(side_effect=ValueError("bad tag")))
         graph = AsyncMock()
         store = groups["resource_store"]["harness"]
@@ -920,7 +923,7 @@ async def test_index_reconciliation_and_resource_cleanup_are_independent(make_ap
 async def test_native_overrides_and_display_budget(make_app):
     settings = {"engine": {"limits": {"input_chunk_bytes": 3}}, "limits": {"display_bytes": 16}}
     async with make_app(components={"file_system": {"default": settings}}) as app:
-        fs = app.component_group("file_system")["default"]
+        fs = await app.component("file_system")
         assert fs.engine.input_chunk_bytes == 3
         assert fs.engine.operation_limits["max_output_bytes"] == fs.limits.max_pipe_bytes
         result = await invoke(app, "shell", cmd="seq 1 100 | tail -n 1")
@@ -934,7 +937,7 @@ async def test_intersection_preserves_nested_python_limits(make_app):
     shell = CallScope([root], nested_python=CallScope([root], commands=["cat"]))
     restricted = CallScope([root], nested_python=CallScope([root + "/notes"], commands=["cat", "grep"]))
     async with make_app() as app:
-        fs = app.component_group("file_system")["default"]
+        fs = await app.component("file_system")
         path = "remefs://project/note.md"
         assert (await invoke(app, "shell", cmd=f"echo ok > {path}")).success
         script = f'r = reme.cat("{path}"); print(r, end=""); raise SystemExit(r.exit_code)'

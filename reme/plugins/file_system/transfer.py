@@ -10,7 +10,11 @@ from os import urandom
 from pathlib import Path
 from tempfile import SpooledTemporaryFile
 
-from reme.schema.file_path import RemePath, portable_filename_key, validate_portable_filename
+from reme.schema.file_path import (
+    RemePath,
+    portable_filename_key,
+    validate_portable_filename,
+)
 from reme.schema.file_system_error import FileSystemError
 from reme.schema.storage import WriteCondition
 from reme.utils.concurrency import complete_in_thread
@@ -33,7 +37,7 @@ async def run_transfer(job, channel, **kwargs):
 
 def _directory_chain(storage, root, salt):
     """Identify existing disk ancestors root-first. A missing leaf never counts as an endpoint."""
-    native = storage.workspace_path.joinpath(*storage.root.parts, *root.parts)
+    native = storage.paths.workspace.joinpath(*storage.root.parts, *root.parts)
     chain = []
     host = socket.gethostname()
     if sys.platform == "linux":

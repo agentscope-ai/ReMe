@@ -33,21 +33,13 @@ class FileSystem(BaseComponent):
     storage = Ref(BaseStorage, default_factory=LocalStorage)
     component_type = ComponentEnum.FILE_SYSTEM
 
-    def __init__(self, *, name=None, backend="base", storage="local", app_context=None, **kwargs):
-        super().__init__(name=name, backend=backend, app_context=app_context, settings=kwargs)
-        if isinstance(storage, BaseStorage):
-            self._dependencies["storage"] = storage
-            self.storage = storage
+    def __init__(self, *, backend="base", **kwargs):
+        super().__init__(backend=backend, **kwargs)
         config = self.config = self.settings
         self.python_config = config.python
         self.limits = config.limits
         self.read_only = config.read_only
         self.default_root = RemePath()
-        dirs = self.workspace_dirs
-        self.index_dir = RemePath.from_relative(dirs.index_dir)
-        self.derived_dirs = (self.index_dir, RemePath.from_relative(dirs.storage_dir))
-        resource = dirs.workspace_path("resource_dir")
-        self._resource_parts = tuple(map(portable_filename_key, resource.parts))
         self._resource_owner = None
 
         self.registry = CommandRegistry(config.commands)
@@ -118,11 +110,21 @@ class FileSystem(BaseComponent):
     def command_names(self):
         return frozenset(self.registry.commands)
 
+    @property
+    def index_dir(self):
+        return RemePath.from_relative(self.workspace_dirs.index_dir)
+
+    @property
+    def derived_dirs(self):
+        return self.index_dir, RemePath.from_relative(self.workspace_dirs.storage_dir)
+
     async def _start(self):
+        resource = self.workspace_dirs.workspace_path("resource_dir")
+        self._resource_parts = tuple(map(portable_filename_key, resource.parts))
         if not self.storage.is_started:
             raise RuntimeError("storage must be started before FileSystem")
         await self.engine.start(self.registry.native_operations)
-        self._python_runner = PythonRunner(self, host=bool(self.app and self.app.host_python))
+        self._python_runner = PythonRunner(self, host=bool(self.app and getattr(self.app, "host_python", False)))
         self._closing = False
         if self.app and self.app.graph.items.get((self.component_type, self.name)) is self:
             await self.prepare_workspace(self.app.settings)

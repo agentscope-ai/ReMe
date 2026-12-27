@@ -8,11 +8,23 @@ from uuid import uuid4
 
 from reme.app import register
 from reme.plugins.context.inbox.base import BaseInbox
-from reme.plugins.file_system.records import encode_record, existing, record_capacity, writable
+from reme.plugins.file_system.records import (
+    encode_record,
+    existing,
+    record_capacity,
+    writable,
+)
 from reme.schema.file_system import FileSystemError, WriteCondition
 from reme.schema.notice import Notice
 
-from .reminder_archive import RECENT_WINDOW, ArchiveEntry, history, index_reads, is_recent, recent_reads
+from .reminder_archive import (
+    RECENT_WINDOW,
+    ArchiveEntry,
+    history,
+    index_reads,
+    is_recent,
+    recent_reads,
+)
 
 _RECEIPTS = ("agent_read_at", "delivered_at", "user_read_at")
 # A quoted UTC timestamp with microseconds replaces JSON null.
@@ -23,8 +35,8 @@ _RECEIPT_GROWTH = len('"2000-01-01T00:00:00.000000+00:00"') - len("null")
 class ReMeInbox(BaseInbox):
     records_name = "archive"
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def _configure_paths(self):
+        super()._configure_paths()
         self.recent_path = self.root.child("recent.json")
         self.scope = writable(self.state_path, self.records_dir, self.recent_path)
 

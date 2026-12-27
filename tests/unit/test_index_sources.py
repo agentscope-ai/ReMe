@@ -20,7 +20,7 @@ KINDS = ("keyword_index", "tag_index", "file_graph", "context_index")
 
 
 def indexes(app):
-    return [app.component_group(kind)["default"] for kind in KINDS]
+    return [app.graph.items[kind, "default"] for kind in KINDS]
 
 
 async def run(app, job, **kwargs):
@@ -54,7 +54,7 @@ async def check_b(app):
     assert await run(app, "search", query="blueberry") == f"{B}\n[1-1] blueberry"
     assert not await run(app, "search", query="yesterday")
     assert (await run(app, "search", tags=["old"]))["total_files"] == 0
-    graph = app.component_group("file_graph")["default"]
+    graph = await app.component("file_graph")
     assert [node.path for node in await graph.get_nodes()] == ["project/B/SUMMARY.md"]
     assert (await run(app, "list_context", type="project"))["project"]["items"] == [
         {"project_name": "B", "path": "remefs://project/B", "summary": "blueberry"}
@@ -191,9 +191,9 @@ async def test_unrepresentable_siblings_do_not_hide_notes(storage_workspace, mon
     b.write_text("yesterday")
     root = "remefs://project"
     async with start() as app:
-        fs = app.component_group("file_system")["default"]
+        fs = await app.component("file_system")
         log = Mock()
-        monkeypatch.setattr(fs, "logger", log)
+        monkeypatch.setattr(app, "logger", log)
         await run(app, "reconcile_indexes")
         assert all(B in index.sources for index in indexes(app))
         warnings = [call.args[0] for call in log.warning.call_args_list]
@@ -244,9 +244,9 @@ async def test_long_encoded_uri_skips_only_that_branch(make_app, tmp_path, monke
         os.close(fd)
 
     async with make_app() as app:
-        fs = app.component_group("file_system")["default"]
+        fs = await app.component("file_system")
         log = Mock()
-        monkeypatch.setattr(fs, "logger", log)
+        monkeypatch.setattr(app, "logger", log)
         await run(app, "reconcile_indexes")
         await check_b(app)
         assert any("URI exceeds 4096 bytes" in call.args[0] for call in log.warning.call_args_list)
@@ -264,7 +264,7 @@ async def test_incomplete_listing_preserves_every_snapshot(storage_workspace, mo
     async with start() as app:
         await run(app, "reconcile_indexes")
         tokens = [index.snapshot.change_token for index in indexes(app)]
-        storage = app.component_group("file_system")["default"].storage
+        storage = (await app.component("file_system")).storage
         iterdir = storage.iterdir
 
         async def interrupted(path):
@@ -309,7 +309,7 @@ async def test_oversized_replacement_does_not_take_a_keyword_slot(make_app, tmp_
     async with make_app() as app:
         app.scheduler = True
         await run(app, "reconcile_indexes")
-        index = app.component_group("keyword_index")["default"]
+        index = await app.component("keyword_index")
         assert await run(app, "search", **query, tags=["review"]) == f"{large}\n[4-4] blueberry blueberry blueberry\n"
 
         replacement = tmp_path / "replacement"
@@ -343,7 +343,7 @@ async def test_keyword_hit_replaced_during_read(make_app, tmp_path, monkeypatch,
     async with make_app() as app:
         app.scheduler = True
         await run(app, "reconcile_indexes")
-        index = app.component_group("keyword_index")["default"]
+        index = await app.component("keyword_index")
         collect = ScopedFileOps.collect
 
         async def swap(self, path):
@@ -371,7 +371,7 @@ async def test_keyword_hit_preserves_read_errors(make_app, tmp_path, monkeypatch
     prepare_notes(tmp_path / "workspace/project")
     async with make_app() as app:
         await run(app, "reconcile_indexes")
-        index = app.component_group("keyword_index")["default"]
+        index = await app.component("keyword_index")
         scope = index.source_scope
         (row,) = await index.ranked_files("blueberry", 1, scope=scope)
         with pytest.raises(FileSystemError) as error:

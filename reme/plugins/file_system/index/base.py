@@ -2,9 +2,12 @@
 
 import asyncio
 from abc import abstractmethod
+from functools import cached_property
 from typing import NamedTuple
 
-from reme.app import Ref
+from pydantic import Field
+
+from reme.app import Ref, Settings
 from reme.core.component import BaseComponent
 from reme.schema.file_path import RemePath
 from reme.schema.file_system_error import FileSystemError
@@ -13,7 +16,19 @@ from reme.utils.concurrency import finish_cleanup
 from .. import CallScope, FileSystem
 from .markdown import FRONTMATTER_PARSER
 from .snapshot import InvalidSnapshot, SnapshotStore, bucket_for, encode
-from .source import UNCHANGED, DocumentError, SourceBatch, is_stale_source, matches_source, read_candidate
+from .source import (
+    UNCHANGED,
+    DocumentError,
+    SourceBatch,
+    is_stale_source,
+    matches_source,
+    read_candidate,
+)
+
+
+class IndexSettings(Settings):
+    source_dirs: list[str] = Field(default_factory=list)
+    pending_limit: int = Field(default=8192, gt=0, strict=True)
 
 
 class BaseIndex(BaseComponent):
@@ -22,24 +37,21 @@ class BaseIndex(BaseComponent):
     file_system = Ref(FileSystem)
     change_kinds = frozenset({"content", "move", "remove", "metadata"})
 
-    def __init__(
-        self,
-        *,
-        file_system="default",
-        source_dirs=(),
-        pending_limit=8192,
-        **kwargs,
-    ):
+    settings_model = IndexSettings
+
+    @cached_property
+    def source_dirs(self):
+        resolve = self.workspace_dirs.workspace_path if self.app else RemePath.parse
+        roots = sorted(set(map(resolve, self.settings.source_dirs)))
+        return tuple(path for path in roots if not any(path != root and path.is_within(root) for root in roots))
+
+    @cached_property
+    def source_scope(self):
+        return CallScope(read_paths=self.source_dirs)
+
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        if pending_limit <= 0:
-            raise ValueError("pending_limit must be positive")
-        resolve = self.app.settings.workspace_path if self.app else RemePath.parse
-        roots = sorted(set(map(resolve, source_dirs)))
-        self.source_dirs = tuple(
-            path for path in roots if not any(path != root and path.is_within(root) for root in roots)
-        )
-        self.source_scope = CallScope(read_paths=self.source_dirs)
-        self.pending_limit = pending_limit
+        self.pending_limit = self.settings.pending_limit
         self._pending = {}
         self._needs_rebuild = False
         self._consumer = asyncio.Lock()

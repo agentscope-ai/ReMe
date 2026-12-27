@@ -1,10 +1,13 @@
 import asyncio
+import logging
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from ..schema import Settings
 
 if TYPE_CHECKING:
     from ..core.application import Application
+    from ..core.paths import Paths
     from ..task import TaskContext
 
 
@@ -24,11 +27,26 @@ class BaseComponent:
         self.is_started = False
         self._lock = asyncio.Lock()
 
+    @cached_property
+    def _standalone_paths(self):
+        from ..core.paths import Paths
+        from ..schema.config import Workspace
+
+        return Paths.resolve(type(self).__module__.split(".")[0], Workspace(root="."))
+
+    @property
+    def paths(self) -> "Paths":
+        return self.app.paths if self.app is not None else self._standalone_paths
+
+    @property
+    def logger(self) -> logging.Logger:
+        return self.app.logger if self.app is not None else logging.getLogger(type(self).__module__.split(".")[0])
+
     async def start(self):
         async with self._lock:
             if not self.is_started:
                 try:
-                    if self.app is None:
+                    if self.app is None or self._dependencies:
                         await self._inject()
                     await self._start()
                 except BaseException as original:

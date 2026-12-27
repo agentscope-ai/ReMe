@@ -27,7 +27,6 @@ def page(items, request):
 class LocalContextIndex(BaseContextIndex):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.config = self.app.settings
         self.project({}, replace=True)
 
     @property
@@ -35,7 +34,9 @@ class LocalContextIndex(BaseContextIndex):
         return {**super().header, "summary_format": 1}
 
     def accepts(self, path):
-        return path.name == SUMMARY and super().accepts(path) and summary_identity(self.config, path) is not None
+        return (
+            path.name == SUMMARY and super().accepts(path) and summary_identity(self.workspace_dirs, path) is not None
+        )
 
     def make_record(self, path, blob):
         # Keep the source even for an empty entry so reconciliation can skip it.
@@ -50,7 +51,7 @@ class LocalContextIndex(BaseContextIndex):
         path = RemePath.from_relative(row["path"])
         if not self.accepts(path) or not isinstance(row["summary"], str):
             raise ValueError("Invalid summary record")
-        kind, fields = summary_identity(self.config, path)
+        kind, fields = summary_identity(self.workspace_dirs, path)
         item = {**fields, "path": str(path.parent), "summary": row["summary"]}
         order = (-(row["mtime_ns"] or 0) if kind == "session" else 0, path.parts)
         return kind, (order, path, item)

@@ -8,7 +8,10 @@ import pytest
 from native_cases import invoke, storage_components
 
 from reme.plugins.connector_screenshot import snapshot
-from reme.plugins.connector_screenshot.snapshot import BaseSnapshotConnector, ScreenCaptureConnector
+from reme.plugins.connector_screenshot.snapshot import (
+    BaseSnapshotConnector,
+    ScreenCaptureConnector,
+)
 from reme.plugins.context import store
 from reme.plugins.context.connector import BaseConnector
 
@@ -41,9 +44,9 @@ async def test_snapshot_last_observation_and_cleanup_after_capture_stops(make_ap
         return "remefs://resource/screenshots/" + sha256(data).hexdigest() + ".png"
 
     async with start(True) as app:
-        connector = app.component_group("connector")["screenshots"]
+        connector = await app.component("connector", "screenshots")
         assert isinstance(connector, BaseSnapshotConnector) and isinstance(connector, BaseConnector)
-        assert connector.store is app.component_group("resource_store")["screenshots"]
+        assert connector.store is await app.component("resource_store", "screenshots")
         assert await sample(app) == ["left", "right"]
         assert await sample(app) == []
         now += day
@@ -122,12 +125,14 @@ async def test_cleanup_steps_report_each_store_and_respect_disabled_retention(ma
         "connector", components={"resource_store": stores}, jobs={"cleanup_screenshots": {"steps": steps}}
     ) as app:
         paths = {}
-        for name, target in app.component_group("resource_store").items():
+        for name, target in {
+            key: await app.component("resource_store", key) for key in app.component_names("resource_store")
+        }.items():
             (item,) = await target.record(target.scope, {"left": b"same"})
             paths[name] = item["path"]
         result = await invoke(app, "cleanup_screenshots")
         assert result.success and result.answer == {"deleted": [paths["screenshots"], paths["other"]]}
-        archive = app.component_group("resource_store")["archive"]
+        archive = await app.component("resource_store", "archive")
         assert await archive.record(archive.scope, {"left": b"same"}) == []
 
 
@@ -149,7 +154,7 @@ async def test_snapshot_verifies_reused_content(make_app, monkeypatch, storage, 
     options = storage_components(storage)
     monkeypatch.setattr(snapshot, "time", lambda: 1)
     async with make_app("connector", components=options) as app:
-        target = app.component_group("resource_store")["screenshots"]
+        target = await app.component("resource_store", "screenshots")
         for data in (b"first", b"second", b"first"):
             (item,) = await target.record(target.scope, {"screen": data})
         path = item["path"]
@@ -163,7 +168,7 @@ async def test_snapshot_verifies_reused_content(make_app, monkeypatch, storage, 
             before = await files.read_blob(target.checkpoint)
     monkeypatch.setattr(snapshot, "time", lambda: 2)
     async with make_app("connector", components=options) as app:
-        target = app.component_group("resource_store")["screenshots"]
+        target = await app.component("resource_store", "screenshots")
         if damage in ("change", "directory"):
             from reme.schema.file_system import FileSystemError
 
@@ -184,14 +189,14 @@ async def test_reusing_an_existing_snapshot_does_not_claim_ownership(make_app, s
     options = storage_components(storage)
     monkeypatch.setattr(snapshot, "time", lambda: 1)
     async with make_app("connector", components=options) as app:
-        target = app.component_group("resource_store")["screenshots"]
+        target = await app.component("resource_store", "screenshots")
         path = target.folder.child(sha256(b"original").hexdigest() + ".png")
         async with target.file_system.files(scope=target.scope) as files:
             await files.mkdir(target.folder, parents=True)
             await files.write_bytes(path, b"original")
         assert len(await target.record(target.scope, {"left": b"original", "right": b"new"})) == 2
     async with make_app("connector", components=options) as app:
-        target = app.component_group("resource_store")["screenshots"]
+        target = await app.component("resource_store", "screenshots")
         assert await target.cleanup(target.scope) == [str(target.folder.child(sha256(b"new").hexdigest() + ".png"))]
         assert not await target.record(target.scope, {"left": b"original"})
         async with target.file_system.files(scope=target.scope) as files:
@@ -211,7 +216,7 @@ async def test_snapshot_publication_tracks_only_its_own_images(make_app, monkeyp
     write = ScopedFileOps.write_bytes
 
     async with make_app("connector", components=options) as app:
-        target = app.component_group("resource_store")["screenshots"]
+        target = await app.component("resource_store", "screenshots")
         path = target.folder.child(sha256(data).hexdigest() + ".png")
 
         async def interrupt(files, dest, content, **kwargs):
@@ -239,6 +244,6 @@ async def test_snapshot_publication_tracks_only_its_own_images(make_app, monkeyp
             assert bool(json.loads(await files.collect(target.checkpoint))["devices"]) == (failure == "concurrent")
 
     async with make_app("connector", components=options) as app:
-        target = app.component_group("resource_store")["screenshots"]
+        target = await app.component("resource_store", "screenshots")
         assert bool(await target.record(target.scope, {"screen": data})) == (failure == "checkpoint")
         assert await target.cleanup(target.scope) == ([str(path)] if failure == "checkpoint" else [])

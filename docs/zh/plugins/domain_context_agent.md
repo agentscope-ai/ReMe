@@ -178,7 +178,7 @@ async def replay(root):
         return {"status": "waiting" if len(seen) == 1 else "completed"}
 
     async with app:
-        wrapper = app.component_group("agent_wrapper")["default"]
+        wrapper = await app.component("agent_wrapper")
         wrapper.reply = reply
         for expected in ("waiting", "completed", "skipped"):
             result = await app.call("run_auto_mail")

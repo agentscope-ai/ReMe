@@ -5,11 +5,12 @@ import re
 import secrets
 
 import httpx
+from pydantic import field_validator
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.types import Receive, Scope, Send
 
-from reme.app import register
+from reme.app import Settings, register
 from reme.constants import normalize_connect_host
 
 from .base import BaseAnthropicRelay
@@ -82,21 +83,27 @@ def bailian_search_system(system: str | list | None) -> list:
     return system
 
 
+class RelaySettings(Settings):
+    base_url: str
+
+    @field_validator("base_url")
+    @classmethod
+    def upstream(cls, value):
+        url = httpx.URL(value.rstrip("/"))
+        if url.scheme not in {"http", "https"} or not url.host or url.userinfo or url.query or url.fragment:
+            raise ValueError("Anthropic relay base_url must be an HTTP(S) base URL without credentials or query")
+        return value.rstrip("/")
+
+
 @register("bailian")
 class BailianAnthropicRelay(BaseAnthropicRelay):
     """Forward Claude Code requests to a fixed upstream and enable hosted WebSearch."""
 
-    def __init__(self, base_url: str, **kwargs) -> None:
+    settings_model = RelaySettings
+
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self._upstream = httpx.URL(base_url.rstrip("/"))
-        if (
-            self._upstream.scheme not in {"http", "https"}
-            or not self._upstream.host
-            or self._upstream.userinfo
-            or self._upstream.query
-            or self._upstream.fragment
-        ):
-            raise ValueError("Anthropic relay base_url must be an HTTP(S) base URL without credentials or query")
+        self._upstream = httpx.URL(self.settings.base_url)
         self._path = f"/_reme/anthropic/{secrets.token_urlsafe(24)}"
         self._endpoint: str | None = None
         self._client: httpx.AsyncClient | None = None

@@ -56,16 +56,16 @@ class ManageAgentStep(BaseStep):
         if self.allowed_paths is not None or current_run(ctx):
             raise FlowError("forbidden", "Managing an agent requires its full workspace")
         allowed = self.settings.agent_names
-        names = ctx.app.graph.names("context_agent")
+        names = ctx.component_names("context_agent")
         if allowed is not None:
             names = [name for name in names if name in allowed]
         request = ctx.request
         name = request.agent_name
         if request.action == "list" and name is None:
-            return [await _status(await ctx.app.graph.get("context_agent", key)) for key in names]
+            return [await _status(await ctx.component("context_agent", key)) for key in names]
         if name not in names:
             raise FlowError("not_found", "Unknown Context Agent")
-        agent = await ctx.app.graph.get("context_agent", name)
+        agent = await ctx.component("context_agent", name)
         if request.action == "list":
             return [await _status(agent)]
         if request.action in ("enable", "disable"):

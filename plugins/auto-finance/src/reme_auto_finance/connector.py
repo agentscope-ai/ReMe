@@ -5,8 +5,10 @@ import hashlib
 import json
 from datetime import datetime, timedelta
 
+from pydantic import field_validator
+
 from reme.app import register
-from reme.plugins.context.connector import BaseMessageConnector, Page
+from reme.plugins.context.connector import BaseMessageConnector, MessageSettings, Page
 
 from .sources import cls, rolling
 from .sources.time import now
@@ -68,16 +70,27 @@ def changes(source, rows, prior, at):
     return items, state
 
 
+class FinanceSettings(MessageSettings):
+    feeds: list[str]
+
+    @field_validator("feeds")
+    @classmethod
+    def known_feeds(cls, feeds):
+        for source in feeds:
+            if source != "cls" and source not in rolling.SOURCES:
+                raise ValueError(f"Unknown finance source: {source}")
+        return list(dict.fromkeys(feeds))
+
+
 @register("finance_sources")
 class FinanceConnector(BaseMessageConnector):
     """One page and independent source checkpoints commit atomically in MessageInbox."""
 
-    def __init__(self, *, feeds, **kwargs):
+    settings_model = FinanceSettings
+
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.feeds = tuple(dict.fromkeys(feeds))
-        for source in self.feeds:
-            if source != "cls" and source not in rolling.SOURCES:
-                raise ValueError(f"Unknown finance source: {source}")
+        self.feeds = tuple(self.settings.feeds)
 
     async def poll(self, source, prior, at, limit, releases):
         try:

@@ -7,15 +7,21 @@ from hashlib import sha256
 from time import time
 from uuid import uuid4
 
-from reme.app import register
-from reme.enumeration import ComponentEnum
-from reme.plugins.context.store import BaseResourceStore, check_writes, publish_images, retention_days
+from pydantic import Field, field_validator
+
+from reme.app import Ref, Settings, register
+from reme.plugins.context.store import (
+    BaseResourceStore,
+    check_writes,
+    publish_images,
+)
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.records import existing, save
 from reme.schema.context import Session
 from reme.schema.file_path import validate_portable_filename
 
 from .cleanup import HarnessCleanup
+from .inbox import HarnessInbox
 from .sessions import Transcript, decode_cursor, encode, matches_content
 
 IMAGE_TYPES = (
@@ -100,24 +106,30 @@ async def new_messages(files, folder, rows, messages, max_message_chars):
     return added, images
 
 
+class HarnessSettings(Settings):
+    sources: list[str] = Field(min_length=1)
+    session_ttl_days: int | None = Field(default=90, gt=0, strict=True)
+    image_ttl_days: int | None = Field(default=7, gt=0, strict=True)
+
+    @field_validator("sources")
+    @classmethod
+    def valid_sources(cls, names):
+        for name in names:
+            validate_portable_filename(name)
+        return list(dict.fromkeys(names))
+
+
 @register("harness")
 class HarnessStore(BaseResourceStore):
-    def __init__(self, *, sources, session_ttl_days=90, image_ttl_days=7, **kwargs):
+    inboxes = Ref(HarnessInbox, many=True)
+
+    settings_model = HarnessSettings
+
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        if not isinstance(sources, list) or not sources:
-            raise ValueError("Expected a nonempty list of harness sources")
-        for name in sources:
-            validate_portable_filename(name)
-        self.sources = tuple(dict.fromkeys(sources))
-        self.session_ttl_days = retention_days(session_ttl_days)
-        self.image_ttl_days = retention_days(image_ttl_days)
-
-    @property
-    def inboxes(self):
-        from .inbox import HarnessInbox
-
-        boxes = self.app.component_group(ComponentEnum.INBOX).values()
-        return [box for box in boxes if isinstance(box, HarnessInbox) and box.file_system is self.file_system]
+        self.sources = tuple(self.settings.sources)
+        self.session_ttl_days = self.settings.session_ttl_days
+        self.image_ttl_days = self.settings.image_ttl_days
 
     def scope_for(self, sources, inboxes):
         for name in sources:

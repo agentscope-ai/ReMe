@@ -12,7 +12,7 @@ HTTP / MCP / CLI → configured Job → Steps → Components
 | Location | Responsibility |
 | --- | --- |
 | `reme/app/` | Application, plugin discovery, dependency graph, Jobs, schedules, Tasks, services and daemon. |
-| `reme/application.py` and `reme/reme.py` | ReMe-specific assembly, CLI entry point, file transfers and native protocol rendering. |
+| `reme/core/application.py`, `reme/core/services/` and `reme/reme.py` | ReMe-specific assembly, CLI entry point, file transfers and native protocol rendering. |
 | `reme/builtin/` | Select plugins in presets and ship the localized Skills. |
 | `reme/plugins/file_system/` | The independent File System layer owns storage, indexes, summary queries, file operations and transfers. |
 | `reme/plugins/context/` | The Context Layer shares Connector, Inbox, resource storage and collection Steps here. |
@@ -34,7 +34,9 @@ The `file_system` preset selects one plugin. `default` selects four and activate
 - Register implementations with `@register` in the module that defines the class. Declare direct plugin
   dependencies in `requires`, modules in `backends` and component, Job or schedule definitions in `defaults`.
   Override another source's definition by full name. Put options in `settings` and references in `refs`.
-- Use `Ref` for components and Steps. Start dependencies first and close in reverse, including after failure.
+- Use `Ref` for fixed dependencies. For dynamic selection, use `component_names(kind)` and
+  `await component(kind, name)` on the host or context. Read `self.paths` and `self.logger` from component
+  startup onward. Declare component options in a `Settings` model and read them through `self.settings`. Start dependencies first and close in reverse, including after failure.
   Steps use `input_model` and `execute(self, ctx)`. Read `ctx.request`, share `ctx.values` between Steps,
   write diagnostics to `ctx.metadata` and return the answer. Use `await ctx.emit(data)` for stream events.
 - `enabled` controls execution and `expose` controls external visibility. HTTP uses `POST /jobs/{name}`.

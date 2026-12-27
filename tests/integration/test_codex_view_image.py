@@ -17,7 +17,7 @@ async def test_codex_sends_dynamic_tool_image_to_model(tmp_path, codex):
     )
     async with asyncio.timeout(60), app:
         (tmp_path / "workspace/resource/preview.png").write_bytes(PNG_3X2)
-        wrapper = app.component_group("agent_wrapper")["default"]
+        wrapper = await app.component("agent_wrapper")
         result = await wrapper.reply(
             "View the preview.",
             injected_job_kwargs={"_allowed_paths": ["resource/preview.png"]},

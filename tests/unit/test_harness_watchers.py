@@ -19,7 +19,7 @@ def append(path, *events):
 async def watch(app, job):
     result = await invoke(app, job)
     assert result.success and not result.answer["failed_files"], result.answer
-    state = await app.component_group("inbox")["auto_memory"].state()
+    state = await (await app.component("inbox", "auto_memory")).state()
     return [(r["item"]["turn_id"], r["item"]["ranges"]) for r in state.get("ready", [])]
 
 
@@ -88,7 +88,7 @@ async def test_codex_corrupt_utf8_recovers_after_repair(make_app, tmp_path):
     async with make_app("default", components=options) as app:
         result = await invoke(app, "watch_codex")
         assert result.metadata["collection"]["failed_files"] == 1
-        assert not (await app.component_group("inbox")["auto_memory"].state()).get("ready")
+        assert not (await (await app.component("inbox", "auto_memory")).state()).get("ready")
         path.write_bytes(prefix + final)
         assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
 
@@ -447,7 +447,7 @@ async def test_jsonl_limit_preserves_history_and_recovers_open_turn(make_app, tm
 
     async def poll(app):
         result = await invoke(app, "watch_claude")
-        state = await app.component_group("inbox")["auto_memory"].state()
+        state = await (await app.component("inbox", "auto_memory")).state()
         return (result.answer or result.metadata["collection"])["failed_files"], [
             row["item"]["turn_id"] for row in state.get("ready", [])
         ]
@@ -522,7 +522,7 @@ async def test_log_root_replacement_during_initial_scan_preserves_start(make_app
     root = tmp_path / "codex"
     codex_turn(root, "initial", "history")
     async with make_app("default") as app:
-        watcher = app.component_group("connector")["local_codex"]
+        watcher = await app.component("connector", "local_codex")
         read = watcher._read_native
 
         async def replace_after_baseline(operation):
@@ -541,7 +541,7 @@ async def test_log_root_swap_before_commit_discards_unpublished_data(make_app, t
     codex_turn(root, "original", "history")
     async with make_app("default") as app:
         assert await watch(app, "watch_codex") == []
-        journal = app.component_group("connector")["local_codex"].journal
+        journal = (await app.component("connector", "local_codex")).journal
         folder = tmp_path / "workspace/resource/codex/original"
         before = (folder / "cursor.json").read_bytes()
         commit = journal.commit
@@ -638,7 +638,7 @@ async def test_jsonl_history_survives_source_metadata_changes(make_app, tmp_path
     async with make_app("default", components=options) as app:
         first = await invoke(app, "watch_claude")
         assert (first.answer or first.metadata["collection"])["failed_files"] == int(history == "oversized")
-        assert not await app.component_group("inbox")["auto_memory"].has_pending()
+        assert not await (await app.component("inbox", "auto_memory")).has_pending()
 
     if change == "touch":
         later = path.stat().st_mtime_ns + 10_000_000_000
@@ -650,7 +650,7 @@ async def test_jsonl_history_survives_source_metadata_changes(make_app, tmp_path
 
     async with make_app("default", components=options) as app:
         await invoke(app, "watch_claude")
-        assert not await app.component_group("inbox")["auto_memory"].has_pending()
+        assert not await (await app.component("inbox", "auto_memory")).has_pending()
         transcript = tmp_path / "workspace/resource/claude_code/abc/messages.jsonl"
         if transcript.exists():
             assert b"history" not in transcript.read_bytes()
@@ -728,7 +728,7 @@ async def test_broken_last_cursor_does_not_restart_history(make_app, tmp_path, d
         for _ in range(2):
             result = await invoke(app, "watch_codex")
             assert result.metadata["collection"]["failed_files"] == 1
-            state = await app.component_group("inbox")["auto_memory"].state()
+            state = await (await app.component("inbox", "auto_memory")).state()
             assert [row["item"]["turn_id"] for row in state["ready"]] == ["fresh"]
     assert not cursor.with_name("messages.jsonl").exists()
     assert not cursor.exists() if damage == "missing" else json.loads(cursor.read_bytes()) == broken
@@ -899,7 +899,7 @@ async def test_closed_jsonl_history_has_bounded_cursor_and_verified_replay(make_
     async with make_app("default", components=options) as app:
         if change in ("edited", "short"):
             assert (await invoke(app, "watch_codex")).metadata["collection"]["failed_files"] == 1
-            assert not await app.component_group("inbox")["auto_memory"].has_pending()
+            assert not await (await app.component("inbox", "auto_memory")).has_pending()
             return
         expected = ["turn-new", "live"] if change == "new-tail" else ["live"]
         for _ in range(2):
@@ -972,7 +972,7 @@ async def test_long_skipped_history_rejects_a_repeated_id_after_restart(make_app
     async with make_app("default") as app:
         if edit:
             assert (await invoke(app, "watch_claude")).metadata["collection"]["failed_files"] == 1
-            assert not await app.component_group("inbox")["auto_memory"].has_pending()
+            assert not await (await app.component("inbox", "auto_memory")).has_pending()
         else:
             assert await watch(app, "watch_claude") == [("u100", [[1, 2]])]
 
@@ -994,7 +994,7 @@ async def test_jsonl_alternating_files_reuse_verified_history(make_app, tmp_path
             codex_turn(root, key, f"{key}-{n}")
     async with make_app("default") as app:
         assert not await watch(app, "watch_codex")
-        watcher = app.component_group("connector")["local_codex"]
+        watcher = await app.component("connector", "local_codex")
         for key in ("one", "two"):
             codex_turn(root, key, f"{key}-live")
         assert len(await watch(app, "watch_codex")) == 2
@@ -1058,7 +1058,7 @@ async def test_claude_retirement_respects_paged_replay(make_app, tmp_path, monke
             claude("assistant", "answer2", "second", "done" + "y" * 250, reason="end_turn"),
         )
         assert [key for key, _ in await watch(app, "watch_claude")] == ["old", "second"]
-        for box in app.component_group("resource_store")["harness"].inboxes:
+        for box in (await app.component("resource_store", "harness")).inboxes:
             await box.ack((await box.state())["ready"])
         monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
         if case != "mid_reset":
@@ -1082,7 +1082,7 @@ async def test_claude_retirement_respects_paged_replay(make_app, tmp_path, monke
     async with make_app("default") as app:
         if case == "changed":
             assert (await invoke(app, "watch_claude")).metadata["collection"]["failed_files"] == 1
-            assert not await app.component_group("inbox")["auto_memory"].has_pending()
+            assert not await (await app.component("inbox", "auto_memory")).has_pending()
             return
         assert await watch(app, "watch_claude") == []
         if case == "mid_reset":
@@ -1138,7 +1138,7 @@ async def test_retirement_after_shorter_backup(make_app, tmp_path, monkeypatch, 
         if restore != "open_turn":
             append(path, reply)
             assert await watch(app, job) == [("c", [[1, 2]])]
-            store = app.component_group("resource_store")["harness"]
+            store = await app.component("resource_store", "harness")
             for box in store.inboxes:
                 await box.ack((await box.state())["ready"])
         else:
@@ -1163,7 +1163,7 @@ async def test_retirement_after_shorter_backup(make_app, tmp_path, monkeypatch, 
         expected = "d"
     async with make_app("default", components=options) as app:
         assert await watch(app, job) == [(expected, [[1, 2]])]
-        store = app.component_group("resource_store")["harness"]
+        store = await app.component("resource_store", "harness")
         folder = store.resource.child(harness).child("abc")
         async with store.file_system.files(scope=store.scope) as files:
             rows = await files.collect(folder.child("messages.jsonl"))

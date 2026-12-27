@@ -3,7 +3,9 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
-from reme.app import Ref
+from pydantic import Field
+
+from reme.app import Ref, Settings
 from reme.core.component import BaseComponent
 from reme.enumeration import ComponentEnum
 from reme.plugins.file_system import CallScope
@@ -36,6 +38,10 @@ class Page:
     next_cursor: dict
 
 
+class MessageSettings(Settings):
+    page_size: int = Field(default=20, gt=0, strict=True)
+
+
 class BaseMessageConnector(BaseConnector):
     """The bound inbox commits a message page and its cursor atomically."""
 
@@ -43,11 +49,11 @@ class BaseMessageConnector(BaseConnector):
 
     store = Ref(MessageInbox)
 
-    def __init__(self, *, page_size=20, **kwargs):
+    settings_model = MessageSettings
+
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        if type(page_size) is not int or page_size < 1:
-            raise ValueError("Expected a positive page_size")
-        self.page_size = page_size
+        self.page_size = self.settings.page_size
 
     @abstractmethod
     async def fetch(self, request: FetchRequest) -> Page | None:

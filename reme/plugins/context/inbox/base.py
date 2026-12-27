@@ -9,7 +9,11 @@ from reme.enumeration import ComponentEnum
 from reme.plugins.file_system import FileSystem
 from reme.plugins.file_system.records import writable
 from reme.schema.context import AgentSettings
-from reme.schema.file_path import RemePath, portable_filename_key, validate_portable_filename
+from reme.schema.file_path import (
+    RemePath,
+    portable_filename_key,
+    validate_portable_filename,
+)
 
 
 class BaseInbox(BaseComponent):
@@ -17,13 +21,17 @@ class BaseInbox(BaseComponent):
     file_system = Ref(FileSystem)
     records_name = None
 
-    def __init__(self, *, file_system="default", **kwargs):
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        # agent_dir is reserved for native SDK files on the host.
-        directory = self.name.rpartition(".")[2] if self.app else self.name
-        validate_portable_filename(directory)
-        if portable_filename_key(directory) == "plugin":
+        self.mutex = asyncio.Lock()
+        validate_portable_filename(self.name)
+        self._directory = self.name.rpartition(".")[2] if "." in self.backend else self.name
+        validate_portable_filename(self._directory)
+        if portable_filename_key(self._directory) == "plugin":
             raise ValueError(f"Reserved inbox name: {self.name!r}")
+
+    def _configure_paths(self):
+        # agent_dir is reserved for native SDK files on the host.
         self.control_model = AgentSettings
         self.plugin_owned = False
         if self.app:
@@ -34,13 +42,13 @@ class BaseInbox(BaseComponent):
                     self.plugin_owned = getattr(backend, "plugin_owned", False)
                     self.control_model = backend.control_model
         root = RemePath((INBOX_DIR, "plugin")) if self.plugin_owned else RemePath((INBOX_DIR,))
-        self.root = root.child(directory)
+        self.root = root.child(self._directory)
         self.state_path = self.root.child("inbox.json")
         self.records_dir = self.root.child(self.records_name) if self.records_name else None
         self.scope = writable(self.state_path, self.records_dir) if self.records_dir else writable(self.state_path)
-        self.mutex = asyncio.Lock()
 
     async def _start(self):
+        self._configure_paths()
         async with self.files() as files:
             await files.mkdir(self.records_dir or self.root, parents=True)
 

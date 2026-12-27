@@ -3,6 +3,7 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -17,7 +18,15 @@ from reme.utils.prompt import PromptHandler
 from .. import CallScope, FileSystem
 from ..records import writable
 from ..storage import LocalStorage
-from ..transfer import FILE, chunks, collect_stream, export, receive, run_transfer, spool
+from ..transfer import (
+    FILE,
+    chunks,
+    collect_stream,
+    export,
+    receive,
+    run_transfer,
+    spool,
+)
 
 
 class TransferError(ValueError):
@@ -37,8 +46,8 @@ class _ClientDisk(LocalStorage):
         self._reserved = ()
 
     @property
-    def workspace_path(self) -> Path:
-        return self._anchor
+    def paths(self):
+        return replace(super().paths, workspace=self._anchor)
 
 
 @asynccontextmanager

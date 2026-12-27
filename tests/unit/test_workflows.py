@@ -69,7 +69,10 @@ def test_agent_context_budgets(make_app, monkeypatch):
 
 async def test_agent_defaults_bind_the_shared_components(make_app):
     async with make_app("default_as") as app:
-        components = {kind: app.component_group(kind) for kind in app.config.components}
+        components = {
+            kind: {key: await app.component(kind, key) for key in app.component_names(kind)}
+            for kind in app.config.components
+        }
         wrapper = components["agent_wrapper"]["default"]
         assert wrapper.as_llm is components["as_llm"]["default"]
         for name in ("auto_memory", "auto-project", "auto-dream"):
@@ -91,7 +94,7 @@ async def test_agent_defaults_bind_the_shared_components(make_app):
     ],
 )
 def test_unknown_component_settings_fail_before_start(make_app, group, name, option):
-    with pytest.raises(TypeError, match=option):
+    with pytest.raises(ValueError, match=option):
         make_app("default_as", components={group: {name: {option: False}}})
 
 

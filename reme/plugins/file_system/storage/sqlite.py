@@ -10,7 +10,13 @@ from contextlib import contextmanager
 from reme.app import register
 from reme.schema.file_path import BackendPath, validate_portable_filename
 from reme.schema.file_system_error import FileSystemError
-from reme.schema.storage import BackendMutationReceipt, FileStat, StorageOperations, UnsupportedEntry, listed_child
+from reme.schema.storage import (
+    BackendMutationReceipt,
+    FileStat,
+    StorageOperations,
+    UnsupportedEntry,
+    listed_child,
+)
 from reme.utils.concurrency import finish_cleanup
 
 from .base import BaseStorage
@@ -30,12 +36,14 @@ class SQLiteStorage(BaseStorage):
 
     def __init__(self, *, name="sqlite_default", backend="sqlite", **kwargs):
         super().__init__(name=name, backend=backend, **kwargs)
-        directory = self.workspace_dirs.storage_dir
         validate_portable_filename(self.name, suffix=".db-journal")
-        self.database = BackendPath((*directory.split("/"), "sqlite", f"{self.name}.db"))
         self._connection = None
         self._sqlite = None
         self._database_id = None
+
+    @property
+    def database(self):
+        return BackendPath((*self.workspace_dirs.storage_dir.split("/"), "sqlite", f"{self.name}.db"))
 
     async def _start(self):
         try:
@@ -66,7 +74,7 @@ class SQLiteStorage(BaseStorage):
 
     def _open(self):
         sqlite3 = self._sqlite
-        workspace = self.workspace_path.resolve()
+        workspace = self.paths.workspace.resolve()
         path = workspace.joinpath(*self.database.parts)
         if path.resolve() != path:
             raise FileSystemError("invalid_path", "database path cannot contain symlinks")

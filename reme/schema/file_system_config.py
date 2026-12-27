@@ -1,13 +1,13 @@
 """File tool policies and storage binding."""
 
 from pydantic import Field
+
+from ..app import Settings
 from .python_execution import PythonConfig
-from .common import StrictModel
 from .shell import EngineConfig, FileLimits
 
 
-class FileSystemConfig(StrictModel):
-    storage: str = Field(default="local", min_length=1)
+class FileSystemConfig(Settings, strict=True):
     read_only: bool = False
     commands: list[str] | None = None
     engine: EngineConfig = Field(default_factory=EngineConfig)

@@ -1,6 +1,6 @@
 """Installed CLI entry point."""
 
-from .application import ReMe
+from . import ReMe
 
 
 def main():

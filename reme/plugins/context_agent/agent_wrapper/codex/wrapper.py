@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 from pydantic import field_validator
 
 from reme.app import Ref, register
-from reme.core.component import Options
 from reme.schema.agent_reply import AgentOutcome
 from reme.schema.stream_chunk import StreamChunk
 from reme.schema.token_usage import TokenUsage
@@ -20,7 +19,7 @@ from reme.utils.concurrency import finish_cleanup
 
 from ...codex_app_server import BaseCodexAppServer, SdkCodexAppServer
 from ...tools import agent_tools
-from ..base import BaseAgentWrapper
+from ..base import BaseAgentWrapper, WrapperSettings
 from .events import event_to_chunks
 
 if TYPE_CHECKING:
@@ -35,10 +34,21 @@ def _turn_usage(total: TokenUsage, baseline: TokenUsage) -> TokenUsage:
     )
 
 
-class CodexSettings(Options):
+class CodexSettings(WrapperSettings):
     """Validate the selected SDK before committing a worker replacement."""
 
-    effort: str | None = None
+    model: str | None = None
+    summary: str | None = None
+    service_tier: str | None = None
+    ephemeral: bool = False
+    approval_mode: str | None = None
+    config: dict | None = None
+    model_provider: str | None = None
+    personality: str | None = None
+    sandbox_network_access: bool = False
+    service_name: str | None = None
+    session_start_source: str | None = None
+    thread_source: str | None = None
 
     @field_validator("effort")
     @classmethod
@@ -59,18 +69,8 @@ class CodexAgentWrapper(BaseAgentWrapper):
 
     SDK_PACKAGE = "openai-codex"
     _CALL_OPTIONS = BaseAgentWrapper._CALL_OPTIONS | {"model", "summary", "service_tier", "ephemeral"}
-    _CONFIG_OPTIONS = BaseAgentWrapper._CONFIG_OPTIONS | {
-        "approval_mode",
-        "config",
-        "model_provider",
-        "personality",
-        "sandbox_network_access",
-        "service_name",
-        "session_start_source",
-        "thread_source",
-    }
 
-    def __init__(self, app_server: str = "default", **kwargs) -> None:
+    def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self._active = 0
         self._idle = asyncio.Event()

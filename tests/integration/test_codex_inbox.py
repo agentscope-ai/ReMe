@@ -56,7 +56,7 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
     ]
     source.write_text("".join(json.dumps(event) + "\n" for event in events))
     async with asyncio.timeout(60), app:
-        agent = app.component_group("context_agent")["auto_memory"]
+        agent = await app.component("context_agent", "auto_memory")
         jobs = agent.job_tools
         await agent.manage_task("update_task", task="Check this session.")
         assert (await app.call("watch_codex")).success
@@ -112,7 +112,7 @@ async def test_codex_receives_every_message_from_a_large_plugin_page(codex):
     # Each call to the wrapper gets one tool invocation and a separate final response.
     app = make_app("default", *[("reme_read_inbox", {}), None] * 4, components=components, plugins=["test-review"])
     async with asyncio.timeout(60), app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         page = Page(items=items, next_cursor={"id": 1})
         feed = SimpleNamespace(name="test", fetch=AsyncMock(return_value=page))
         assert await agent.inbox.collect(feed) == 20

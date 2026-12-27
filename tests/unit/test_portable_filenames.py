@@ -5,7 +5,7 @@ from io import BytesIO
 from zipfile import ZipFile
 
 import pytest
-from native_cases import invoke
+from native_cases import bind_component, invoke
 
 from reme.plugins.connector_harness.inbox import HarnessInbox
 from reme.plugins.connector_screenshot.snapshot import SnapshotStore as CaptureStore
@@ -84,11 +84,11 @@ def test_component_directories_match_application_defaults_or_overrides(make_app,
     )
     app = make_app(**overrides)
     context = None if standalone else app
-    storage = SQLiteStorage(name="main", app_context=context)
-    fs = FileSystem(storage=storage, app_context=context)
-    inbox = HarnessInbox(app_context=context)
+    storage = bind_component(context, SQLiteStorage(name="main"))
+    fs = bind_component(context, FileSystem(storage=storage))
+    inbox = bind_component(context, HarnessInbox())
 
-    assert fs.agent_root == fs.workspace_path / app.settings.agent_dir
+    assert fs.agent_root == fs.paths.workspace / app.settings.agent_dir
     assert str(storage.database) == f"{app.settings.storage_dir}/sqlite/main.db"
     assert fs.index_dir.relative == app.settings.index_dir
     assert inbox.resource.relative == app.settings.resource_dir
@@ -114,11 +114,11 @@ def test_managed_components_validate_paths(make_app):
         with pytest.raises(ValueError):
             component(name="NUL.txt")
     with pytest.raises(ValueError):
-        CaptureStore(name="NUL.txt", app_context=make_app())
+        bind_component(make_app(), CaptureStore(name="NUL.txt"))
     with pytest.raises(ValueError):
         SnapshotStore(None, "tag", "bad:name", {})
     with pytest.raises(ValueError):
-        PluginContextAgent(app_context=make_app(), agent_wrapper="default", name="LPT1")
+        bind_component(make_app(), PluginContextAgent(name="LPT1", job_tools=[]))
     with pytest.raises(ValueError):
         Session("codex", "id*")
     with pytest.raises(ValueError):
@@ -155,7 +155,7 @@ async def test_project_binding_rejects_aliases_before_writing(make_app, sqlite):
         assert (await bind("项目 1", r"C:\work\c")).success
 
     async with make_app("default", components=components) as app:
-        agent = app.component_group("context_agent")["auto-project"]
+        agent = await app.component("context_agent", "auto-project")
         assert agent.projects == {"Café": ["/work/a", "/work/b"], "项目 1": [r"C:\work\c"]}
         assert (await invoke(app, "manage_project", action="update_task", project_name="Café", task="Keep")).success
         assert (
@@ -163,7 +163,7 @@ async def test_project_binding_rejects_aliases_before_writing(make_app, sqlite):
         ).success
 
     async with make_app("default", components=components) as app:
-        assert "Café" not in app.component_group("context_agent")["auto-project"].projects
+        assert "Café" not in (await app.component("context_agent", "auto-project")).projects
         assert not (await invoke(app, "manage_project", action="replace", project_name="Café", paths=["/new"])).success
         assert (await bind("Other", "/other")).success
         assert not (await bind("CAFÉ", "/work/new")).success

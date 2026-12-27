@@ -2,18 +2,25 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
+from functools import cached_property
 from importlib import metadata
 from pathlib import Path
 from threading import Lock
 from typing import Any, ClassVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
+from reme.app import Settings
 from reme.constants import FILE_TRANSFER_JOBS
 from reme.core.component import BaseComponent
 from reme.enumeration import ChunkEnum, ComponentEnum
 from reme.plugins.file_system.client.transfer import TransferTool, transfer_directory
-from reme.schema.agent_reply import AgentOutcome, AgentReply, AgentReplyStatus, collect_reply
+from reme.schema.agent_reply import (
+    AgentOutcome,
+    AgentReply,
+    AgentReplyStatus,
+    collect_reply,
+)
 from reme.schema.file_path import PathRestrictions
 from reme.schema.stream_chunk import StreamChunk
 from reme.schema.token_usage import TokenUsage
@@ -21,6 +28,30 @@ from reme.utils.prompt import PromptHandler
 
 from ..environment import agent_environment
 from ..tools import agent_tools, configured_job_arguments
+
+
+class WrapperSettings(Settings):
+    cwd: str | Path | None = None
+    base_system_prompt: str | None = None
+    native_tools: bool = Field(default=False, strict=True)
+    transfer_dir: str | Path | None = None
+    job_tools: list[str] = Field(default_factory=list)
+    sandbox: str | dict | None = None
+    resume: str | bool | None = None
+    fork_session: bool = False
+    effort: str | None = None
+    output_schema: Any = None
+    injected_job_kwargs: dict | None = None
+
+    @field_validator("injected_job_kwargs")
+    @classmethod
+    def check_arguments(cls, value):
+        return configured_job_arguments(value)
+
+    def options(self):
+        return self.model_dump(
+            by_alias=True, exclude_unset=True, exclude={"cwd", "base_system_prompt", "native_tools", "transfer_dir"}
+        )
 
 
 class BaseAgentWrapper(BaseComponent):
@@ -33,43 +64,27 @@ class BaseAgentWrapper(BaseComponent):
     # Keep them on the wrapper, not in call arguments. A configuration change
     # may invalidate the cache. Each SDK owns its session persistence.
     _CALL_OPTIONS = frozenset({"resume", "fork_session", "effort", "output_schema", "injected_job_kwargs"})
-    _CONFIG_OPTIONS = frozenset({"job_tools", "sandbox"})
+    settings_model = WrapperSettings
 
-    @classmethod
-    def config_options(cls):
-        return cls._CALL_OPTIONS | cls._CONFIG_OPTIONS
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.kwargs = self.settings.options()
+        self.native_tools = self.settings.native_tools
+        self.transfer_dir = transfer_directory(self.settings.transfer_dir) if self.settings.transfer_dir else None
 
-    def __init__(
-        self,
-        cwd: str | Path | None = None,
-        base_system_prompt: str | None = None,
-        native_tools: bool = False,
-        transfer_dir: str | Path | None = None,
-        *,
-        name=None,
-        backend="",
-        app_context=None,
-        **kwargs,
-    ) -> None:
-        """Override the localized base prompt and choose the wrapper's tools."""
-        if base_system_prompt is not None and not isinstance(base_system_prompt, str):
-            raise TypeError("base_system_prompt must be a string")
-        if not isinstance(native_tools, bool):
-            raise ValueError("native_tools must be a boolean")
-        super().__init__(name=name, backend=backend, app_context=app_context)
-        self.kwargs = kwargs
-        if invalid := self.kwargs.keys() - self.config_options():
-            raise TypeError(f"Unsupported agent_wrapper options: {', '.join(sorted(invalid))}")
-        if "injected_job_kwargs" in kwargs:
-            self.kwargs["injected_job_kwargs"] = configured_job_arguments(kwargs["injected_job_kwargs"])
-        self.native_tools = native_tools
-        self.transfer_dir = transfer_directory(transfer_dir) if transfer_dir else None
-        self.cwd = self.workspace_path / (cwd or ".")
-        language = self.app.settings.language if self.app else ""
-        self.prompt = PromptHandler.for_class(type(self), language)
-        self.base_system_prompt = (
-            self.prompt.get_prompt("base_system_prompt") if base_system_prompt is None else base_system_prompt
-        )
+    @property
+    def cwd(self):
+        return self.paths.workspace / (self.settings.cwd or ".")
+
+    @cached_property
+    def prompt(self):
+        return PromptHandler.for_class(type(self), self.app.settings.language if self.app else "")
+
+    @property
+    def base_system_prompt(self):
+        if self.settings.base_system_prompt is not None:
+            return self.settings.base_system_prompt
+        return self.prompt.get_prompt("base_system_prompt")
 
     async def _start(self) -> None:
         """Report the SDK once the application's logging settings are active."""

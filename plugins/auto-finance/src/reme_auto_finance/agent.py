@@ -4,17 +4,24 @@ from datetime import datetime
 
 from reme.app import register
 from reme.plugins.context.inbox.batch import Delivery
+from reme.plugins.context_agent.base import ContextAgentSettings
 from reme.plugins.context_agent.plugin import PluginContextAgent
 
 from .market import MarketSampler
 from .sources.time import now
 
 
+class FinanceAgentSettings(ContextAgentSettings):
+    metals: bool = False
+
+
 @register("auto-finance")
 class FinanceAgent(PluginContextAgent):
-    def __init__(self, *, metals=False, **kwargs):
+    settings_model = FinanceAgentSettings
+
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.metals = str(metals).lower() in {"1", "true"}
+        self.metals = self.settings.metals
 
     async def snapshot(self):
         # Poll prices on schedule even when the feeds have no news.

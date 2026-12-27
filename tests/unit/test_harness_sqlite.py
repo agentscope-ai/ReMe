@@ -97,13 +97,13 @@ async def poll(app, name="hermes"):
 
 
 async def ready(app, agent="auto_memory"):
-    state = await app.component_group("inbox")[agent].state()
+    state = await (await app.component("inbox", agent)).state()
     return [item["item"] for item in state.get("ready", [])]
 
 
 async def test_source_contracts_and_opt_in(make_app, tmp_path):
     async with make_app("default") as app:
-        sources = app.component_group("connector")
+        sources = {key: await app.component("connector", key) for key in app.component_names("connector")}
         for key, cls, family in [
             ("codex", CodexWatcher, BaseJsonlWatcher),
             ("claude", ClaudeCodeWatcher, BaseJsonlWatcher),
@@ -134,7 +134,7 @@ async def test_wal_visibility_history_boundaries_and_restart(make_app, tmp_path,
         db.commit()
         for _ in range(3):
             async with application(make_app, "hermes", start="end", storage=storage) as app:
-                app.component_group("connector")["local_hermes"].max_records = 1
+                (await app.component("connector", "local_hermes")).max_records = 1
                 assert (await poll(app))["has_more"]
                 assert not await ready(app)
         async with application(make_app, "hermes", start="end", storage=storage) as app:
@@ -170,7 +170,7 @@ async def test_hermes_visible_content_only_and_scoped_citations(make_app, tmp_pa
         await poll(app)
         (turn,) = await ready(app)
         assert turn["turn_id"] == "u1" and turn["ranges"] == [[1, 4]]
-        box = app.component_group("inbox")["auto_memory"]
+        box = await app.component("inbox", "auto_memory")
         (hint,) = await box.read((await box.state())["ready"])
         answer = await invoke(app, "shell", **hint["reme_shell"])
         assert answer.success
@@ -231,7 +231,7 @@ async def test_failed_second_inbox_replays_from_last_cursor(make_app, tmp_path, 
             await poll(app)
             write(db, "assistant", "done")
             db.commit()
-            app.component_group("inbox")["auto-dream"].put = AsyncMock(side_effect=RuntimeError("busy"))
+            (await app.component("inbox", "auto-dream")).put = AsyncMock(side_effect=RuntimeError("busy"))
             failed = await invoke(app, "watch_hermes")
             assert not failed.success and failed.metadata["collection"]["failed_files"] == 1
             assert len(await ready(app)) == 1
@@ -320,7 +320,7 @@ async def test_cleanup_waits_for_ack_and_preserves_sqlite_progress(make_app, tmp
             await poll(app)
             assert (await invoke(app, "cleanup_resources")).answer == {"deleted": []}
             for name in ("auto_memory", "auto-dream", "auto-project"):
-                box = app.component_group("inbox")[name]
+                box = await app.component("inbox", name)
                 await box.ack((await box.state())["ready"])
             cleaned = await invoke(app, "cleanup_resources")
             assert cleaned.answer == {"deleted": ["remefs://resource/hermes/mail/messages.jsonl"]}
@@ -429,7 +429,7 @@ async def test_interleaved_blocks_and_images_survive_restart(make_app, tmp_path,
         assert not (await poll(app, name))["files"]
         (turn,) = await ready(app)
         assert turn["ranges"] == [[1, 4]]
-        box = app.component_group("inbox")["auto_memory"]
+        box = await app.component("inbox", "auto_memory")
         (hint,) = await box.read((await box.state())["ready"])
         answer = await invoke(app, "shell", **hint["reme_shell"])
         assert answer.success and "private" not in answer.answer
@@ -494,7 +494,7 @@ async def test_replayed_message_cannot_restore_an_expired_attachment(make_app, t
         async with application(make_app, "hermes") as app:
             await poll(app)
             for name in ("auto_memory", "auto-dream", "auto-project"):
-                box = app.component_group("inbox")[name]
+                box = await app.component("inbox", name)
                 await box.ack((await box.state())["ready"])
             folder = tmp_path / "workspace/resource/hermes/mail"
             (image,) = (folder / "images").glob("*.png")
@@ -529,7 +529,7 @@ async def test_sqlite_copy_and_truncation_preserve_delivered_and_excluded_turns(
         db.commit()
 
     async def drain(app):
-        app.component_group("connector")["local_" + name].max_records = 1
+        (await app.component("connector", "local_" + name)).max_records = 1
         for _ in range(10):
             if not (await poll(app, name))["has_more"]:
                 return [turn["turn_id"] for turn in await ready(app)]
@@ -538,7 +538,7 @@ async def test_sqlite_copy_and_truncation_preserve_delivered_and_excluded_turns(
     async with application(make_app, name, start=start) as app:
         assert await drain(app) == (["e1"] if start == "beginning" else [])
         for recipient in ("auto_memory", "auto-dream", "auto-project"):
-            box = app.component_group("inbox")[recipient]
+            box = await app.component("inbox", recipient)
             if entries := (await box.state()).get("ready"):
                 await box.ack(entries)
 
@@ -546,7 +546,7 @@ async def test_sqlite_copy_and_truncation_preserve_delivered_and_excluded_turns(
     copy.write_bytes(path.read_bytes())
     copy.replace(path)
     async with application(make_app, name, start=start) as app:
-        app.component_group("connector")["local_" + name].max_records = 1
+        (await app.component("connector", "local_" + name)).max_records = 1
         assert (await poll(app, name))["has_more"]
     # Restoring another identical copy mid-page must retain the original cutoff.
     copy.write_bytes(path.read_bytes())
@@ -801,7 +801,7 @@ async def test_openclaw_multi_turn_rewrite_cannot_import_an_excluded_prefix(make
             for n in range(cutoff + 1, 25, 2):
                 pair(n, "new")
             db.commit()
-            app.component_group("connector")["local_openclaw"].max_records = 1
+            (await app.component("connector", "local_openclaw")).max_records = 1
             first = await invoke(app, "watch_openclaw")
             if removed == 10:
                 assert first.metadata["collection"]["failed_files"] == 1
@@ -920,7 +920,7 @@ async def test_interrupted_baseline_publication_leaves_the_prior_cutoff(make_app
         db.commit()
         async with application(make_app, "hermes", start="end") as app:
             await poll(app)
-            watcher = app.component_group("connector")["local_hermes"]
+            watcher = await app.component("connector", "local_hermes")
             journal = watcher.journal
             journal.fs.limits = journal.fs.limits.model_copy(update={"max_file_bytes": 4096})
             original = ScopedFileOps.write_bytes

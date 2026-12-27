@@ -28,8 +28,8 @@ async def test_model_connection_lifetime(make_app, monkeypatch, provider, owned)
     credential = {} if provider == "ollama" else {"api_key": "test"}
     options = {"backend": provider, "model": "test", "credential": credential}
     app = make_app("default_as", components={"as_llm": {"probe": options}})
-    llm = app.component_group("as_llm")["probe"]
     async with app:
+        llm = await app.component("as_llm", "probe")
         assert llm._model is None
     async with await asyncio.start_server(serve, "127.0.0.1", 0) as server:
         async with app:

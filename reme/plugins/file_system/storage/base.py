@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
-from functools import partial
+from functools import cached_property, partial
 from hashlib import sha256
 from uuid import uuid4
 from weakref import WeakValueDictionary
@@ -62,8 +62,8 @@ class BaseStorage(BaseComponent):
     # Full reads per record load and conditional replacement, including verification.
     record_read_passes = (1, 0)
 
-    def __init__(self, *, name=None, backend="", app_context=None, **settings):
-        super().__init__(name=name, backend=backend, app_context=app_context, settings=settings)
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
         supported = frozenset(
             name for name in MUTATION_KINDS if getattr(type(self), name) is not getattr(BaseStorage, name)
         )
@@ -75,9 +75,12 @@ class BaseStorage(BaseComponent):
         self.update_locks = WeakValueDictionary()
         self.subscriptions = set()
         self._staging: set[str] = set()
+
+    @cached_property
+    def _reserved(self):
         dirs = self.workspace_dirs
         private = (WORKSPACE_LOCK_FILE, dirs.agent_dir, dirs.storage_dir)
-        self._reserved = tuple(tuple(portable_filename_key(name).split("/")) for name in private)
+        return tuple(tuple(portable_filename_key(name).split("/")) for name in private)
 
     def _reserved_path(self, parts, *, ancestors: bool) -> bool:
         """Hide private workspace trees and prevent moving or removing their parents."""

@@ -43,5 +43,8 @@ class TaskContext:
     def graph(self):
         return ComponentGraph(self, {}, lazy=True)
 
+    def component_names(self, kind: str) -> tuple[str, ...]:
+        return self.graph.names(kind)
+
     async def component(self, kind: str, name: str = "default"):
         return await self.graph.get(kind, name)

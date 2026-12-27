@@ -3,12 +3,16 @@
 import asyncio
 from collections import defaultdict
 from importlib.resources import files
+from typing import Literal
+
+from pydantic import Field
 
 from reme.app import register
 from reme.schema.file_path import RemePath
 from reme.schema.file_system import FileSystemError
 from reme.utils.concurrency import complete_in_thread, finish_cleanup
 
+from ..base import IndexSettings
 from ..markdown import FRONTMATTER_PARSER
 from ..snapshot import InvalidSnapshot, bucket_for
 from ..source import UNCHANGED, is_stale_source, matches_source, read_candidate
@@ -30,34 +34,26 @@ _DOCUMENT_LIMITS = frozenset(
 )
 
 
+class BM25Settings(IndexSettings):
+    source_dirs: list[str] = Field(min_length=1)
+    tokenizer: Literal["regex", "jieba"] = "regex"
+    stopwords: list[str] | None = None
+    k1: float = 1.5
+    b: float = 0.75
+    max_documents: int = Field(default=1_000_000, gt=0, strict=True)
+    window_lines: int = Field(default=8, ge=1, le=2**32 - 1, strict=True)
+
+
 @register("bm25")
 class BM25Index(BaseKeywordIndex):
-    def __init__(
-        self,
-        *,
-        tokenizer="regex",
-        stopwords=None,
-        k1=1.5,
-        b=0.75,
-        max_documents=1_000_000,
-        window_lines=8,
-        **kwargs,
-    ):
-        super().__init__(name=kwargs.pop("name", None) or "default", **kwargs)
-        if not self.source_dirs:
-            raise ValueError("BM25 requires at least one source directory")
-        if tokenizer not in {"regex", "jieba"}:
-            raise ValueError("tokenizer must be regex or jieba")
-        if stopwords is not None and (
-            not isinstance(stopwords, list) or not all(isinstance(word, str) for word in stopwords)
-        ):
-            raise ValueError("stopwords must be a list of words")
-        self.tokenizer, self.stopwords = tokenizer, stopwords
-        self.k1, self.b = k1, b
-        if type(window_lines) is not int or not 1 <= window_lines <= 2**32 - 1:
-            raise ValueError("window_lines must be a positive 32-bit integer")
-        self.window_lines = window_lines
-        self.max_documents = max_documents
+    settings_model = BM25Settings
+
+    def __init__(self, *, name="default", **kwargs):
+        super().__init__(name=name, **kwargs)
+        self.tokenizer, self.stopwords = self.settings.tokenizer, self.settings.stopwords
+        self.k1, self.b = self.settings.k1, self.settings.b
+        self.window_lines = self.settings.window_lines
+        self.max_documents = self.settings.max_documents
         self.sources = SourceTable()
         self._count = 0
         self._prototype = None

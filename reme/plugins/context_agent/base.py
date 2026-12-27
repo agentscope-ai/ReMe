@@ -5,9 +5,12 @@ from abc import abstractmethod
 from contextlib import asynccontextmanager, contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from functools import cached_property
 from uuid import uuid4
 
-from reme.app import Ref
+from pydantic import Field, field_validator
+
+from reme.app import Ref, Settings
 from reme.core.component import BaseComponent
 from reme.enumeration import ComponentEnum
 from reme.plugins.context.inbox.batch import BatchInbox
@@ -234,6 +237,17 @@ class ContextRun:
         return CallScope([target])
 
 
+class ContextAgentSettings(Settings):
+    skills: list[str] = Field(default_factory=list)
+    job_tools: list[str]
+
+    @field_validator("skills")
+    @classmethod
+    def valid_skills(cls, value):
+        skill_paths(value)
+        return value
+
+
 class ContextAgent(BaseComponent):
     """Run a batch with an inherited role and a replaceable task template."""
 
@@ -244,27 +258,27 @@ class ContextAgent(BaseComponent):
     skill_catalog = Ref(SkillCatalog)
     personal = Ref(ReMeInbox, optional=True)
 
-    def __init__(
-        self,
-        *,
-        skills=(),
-        job_tools=None,
-        name=None,
-        backend="",
-        app_context=None,
-    ):
-        super().__init__(name=name, backend=backend, app_context=app_context)
+    settings_model = ContextAgentSettings
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
         self.active = None
         self._runner = None
-        self.config = self.app.settings
-        if not isinstance(job_tools, list) or not all(isinstance(key, str) for key in job_tools):
-            raise ValueError("job_tools must be a list of job names")
+        self.batch_lock = asyncio.Lock()
+        self.skills = skill_paths(self.settings.skills)
+
+    @property
+    def config(self):
+        return self.app.settings
+
+    @property
+    def job_tools(self):
         jobs = self.app.config.jobs
-        if missing := set(job_tools) - jobs.keys():
-            raise ValueError(f"Unknown job_tools: {sorted(missing)}")
-        self.job_tools = [name for name in dict.fromkeys(job_tools) if jobs[name].enabled]
-        self.prompt = PromptHandler.for_class(type(self), self.config.language)
-        self.skills = skill_paths(skills)
+        return [name for name in dict.fromkeys(self.settings.job_tools) if jobs[name].enabled]
+
+    @cached_property
+    def prompt(self):
+        return PromptHandler.for_class(type(self), self.config.language)
 
     @property
     def uses_harness(self):
@@ -440,7 +454,7 @@ class ContextAgent(BaseComponent):
             async for batch in self.inbox.batches(self.deliveries(refs)):
                 # Project edits share this guard only until the batch has its target.
                 # Never hold it during a model call, or add arrivals to this snapshot.
-                async with self.app.component_guard(self.component_type, self.name):
+                async with self.batch_lock:
                     if not self.is_current() or not self.inbox.control.enabled:
                         return "disabled"
                     if self.uses_harness:
@@ -485,7 +499,7 @@ class ContextAgent(BaseComponent):
 
     async def run(self, allowed=None):
         """Claim a finite snapshot. Incoming deliveries belong to the next invocation."""
-        async with self.app.component_guard(self.component_type, self.name):
+        async with self.batch_lock:
             if not self.is_current():
                 raise PermissionError("Context Agent was replaced")
             control = self.inbox.control

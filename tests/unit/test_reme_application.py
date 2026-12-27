@@ -9,7 +9,7 @@ import pytest
 
 from reme import ReMe
 from reme.app.core.access.policy import Caller
-from reme.application import HOST_WARNING
+from reme.core.application import HOST_WARNING
 from reme.core.job_scope import tool_limits
 
 
@@ -158,8 +158,8 @@ def without_wasi(monkeypatch):
     def missing(name):
         raise PackageNotFoundError(name)
 
-    monkeypatch.setattr("reme.application.find_spec", lambda _: None)
-    monkeypatch.setattr("reme.application.version", missing)
+    monkeypatch.setattr("reme.core.application.find_spec", lambda _: None)
+    monkeypatch.setattr("reme.core.application.version", missing)
 
 
 @pytest.mark.parametrize("host,disabled", [(False, False), (False, True), (True, True), (True, False)])
@@ -190,17 +190,17 @@ def test_unavailable_and_broken_python_fail_closed(make_app, monkeypatch):
     without_wasi(monkeypatch)
     with pytest.raises(ValueError, match="reme-ai"):
         make_app(jobs={"python": {"enabled": True}})
-    monkeypatch.setattr("reme.application.version", lambda _: "installed")
+    monkeypatch.setattr("reme.core.application.version", lambda _: "installed")
     with pytest.raises(ValueError, match="broken"):
         make_app(allow_host_python=True)
     assert not make_app(jobs={"python": {"enabled": False}}, allow_host_python=True).host_python
-    monkeypatch.setattr("reme.application.find_spec", lambda _: object())
+    monkeypatch.setattr("reme.core.application.find_spec", lambda _: object())
     assert not make_app(allow_host_python=True).host_python
 
 
 def test_explicit_tools_are_independent_from_exposure(make_app):
     app = make_app("default", jobs={"python": {"enabled": False}, "shell": {"expose": False}})
-    agent = app.component_group("context_agent")["auto_memory"]
+    agent = app.graph.items["context_agent", "auto_memory"]
     assert "python" in app.config.components["context_agent"]["auto_memory"].settings["job_tools"]
     assert "shell" in agent.job_tools and "python" not in agent.job_tools
     assert "version" not in agent.job_tools
@@ -222,7 +222,7 @@ async def test_management_visibility_and_permissions_are_independent(make_app):
             result = await app.call("manage_agent", action="disable", agent_name=name)
             assert not result.success
             assert result.metadata["error"]["code"] == "not_found"
-        assert app.component_group("context_agent")["auto-project"].inbox.control.enabled
+        assert (await app.component("context_agent", "auto-project")).inbox.control.enabled
         for name in ("read_inbox", "reminder_outbox"):
             result = await app.call(name, **({"action": "list"} if name == "reminder_outbox" else {}))
             assert not result.success
@@ -262,7 +262,7 @@ async def test_agent_tools_preserve_the_job_owner(tmp_path):
         jobs=jobs,
         components={"context_agent": {"auto-memory.auto_memory": {"settings": {"job_tools": names}}}},
     ) as app:
-        agent = app.component_group("context_agent")["auto_memory"]
+        agent = await app.component("context_agent", "auto_memory")
         assert [agent.tool(name).full_name for name in names] == names
         assert agent.tool("app.shell") is None
         wrapper = agent.agent_wrapper
@@ -294,3 +294,19 @@ def test_application_identity_and_outbound_credentials(tmp_path, monkeypatch):
     target = "http://localhost"
     assert ServiceClientSettings(url=target).token is None
     assert ServiceClientSettings(url=target, token_env="FLOWLLM_TOKEN").token == "other"
+
+
+@pytest.mark.parametrize(
+    "plugin,kind,name,field,value",
+    [
+        ("connector-screenshot", "resource_store", "screenshots", "ttl_day", 3),
+        ("connector-screenshot", "resource_store", "screenshots", "ttl_days", 0),
+        ("connector-screenshot", "resource_store", "screenshots", "ttl_days", True),
+        ("connector-screenshot", "resource_store", "screenshots", "ttl_days", "3"),
+        ("context-agent", "agent_wrapper", "default", "effrot", "high"),
+    ],
+)
+def test_settings_preflight_rejects_invalid_backend_options(plugin, kind, name, field, value):
+    config = {"plugins": [plugin], "components": {kind: {f"{plugin}.{name}": {"settings": {field: value}}}}}
+    with pytest.raises(ValueError, match=rf"components\.{kind}\.{name}\.settings\.{field}"):
+        ReMe.plan(config, managed=True)

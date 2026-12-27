@@ -132,7 +132,7 @@ print(text, end="")
 async def test_command_grants_apply_to_direct_nested_and_raw_requests(make_app):
     components = storage_components("local", commands=["cat", "echo", "rg", "xargs", "python"])
     async with make_app(components=components) as app:
-        fs = app.component_group("file_system")["default"]
+        fs = await app.component("file_system")
         assert (await invoke(app, "shell", cmd=f"echo ok > {FILE}")).success
         scope = CallScope([ROOT], [ROOT], commands=["grep", "rg", "xargs"])
         code = f"""

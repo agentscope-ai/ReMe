@@ -7,6 +7,7 @@ import subprocess
 import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing, suppress
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Literal
 
@@ -40,6 +41,7 @@ from agentscope.tool import (
     Toolkit,
     Write,
 )
+from pydantic import Field
 
 from reme.app import Ref, register
 from reme.core.job_scope import tool_content
@@ -54,7 +56,7 @@ from ...as_llm import BaseAsLLM
 from ...as_llm.hosted_search import SearchModelMixin
 from ...environment import agent_timezone
 from ...tools import agent_tool_definition, agent_tools, invoke_tool, tool_name
-from ..base import BaseAgentWrapper
+from ..base import BaseAgentWrapper, WrapperSettings
 from .session_store import DEFAULT_SESSION_MAX_BYTES, AsSessionStore
 
 # Each SDK block event has exactly one operation and at most one payload field.
@@ -168,6 +170,38 @@ class BypassAnalysisBash(Bash):
         )
 
 
+class AgentModelConfig(ModelConfig, extra="forbid"):
+    pass
+
+
+class AgentContextConfig(ContextConfig, extra="forbid"):
+    pass
+
+
+class AgentReActConfig(ReActConfig, extra="forbid"):
+    pass
+
+
+class AgentScopeSettings(WrapperSettings):
+    session_id: str | None = None
+    session_retention_days: int = 0
+    session_max_bytes: int = Field(default=DEFAULT_SESSION_MAX_BYTES, gt=0, strict=True)
+    model_options: AgentModelConfig = Field(default_factory=AgentModelConfig, alias="model_config")
+    context_config: AgentContextConfig = Field(default_factory=AgentContextConfig)
+    react_config: AgentReActConfig = Field(default_factory=AgentReActConfig)
+    permission_mode: str | None = None
+    builtin_tools: Any = None
+    tools: Any = None
+    toolkit: Any = None
+    sequential_tool_calls: bool = False
+
+    def options(self):
+        options = super().options()
+        for name in ("session_retention_days", "session_max_bytes", "model_config", "context_config", "react_config"):
+            options.pop(name, None)
+        return options
+
+
 @register("agentscope")
 class AsAgentWrapper(BaseAgentWrapper):
     as_llm = Ref(BaseAsLLM)
@@ -175,33 +209,23 @@ class AsAgentWrapper(BaseAgentWrapper):
 
     SDK_PACKAGE = "agentscope"
     _CALL_OPTIONS = BaseAgentWrapper._CALL_OPTIONS | {"session_id"}
-    _CONFIG_OPTIONS = BaseAgentWrapper._CONFIG_OPTIONS | {
-        "permission_mode",
-        "builtin_tools",
-        "tools",
-        "toolkit",
-        "sequential_tool_calls",
-    }
+    settings_model = AgentScopeSettings
 
-    def __init__(
-        self,
-        as_llm: str = "default",
-        session_retention_days: int = 0,
-        session_max_bytes: int = DEFAULT_SESSION_MAX_BYTES,
-        model_config: dict | None = None,
-        context_config: dict | None = None,
-        react_config: dict | None = None,
-        **kwargs,
-    ):
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.model_config = ModelConfig.model_validate({} if model_config is None else model_config, extra="forbid")
-        self.context_config = ContextConfig.model_validate(
-            {} if context_config is None else context_config, extra="forbid"
-        )
-        self.react_config = ReActConfig.model_validate({} if react_config is None else react_config, extra="forbid")
-        self.session_retention_days = int(session_retention_days)
+        self.model_config = self.settings.model_options
+        self.context_config = self.settings.context_config
+        self.react_config = self.settings.react_config
+        self.session_retention_days = self.settings.session_retention_days
         self._session_cleanup_done = False
-        self._sessions = self._session_store(session_max_bytes)
+
+    @cached_property
+    def _sessions(self):
+        return self._session_store(self.settings.session_max_bytes)
+
+    async def _start(self):
+        await super()._start()
+        _ = self._sessions
 
     def _session_store(self, max_bytes: int) -> AsSessionStore:
         """Share one session store per native SDK directory."""

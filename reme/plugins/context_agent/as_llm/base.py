@@ -2,13 +2,40 @@
 
 import asyncio
 import inspect
+from typing import Any
 
 from agentscope.credential import CredentialBase
 from agentscope.model import ChatModelBase
+from pydantic import SecretStr, create_model
 
+from reme.app import Settings
 from reme.core.component import BaseComponent
 from reme.enumeration import ComponentEnum
 from reme.utils.concurrency import finish_cleanup
+
+
+def provider_settings(name, credential, model):
+    """Use the provider's declared field names without initializing SDK clients."""
+
+    def nested(schema):
+        # Leave credential lookup and provider defaults to the SDK at first use.
+        fields = {
+            key: (str if field.annotation is SecretStr else field.rebuild_annotation(), None)
+            for key, field in schema.model_fields.items()
+        }
+        return create_model(name + schema.__name__, __base__=Settings, **fields)
+
+    options = {
+        key: (
+            Any if key == "formatter" or parameter.annotation is inspect.Parameter.empty else parameter.annotation,
+            None,
+        )
+        for key, parameter in inspect.signature(model).parameters.items()
+        if parameter.kind in (parameter.POSITIONAL_OR_KEYWORD, parameter.KEYWORD_ONLY)
+    }
+    options["credential"] = (nested(credential), None)
+    options["parameters"] = (nested(model.Parameters), None)
+    return create_model(name + "Settings", __base__=Settings, **options)
 
 
 class BaseAsLLM(BaseComponent):
@@ -24,18 +51,15 @@ class BaseAsLLM(BaseComponent):
     runtime_fields = frozenset({"model"})
     _protect_owned_model_lifecycle = False
 
-    def __init__(self, *, name=None, backend="", app_context=None, **kwargs) -> None:
-        super().__init__(name=name, backend=backend, app_context=app_context)
-        # Check provider options without creating credentials or opening a client.
-        self.model_cls = self.model_cls or self.credential_cls.get_chat_model_class()
-        inspect.signature(self.model_cls).bind_partial(**kwargs)
-        for name, schema in (("credential", self.credential_cls), ("parameters", self.model_cls.Parameters)):
-            options = kwargs.get(name, {})
-            if not isinstance(options, dict):
-                raise ValueError(f"Expected a mapping for {name}")
-            if unknown := options.keys() - schema.model_fields.keys():
-                raise ValueError(f"Unknown {name} fields for {backend}: {sorted(unknown)}")
-        self.kwargs = kwargs
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if hasattr(cls, "credential_cls"):
+            cls.model_cls = cls.model_cls or cls.credential_cls.get_chat_model_class()
+            cls.settings_model = provider_settings(cls.__name__, cls.credential_cls, cls.model_cls)
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.kwargs = self.settings.model_dump(exclude_unset=True)
         self._model: ChatModelBase | None = None
         self._owns_model = False
         self._closed = False

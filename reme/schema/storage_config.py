@@ -1,11 +1,13 @@
 """Storage backend configuration."""
 
 from pydantic import Field, field_validator
+
+from ..app import Settings
+from .common import PositiveInt
 from .file_path import directory_parts, workspace_relative
-from .common import StrictModel, PositiveInt
 
 
-class StorageConfig(StrictModel):
+class StorageConfig(Settings, strict=True):
     max_concurrent_operations: PositiveInt = 16
 
 

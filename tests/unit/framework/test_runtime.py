@@ -22,11 +22,11 @@ from reme.app import Application
 from reme.app import services
 
 clients = {"reme.app.components.service_client", "reme.app.components.daemon_client"}
-assert "reme.application" not in sys.modules and clients.isdisjoint(sys.modules)
+assert "reme.core" not in sys.modules and clients.isdisjoint(sys.modules)
 assert "HttpService" in dir(services)
 Application()
 deferred = {"croniter", "fastapi", "fastmcp", "httpx", "jsonschema", "psutil", "uvicorn",
-            "reme.app.daemon", "reme_engine", "reme.application"}
+            "reme.app.daemon", "reme_engine", "reme.core"}
 assert not (unexpected := deferred & sys.modules.keys()), unexpected
 """,
         ],

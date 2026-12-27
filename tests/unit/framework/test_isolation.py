@@ -1,10 +1,11 @@
 """Exercise borrowed, optional, plural and factory-owned references."""
 
+import asyncio
 import sys
 
 import pytest
 
-from reme.app import Application, BaseComponent, BaseStep, Ref, register
+from reme.app import Application, BaseComponent, BaseStep, Ref, TaskContext, register
 
 
 @register("source")
@@ -14,6 +15,7 @@ class Source(BaseComponent):
     closes = 0
 
     async def _start(self):
+        self.start_context = self.paths, self.logger
         self.starts += 1
         if self.name == "offline":
             raise RuntimeError("offline")
@@ -115,3 +117,50 @@ async def test_standalone_owner_and_borrower():
     await owner.close()
     await owner.close()
     assert child.closes == 1
+
+
+@register("lookup")
+class Lookup(BaseStep):
+    async def execute(self, ctx):
+        assert ctx.component_names("source") == ("default",)
+        source, qualified = await asyncio.gather(ctx.component("source"), ctx.component("source", "app.default"))
+        assert source is qualified
+        assert source.start_context == (ctx.paths, ctx.logger)
+        return source.starts
+
+
+async def test_lazy_lookup_uses_host_and_starts_once(tmp_path):
+    async with Demo(
+        workspace={"root": str(tmp_path)},
+        lazy_components=True,
+        components={"source": {"default": {"backend": "source"}}},
+        jobs={"lookup": job("lookup")},
+    ) as app:
+        assert app.component_names("source") == ("default",)
+        assert not app.graph.items
+        result = await app.call("lookup")
+        assert result.success and result.answer == 1
+        assert (await app.component("source")).start_context == (app.paths, app.logger)
+
+
+async def test_task_factory_uses_task_context(tmp_path):
+    app = Demo(workspace={"root": str(tmp_path)}, jobs={"first": job("first")}, lazy_components=True)
+    ctx = TaskContext(
+        task_name="test",
+        task_id="example",
+        paths=app.paths,
+        logger=app.logger,
+        config=app.config,
+        registry=app.registry,
+        settings=app.settings,
+        report=lambda *_: None,
+        check_cancelled=lambda: None,
+    )
+    assert ctx.component_names("source") == ("default",)
+    assert not ctx.graph.items
+    source = await ctx.component("source")
+    assert source.start_context == (ctx.paths, ctx.logger)
+    assert source.paths.workspace == tmp_path.resolve()
+    assert not app.graph.items
+    await ctx.graph.close()
+    assert source.closes == 1

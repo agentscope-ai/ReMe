@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from reme.utils.timezone import default_timezone_name, resolve_timezone
 
 if TYPE_CHECKING:
-    from reme.application import ReMe
+    from reme import ReMe
 
 
 def agent_timezone(app_context: "ReMe | None") -> str:

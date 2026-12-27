@@ -18,3 +18,9 @@ async def invoke(app, job, **kwargs):
         return await app.call(job, **kwargs)
     finally:
         tool_limits.reset(token)
+
+
+def bind_component(app, component):
+    """Attach the test host after construction, as the framework graph does."""
+    component.app = app
+    return component

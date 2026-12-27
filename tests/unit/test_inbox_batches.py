@@ -39,7 +39,7 @@ async def test_oldest_entry_triggers_after_restart(make_app, monkeypatch):
     now = 1000
     monkeypatch.setattr("reme.plugins.context.inbox.batch.time", lambda: now)
     async with application(make_app) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         await deliver(agent, [{"id": 1}])
         assert await agent.run() == "skipped"
         now += 3599
@@ -47,7 +47,7 @@ async def test_oldest_entry_triggers_after_restart(make_app, monkeypatch):
         assert await agent.run() == "skipped"
 
     async with application(make_app) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
 
         async def reply(query, *, injected_job_kwargs):
             result = await invoke(app, "read_inbox", **injected_job_kwargs)
@@ -62,7 +62,7 @@ async def test_oldest_entry_triggers_after_restart(make_app, monkeypatch):
 
 async def test_snapshot_excludes_arrivals_and_acknowledges_each_batch(make_app, storage):
     async with application(make_app, storage) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         messages = [{"id": i} for i in range(13)]
         await deliver(agent, messages[:12])
         seen = []
@@ -106,13 +106,13 @@ async def test_failed_tail_resumes_below_threshold(make_app):
         return {"status": "failed" if 2 <= len(calls) <= 4 else "completed"}
 
     async with application(make_app) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         await deliver(agent, messages)
         agent.agent_wrapper.reply = reply
         assert await agent.run() == "failed"
         assert calls == [messages[:5], messages[5:], messages[5:], messages[5:]]
     async with application(make_app) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         agent.agent_wrapper.reply = reply
         assert await agent.run() == "completed"
         assert len(calls) == 5 and calls[-1] == messages[5:]
@@ -122,7 +122,7 @@ async def test_failed_tail_resumes_below_threshold(make_app):
 async def test_byte_limit_includes_utf8_and_json_escaping(make_app):
     messages = [{"text": '测试"\n' * 1000, "n": i} for i in range(10)]
     async with application(make_app) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         await deliver(agent, messages)
         batches = []
 
@@ -141,7 +141,7 @@ async def test_byte_limit_includes_utf8_and_json_escaping(make_app):
 async def test_single_large_message_requires_all_read_only_parts(make_app, storage):
     messages = [{"text": "进展🍀" * 9000}]
     async with application(make_app, storage, min_items=1) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         await deliver(agent, messages)
         attempts = []
 
@@ -184,14 +184,14 @@ async def test_single_large_message_requires_all_read_only_parts(make_app, stora
     "options", [{"batch_size": 6}, {"batch_max_bytes": 32769}, {"min_items": 0}, {"max_wait_seconds": False}]
 )
 async def test_invalid_batch_policy_is_rejected(make_app, options):
-    with pytest.raises(ValueError, match="Inbox batch|positive integer"):
+    with pytest.raises(ValueError, match=rf"components\.inbox\.review\.settings\.{next(iter(options))}"):
         application(make_app, **options)
 
 
 async def test_disabled_during_second_batch_keeps_unfinished_work(make_app):
     messages = [{"id": i} for i in range(10)]
     async with application(make_app, batch_size=3) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         await deliver(agent, messages)
         seen = []
         started = asyncio.Event()
@@ -221,7 +221,7 @@ async def test_pending_status_waits_for_acknowledgement(make_app, monkeypatch):
     from reme.plugins.file_system import records
 
     async with application(make_app) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         await deliver(agent, [{"id": 1}])
         inbox = agent.inbox
         refs = (await inbox.state())["ready"]
@@ -261,7 +261,7 @@ async def test_correction_keeps_the_whole_batch_for_a_fresh_read(make_app, monke
         state["ready"][1]["item"]["status"] = "cancelled"
 
     async with application(make_app, storage, min_items=1) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         inbox = agent.inbox
         await deliver(agent, original)
         refs = (await inbox.state())["ready"]
@@ -298,7 +298,7 @@ async def test_correction_keeps_the_whole_batch_for_a_fresh_read(make_app, monke
         assert seen == [original]
 
     async with application(make_app, storage, min_items=1) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         state = await agent.inbox.state()
         assert state["cursors"] == {"test": {"id": 1}}
         assert [r["id"] for r in state["ready"]] == [r["id"] for r in refs]
@@ -310,7 +310,7 @@ async def test_correction_keeps_the_whole_batch_for_a_fresh_read(make_app, monke
 
 async def test_ack_ignores_queue_metadata_and_other_arrivals(make_app, storage):
     async with application(make_app, storage, min_items=1) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         inbox = agent.inbox
         message = {"status": "preparing", "details": {"quantity": 1}}
         await deliver(agent, [message])
@@ -332,7 +332,7 @@ async def test_ack_ignores_queue_metadata_and_other_arrivals(make_app, storage):
 @pytest.mark.parametrize("change", ["missing", "duplicate", "type"])
 async def test_ambiguous_or_changed_selection_cannot_record_partial_receipts(make_app, monkeypatch, change):
     async with application(make_app) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         inbox = agent.inbox
         await deliver(agent, [{"index": 0}, {"index": 1}])
         refs = (await inbox.state())["ready"]
@@ -358,8 +358,8 @@ async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, sto
     from reme.schema.file_system import FileSystemError
 
     async with application(make_app, storage) as app:
-        box = app.component_group("inbox")["review"]
-        await deliver(app.component_group("context_agent")["review"], [{"n": n} for n in range(6)])
+        box = await app.component("inbox", "review")
+        await deliver(await app.component("context_agent", "review"), [{"n": n} for n in range(6)])
         before = await box.state()
         size = len(json.dumps(before, separators=(",", ":")).encode())
         box.file_system.limits = box.file_system.limits.model_copy(update={"max_file_bytes": size})
@@ -373,7 +373,7 @@ async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, sto
         assert await box.collect(feed) == 1
 
     async with application(make_app, storage) as app:
-        box = app.component_group("inbox")["review"]
+        box = await app.component("inbox", "review")
         assert not await box.snapshot(lambda item: "other")
         tail = (await box.snapshot(lambda item: "one"))["one"]
         assert [row["item"] for row in tail] == [{"n": 5}]
@@ -385,7 +385,7 @@ async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, sto
 
 async def test_enable_during_disable_preserves_the_consumer(make_app):
     async with application(make_app, min_items=1) as app, asyncio.timeout(10):
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         await deliver(agent, [{"n": 1}])
         control = agent.inbox.control
         started, stopping, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -423,7 +423,7 @@ async def test_enable_during_disable_preserves_the_consumer(make_app):
 
 async def test_caller_cancellation_still_propagates(make_app):
     async with application(make_app, min_items=1) as app, asyncio.timeout(10):
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         await deliver(agent, [{"n": 1}])
         started = asyncio.Event()
 
@@ -450,14 +450,14 @@ async def test_drain_stops_inbox_schedules_and_readiness(make_app):
 
 async def test_deferred_entries_keep_admission_when_the_tail_finishes_first(make_app, storage):
     async with application(make_app, storage) as app:
-        agent = app.component_group("context_agent")["review"]
+        agent = await app.component("context_agent", "review")
         await deliver(agent, [{"n": n} for n in range(5)])
         selected = (await agent.inbox.snapshot(lambda _: "one"))["one"]
         await deliver(agent, [{"n": 5}], 2)
         await agent.inbox.ack(selected[1:])
 
     async with application(make_app, storage) as app:
-        box = app.component_group("inbox")["review"]
+        box = await app.component("inbox", "review")
         (pending,) = (await box.snapshot(lambda _: "one"))["one"]
         assert pending["item"] == {"n": 0}
         await box.ack([pending])

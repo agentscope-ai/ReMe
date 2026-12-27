@@ -6,15 +6,15 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, asynccontextmanager
 from copy import deepcopy
 from dataclasses import fields
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 
 from reme.app import Ref, register
 from reme.constants import REME_IPV4_LOOPBACK_HOST
-from reme.core.component import Options
 from reme.core.job_scope import tool_content
 from reme.enumeration import ChunkEnum
 from reme.schema.agent_reply import AgentOutcome
@@ -23,7 +23,7 @@ from reme.utils.concurrency import finish_cleanup
 
 from ...anthropic_relay import BaseAnthropicRelay
 from ...tools import agent_tool_definition, agent_tools, invoke_tool
-from ..base import BaseAgentWrapper
+from ..base import BaseAgentWrapper, WrapperSettings
 from . import events
 from .sessions import CcSessions, SessionData
 
@@ -33,10 +33,36 @@ if TYPE_CHECKING:
     from reme.app.jobs import BaseJob
 
 
-class ClaudeSettings(Options):
+class ClaudeSettings(WrapperSettings):
     """Validate the selected SDK before committing a worker replacement."""
 
-    effort: str | None = None
+    model: str | None = None
+    api_key: str | None = None
+    base_url: str | None = None
+    sandbox_network_access: bool = False
+    env: dict[str, str] = Field(default_factory=dict)
+    session_id: str | None = None
+    continue_conversation: bool = False
+    tools: list[str] | dict | None = None
+    allowed_tools: list[str] = Field(default_factory=list)
+    disallowed_tools: list[str] = Field(default_factory=list)
+    permission_mode: str | None = None
+    extra_args: dict = Field(default_factory=dict)
+    mcp_servers: Any = None
+    session_store: Any = None
+    sdk_options: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("sdk_options")
+    @classmethod
+    def check_sdk(cls, value):
+        allowed = CcAgentWrapper._sdk_options() - cls.model_fields.keys()
+        if invalid := value.keys() - allowed:
+            raise ValueError(f"Unsupported Claude SDK fields: {sorted(invalid)}")
+        return value
+
+    def options(self):
+        options = super().options()
+        return {**options.pop("sdk_options", {}), **options}
 
     @field_validator("effort")
     @classmethod
@@ -65,10 +91,6 @@ class CcAgentWrapper(BaseAgentWrapper):
         wrapper_fields = {"cwd", "system_prompt", "skills", "output_format"}
         return {field.name for field in fields(ClaudeAgentOptions)} - wrapper_fields
 
-    @classmethod
-    def config_options(cls):
-        return super().config_options() | cls._sdk_options() | {"api_key", "base_url", "sandbox_network_access"}
-
     settings_model = ClaudeSettings
     anthropic_relay = Ref(BaseAnthropicRelay, optional=True)
 
@@ -76,15 +98,21 @@ class CcAgentWrapper(BaseAgentWrapper):
         super().__init__(**kwargs)
         self.anthropic_relay = None
         self._warned_relay = False
-        self.session_path = self.agent_root / ".claude"
-        self._sessions = self._session_store()
+
+    @property
+    def session_path(self):
+        return self.agent_root / ".claude"
+
+    @cached_property
+    def _sessions(self):
+        return self._session_store()
 
     def _session_store(self) -> CcSessions:
         """Share writer locks for the same metadata directory across wrapper replacements."""
         root = (self.session_path / "claude_sessions").resolve()
         stores = self.app.metadata.setdefault("__claude_session_owners", {}) if self.app else {}
         if root not in stores:
-            stores[root] = CcSessions(root, self.workspace_path)
+            stores[root] = CcSessions(root, self.paths.workspace)
         return stores[root]
 
     def _session_defaults(self, env: dict[str, str] | None = None) -> SessionData:

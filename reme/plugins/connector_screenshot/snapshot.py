@@ -6,25 +6,40 @@ from abc import abstractmethod
 from hashlib import sha256
 from time import time
 
-from reme.app import Ref, register
+from pydantic import Field
+
+from reme.app import Ref, Settings, register
 from reme.plugins.context.connector import BaseConnector
-from reme.plugins.context.store import BaseResourceStore, check_writes, cutoff_time, publish_images, retention_days
+from reme.plugins.context.store import (
+    BaseResourceStore,
+    check_writes,
+    cutoff_time,
+    publish_images,
+)
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.records import encode_record, existing, save
 from reme.schema.file_path import validate_portable_filename
 from reme.schema.file_system import FileSystemError
 
 
+class SnapshotSettings(Settings):
+    ttl_days: int | None = Field(default=3, gt=0, strict=True)
+
+
 @register("snapshot")
 class SnapshotStore(BaseResourceStore):
-    def __init__(self, *, ttl_days=3, **kwargs):
+    settings_model = SnapshotSettings
+
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
         validate_portable_filename(self.name)
+        self.ttl_days = self.settings.ttl_days
+        self._mutex = asyncio.Lock()
+
+    async def _start(self):
         self.folder = self.resource.child(self.name)
         self.scope = CallScope([self.folder], [self.folder])
         self.checkpoint = self.folder.child("cursor.json")
-        self.ttl_days = retention_days(ttl_days)
-        self._mutex = asyncio.Lock()
 
     async def record(self, scope, samples):
         if not samples or len(samples) > 64 or not all(samples.values()):

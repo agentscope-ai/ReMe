@@ -14,7 +14,11 @@ async def serve(name):
     context = ReMe(plugins=[], workspace={"root": str(Path.cwd())})
     backend = {"local": LocalStorage, "sqlite": SQLiteStorage}[name]
     scope = CallScope(read_paths=["remefs://project"], write_paths=["remefs://project"])
-    async with backend(app_context=context) as storage, FileSystem(app_context=context, storage=storage) as fs:
+    storage = backend()
+    storage.app = context
+    fs = FileSystem(storage=storage)
+    fs.app = context
+    async with storage, fs:
         for line in sys.stdin:
             result = await fs.shell(ShellRequest(cmd=line.rstrip("\n")), scope=scope)
             diagnostic = result.stderr

@@ -9,21 +9,21 @@ import pytest
 @pytest.mark.parametrize("backend", ["local", "sqlite"])
 async def test_components_are_rebuilt_for_each_application(make_app, backend):
     async with make_app() as first:
-        old = first.component_group("file_system")["default"]
-        assert old.storage is first.component_group("storage")["local"]
+        old = await first.component("file_system")
+        assert old.storage is await first.component("storage", "local")
     assert not old.is_started and not old.storage.is_started
     async with make_app(components={"storage": {"local": {"backend": backend}}}) as second:
-        new = second.component_group("file_system")["default"]
+        new = await second.component("file_system")
         assert new is not old
-        assert new.storage is second.component_group("storage")["local"]
-        assert new.storage.backend == backend
+        assert new.storage is await second.component("storage", "local")
+        assert new.storage.backend == "file-system." + backend
         assert (await second.call("shell", cmd="echo ready")).answer == "ready\n"
 
 
 @pytest.mark.parametrize("cancels,close_error", [(0, False), (1, False), (3, True)])
 async def test_failed_start_joins_native_workers(make_app, tmp_path, monkeypatch, cancels, close_error):
     app = make_app()
-    fs = app.component_group("file_system")["default"]
+    fs = app.graph.items["file_system", "default"]
     engine = fs.engine
     blocked = tmp_path / "workspace/project"
     blocked.parent.mkdir(exist_ok=True)

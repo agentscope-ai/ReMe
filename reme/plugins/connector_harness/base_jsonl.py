@@ -8,7 +8,9 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from time import time_ns
 
-from .base import BaseHarnessWatcher
+from pydantic import Field
+
+from .base import BaseHarnessWatcher, WatcherSettings
 from .jsonl_replay import HistoryCache, JsonlBatch, records
 from .sessions import encode
 
@@ -69,15 +71,19 @@ class _RootChanged(Exception):
     """The pending batch no longer belongs to the configured directory."""
 
 
+class JsonlSettings(WatcherSettings):
+    max_record_bytes: int = Field(default=20 << 20, gt=0, strict=True)
+
+
 class BaseJsonlWatcher(BaseHarnessWatcher):
     pattern: str
     _reader = None
 
-    def __init__(self, *, max_record_bytes=20 << 20, **kwargs):
+    settings_model = JsonlSettings
+
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        if type(max_record_bytes) is not int or max_record_bytes < 1:
-            raise ValueError("max_record_bytes must be a positive integer including the newline")
-        self.max_record_bytes = max_record_bytes
+        self.max_record_bytes = self.settings.max_record_bytes
         self._history_cache = HistoryCache()
 
     @property

@@ -53,9 +53,7 @@ class ComponentGraph:
         else:
             cls = self.app.registry.get(kind, params.backend)
             path = f"components.{kind}.{name}"
-            create = getattr(self.app, "new_component", None)
-            kwargs = dict(name=name, backend=params.backend, settings=validate_binding(cls, params, path))
-            obj = create(cls, **kwargs) if create else cls(**kwargs)
+            obj = cls(name=name, backend=params.backend, settings=validate_binding(cls, params, path))
         obj.app = self.app
         dependencies = []
         for attr, (target_kind, names, many) in links(cls, params, self.app.registry):
@@ -74,7 +72,7 @@ class ComponentGraph:
 
     async def start(self):
         if not self.lazy:
-            for key in self.items:
+            for key in tuple(self.items):
                 await self.get(*key)
 
     async def get(self, kind: str, name: str):

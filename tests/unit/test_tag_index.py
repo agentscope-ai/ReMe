@@ -62,7 +62,7 @@ async def test_listed_tags_round_trip_across_casefold_boundary(make_app, storage
 async def test_list_tags_order_matches_job_schema(make_app, options):
     async with make_app() as app:
         assert not (await invoke(app, "list_tags", **options)).success
-        index = app.component_group("tag_index")["default"]
+        index = await app.component("tag_index")
         with pytest.raises(ValueError, match="order"):
             await index.list_tags(scope=index.source_scope, **options)
 

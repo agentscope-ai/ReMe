@@ -19,6 +19,16 @@ class RuntimeContext:
     queue: asyncio.Queue | None = None
 
     @property
+    def paths(self):
+        return self.app.paths
+
+    def component_names(self, kind: str) -> tuple[str, ...]:
+        return self.app.component_names(kind)
+
+    async def component(self, kind: str, name: str = "default"):
+        return await self.app.component(kind, name)
+
+    @property
     def logger(self):
         return self.app.logger
 

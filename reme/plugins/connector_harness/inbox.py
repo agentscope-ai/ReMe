@@ -23,9 +23,9 @@ class HarnessInbox(BatchInbox):
             raise PermissionError("Session does not belong to this batch")
         return await check_generation(self.file_system, path, item["generation"], turns=turns)
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.resource = self.workspace_dirs.workspace_path("resource_dir")
+    @property
+    def resource(self):
+        return self.workspace_dirs.workspace_path("resource_dir")
 
     def sources(self, sessions, *, call=None):
         paths = [s.path(self.resource, name) for s in sessions for name in ("messages.jsonl", "meta.json", "images")]

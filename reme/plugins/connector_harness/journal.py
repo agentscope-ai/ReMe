@@ -42,7 +42,7 @@ class Journal:
         self.fs = self.store.file_system
         self.root = str(watcher.journal_root)
         self.resource = self.store.resource
-        self.folder = self.resource.child(watcher.backend)
+        self.folder = self.resource.child(watcher.harness)
         self.paths = {}
         self.cursors = {}
         self.baseline_path = self.folder.child("baseline.json")
@@ -60,7 +60,7 @@ class Journal:
         async with self.fs.files(scope=scope) as files:
             await files.mkdir(self.folder, parents=True)
             baseline = await existing(files, self.baseline_path)
-        async for session, record, _ in self.store.checkpoints(scope, self.watcher.backend):
+        async for session, record, _ in self.store.checkpoints(scope, self.watcher.harness):
             if record["root"] != self.root:
                 raise ValueError("Session cursor belongs to another root")
             self.paths[session.session_id] = record["path"]
@@ -163,7 +163,7 @@ class Journal:
                 await inbox.put(ref, generation=turn["generation"], source=source)
 
     async def commit(self, scope, batch: SessionBatch):
-        session = Session(self.watcher.backend, batch.session_id)
+        session = Session(self.watcher.harness, batch.session_id)
         cursor_path = session.path(self.resource, "cursor.json")
         meta_path = session.path(self.resource, "meta.json")
         async with self.fs.files(scope=scope) as files:

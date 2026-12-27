@@ -25,6 +25,8 @@ class Application:
     web_assets: str | None = None
     settings_model = Settings
     backends: ClassVar[tuple[ModuleType, ...]] = ()
+    # Qualified Jobs and arguments that must stay on the client when resolving a short name.
+    cli_local_fields: ClassVar[dict[str, tuple[str, ...]]] = {}
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -48,9 +50,6 @@ class Application:
     @classmethod
     def configure(cls, merged, registry):
         """Apply application-owned validation and derived bindings before schema validation."""
-
-    def new_component(self, cls, *, name, backend, settings):
-        return cls(name=name, backend=backend, settings=settings)
 
     async def http_response(self, job, request, caller):
         return None
@@ -165,6 +164,12 @@ class Application:
 
     async def __aexit__(self, *exc):
         await self.close()
+
+    def component_names(self, kind: str) -> tuple[str, ...]:
+        return self.graph.names(kind)
+
+    async def component(self, kind: str, name: str = "default"):
+        return await self.graph.get(kind, name)
 
     def _caller(self) -> Caller:
         if not self.started:

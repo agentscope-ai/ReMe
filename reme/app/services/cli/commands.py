@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -98,19 +99,44 @@ async def remote(client, command, params, stream):
         return json.loads(await response.aread())
 
 
+async def dispatch(cls, job, params, options, *, app=None, client=None):
+    """Resolve the destination before reading any input owned by the client."""
+    target = job
+    local = {field for name, fields in cls.cli_local_fields.items() if name.endswith("." + job) for field in fields}
+    if app is not None:
+        visible = app.job_manager.get_visible(job, app.scope)
+        if not visible:
+            raise FlowError("not_found")
+        target = visible.full_name
+    elif "." not in job and (local or options.stdin or (cls.stdin_field(job, params) and not sys.stdin.isatty())):
+        info = await remote(client, "builtin.help", {"name": job}, False)
+        if not info["success"]:
+            return info
+        answer = info.get("answer")
+        target = answer.get("name") if isinstance(answer, dict) else None
+        if not isinstance(target, str) or not re.fullmatch(r"(?:[\w-]+\.)+" + re.escape(job), target):
+            raise FlowError("not_found", f"Cannot identify {job}. Use a fully qualified job name.")
+
+    # An explicitly qualified Job may define its own arguments with the same names.
+    if "." not in job:
+        reserved = local.difference(cls.cli_local_fields.get(target, ()))
+        if reserved.intersection(params) or options.stdin in reserved:
+            raise FlowError("invalid_request", f"Client-only input for {job}. Use a fully qualified job name.")
+    stdin_field(cls, target, params, options)
+    custom = await cls.cli_transfer(target, params, app=app, client=client)
+    if custom is not None:
+        return custom
+    if app is None:
+        return await remote(client, target, params, options.stream)
+    if options.stream:
+        return await consume(app.stream(target, **params))
+    return (await app.call(target, **params)).model_dump(mode="json")
+
+
 async def invoke(cls, job, params, options, config):
     if config is not None:
         async with cls(lazy_components=True, runtime_plan=cls.plan(config), scope=Caller(protocol="cli")) as app:
-            target = app.job_manager.get_visible(job, app.scope)
-            if not target:
-                raise FlowError("not_found")
-            stdin_field(cls, app.job_manager.full_name(target.name), params, options)
-            custom = await cls.cli_transfer(app.job_manager.full_name(target.name), params, app=app)
-            if custom is not None:
-                return custom
-            if options.stream:
-                return await consume(app.stream(job, **params))
-            return (await app.call(job, **params)).model_dump(mode="json")
+            return await dispatch(cls, job, params, options, app=app)
     import httpx
 
     try:
@@ -134,16 +160,7 @@ async def invoke_remote(cls, job, params, options):
     token = os.getenv(svc.token_env)
     headers = {"Authorization": "Bearer " + token} if token else {}
     async with httpx.AsyncClient(base_url=base or svc.client_url, headers=headers, timeout=60) as client:
-        if "." not in job and (options.stdin or cls.stdin_field(job, params)):
-            info = await remote(client, "builtin.help", {"name": job}, False)
-            if not info["success"]:
-                return info
-            job = info["answer"]["name"]
-        stdin_field(cls, job, params, options)
-        custom = await cls.cli_transfer(job, params, client=client)
-        if custom is not None:
-            return custom
-        return await remote(client, job, params, options.stream)
+        return await dispatch(cls, job, params, options, client=client)
 
 
 async def cli(cls, argv):
@@ -190,20 +207,17 @@ async def cli(cls, argv):
 
             config, name, params = split_call(args, "Task")
             plan = cls.plan(config, task_only=True)
-            sequences = cls.task_sequences(plan.registry)
+            catalog = TaskCatalog(plan.registry, cls.task_sequences(plan.registry))
             if name == "help":
-                catalog = TaskCatalog(plan.registry)
-                entries = {n: catalog.describe(n) for n, t in catalog.types.items() if t.direct}
-                for n, seq in sequences.items():
-                    entries[n] = {"name": n, "tasks": list(seq), "parameters": entries[seq[0]]["parameters"]}
+                entries = catalog.commands()
                 if "name" in params:
                     if params["name"] not in entries:
                         raise FlowError("not_found")
                     return entries[params["name"]]
                 return list(entries.values())
             values = environment.resolve()
-            if name in sequences:
-                return [await run_local(cls, plan, task, params, values) for task in sequences[name]]
+            if name in catalog.sequences:
+                return [await run_local(cls, plan, task, params, values) for task in catalog.sequence(name, params)]
             return await run_local(cls, plan, name, params, values)
         if command in {"config", "start"}:
             action = ""

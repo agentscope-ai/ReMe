@@ -11,7 +11,12 @@ from reme.core.component import BaseComponent
 from reme.enumeration import ComponentEnum
 from reme.plugins.file_system import CallScope, FileSystem
 from reme.plugins.file_system.index.markdown import editable_frontmatter
-from reme.schema.file_path import PathGrant, RemePath, portable_filename_key, validate_portable_filename
+from reme.schema.file_path import (
+    PathGrant,
+    RemePath,
+    portable_filename_key,
+    validate_portable_filename,
+)
 from reme.schema.file_system import FileBlob, FileSystemError
 from reme.utils.prompt import PromptHandler
 
@@ -49,16 +54,20 @@ class SkillCatalog(BaseComponent):
     file_system = Ref(FileSystem)
     component_type = ComponentEnum.SKILL_CATALOG
 
-    def __init__(self, *, file_system="default", **kwargs):
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.prompt = PromptHandler(self.app.settings.language)
         self._entries: dict[RemePath, Skill] = {}
         self._refresh_lock = asyncio.Lock()
 
     async def _start(self):
-        # Declarations are available before the agents start. No reverse dependency.
-        agents = self.app.component_group(ComponentEnum.CONTEXT_AGENT)
-        paths = dict.fromkeys(path for a in agents.values() if a.skill_catalog.name == self.name for path in a.skills)
+        self.prompt = PromptHandler(self.app.settings.language)
+        # Read declarations without creating a dependency back to the agents.
+        paths = {}
+        for agent in self.app.config.components.get(ComponentEnum.CONTEXT_AGENT, {}).values():
+            owner = agent.backend.rpartition(".")[0]
+            ref = agent.refs.get("skill_catalog", "default")
+            if self.app.registry.component_name(self.component_type, ref, owner) == self.name:
+                paths.update(dict.fromkeys(skill_paths(agent.settings.get("skills", ()))))
         for path in paths:
             try:
                 await self._load(path)

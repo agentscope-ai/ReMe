@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from reme.app import Settings
 from reme.core.component import BaseComponent
 from reme.enumeration import ComponentEnum
 from reme.schema.token_usage import TokenUsage
@@ -16,21 +17,23 @@ if TYPE_CHECKING:
     from openai_codex import AsyncThread
 
 
+class ServerSettings(Settings):
+    codex_home: str | Path | None = None
+
+
 class BaseCodexAppServer(BaseComponent):
     """Own job-tool access and the public Codex session contract."""
 
     component_type = ComponentEnum.CODEX_APP_SERVER
 
-    def __init__(self, codex_home: str | Path | None = None, **kwargs):
-        super().__init__(**kwargs)
-        self._codex_home = codex_home
+    settings_model = ServerSettings
 
     @property
     def session_path(self) -> Path:
         """Persistent Codex state under the workspace, unless an explicit home is configured."""
-        if self._codex_home:
-            path = Path(self._codex_home).expanduser()
-            return path if path.is_absolute() else self.workspace_path / path
+        if self.settings.codex_home:
+            path = Path(self.settings.codex_home).expanduser()
+            return path if path.is_absolute() else self.paths.workspace / path
         return self.agent_root / ".codex"
 
     def for_context(self) -> BaseCodexAppServer:

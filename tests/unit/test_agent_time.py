@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 from agentscope.message import TextBlock
 from agentscope.model import ChatResponse
-from native_cases import invoke
+from native_cases import bind_component, invoke
 
 from reme.plugins.context_agent.agent_wrapper import CcAgentWrapper, CodexAgentWrapper
 from reme.plugins.context_agent.codex_app_server import SdkCodexAppServer
@@ -31,7 +31,7 @@ async def test_agentscope_uses_one_local_time_hint_on_reply_and_resume(make_app,
         language=language,
         components={"agent_wrapper": {"default": {"job_tools": []}}},
     ) as app:
-        wrapper = app.component_group("agent_wrapper")["default"]
+        wrapper = await app.component("agent_wrapper")
         wrapper.as_llm.model = model
         first = await wrapper.reply("hello")
         assert first["status"] == "completed", first["error"]
@@ -52,9 +52,9 @@ def test_native_sdks_use_app_timezone_without_changing_parent(make_app, monkeypa
     monkeypatch.setenv("TZ", "UTC")
     environment = {"TZ": "Asia/Shanghai", "EXAMPLE": "preserved"}
     context = make_app(timezone="Pacific/Honolulu", language=language, environment=environment)
-    codex = CodexAgentWrapper(app_context=context)
-    server = SdkCodexAppServer(app_context=context)
-    claude = CcAgentWrapper(app_context=context)
+    codex = bind_component(context, CodexAgentWrapper())
+    server = bind_component(context, SdkCodexAppServer())
+    claude = bind_component(context, CcAgentWrapper())
     options = claude._build_options(env={"TZ": "Europe/London"})
     check_instructions(codex._thread_options({})["base_instructions"])
     check_instructions(options.system_prompt["prompt"])
@@ -69,7 +69,7 @@ def test_native_sdks_use_app_timezone_without_changing_parent(make_app, monkeypa
 async def test_date_matches_agent_timezone_and_utc_override(make_app, monkeypatch, zone, minutes):
     monkeypatch.setenv("TZ", "UTC")
     async with make_app("default", timezone=zone) as app:
-        wrapper = app.component_group("agent_wrapper")["default"]
+        wrapper = await app.component("agent_wrapper")
         assert wrapper.subprocess_environment["TZ"] == (zone or "UTC")
         for command, offset in (("date +%FT%T%z", minutes), ("date -u +%FT%TZ", 0)):
             before = int(time.time())
@@ -92,7 +92,7 @@ async def test_explicit_null_uses_host_rules_when_zone_name_is_missing(make_app,
     monkeypatch.setattr(zones, "system_timezone", lambda: timezone.utc)
     assert make_app().settings.timezone == "Asia/Shanghai"
     async with make_app("default", timezone=None) as app:
-        wrapper = app.component_group("agent_wrapper")["default"]
+        wrapper = await app.component("agent_wrapper")
         assert wrapper.subprocess_environment["TZ"] == "UTC"
         assert (await invoke(app, "shell", cmd="date +%z")).answer.strip() == "+0000"
 
@@ -102,4 +102,4 @@ def test_agents_require_a_name_for_unidentified_regional_time(make_app, monkeypa
     monkeypatch.setattr(zones, "system_timezone", lambda: timezone(timedelta(hours=3)))
     context = make_app(timezone=None)
     with pytest.raises(ValueError, match="IANA name"):
-        SdkCodexAppServer(app_context=context)._client_config()
+        bind_component(context, SdkCodexAppServer())._client_config()

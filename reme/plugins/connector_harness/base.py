@@ -2,8 +2,11 @@
 
 from abc import abstractmethod
 from pathlib import Path
+from typing import Literal
 
-from reme.app import Ref
+from pydantic import Field, field_validator
+
+from reme.app import Ref, Settings
 from reme.plugins.context.connector import BaseConnector
 
 from .inbox import HarnessInbox
@@ -11,26 +14,32 @@ from .redaction import redact_text
 from .store import HarnessStore
 
 
+class WatcherSettings(Settings):
+    root: Path
+    start_at: Literal["beginning", "end"] = "end"
+    max_message_chars: int = Field(default=1000, gt=0, strict=True)
+
+    @field_validator("root")
+    @classmethod
+    def absolute_root(cls, path):
+        root = path.expanduser()
+        if not root.is_absolute():
+            raise ValueError("Configure an absolute root")
+        return root
+
+
 class BaseHarnessWatcher(BaseConnector):
     store = Ref(HarnessStore)
     recipients = Ref(HarnessInbox, many=True)
 
-    def __init__(
-        self,
-        *,
-        root,
-        start_at="end",
-        max_message_chars=1000,
-        **kwargs,
-    ):
+    settings_model = WatcherSettings
+
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.root = Path(root).expanduser()
-        if not self.root.is_absolute() or start_at not in ("beginning", "end"):
-            raise ValueError("Configure an absolute root and a valid start_at")
-        if type(max_message_chars) is not int or max_message_chars < 1:
-            raise ValueError("max_message_chars must be a positive integer")
-        self.max_message_chars = max_message_chars
-        self.start_at = start_at
+        self.harness = self.backend.rsplit(".", 1)[-1]
+        self.root = self.settings.root
+        self.max_message_chars = self.settings.max_message_chars
+        self.start_at = self.settings.start_at
         self.journal = None
 
     @property
@@ -45,7 +54,7 @@ class BaseHarnessWatcher(BaseConnector):
 
     @property
     def scope(self):
-        return self.store.scope_for([self.backend], self.recipients)
+        return self.store.scope_for([self.harness], self.recipients)
 
     async def _start(self):
         await super()._start()

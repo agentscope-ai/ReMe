@@ -43,6 +43,8 @@ async def process(argv, options, *, server=False):
         yield proc
     finally:
         proc.stdin.close()
+        if server and proc.returncode is None:
+            proc.terminate()
         try:
             await asyncio.wait_for(proc.wait(), timeout=15)
         except TimeoutError:
@@ -90,22 +92,17 @@ async def service(stack, name, options):
     argv = REME + [
         "start",
         "config=file_system",
-        "workspace_dir=.",
-        "exit_on_stdin_eof=true",
+        "workspace.root=.",
         "service.host=127.0.0.1",
         f"service.port={port}",
-        'service.jobs=["shell","health_check"]',
-        "service.mcp_enabled=false",
-        "enable_logo=false",
-        "log_to_file=false",
-        "log_to_console=false",
-        "jobs.refresh_indexes.enabled=false",
-        "jobs.reconcile_indexes.enabled=false",
+        "service.mcp.enabled=false",
+        "jobs.file-system.refresh_indexes.enabled=false",
+        "jobs.file-system.reconcile_indexes.enabled=false",
     ]
     if name == "sqlite":
         argv += [
             "components.storage.sqlite_default.backend=sqlite",
-            "components.file_system.default.storage=sqlite_default",
+            "components.file_system.file-system.default.refs.storage=sqlite_default",
         ]
     proc = await stack.enter_async_context(process(argv, options, server=True))
     async with asyncio.timeout(90):
@@ -117,7 +114,7 @@ async def service(stack, name, options):
             else:
                 writer.close()
                 await writer.wait_closed()
-                return REME + ["shell", "host=127.0.0.1", f"port={port}"]
+                return REME + ["shell", "--url", f"http://127.0.0.1:{port}"]
     raise RuntimeError(f"{name} HTTP service exited with {proc.returncode}")
 
 
@@ -160,10 +157,13 @@ async def runners(mode):
                 workspace = Path(base) / name
                 context = ReMe(plugins=[], workspace={"root": str(workspace)})
                 backend = SQLiteStorage if name == "sqlite" else LocalStorage
-                storage = await stack.enter_async_context(backend(app_context=context))
+                storage = backend()
+                storage.app = context
+                await stack.enter_async_context(storage)
                 await storage.mkdir(ROOT)
                 env = {
                     "HOME": str(workspace),
+                    "REME_TOKEN": os.urandom(24).hex(),
                     "PATH": os.environ["PATH"],
                     "LC_ALL": "C",
                     "PYTHONUTF8": "1",

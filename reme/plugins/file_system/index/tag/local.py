@@ -4,14 +4,25 @@ from reme.app import register
 from reme.schema import FileFrontMatter
 
 from ... import CallScope
-from .base import BaseTagIndex, TagListItem, TagListResult, TagOrder, TagOrderBy
+from .base import (
+    BaseTagIndex,
+    TagListItem,
+    TagListResult,
+    TagOrder,
+    TagOrderBy,
+    TagSettings,
+)
+
+
+class LocalTagSettings(TagSettings):
+    reserved_tag_keys = frozenset(FileFrontMatter.model_fields)
 
 
 @register("local")
 class LocalTagIndex(BaseTagIndex):
     """Maintain bidirectional path/tag relationships."""
 
-    reserved_tag_keys = frozenset(FileFrontMatter.model_fields)
+    settings_model = LocalTagSettings
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

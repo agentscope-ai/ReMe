@@ -66,8 +66,6 @@ def validate_binding(cls, binding, path):
 
 
 def links(cls, binding, registry):
-    from .registry import resolve_name
-
     owner = binding.backend.rpartition(".")[0]
     for attr, ref in refs(cls).items():
         raw = binding.refs.get(attr, [] if ref.many else "default")
@@ -77,10 +75,7 @@ def links(cls, binding, registry):
         aliases = registry.aliases.get("components." + ref.kind, {})
         for i, key in enumerate(raw if ref.many else [raw]):
             try:
-                if key in aliases.values() and "." not in key:
-                    target = key
-                else:
-                    target = aliases[resolve_name(aliases, key, owner)]
+                target = registry.component_name(ref.kind, key, owner)
             except ValueError as exc:
                 missing = not any(full.rsplit(".", 1)[-1] == key for full in aliases)
                 if missing and attr not in binding.refs and ref.optional:

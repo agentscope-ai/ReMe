@@ -15,6 +15,10 @@ ROOT = BackendPath(("project",))
 async def project(backend, workspace):
     context = ReMe(plugins=[], workspace={"root": str(workspace)})
     scope = CallScope(read_paths=["remefs://project"], write_paths=["remefs://project"])
-    async with backend(app_context=context) as storage, FileSystem(app_context=context, storage=storage) as fs:
+    storage = backend()
+    storage.app = context
+    fs = FileSystem(storage=storage)
+    fs.app = context
+    async with storage, fs:
         await storage.mkdir(ROOT)
         yield fs, scope

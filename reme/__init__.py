@@ -7,12 +7,12 @@ from ._version import __version__
 __all__ = ["ReMe", "__version__"]
 
 if TYPE_CHECKING:
-    from .application import ReMe
+    from .core.application import ReMe
 else:
 
     def __getattr__(name: str):
         if name == "ReMe":
-            from .application import ReMe
+            from .core.application import ReMe
 
             return ReMe
         raise AttributeError(name)

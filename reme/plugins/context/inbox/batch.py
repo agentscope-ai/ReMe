@@ -8,7 +8,16 @@ from hashlib import blake2s
 from time import time
 from uuid import uuid4
 
-from reme.plugins.file_system.records import encode_record, existing, record_capacity, update_json, writable
+from pydantic import Field
+
+from reme.app import Settings
+from reme.plugins.file_system.records import (
+    encode_record,
+    existing,
+    record_capacity,
+    update_json,
+    writable,
+)
 from reme.schema.file_system import FileSystemError
 
 from .base import BaseInbox
@@ -87,25 +96,24 @@ def _payload(item):
     return json.dumps(item, sort_keys=True, ensure_ascii=False, allow_nan=False)
 
 
+class BatchSettings(Settings):
+    min_items: int = Field(default=5, ge=1, strict=True)
+    max_wait_seconds: int = Field(default=3600, ge=1, strict=True)
+    batch_size: int = Field(default=5, ge=1, le=5, strict=True)
+    batch_max_bytes: int = Field(default=32768, ge=1, le=32768, strict=True)
+
+
 class BatchInbox(BaseInbox):
     uses_harness = False
 
-    def __init__(self, *, min_items=5, max_wait_seconds=3600, batch_size=5, batch_max_bytes=32768, **kwargs):
+    settings_model = BatchSettings
+
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        for name, value in (
-            ("min_items", min_items),
-            ("max_wait_seconds", max_wait_seconds),
-            ("batch_size", batch_size),
-            ("batch_max_bytes", batch_max_bytes),
-        ):
-            if type(value) is not int or value < 1:
-                raise ValueError(f"{name} must be a positive integer")
-        if batch_size > 5 or batch_max_bytes > 32 * 1024:
-            raise ValueError("An Inbox batch may contain at most 5 items and 32768 bytes")
-        self.min_items = min_items
-        self.max_wait_seconds = max_wait_seconds
-        self.batch_size = batch_size
-        self.batch_max_bytes = batch_max_bytes
+        self.min_items = self.settings.min_items
+        self.max_wait_seconds = self.settings.max_wait_seconds
+        self.batch_size = self.settings.batch_size
+        self.batch_max_bytes = self.settings.batch_max_bytes
 
     async def _start(self):
         await super()._start()

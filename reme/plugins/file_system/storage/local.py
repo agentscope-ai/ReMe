@@ -15,7 +15,12 @@ from pathlib import Path
 from weakref import WeakValueDictionary
 
 from reme.app import register
-from reme.schema.file_path import BackendPath, PathGrant, RemePath, validate_portable_filename
+from reme.schema.file_path import (
+    BackendPath,
+    PathGrant,
+    RemePath,
+    validate_portable_filename,
+)
 from reme.schema.file_system_error import FileSystemError, UnsupportedFileType
 from reme.schema.storage import (
     BackendMutationReceipt,
@@ -117,8 +122,8 @@ class LocalStorage(BaseStorage):
             self._os = WindowsIO()
         if self._private(()):
             raise FileSystemError("permission_denied", "reserved workspace path")
-        await self._io(lambda: self.workspace_path.mkdir(parents=True, exist_ok=True))
-        descriptor = self._os.open(self.workspace_path, os.O_RDONLY | self._os.O_DIRECTORY | self._os.O_NOFOLLOW)
+        await self._io(lambda: self.paths.workspace.mkdir(parents=True, exist_ok=True))
+        descriptor = self._os.open(self.paths.workspace, os.O_RDONLY | self._os.O_DIRECTORY | self._os.O_NOFOLLOW)
         try:
             for part in self.root.parts:
                 self._check_name(descriptor, part)
@@ -503,7 +508,7 @@ class LocalStorage(BaseStorage):
             return None
         if not isinstance(allowed, (list, tuple)):
             return ()
-        root = self.workspace_path.joinpath(*self.root.parts)
+        root = self.paths.workspace.joinpath(*self.root.parts)
         result = []
         for value in allowed:
             if not isinstance(value, (str, Path)):
@@ -512,9 +517,9 @@ class LocalStorage(BaseStorage):
             if not raw or raw.startswith("~") or "://" in raw:
                 return ()
             native = Path(raw)
-            native = native if native.is_absolute() else self.workspace_path / native
+            native = native if native.is_absolute() else self.paths.workspace / native
             try:
-                BackendPath(native.relative_to(self.workspace_path).parts)
+                BackendPath(native.relative_to(self.paths.workspace).parts)
                 if root.is_relative_to(native):
                     result.append(PathGrant(RemePath()))
                     continue

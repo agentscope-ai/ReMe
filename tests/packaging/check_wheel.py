@@ -25,7 +25,7 @@ def check_wheel(version: str) -> None:
     assert reme.__version__ == version
     assert not hasattr(reme, "Application")
     assert "ReMe" in dir(reme)
-    assert "reme.application" not in sys.modules
+    assert "reme.core" not in sys.modules
     assert files("reme").joinpath("py.typed").is_file()
     assert not any(path.parts[0] == "app" for path in package.files)
     configs = files("reme.app").joinpath("builtin/config")
@@ -71,6 +71,8 @@ def check_wheel(version: str) -> None:
     assert prompts["base_system_prompt"] and prompts["base_system_prompt_zh"]
 
     from reme import ReMe
+
+    assert ReMe.__module__ == "reme.core.application"
 
     for name, count in (("file_system", 1), ("connector", 3)):
         plan = ReMe.plan({"config": name})

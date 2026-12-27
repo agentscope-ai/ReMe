@@ -7,13 +7,13 @@ from importlib.util import find_spec
 
 from pydantic import Field
 
-from ._version import __version__
-from .app import Application, FlowError
-from .app.schema import JobConfig
-from .constants import FILE_TRANSFER_JOBS
-from .core.component import BaseComponent
-from .schema.application_config import WorkspaceDirectories
-from .schema.file_path import portable_filename_key
+from .._version import __version__
+from ..app import Application
+from ..app.schema import JobConfig
+from ..constants import FILE_TRANSFER_JOBS
+from ..schema.application_config import WorkspaceDirectories
+from ..schema.file_path import portable_filename_key
+from .services import cli, http, mcp
 from .services.banner import LOGO
 
 
@@ -44,6 +44,29 @@ def python_runtime(allow_host_python):
 def _steps(job):
     # The framework validates the full configuration after application-specific fields are resolved.
     return JobConfig.model_construct(steps=job.get("steps", [])).bindings()
+
+
+def _protect_inboxes(components, registry):
+    """Cleanup protects all harness inboxes on the store, regardless of delivery grants."""
+    if "connector-harness.harness" not in registry.aliases.get("components.resource_store", {}):
+        return
+    from ..plugins.connector_harness.inbox import HarnessInbox
+    from ..plugins.connector_harness.store import HarnessStore
+
+    def file_system(binding):
+        owner = binding["backend"].rpartition(".")[0]
+        ref = binding.get("refs", {}).get("file_system", "default")
+        return registry.component_name("file_system", ref, owner)
+
+    for store in components.get("resource_store", {}).values():
+        if not issubclass(registry.get("resource_store", store["backend"]), HarnessStore):
+            continue
+        target = file_system(store)
+        store.setdefault("refs", {})["inboxes"] = [
+            name
+            for name, box in components.get("inbox", {}).items()
+            if issubclass(registry.get("inbox", box["backend"]), HarnessInbox) and file_system(box) == target
+        ]
 
 
 def _subscribe(merged, aliases):
@@ -116,15 +139,6 @@ def _configure_tools(merged, aliases):
             settings["job_tools"] = resolved
 
 
-_STDIN = {
-    "file-system.shell": "cmd",
-    "file-system.python": "code",
-    "file-system.apply_patch": "patch",
-    "context-agent.manage_agent": "task",
-    "auto-project.manage_project": "task",
-}
-
-
 class ReMe(Application):
     app_name = "reme"
     default_port = 2333
@@ -132,6 +146,7 @@ class ReMe(Application):
     logo = LOGO
     defaults = "reme:builtin/config/default.yaml"
     settings_model = ReMeSettings
+    cli_local_fields = {name: ("local_path",) for name in FILE_TRANSFER_JOBS}
     launch_env = (
         "LLM_API_KEY",
         "CC_LLM_API_KEY",
@@ -145,12 +160,12 @@ class ReMe(Application):
     def __init__(self, **kwargs):
         self.metadata = {}
         self.resource_lock = asyncio.Lock()
-        self._guards = defaultdict(asyncio.Lock)
         super().__init__(**kwargs)
 
     @classmethod
     def configure(cls, merged, registry):
         _subscribe(merged, registry.aliases)
+        _protect_inboxes(merged.get("components", {}), registry)
         app = merged.setdefault("app", {})
         if "allow_host_python" in merged:
             app["allow_host_python"] = merged.pop("allow_host_python")
@@ -196,102 +211,39 @@ class ReMe(Application):
 
     @classmethod
     def app_settings(cls, config):
+        wrappers = {
+            name: binding.settings
+            for name, binding in config.components.get("agent_wrapper", {}).items()
+            if binding.backend == "context-agent.agentscope"
+        }
+        if len(wrappers) > 1:
+            from ..plugins.context_agent.agent_wrapper.agentscope.session_store import DEFAULT_SESSION_MAX_BYTES
+
+            budgets = [options.get("session_max_bytes", DEFAULT_SESSION_MAX_BYTES) for options in wrappers.values()]
+            if any(budget != budgets[0] for budget in budgets[1:]):
+                raise ValueError("components.agent_wrapper: shared sessions must use the same session_max_bytes")
         return ReMeSettings.model_validate(
             dict(config.app, language=config.language, resource_dir=config.workspace.resource_dir)
         )
 
-    def new_component(self, cls, *, name, backend, settings):
-        if not issubclass(cls, BaseComponent):
-            return super().new_component(cls, name=name, backend=backend, settings=settings)
-        obj = cls(
-            name=name, backend=backend.rpartition(".")[-1], app_context=self, **settings.model_dump(exclude_unset=True)
-        )
-        obj.settings = settings
-        return obj
-
-    def component_group(self, kind):
-        return {name: value for (group, name), value in self.graph.items.items() if group == kind}
-
-    def component_guard(self, kind, name):
-        return self._guards[kind, name]
-
     @classmethod
     def stdin_field(cls, job, params):
-        if "." in job:
-            field = _STDIN.get(job)
-        else:
-            field = next((v for k, v in _STDIN.items() if k.endswith("." + job)), None)
-        if field == "task" and params.get("action") != "update_task":
-            return None
-        return field if field not in params else None
+        return cli.stdin_field(job, params)
 
     @classmethod
     async def cli_transfer(cls, job, params, *, client=None, app=None):
-        if job in FILE_TRANSFER_JOBS.values():
-            if app:
-                job = app.job_manager.full_name(job)
-            else:
-                from .app.services.cli.commands import remote
-
-                info = await remote(client, "builtin.help", {"name": job}, False)
-                if not info["success"]:
-                    raise FlowError("not_found", f"Cannot identify {job}. Use a fully qualified job name.")
-                job = info["answer"]["name"]
-                if job not in FILE_TRANSFER_JOBS:
-                    return await remote(client, job, params, False)
-        if job not in FILE_TRANSFER_JOBS:
-            return None
-
-        from reme.plugins.file_system.client.transfer import transfer
-
-        from .schema.file_transfer import TransferRequest
-
-        async def run(**args):
-            return await app.call(job, **args)
-
-        args = TransferRequest.model_validate(params)
-        answer = await transfer(FILE_TRANSFER_JOBS[job], client=client, job=run if app else None, **args.model_dump())
-        return {"success": True, "answer": answer, "metadata": {}}
+        return await cli.transfer(job, params, client=client, app=app)
 
     @classmethod
     def cli_render(cls, job, result, options):
-        if options.json or options.output:
-            return False
-        import sys
-
-        from .utils.execution import execution_data
-
-        data = execution_data(result.get("metadata", {}))
-        if not data:
-            return False
-        sys.stdout.write(data.get("stdout", ""))
-        sys.stderr.write(data.get("stderr", ""))
-        if data["exit_code"]:
-            raise SystemExit(data["exit_code"])
-        return True
+        return cli.render(result, options)
 
     @classmethod
     def mcp_enabled(cls, full_name: str) -> bool:
-        return full_name not in FILE_TRANSFER_JOBS
+        return mcp.enabled(full_name)
 
     def mcp_result(self, job, response):
-        name = job.full_name
-        if name not in {"file-system.view_image", "file-system.shell", "file-system.python"}:
-            return None
-        from fastmcp.tools import ToolResult
-        from mcp.types import TextContent
-
-        from .core.job_scope import tool_content
-        from .utils.mcp import image_content
-
-        text, images = tool_content(response, "image" if name.endswith(".view_image") else "auto")
-        blocks = [] if text is None else [TextContent(type="text", text=text)]
-        blocks.extend(image_content(image) for image in images)
-        return ToolResult(content=blocks, is_error=not response.success)
+        return mcp.result(job, response)
 
     async def http_response(self, job, request, caller):
-        if job.full_name in FILE_TRANSFER_JOBS:
-            from reme.plugins.file_system.http import transfer_response
-
-            return await transfer_response(self, job, request, caller)
-        return None
+        return await http.response(self, job, request, caller)

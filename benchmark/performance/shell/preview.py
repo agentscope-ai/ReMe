@@ -28,7 +28,9 @@ async def read_counts(storage, cases):
     """Repeat outside the measured workers to count logical Storage calls."""
     scope = CallScope(read_paths=["remefs://project"])
     counts = {}
-    async with FileSystem(app_context=storage.app, storage=storage) as fs:
+    fs = FileSystem(storage=storage)
+    fs.app = storage.app
+    async with fs:
         for case in cases:
             request = ShellRequest(cmd=case.script.replace("@", "remefs://project"))
             batch_reads = 0

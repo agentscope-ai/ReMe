@@ -81,7 +81,7 @@ async def test_same_sandbox_permissions_and_static_source(make_app):
     async with make_app(
         components={"file_system": {"default": {"commands": ["python3", "cat", "echo", "xargs"]}}}
     ) as app:
-        fs = app.component_group("file_system")["default"]
+        fs = await app.component("file_system")
         for name in ("python", "python3"):
             assert await shell(app, f"{name} -c 'print(sorted(vars(reme)))'") == "['cat', 'echo', 'xargs']\n"
             for cmd in (
