@@ -24,15 +24,12 @@ def check_wheel(version: str) -> None:
 
     assert reme.__version__ == version
     assert not hasattr(reme, "Application")
+    assert "ReMe" in dir(reme)
     assert "reme.application" not in sys.modules
     assert files("reme").joinpath("py.typed").is_file()
-    assert files("reme").joinpath("__init__.pyi").is_file()
-    assert files("reme").joinpath("app/services/__init__.pyi").is_file()
-    assert files("reme").joinpath("plugins/context_agent/agent_wrapper/__init__.pyi").is_file()
     assert not any(path.parts[0] == "app" for path in package.files)
     configs = files("reme.app").joinpath("builtin/config")
     assert {p.name for p in configs.iterdir() if p.name.endswith(".yaml")} == {"default.yaml", "managed.yaml"}
-    assert files("reme.app").joinpath("py.typed").is_file()
     assert not Application.plan({}).plugins.loaded
     assert not any(n.startswith("reme.plugins.") for n in sys.modules)
     entries = [e for e in package.entry_points if e.group == "reme.plugins"]

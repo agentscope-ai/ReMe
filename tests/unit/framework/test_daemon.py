@@ -8,6 +8,7 @@ import psutil
 import pytest
 
 from reme.app import Application, FlowError
+from reme.app.components.daemon_client import BaseDaemonClient
 from reme.app.core import Caller
 from reme.app.daemon import ServiceManager, Supervisor, TaskManager
 from reme.app.daemon.channel import LIMIT, encode
@@ -214,17 +215,27 @@ async def test_log_severity_and_task_truncation(manager, caplog):
     assert log_page(path, req) == {"items": ["latest"], "next_cursor": None, "truncated": True}
 
 
+async def test_management_steps_borrow_the_same_daemon_client(tmp_path):
+    class Probe(BaseDaemonClient):
+        async def _send(self, op, **data):
+            return {"operation": op, "action": data["request"]["action"]}
+
+    async with Probe() as client:
+        async with Application(daemon_client=client, workspace={"root": str(tmp_path)}) as app:
+            for op, action in (("task", "types"), ("service", "status")):
+                result = await app.call(f"manage_{op}", action=action)
+                assert result.success and result.answer == {"operation": op, "action": action}
+        assert client.is_started
+
+
 async def test_retention_protects_results_until_acknowledged(manager, monkeypatch, tmp_path):
-    from reme.app.components.daemon_client import DaemonClient
+    class InProcessDaemonClient(BaseDaemonClient):
+        async def _send(self, op, **data):
+            return await manager.server.dispatch(dict(op=op, **data), False)
 
     row = {"task_id": "ack", "owner": "owner", "name": "task", "state": "running"}
     manager.store.insert(row, {}, True)
-    client = DaemonClient()
-
-    async def dispatch(op, **data):
-        return await manager.server.dispatch(dict(op=op, **data), False)
-
-    monkeypatch.setattr(client, "internal", dispatch)
+    client = InProcessDaemonClient()
     caller = Caller("owner")
     with pytest.raises(FlowError, match="not_found"):
         await client.acknowledge("ack", caller=caller)

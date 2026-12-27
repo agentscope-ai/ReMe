@@ -133,10 +133,10 @@ async def test_remote_clients_forward_a_request_field_named_job():
 
     from httpx import Response
 
-    from reme.app.components.client import HttpClient, MCPClient
+    from reme.app.components.service_client import HttpServiceClient, MCPServiceClient
 
-    http = HttpClient(settings={"url": "http://localhost"})
-    mcp = MCPClient(settings={"url": "http://localhost/mcp"})
+    http = HttpServiceClient(settings={"url": "http://localhost"})
+    mcp = MCPServiceClient(settings={"url": "http://localhost/mcp"})
     result = {"success": True, "answer": "daily"}
     http.client = SimpleNamespace(post=AsyncMock(return_value=Response(200, json=result)))
     mcp.client = SimpleNamespace(call_tool=AsyncMock(return_value=SimpleNamespace(structured_content=result)))

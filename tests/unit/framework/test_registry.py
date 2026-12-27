@@ -219,11 +219,11 @@ async def test_schedule_pause_identity_survives_alias_changes(plugins):
     app = Application(plugins=["one"])
     app.daemon = AsyncMock()
     await app.schedules.set_paused("poll", True)
-    app.daemon.internal.assert_awaited_once_with("schedule", name="one.daily", paused=True)
+    app.daemon.set_schedule_paused.assert_awaited_once_with("one.daily", paused=True)
     for order in (["two"], ["two", "one"], ["one", "two"]):
         restored = Application(plugins=order)
         restored.daemon = AsyncMock()
-        restored.daemon.internal.return_value = {"paused": ["one.daily"], "drained": False}
+        restored.daemon.schedules.return_value = {"paused": ["one.daily"], "drained": False}
         await restored.schedules.restore()
         timers = restored.schedules.timers
         if "one" in order:

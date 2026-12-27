@@ -1,9 +1,9 @@
 from ...core.registry import register
-from .base import BaseClient
+from .base import BaseServiceClient
 
 
 @register("mcp")
-class MCPClient(BaseClient):
+class MCPServiceClient(BaseServiceClient):
     async def _start(self):
         from fastmcp import Client
 

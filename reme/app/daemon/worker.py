@@ -6,16 +6,20 @@ import sys
 
 import uvicorn
 
-from ..components.daemon_client import DaemonClient
+from ..components.daemon_client import LocalDaemonClient
 from ..config.plan import RuntimePlan
 from ..services import HttpService
 
 
 async def run(spec):
     cls = getattr(importlib.import_module(spec["module"]), spec["name"])
-    client = DaemonClient(spec["endpoint"])
-    await client.start()
-    app = cls(runtime_plan=RuntimePlan.restore(cls, spec["plan"]), daemon_client=client, worker_id=spec["worker_id"])
+    plan = RuntimePlan.restore(cls, spec["plan"])
+    async with LocalDaemonClient(spec["endpoint"]) as client:
+        app = cls(runtime_plan=plan, daemon_client=client, worker_id=spec["worker_id"])
+        await _serve(app)
+
+
+async def _serve(app):
     logging.basicConfig(level=app.config.logging.level, stream=sys.stderr)
     for name, plugin in app.plugins.loaded.items():
         app.logger.info("Plugin %s from %s %s", name, plugin["distribution"], plugin["version"])
@@ -52,12 +56,9 @@ async def run(spec):
         await bound.wait()
         await app.schedules.restore()
         while True:
-            result = await client.internal(
-                "heartbeat",
-                summary={
-                    "registered": len(app.job_manager.jobs),
-                    "running": len(app.job_manager.handles),
-                },
+            result = await app.daemon.heartbeat(
+                registered=len(app.job_manager.jobs),
+                running=len(app.job_manager.handles),
             )
             app.schedules.drained = result["drained"]
             for event in result["events"]:
@@ -80,7 +81,6 @@ async def run(spec):
     finally:
         pulse.cancel()
         await asyncio.gather(pulse, return_exceptions=True)
-        await client.close()
 
 
 if __name__ == "__main__":

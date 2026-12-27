@@ -137,14 +137,14 @@ async def test_restart_requires_a_complete_successful_reply(status, body, discon
         assert record_restart(Request(scope), receipt)
         await send({"type": "http.response.start", "status": status})
         await send({"type": "http.response.body", "body": body, "more_body": True})
-        daemon.internal.assert_not_awaited()
+        daemon.confirm_restart.assert_not_awaited()
         await send({"type": "http.response.body", "body": b"last"})
 
     async def write(message):
-        daemon.internal.assert_not_awaited()
+        daemon.confirm_restart.assert_not_awaited()
 
     await RestartHandoff(respond, daemon)(scope, receive, write)
     if disconnected or status == 500 or body == b"error":
-        daemon.internal.assert_not_awaited()
+        daemon.confirm_restart.assert_not_awaited()
     else:
-        daemon.internal.assert_awaited_once_with("confirm", restart_id="next")
+        daemon.confirm_restart.assert_awaited_once_with("next")

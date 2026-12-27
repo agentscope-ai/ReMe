@@ -15,4 +15,4 @@ class TaskClient:
     async def active(self):
         if not self.ctx.app.daemon:
             raise FlowError("daemon_unavailable")
-        return await self.ctx.app.daemon.internal("active")
+        return await self.ctx.app.daemon.active_tasks()

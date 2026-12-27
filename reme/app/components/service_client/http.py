@@ -1,10 +1,10 @@
 from ...core.registry import register
 from ...schema import FlowError, Response
-from .base import BaseClient
+from .base import BaseServiceClient
 
 
 @register("http")
-class HttpClient(BaseClient):
+class HttpServiceClient(BaseServiceClient):
     async def _start(self):
         import httpx
 

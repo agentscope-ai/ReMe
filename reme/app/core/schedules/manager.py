@@ -30,7 +30,7 @@ class Schedules:
 
     async def restore(self):
         if self.app.daemon:
-            data = await self.app.daemon.internal("schedules")
+            data = await self.app.daemon.schedules()
             self.paused = set(data["paused"])
             self.drained = data["drained"]
 
@@ -43,7 +43,7 @@ class Schedules:
             for timer in self.for_job(job):
                 name = timer.full_name
                 if self.app.daemon:
-                    await self.app.daemon.internal("schedule", name=name, paused=paused)
+                    await self.app.daemon.set_schedule_paused(name, paused=paused)
                 if paused:
                     self.paused.add(name)
                 else:

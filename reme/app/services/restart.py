@@ -51,4 +51,4 @@ class RestartHandoff:
         await self.app(scope, receive, send_response)
         # StreamingResponse can cancel its sending task as soon as the body ends.
         if delivered:
-            await self.daemon.internal("confirm", restart_id=delivered)
+            await self.daemon.confirm_restart(delivered)

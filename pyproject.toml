@@ -81,9 +81,8 @@ include = ["reme", "reme.*"]
 
 [tool.setuptools.package-data]
 "reme" = ["py.typed", "builtin/skills/*/SKILL.md"]
-"reme.app" = ["py.typed"]
 "reme.plugins.file_system.index.keyword" = ["stopwords.txt"]
-"*" = ["*.yaml", "*.pyi"]
+"*" = ["*.yaml"]
 
 [tool.setuptools.dynamic]
 version = { attr = "reme._version.__version__" }

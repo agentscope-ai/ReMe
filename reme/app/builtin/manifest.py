@@ -4,9 +4,9 @@ DEFAULT = f"{__package__}.config:default.yaml"
 MANAGED = f"{__package__}.config:managed.yaml"
 
 backends = (
-    "components.client.http",
-    "components.client.mcp",
-    "components.daemon_client",
+    "components.service_client.http",
+    "components.service_client.mcp",
+    "components.daemon_client.local",
     "steps.system.help",
     "steps.system.version",
     "steps.system.health_check",

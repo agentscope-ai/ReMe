@@ -15,20 +15,26 @@ from reme.core.job_scope import tool_limits
 
 def test_builtin_registration_is_independent_of_package_exports(tmp_path):
     from reme.app import Application, Registry, RuntimePlan
-    from reme.app.components.client import HttpClient, MCPClient
+    from reme.app.components.daemon_client import LocalDaemonClient
+    from reme.app.components.service_client import HttpServiceClient, MCPServiceClient
     from reme.app.steps import system
 
     # Re-exported classes belong to their defining modules.
     with pytest.raises(ValueError, match="no directly declared"):
         Registry(system)
 
-    config = {"jobs": {"timers": {"steps": [{"backend": "schedule_status_step"}]}}}
+    config = {
+        "components": {"service_client": {"other": {"backend": "http", "settings": {"url": "http://localhost"}}}},
+        "jobs": {"timers": {"steps": [{"backend": "schedule_status_step"}]}},
+    }
     plan = Application.plan(config, launch=tmp_path)
     for current in (plan, RuntimePlan.restore(Application, plan.payload)):
         assert current.config.jobs["timers"].steps[0]["backend"] == "builtin.schedule_status_step"
         assert current.registry.get("step", "builtin.schedule_status_step") is system.ScheduleStatusStep
-        assert current.registry.get("client", "builtin.http") is HttpClient
-        assert current.registry.get("client", "builtin.mcp") is MCPClient
+        assert current.config.components["service_client"]["other"].backend == "builtin.http"
+        assert current.registry.get("daemon_client", "builtin.local") is LocalDaemonClient
+        assert current.registry.get("service_client", "builtin.http") is HttpServiceClient
+        assert current.registry.get("service_client", "builtin.mcp") is MCPServiceClient
 
 
 @pytest.mark.parametrize("managed", [False, True])
@@ -267,7 +273,7 @@ async def test_agent_tools_preserve_the_job_owner(tmp_path):
 
 def test_application_identity_and_outbound_credentials(tmp_path, monkeypatch):
     from reme.app import Application
-    from reme.app.components.client.base import ClientSettings
+    from reme.app.components.service_client import ServiceClientSettings
 
     class CustomApp(Application):
         app_name = "my-app"
@@ -286,5 +292,5 @@ def test_application_identity_and_outbound_credentials(tmp_path, monkeypatch):
     monkeypatch.setenv("MY_APP_TOKEN", "local")
     monkeypatch.setenv("FLOWLLM_TOKEN", "other")
     target = "http://localhost"
-    assert ClientSettings(url=target).token is None
-    assert ClientSettings(url=target, token_env="FLOWLLM_TOKEN").token == "other"
+    assert ServiceClientSettings(url=target).token is None
+    assert ServiceClientSettings(url=target, token_env="FLOWLLM_TOKEN").token == "other"
