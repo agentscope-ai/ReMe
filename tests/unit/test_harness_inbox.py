@@ -476,7 +476,7 @@ async def test_take_waits_for_watcher_commit(make_app, tmp_path, monkeypatch):
         path = tmp_path / "workspace/resource/codex/first/meta.json"
         metadata = path.read_bytes()
         waiting = asyncio.Event()
-        guard = app.resource_lock
+        guard = inbox.file_system.storage.resource_lock
         acquire = guard.acquire
 
         async def signal():

@@ -977,7 +977,7 @@ async def test_resource_mutations_wait_for_publication(make_app, monkeypatch, st
         assert (await invoke(app, "shell", cmd=f"echo original > {path}")).success
         assert (await invoke(app, "shell", cmd="echo other > remefs://global/input")).success
         waiting = asyncio.Event()
-        guard = app.resource_lock
+        guard = (await app.component("file_system")).storage.resource_lock
         acquire = guard.acquire
 
         async def signal():

@@ -72,6 +72,8 @@ class BaseStorage(BaseComponent):
         self._io_slots = asyncio.Semaphore(self.config.max_concurrent_operations)
         self._verification_budget = ContextVar("verification_budget", default=None)
         self._executor = None
+        # File systems sharing this storage must serialize publication and cleanup.
+        self.resource_lock = asyncio.Lock()
         self.update_locks = WeakValueDictionary()
         self.subscriptions = set()
         self._staging: set[str] = set()

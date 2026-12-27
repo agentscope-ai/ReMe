@@ -580,5 +580,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
             await self._close_client()
         finally:
             self._codex = None
+            # BaseComponent releases the owned child after this hook.
+            self._context_server = None
             self._failed = False
             self._clear_threads()

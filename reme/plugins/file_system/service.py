@@ -58,7 +58,7 @@ class FileSystem(BaseComponent):
 
     def mutation_guard(self, call, *paths):
         """Protect ordinary resource writes, moves in either direction and derived writes."""
-        if not self.app or self._resource_owner is asyncio.current_task():
+        if self._resource_owner is asyncio.current_task():
             return nullcontext()
         if call.scope.write_guard:
             return call.scope.write_guard(call)
@@ -69,7 +69,7 @@ class FileSystem(BaseComponent):
     @asynccontextmanager
     async def guard_resources(self):
         """Allow only the owning task to reuse protection for its file mutations."""
-        async with self.app.resource_lock:
+        async with self.storage.resource_lock:
             self._resource_owner = asyncio.current_task()
             try:
                 yield

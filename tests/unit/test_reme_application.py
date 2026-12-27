@@ -253,6 +253,13 @@ def test_model_preflight_rejects_invalid_effort_before_start_or_restart(monkeypa
     assert ReMe.plan({"config": "file_system"}, managed=managed).config.plugins == ["file-system"]
 
 
+@pytest.mark.parametrize("field", ["approval_mode", "sandbox", "personality", "session_start_source", "summary"])
+def test_codex_rejects_invalid_session_settings_before_start(field):
+    components = {"agent_wrapper": {"context-agent.default": {"settings": {field: "invalid"}}}}
+    with pytest.raises(ValueError, match=rf"agent_wrapper\.default\.settings\.{field}"):
+        ReMe.plan({"plugins": ["context-agent"], "components": components}, managed=True)
+
+
 async def test_agent_tools_preserve_the_job_owner(tmp_path):
     names = ["context-agent.read_inbox", "file-system.shell", "context-agent.reminder_outbox"]
     jobs = {key: {"steps": [{"backend": "version_step"}]} for key in ("read_inbox", "shell", "upload")}

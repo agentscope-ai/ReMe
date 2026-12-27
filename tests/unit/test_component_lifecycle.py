@@ -1,9 +1,45 @@
 """Resource and binding invariants across replacement, rollback and restart."""
 
 import asyncio
+import logging
 import threading
 
 import pytest
+
+from reme import ReMe
+from reme.app import RuntimePlan, TaskContext
+from reme.plugins.file_system.records import writable
+
+
+async def test_task_owns_file_resources_without_an_application(tmp_path):
+    plan = ReMe.plan({"config": "file_system", "workspace": {"root": str(tmp_path)}}, task_only=True)
+    plan = RuntimePlan.restore(ReMe, plan.payload)
+    ctx = TaskContext(
+        task_id="id",
+        task_name="example",
+        paths=plan.paths,
+        config=plan.config,
+        settings=ReMe.app_settings(plan.config),
+        registry=plan.registry,
+        logger=logging.getLogger("test"),
+        report=lambda **kw: None,
+        check_cancelled=lambda: None,
+    )
+    try:
+        fs = await ctx.component("file_system")
+        index = await ctx.component("tag_index")
+        await index.refresh()
+        asset = ctx.settings.workspace_path("resource_dir").child("sample.txt")
+        note = ctx.settings.workspace_path("project_dir").child("sample.md")
+        async with fs.files(scope=writable(asset, note)) as files:
+            await files.write_bytes(asset, b"ok")
+            await files.write_bytes(note, b"---\nmemory_tags: [sample]\n---\n# Sample")
+        assert (ctx.paths.resource / "sample.txt").read_bytes() == b"ok"
+        await index.refresh()
+        assert index.n_files == 1
+    finally:
+        await ctx.graph.close()
+    assert not fs.is_started and not fs.storage.is_started
 
 
 @pytest.mark.parametrize("backend", ["local", "sqlite"])

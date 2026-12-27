@@ -6,7 +6,7 @@ from types import ModuleType, SimpleNamespace
 import pytest
 import yaml
 
-from reme.app import Application, BaseStep, FlowError, RuntimePlan, register
+from reme.app import Application, BaseStep, BaseTask, FlowError, RuntimePlan, register
 from reme.app.core import Caller
 from reme.app.core.registry import Registry
 from reme.app.daemon import Supervisor
@@ -50,6 +50,17 @@ def test_native_registration():
         register("again")(Query)
     with pytest.raises(ValueError, match="short names"):
         register("bad.name")
+
+
+def test_task_help_is_reserved_for_the_cli():
+    class DirectTask(BaseTask):
+        direct = True
+
+    registry = Registry()
+    with pytest.raises(ValueError, match="task help"):
+        registry.add("help", DirectTask)
+    registry.add("help", BaseTask)
+    assert registry.get("task", "help") is BaseTask
 
 
 @pytest.fixture

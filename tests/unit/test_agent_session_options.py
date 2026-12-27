@@ -192,6 +192,19 @@ async def test_codex_rejects_invalid_tools_before_connecting(make_app, monkeypat
     assert not server.is_started
 
 
+async def test_codex_context_server_closes_on_every_restart(tmp_path):
+    from reme.plugins.context_agent.codex_app_server.sdk import SdkCodexAppServer
+
+    (tmp_path / "AGENTS.md").touch()
+    server = SdkCodexAppServer(codex_home=tmp_path)
+    for _ in range(2):
+        async with server:
+            child = server.for_context()
+            assert child is not server and child is server.for_context()
+            await child.start()
+        assert not child.is_started
+
+
 async def test_codex_usage_uses_the_verified_session_path(tmp_path, monkeypatch):
     from reme.plugins.context_agent.codex_app_server.sdk import (
         SdkCodexAppServer,

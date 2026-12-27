@@ -84,6 +84,8 @@ class Registry:
             raise RuntimeError("registry frozen")
         kind = _kind(cls)
         full = f"{source}.{name}"
+        if kind == "task" and cls.direct and name == "help":
+            raise ValueError(f"Task {full} conflicts with the reserved CLI command 'task help'")
         group = self._groups.setdefault(kind, {})
         if full in group and group[full] is not cls:
             raise ValueError(f"duplicate {kind}:{full} from {group[full]} and {cls}")

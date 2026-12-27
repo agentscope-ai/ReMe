@@ -1,6 +1,5 @@
 """ReMe application and its plugin-specific assembly rules."""
 
-import asyncio
 from collections import defaultdict
 from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
@@ -159,7 +158,6 @@ class ReMe(Application):
 
     def __init__(self, **kwargs):
         self.metadata = {}
-        self.resource_lock = asyncio.Lock()
         super().__init__(**kwargs)
 
     @classmethod

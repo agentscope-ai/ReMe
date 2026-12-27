@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 from pydantic import Field
 
-from reme.app import Ref, Settings
+from reme.app import Application, Ref, Settings
 from reme.core.component import BaseComponent
 from reme.schema.file_path import RemePath
 from reme.schema.file_system_error import FileSystemError
@@ -74,7 +74,7 @@ class BaseIndex(BaseComponent):
 
     def enqueue(self, change):
         self.file_system.source_epoch += 1
-        if self.app is not None:
+        if isinstance(self.app, Application):
             self.app.events.publish("index.changes")
         if change.subtree:
             self._needs_reconcile = True

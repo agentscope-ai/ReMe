@@ -38,6 +38,7 @@ class CodexSettings(WrapperSettings):
     """Validate the selected SDK before committing a worker replacement."""
 
     model: str | None = None
+    sandbox: str | None = None
     summary: str | None = None
     service_tier: str | None = None
     ephemeral: bool = False
@@ -50,13 +51,29 @@ class CodexSettings(WrapperSettings):
     session_start_source: str | None = None
     thread_source: str | None = None
 
-    @field_validator("effort")
+    @field_validator("effort", "summary", "sandbox", "approval_mode", "personality", "session_start_source")
     @classmethod
-    def validate_effort(cls, value):
-        from openai_codex.types import ReasoningEffort
+    def validate_option(cls, value, info):
+        # Load the optional SDK only for configured Codex options.
+        from openai_codex import ApprovalMode, Sandbox
+        from openai_codex.types import Personality, ReasoningEffort, ReasoningSummary, ThreadStartSource
 
-        if value is not None and value not in {item.value for item in ReasoningEffort}:
-            raise ValueError("Unknown Codex reasoning effort")
+        types = {
+            "effort": ReasoningEffort,
+            "summary": ReasoningSummary,
+            "sandbox": Sandbox,
+            "approval_mode": ApprovalMode,
+            "personality": Personality,
+            "session_start_source": ThreadStartSource,
+        }
+        if value is None:
+            return None
+        option = types[info.field_name]
+        if option is ReasoningSummary:
+            option.model_validate(value)
+        elif value not in {member.value for member in option}:
+            # Some SDK enums accept unknown values for forward-compatible responses.
+            raise ValueError(f"Unknown Codex {info.field_name}")
         return value
 
 
