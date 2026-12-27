@@ -4,20 +4,13 @@ import json
 import shlex
 
 import pytest
+from native_cases import invoke, storage_components
 
-from reme.components.file_system import CallScope
-from reme.components.file_system.shell.registry import PYTHON_COMMANDS, SPECS
+from reme.plugins.file_system import CallScope
+from reme.plugins.file_system.shell.registry import PYTHON_COMMANDS, SPECS
 
-pytestmark = pytest.mark.asyncio
 ROOT = "remefs://project"
 FILE = ROOT + "/note.md"
-
-
-def backend(storage, **options):
-    return {
-        "storage": {storage: {"backend": storage}},
-        "file_system": {"default": {"storage": storage, **options}},
-    }
 
 
 async def test_methods_and_help_come_from_the_command_registry(make_app):
@@ -29,11 +22,10 @@ for name in vars(reme):
     assert isinstance(result, str) and result and result.exit_code == 0 and not result.stderr, (name, result)
 """
     async with make_app() as app:
-        result = await app.run_job("python", code=code)
+        result = await invoke(app, "python", code=code)
         assert result.success, result.answer
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_literal_argv_and_shell_results_match(make_app, storage):
     cases = [
         ["cat", "-n", FILE],
@@ -61,18 +53,18 @@ async def test_literal_argv_and_shell_results_match(make_app, storage):
         ["head", "-n", "1", FILE],
         ["wc", "-l", FILE],
     ]
-    async with make_app(components=backend(storage)) as app:
-        assert (await app.run_job("shell", cmd=f"echo 'TODO trace: 中文' > {FILE}")).success
+    async with make_app(components=storage_components(storage)) as app:
+        assert (await invoke(app, "shell", cmd=f"echo 'TODO trace: 中文' > {FILE}")).success
         code = f"""
 import json
 for name, *args in {cases!r}:
     result = getattr(reme, name)(*args)
     print(json.dumps(dict(stdout=result, **vars(result))))
 """
-        result = await app.run_job("python", code=code)
+        result = await invoke(app, "python", code=code)
         assert result.success and not result.metadata["reme_python"]["stderr"], result.answer
         for argv, row in zip(cases, result.answer.splitlines(), strict=True):
-            shell = await app.run_job("shell", cmd=shlex.join(argv))
+            shell = await invoke(app, "shell", cmd=shlex.join(argv))
             expected = dict(shell.metadata["reme_shell"])
             actual = json.loads(row)
             assert actual.pop("duration_ms") >= 0
@@ -80,7 +72,6 @@ for name, *args in {cases!r}:
             assert actual == expected, argv
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_input_output_and_write_receipts(make_app, storage):
     code = f"""
 p = {FILE!r}
@@ -102,13 +93,13 @@ assert reme.rg("first", stdin="").exit_code == 1
 assert reme.sort("-u", stdin="b\\na\\nb\\n") == "a\\nb\\n"
 assert reme.base64("-w", "0", stdin=bytes([0, 255, 10])) == "AP8K"
 """
-    async with make_app(components=backend(storage)) as app:
-        result = await app.run_job("python", code=code)
+    async with make_app(components=storage_components(storage)) as app:
+        result = await invoke(app, "python", code=code)
         assert result.success, result.answer
         outer = result.metadata["reme_python"]
         assert outer["changed_paths"] == [FILE]
         assert outer["stages"] == [] and not outer["stderr"] and not outer["stdout"]
-        assert (await app.run_job("shell", cmd=f"cat {FILE}")).answer == "first\nsecond\n"
+        assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "first\nsecond\n"
 
 
 async def test_command_result_is_text_with_separate_status(make_app):
@@ -133,16 +124,16 @@ print(text, end="")
 """
     async with make_app() as app:
         for job, args in [("python", {"code": code}), ("shell", {"cmd": shlex.join(["python", "-c", code])})]:
-            result = await app.run_job(job, **args)
+            result = await invoke(app, job, **args)
             assert result.success, result.answer
             assert result.answer == "中文\n  hello\n\n"
 
 
 async def test_command_grants_apply_to_direct_nested_and_raw_requests(make_app):
-    components = backend("local", commands=["cat", "echo", "rg", "xargs", "python"])
+    components = storage_components("local", commands=["cat", "echo", "rg", "xargs", "python"])
     async with make_app(components=components) as app:
-        fs = app.context.components["file_system"]["default"]
-        assert (await app.run_job("shell", cmd=f"echo ok > {FILE}")).success
+        fs = app.component_group("file_system")["default"]
+        assert (await invoke(app, "shell", cmd=f"echo ok > {FILE}")).success
         scope = CallScope([ROOT], [ROOT], commands=["grep", "rg", "xargs"])
         code = f"""
 from _host import call
@@ -163,64 +154,64 @@ for raw in [b'{{"argv":[]}}', b'{{"argv":["rg"],"stdin":"##"}}', b'{{"argv":["rg
             {"cmd": shlex.join(["python", "-c", code])}, scope=CallScope([ROOT], [ROOT], nested_python=scope)
         )
         assert nested.exit_code == 0, nested.stderr
-        assert (await app.run_job("shell", cmd=f"cat {FILE}")).answer == "ok\n"
+        assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "ok\n"
 
 
 async def test_display_limits_and_shared_command_budget(make_app):
-    components = backend("local", limits={"display_bytes": 80, "max_commands": 2})
+    components = storage_components("local", limits={"display_bytes": 80, "max_commands": 2})
     async with make_app(components=components) as app:
         code = """r = reme.echo("x" * 100)
 assert r.truncated and r == "x" * 80
 print(reme.echo("fresh"), end="")"""
-        result = await app.run_job("python", code=code)
+        result = await invoke(app, "python", code=code)
         assert result.success and result.answer == "fresh\n"
-        exceeded = await app.run_job("python", code=code + '\nreme.echo("over")')
+        exceeded = await invoke(app, "python", code=code + '\nreme.echo("over")')
         assert not exceeded.success
         assert exceeded.metadata["reme_python"]["error"]["code"] == "limit_exceeded"
 
 
 async def test_component_allowlist_is_shared_without_enabling_nested_python(make_app):
-    async with make_app(components=backend("local", commands=["cat", "grep"])) as app:
-        assert not (await app.run_job("shell", cmd="echo ok")).success
-        assert not (await app.run_job("shell", cmd="python -c 'print(1)'")).success
-        assert (await app.run_job("shell", cmd="grep --help")).success
-        assert not (await app.run_job("shell", cmd="rg --help")).success
-        result = await app.run_job("python", code="print(sorted(vars(reme)))")
+    async with make_app(components=storage_components("local", commands=["cat", "grep"])) as app:
+        assert not (await invoke(app, "shell", cmd="echo ok")).success
+        assert not (await invoke(app, "shell", cmd="python -c 'print(1)'")).success
+        assert (await invoke(app, "shell", cmd="grep --help")).success
+        assert not (await invoke(app, "shell", cmd="rg --help")).success
+        result = await invoke(app, "python", code="print(sorted(vars(reme)))")
         assert result.success and result.answer == "['cat', 'grep']\n"
 
 
 async def test_step_commands_narrow_direct_and_nested_access(make_app):
-    components = backend("local", commands=["python", "cat", "echo", "grep", "rg"])
+    components = storage_components("local", commands=["python", "cat", "echo", "grep", "rg"])
     shell = {"backend": "fs_shell_step", "commands": ["python", "echo", "cat", "rg", "ls"]}
     python = {"backend": "fs_python_step", "commands": ["cat", "grep", "rg", "ls"]}
     jobs = {"shell": {"steps": [shell]}, "python": {"steps": [python]}}
     async with make_app(components=components, jobs=jobs) as app:
-        assert (await app.run_job("shell", cmd="echo ok")).answer == "ok\n"
-        assert not (await app.run_job("shell", cmd="grep --help")).success
-        assert not (await app.run_job("shell", cmd="ls --help")).success
+        assert (await invoke(app, "shell", cmd="echo ok")).answer == "ok\n"
+        assert not (await invoke(app, "shell", cmd="grep --help")).success
+        assert not (await invoke(app, "shell", cmd="ls --help")).success
         code = "print(sorted(vars(reme)))"
-        direct = await app.run_job("python", code=code)
+        direct = await invoke(app, "python", code=code)
         assert direct.success and direct.answer == "['cat', 'grep', 'rg']\n"
         for prefix in ("", "echo ok | "):
-            nested = await app.run_job("shell", cmd=prefix + shlex.join(["python", "-c", code]))
+            nested = await invoke(app, "shell", cmd=prefix + shlex.join(["python", "-c", code]))
             assert nested.success and nested.answer == "['cat', 'rg']\n"
 
 
 async def test_empty_component_allowlist_disables_commands_but_not_computation(make_app):
-    async with make_app(components=backend("local", commands=[])) as app:
-        result = await app.run_job("python", code="print(sorted(vars(reme)), 6 * 7)")
+    async with make_app(components=storage_components("local", commands=[])) as app:
+        result = await invoke(app, "python", code="print(sorted(vars(reme)), 6 * 7)")
         assert result.success and result.answer == "[] 42\n"
-        assert not (await app.run_job("shell", cmd="echo hello")).success
+        assert not (await invoke(app, "shell", cmd="echo hello")).success
 
 
 async def test_python_job_paths_also_restrict_nested_calls(make_app):
     jobs = {"python": {"allowed_paths": ["global"]}}
     async with make_app(jobs=jobs) as app:
-        assert (await app.run_job("shell", cmd=f"echo private > {FILE}")).success
-        assert (await app.run_job("shell", cmd=f"cat {FILE}")).answer == "private\n"
+        assert (await invoke(app, "shell", cmd=f"echo private > {FILE}")).success
+        assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "private\n"
         code = f"assert reme.cat('{FILE}').exit_code != 0"
-        direct = await app.run_job("python", code=code)
-        nested = await app.run_job("shell", cmd=shlex.join(["python", "-c", code]))
+        direct = await invoke(app, "python", code=code)
+        nested = await invoke(app, "shell", cmd=shlex.join(["python", "-c", code]))
         assert direct.success and nested.success, (direct.answer, nested.answer)
 
 
@@ -228,9 +219,9 @@ async def test_empty_python_step_does_not_restrict_shell(make_app):
     jobs = {"python": {"steps": [{"backend": "fs_python_step", "commands": []}]}}
     async with make_app(jobs=jobs) as app:
         code = "print(sorted(vars(reme)))"
-        assert (await app.run_job("python", code=code)).answer == "[]\n"
-        assert (await app.run_job("shell", cmd=shlex.join(["python", "-c", code]))).answer == "[]\n"
-        assert (await app.run_job("shell", cmd="echo hello")).answer == "hello\n"
+        assert (await invoke(app, "python", code=code)).answer == "[]\n"
+        assert (await invoke(app, "shell", cmd=shlex.join(["python", "-c", code]))).answer == "[]\n"
+        assert (await invoke(app, "shell", cmd="echo hello")).answer == "hello\n"
 
 
 @pytest.mark.parametrize(
@@ -242,7 +233,7 @@ async def test_empty_python_step_does_not_restrict_shell(make_app):
 )
 async def test_invalid_component_grants_fail_closed(make_app, settings, message):
     with pytest.raises(ValueError, match=message):
-        async with make_app(components=backend("local", **settings)):
+        async with make_app(components=storage_components("local", **settings)):
             pytest.fail("invalid component grant accepted")
 
 
@@ -250,7 +241,7 @@ async def test_invalid_component_grants_fail_closed(make_app, settings, message)
 @pytest.mark.parametrize(
     "settings, message",
     [
-        ({"commands": ["missing_command"]}, "missing_command"),
+        ({"commands": ["missing_command"]}, "commands"),
         ({"commands": "cat"}, "commands"),
         ({"comands": []}, "comands"),
         ({"read_path": []}, "read_path"),
@@ -273,9 +264,9 @@ print(reme.cat("{FILE}"))
 raise SystemExit(7)
 """
     async with make_app() as app:
-        result = await app.run_job("python", code=code)
+        result = await invoke(app, "python", code=code)
         outer = result.metadata["reme_python"]
         assert not result.success and outer["exit_code"] == 7
         assert outer["changed_paths"] == [FILE] and not outer["stderr"]
         assert outer["stdout"] == "one\n"
-        assert (await app.run_job("shell", cmd=f"cat {FILE}")).answer == "one"
+        assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "one"

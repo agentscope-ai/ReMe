@@ -10,7 +10,7 @@
 reme start config=file_system
 ```
 
-默认工作区是启动目录下的 `.reme`。可以在启动时用 `workspace_dir` 选择其他目录。
+默认工作区是启动目录下的 `.reme`。可以在启动时用 `workspace.root` 选择其他目录。
 
 在终端二检查服务并列出项目。新工作区的项目目录可能为空。
 
@@ -58,16 +58,16 @@ reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').splitline
 [内置配置](../../reme/builtin/config/file_system.yaml)里，`file_system` 和 `default` 都允许外部文件工具在这五类目录里读写。搜索只收录前四类目录中的 Markdown 笔记。手动建一个项目文件夹不会自动关联代码仓库，关联方式见[项目绑定](./project_memory.md)。
 
 - 能看不一定能改。比如只读服务允许 `cat`，保存时会拒绝。每个工具还要遵守[服务与权限](./runtime.md)里的限制。要传电脑上的文件，见[上传和下载](./integration.md#file-transfers)。
-- 请保留 `resource/` 下的会话记录和配套文件。手工改行号可能让旧引用指向另一句话。按引用核对时，把保存的 `generation` 作为 Shell 的 `expected_generation` 传入。遇到 `source_expired`，重新核对[来源](./data_collection.md)。
+- 请保留 `resource/` 下的会话记录和配套文件。手工改动可能使旧引用的行号失效。Shell 读取当前内容，整理 Agent 依据本批 Inbox 记录复核原文。
 
 ## 更换存储
 
 | 如果你希望…… | 选什么 | 使用前要确认 |
 | --- | --- | --- |
-| 直接用编辑器打开笔记 | [Local](../../reme/components/storage/local.py) | 服务进程能读写工作区 |
-| 把笔记存在本机数据库里 | [SQLite](../../reme/components/storage/sqlite.py) | 用 ReMe 读写数据库里的笔记 |
-| 把笔记放到有远程命令行的服务器上 | [SSH](../../reme/components/storage/ssh.py) | 能登录，远端有 Shell 和常用 Unix 命令 |
-| 远端只提供文件传输服务 | [SFTP](../../reme/components/storage/sftp.py) | SFTP 可用，目标目录可写 |
+| 直接用编辑器打开笔记 | [Local](../../reme/plugins/file_system/storage/local.py) | 服务进程能读写工作区 |
+| 把笔记存在本机数据库里 | [SQLite](../../reme/plugins/file_system/storage/sqlite.py) | 用 ReMe 读写数据库里的笔记 |
+| 把笔记放到有远程命令行的服务器上 | [SSH](../../reme/plugins/file_system/storage/ssh.py) | 能登录，远端有 Shell 和常用 Unix 命令 |
+| 远端只提供文件传输服务 | [SFTP](../../reme/plugins/file_system/storage/sftp.py) | SFTP 可用，目标目录可写 |
 
 停止当前服务，按[安装页的存储示例](./installation.md#storage)选择启动命令。SSH 和 SFTP 需要 `core` 依赖和已有的可写远端目录。SQLite 示例中的 `notes` 实例把数据写到新工作区的 `storage/sqlite/notes.db`。
 

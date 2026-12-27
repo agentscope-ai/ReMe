@@ -7,8 +7,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 import zstandard
+from native_cases import invoke, storage_components
 
-from reme.components.connector import (
+from reme.plugins.connector_harness import (
     BaseHarnessWatcher,
     BaseJsonlWatcher,
     BaseSQLiteWatcher,
@@ -18,7 +19,6 @@ from reme.components.connector import (
     OpenClawWatcher,
 )
 
-pytestmark = pytest.mark.asyncio
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
 
@@ -28,8 +28,7 @@ def application(make_app, name, *, start="beginning", storage="local"):
         jobs={f"watch_{name}": {"enabled": True}},
         components={
             "connector": {f"local_{name}": {"start_at": start}},
-            "storage": {storage: {"backend": storage}},
-            "file_system": {"default": {"storage": storage}},
+            **storage_components(storage),
         },
     )
 
@@ -92,19 +91,19 @@ def event(db, seq, role=None, content=None, *, compressed=False, kind="message",
 
 
 async def poll(app, name="hermes"):
-    result = await app.run_job("watch_" + name)
+    result = await invoke(app, "watch_" + name)
     assert result.success, result.answer
     return result.answer
 
 
 async def ready(app, agent="auto_memory"):
-    state = await app.context.components["inbox"][agent].state()
+    state = await app.component_group("inbox")[agent].state()
     return [item["item"] for item in state.get("ready", [])]
 
 
 async def test_source_contracts_and_opt_in(make_app, tmp_path):
     async with make_app("default") as app:
-        sources = app.context.components["connector"]
+        sources = app.component_group("connector")
         for key, cls, family in [
             ("codex", CodexWatcher, BaseJsonlWatcher),
             ("claude", ClaudeCodeWatcher, BaseJsonlWatcher),
@@ -113,11 +112,10 @@ async def test_source_contracts_and_opt_in(make_app, tmp_path):
         ]:
             assert isinstance(sources["local_" + key], cls)
             assert issubclass(cls, family) and issubclass(family, BaseHarnessWatcher)
-            assert app.context.jobs["watch_" + key].enabled == (family is BaseJsonlWatcher)
+            assert app.job_manager.jobs["watch_" + key].config.enabled == (family is BaseJsonlWatcher)
     assert not (tmp_path / "hermes/state.db").exists()
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_wal_visibility_history_boundaries_and_restart(make_app, tmp_path, storage):
     with hermes(tmp_path) as db:
         write(db, "user", "old")
@@ -136,7 +134,7 @@ async def test_wal_visibility_history_boundaries_and_restart(make_app, tmp_path,
         db.commit()
         for _ in range(3):
             async with application(make_app, "hermes", start="end", storage=storage) as app:
-                app.context.components["connector"]["local_hermes"].max_records = 1
+                app.component_group("connector")["local_hermes"].max_records = 1
                 assert (await poll(app))["has_more"]
                 assert not await ready(app)
         async with application(make_app, "hermes", start="end", storage=storage) as app:
@@ -172,9 +170,9 @@ async def test_hermes_visible_content_only_and_scoped_citations(make_app, tmp_pa
         await poll(app)
         (turn,) = await ready(app)
         assert turn["turn_id"] == "u1" and turn["ranges"] == [[1, 4]]
-        box = app.context.components["inbox"]["auto_memory"]
+        box = app.component_group("inbox")["auto_memory"]
         (hint,) = await box.read((await box.state())["ready"])
-        answer = await app.run_job("shell", **hint["reme_shell"], expected_generation=hint["generation"])
+        answer = await invoke(app, "shell", **hint["reme_shell"])
         assert answer.success
         assert [json.loads(line)["content"][0]["text"] for line in answer.answer.splitlines()] == [
             "token=***",
@@ -225,7 +223,6 @@ async def test_openclaw_agents_compression_tools_and_images(make_app, tmp_path):
         assert not (await poll(app, "openclaw"))["files"]
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_failed_second_inbox_replays_from_last_cursor(make_app, tmp_path, storage):
     with hermes(tmp_path) as db:
         write(db, "user", "first", message_uid="first")
@@ -234,9 +231,9 @@ async def test_failed_second_inbox_replays_from_last_cursor(make_app, tmp_path, 
             await poll(app)
             write(db, "assistant", "done")
             db.commit()
-            app.context.components["inbox"]["auto-dream"].put = AsyncMock(side_effect=RuntimeError("busy"))
-            failed = await app.run_job("watch_hermes")
-            assert not failed.success and failed.answer["failed_files"] == 1
+            app.component_group("inbox")["auto-dream"].put = AsyncMock(side_effect=RuntimeError("busy"))
+            failed = await invoke(app, "watch_hermes")
+            assert not failed.success and failed.metadata["collection"]["failed_files"] == 1
             assert len(await ready(app)) == 1
             assert not await ready(app, "auto-project")
         write(db, "user", "next", message_uid="next")
@@ -282,8 +279,12 @@ async def test_bad_source_is_isolated_and_retried(make_app, tmp_path):
                 db.execute("UPDATE transcript_events SET event_utf8_bytes = 5000000 WHERE seq=2")
             db.commit()
     async with application(make_app, "openclaw") as app:
-        failed = await app.run_job("watch_openclaw")
-        assert not failed.success and failed.answer == {"files": 1, "failed_files": 1, "has_more": False}
+        failed = await invoke(app, "watch_openclaw")
+        assert not failed.success and failed.metadata["collection"] == {
+            "files": 1,
+            "failed_files": 1,
+            "has_more": False,
+        }
         assert [t["session_key"] for t in await ready(app)] == ["openclaw/good.s1"]
         with closing(sqlite3.connect(tmp_path / "openclaw/broken/agent/openclaw-agent.sqlite")) as db:
             db.execute("DELETE FROM transcript_events WHERE seq=2")
@@ -302,13 +303,13 @@ async def test_sqlite_rejects_link_outside_root(make_app, tmp_path):
     path.rename(target)
     path.symlink_to(target)
     async with application(make_app, "hermes") as app:
-        response = await app.run_job("watch_hermes")
-        assert not response.success and response.answer["failed_files"] == 1
+        response = await invoke(app, "watch_hermes")
+        assert not response.success and response.metadata["collection"]["failed_files"] == 1
         assert not list((tmp_path / "workspace/resource/hermes").glob("*/messages.jsonl"))
 
 
 async def test_cleanup_waits_for_ack_and_preserves_sqlite_progress(make_app, tmp_path, monkeypatch):
-    from reme.components.connector.harness import cleanup
+    from reme.plugins.connector_harness import cleanup
 
     monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
     with hermes(tmp_path) as db:
@@ -317,17 +318,17 @@ async def test_cleanup_waits_for_ack_and_preserves_sqlite_progress(make_app, tmp
         db.commit()
         async with application(make_app, "hermes") as app:
             await poll(app)
-            assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+            assert (await invoke(app, "cleanup_resources")).answer == {"deleted": []}
             for name in ("auto_memory", "auto-dream", "auto-project"):
-                box = app.context.components["inbox"][name]
+                box = app.component_group("inbox")[name]
                 await box.ack((await box.state())["ready"])
-            cleaned = await app.run_job("cleanup_resources")
+            cleaned = await invoke(app, "cleanup_resources")
             assert cleaned.answer == {"deleted": ["remefs://resource/hermes/mail/messages.jsonl"]}
         write(db, "user", "second", message_uid="b")
         db.commit()
         async with application(make_app, "hermes") as app:
             await poll(app)
-            assert (await app.run_job("cleanup_resources")).answer == {"deleted": []}
+            assert (await invoke(app, "cleanup_resources")).answer == {"deleted": []}
             write(db, "assistant", "answer")
             db.commit()
             await poll(app)
@@ -344,7 +345,7 @@ async def test_initial_scan_isolates_unreadable_agents(make_app, tmp_path):
         event(db, 2, "assistant", "past answer", stopReason="stop")
         db.commit()
         async with application(make_app, "openclaw", start="end") as app:
-            assert not (await app.run_job("watch_openclaw")).success
+            assert not (await invoke(app, "watch_openclaw")).success
         event(db, 3, "user", "new")
         event(db, 4, "assistant", "new answer", stopReason="stop")
         db.commit()
@@ -428,9 +429,9 @@ async def test_interleaved_blocks_and_images_survive_restart(make_app, tmp_path,
         assert not (await poll(app, name))["files"]
         (turn,) = await ready(app)
         assert turn["ranges"] == [[1, 4]]
-        box = app.context.components["inbox"]["auto_memory"]
+        box = app.component_group("inbox")["auto_memory"]
         (hint,) = await box.read((await box.state())["ready"])
-        answer = await app.run_job("shell", **hint["reme_shell"], expected_generation=hint["generation"])
+        answer = await invoke(app, "shell", **hint["reme_shell"])
         assert answer.success and "private" not in answer.answer
         rows = [json.loads(line) for line in answer.answer.splitlines()]
         assert [r.get("phase", r["role"]) for r in rows] == ["user", "commentary", "user", "final_answer"]
@@ -439,7 +440,7 @@ async def test_interleaved_blocks_and_images_survive_restart(make_app, tmp_path,
         (attachment,) = hint["reme_view_image"]
         assert rows[0]["content"][0]["path"] == rows[2]["content"][1]["path"] == attachment["path"]
         assert [part.get("text") for part in rows[2]["content"]] == ["before", None, "after"]
-        assert (await app.run_job("view_image", **attachment)).success
+        assert (await invoke(app, "view_image", **attachment)).success
 
 
 async def test_empty_hermes_abort_cannot_pair_a_late_answer(make_app, tmp_path):
@@ -478,7 +479,7 @@ async def test_empty_stop_does_not_pair_the_next_question_with_an_unanswered_tur
 
 
 async def test_replayed_message_cannot_restore_an_expired_attachment(make_app, tmp_path, monkeypatch):
-    from reme.components.connector.harness import cleanup
+    from reme.plugins.connector_harness import cleanup
 
     monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf") if days == 7 else None)
     with hermes(tmp_path) as db:
@@ -493,11 +494,11 @@ async def test_replayed_message_cannot_restore_an_expired_attachment(make_app, t
         async with application(make_app, "hermes") as app:
             await poll(app)
             for name in ("auto_memory", "auto-dream", "auto-project"):
-                box = app.context.components["inbox"][name]
+                box = app.component_group("inbox")[name]
                 await box.ack((await box.state())["ready"])
             folder = tmp_path / "workspace/resource/hermes/mail"
             (image,) = (folder / "images").glob("*.png")
-            assert (await app.run_job("cleanup_resources")).success
+            assert (await invoke(app, "cleanup_resources")).success
             assert not image.exists()
             duplicate()
             await poll(app)
@@ -528,7 +529,7 @@ async def test_sqlite_copy_and_truncation_preserve_delivered_and_excluded_turns(
         db.commit()
 
     async def drain(app):
-        app.context.components["connector"]["local_" + name].max_records = 1
+        app.component_group("connector")["local_" + name].max_records = 1
         for _ in range(10):
             if not (await poll(app, name))["has_more"]:
                 return [turn["turn_id"] for turn in await ready(app)]
@@ -537,7 +538,7 @@ async def test_sqlite_copy_and_truncation_preserve_delivered_and_excluded_turns(
     async with application(make_app, name, start=start) as app:
         assert await drain(app) == (["e1"] if start == "beginning" else [])
         for recipient in ("auto_memory", "auto-dream", "auto-project"):
-            box = app.context.components["inbox"][recipient]
+            box = app.component_group("inbox")[recipient]
             if entries := (await box.state()).get("ready"):
                 await box.ack(entries)
 
@@ -545,7 +546,7 @@ async def test_sqlite_copy_and_truncation_preserve_delivered_and_excluded_turns(
     copy.write_bytes(path.read_bytes())
     copy.replace(path)
     async with application(make_app, name, start=start) as app:
-        app.context.components["connector"]["local_" + name].max_records = 1
+        app.component_group("connector")["local_" + name].max_records = 1
         assert (await poll(app, name))["has_more"]
     # Restoring another identical copy mid-page must retain the original cutoff.
     copy.write_bytes(path.read_bytes())
@@ -591,7 +592,6 @@ async def test_sqlite_truncation_removing_a_whole_turn_keeps_earlier_history_exc
             assert not await ready(app)
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_hermes_carried_messages_keep_the_original_cutoff(make_app, tmp_path, storage):
     with hermes(tmp_path) as db:
         for i in range(16):
@@ -635,7 +635,7 @@ async def test_hermes_carried_uid_cannot_hide_an_edit(make_app, tmp_path, start)
             write(db, "user", "edited", message_uid="same")
             write(db, "assistant", "reply", message_uid="answer")
             db.commit()
-            assert (await app.run_job("watch_hermes")).answer["failed_files"] == 1
+            assert (await invoke(app, "watch_hermes")).metadata["collection"]["failed_files"] == 1
             assert await ready(app) == before
 
 
@@ -683,7 +683,7 @@ async def test_hermes_large_bodies_are_limited_only_for_visible_rows(make_app, t
             write(db, "assistant", "reply", "other")
             db.commit()
             for _ in range(2):
-                assert (await app.run_job("watch_hermes")).answer["failed_files"] == 1
+                assert (await invoke(app, "watch_hermes")).metadata["collection"]["failed_files"] == 1
             assert [t["turn_id"] for t in await ready(app)] == ["fresh", "other"]
 
 
@@ -738,7 +738,7 @@ async def test_hermes_session_directory_is_not_message_identity(make_app, tmp_pa
             db.execute("UPDATE messages SET content = 'changed' WHERE message_uid = 'u2'")
             write(db, "user", "another", message_uid="u3")
             db.commit()
-            assert (await app.run_job("watch_hermes")).answer["failed_files"] == 1
+            assert (await invoke(app, "watch_hermes")).metadata["collection"]["failed_files"] == 1
             assert [t["turn_id"] for t in await ready(app)] == ["u1", "u2"]
 
 
@@ -778,8 +778,8 @@ async def test_openclaw_oversized_tail_does_not_block_another_session(make_app, 
         db.execute("INSERT INTO transcript_events VALUES ('s2', 1, 1, ?, NULL, 0, 'user')", ("x" * (21 << 20),))
         db.commit()
         async with application(make_app, "openclaw") as app:
-            result = await app.run_job("watch_openclaw")
-            assert result.answer["failed_files"] == 1
+            result = await invoke(app, "watch_openclaw")
+            assert result.metadata["collection"]["failed_files"] == 1
             assert [t["turn_id"] for t in await ready(app)] == ["e1"]
 
 
@@ -801,10 +801,10 @@ async def test_openclaw_multi_turn_rewrite_cannot_import_an_excluded_prefix(make
             for n in range(cutoff + 1, 25, 2):
                 pair(n, "new")
             db.commit()
-            app.context.components["connector"]["local_openclaw"].max_records = 1
-            first = await app.run_job("watch_openclaw")
+            app.component_group("connector")["local_openclaw"].max_records = 1
+            first = await invoke(app, "watch_openclaw")
             if removed == 10:
-                assert first.answer["failed_files"] == 1
+                assert first.metadata["collection"]["failed_files"] == 1
                 assert not await ready(app)
                 return
             assert first.answer["has_more"]
@@ -814,7 +814,6 @@ async def test_openclaw_multi_turn_rewrite_cannot_import_an_excluded_prefix(make
 
 
 @pytest.mark.parametrize("name", ["hermes", "openclaw"])
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_sqlite_temporary_rollback_preserves_initial_cutoff(make_app, tmp_path, name, storage):
     is_hermes = name == "hermes"
     path = tmp_path / ("hermes/state.db" if is_hermes else "openclaw/main/agent/openclaw-agent.sqlite")
@@ -878,20 +877,18 @@ async def test_damaged_sqlite_cursor_only_pauses_its_session(make_app, tmp_path,
         db.commit()
         async with application(make_app, "hermes") as app:
             for _ in range(2):
-                assert (await app.run_job("watch_hermes")).answer["failed_files"] == 1
+                assert (await invoke(app, "watch_hermes")).metadata["collection"]["failed_files"] == 1
             assert [turn["turn_id"] for turn in await ready(app)] == ["first", "other"]
             assert path.read_bytes() == damaged
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_large_sqlite_baseline_survives_restart_with_a_small_file_limit(make_app, tmp_path, storage):
     def start():
         return make_app(
             "default",
             jobs={"watch_hermes": {"enabled": True}},
             components={
-                "storage": {storage: {"backend": storage}},
-                "file_system": {"default": {"storage": storage, "limits": {"max_file_bytes": 4096}}},
+                **storage_components(storage, limits={"max_file_bytes": 4096}),
             },
         )
 
@@ -915,7 +912,7 @@ async def test_large_sqlite_baseline_survives_restart_with_a_small_file_limit(ma
 
 
 async def test_interrupted_baseline_publication_leaves_the_prior_cutoff(make_app, tmp_path, monkeypatch):
-    from reme.components.file_system.runtime.files import ScopedFileOps
+    from reme.plugins.file_system.runtime.files import ScopedFileOps
 
     with hermes(tmp_path) as db:
         write(db, "user", "past", message_uid="old")
@@ -923,7 +920,7 @@ async def test_interrupted_baseline_publication_leaves_the_prior_cutoff(make_app
         db.commit()
         async with application(make_app, "hermes", start="end") as app:
             await poll(app)
-            watcher = app.context.components["connector"]["local_hermes"]
+            watcher = app.component_group("connector")["local_hermes"]
             journal = watcher.journal
             journal.fs.limits = journal.fs.limits.model_copy(update={"max_file_bytes": 4096})
             original = ScopedFileOps.write_bytes

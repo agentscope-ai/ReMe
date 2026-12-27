@@ -6,17 +6,12 @@ Use a terminal for a local session or Docker Compose to keep the service running
 
 ## Run locally {#local}
 
-Use Python 3.11+ in terminal 1 to install and start the file service. The workspace defaults to `.reme` under the current directory.
-
-```bash
-pip install "reme-ai[core]>=0.5"
-reme start config=file_system
-```
+[Install and start the file service](./installation.md#start) in terminal 1. Keep the launch directory open for local daemon commands.
 
 In terminal 2, check service discovery, component health and access to the project directory. It may be empty.
 
 ```bash
-reme find_reme
+reme daemon status
 reme health_check
 reme shell cmd="ls remefs://project"
 ```
@@ -40,7 +35,7 @@ export REME_ENV_FILE="$HOME/.config/reme/compose.env"
 import os, secrets
 with open(os.environ["REME_ENV_FILE"], "x") as f:
     print("REME_CONFIG=file_system", file=f)
-    print("REME_API_TOKEN=" + secrets.token_urlsafe(32), file=f)
+    print("REME_TOKEN=" + secrets.token_urlsafe(32), file=f)
 PY
 )
 ```
@@ -59,7 +54,7 @@ docker compose --env-file "$REME_ENV_FILE" up --build -d &&
 docker compose --env-file "$REME_ENV_FILE" ps
 ```
 
-Wait for `ps` to show `healthy`, then check inside the container.
+Wait for `ps` to report `healthy`. Then check that the service returns `ready=true` inside the container.
 
 ```bash
 docker compose --env-file "$REME_ENV_FILE" exec -T reme reme health_check
@@ -68,8 +63,8 @@ docker compose --env-file "$REME_ENV_FILE" exec -T reme reme health_check
 If the host has the CLI, test the published port with the token you just created.
 
 ```bash
-REME_API_TOKEN="$(sed -n 's/^REME_API_TOKEN=//p' "$REME_ENV_FILE")" \
-  reme health_check port=2333
+REME_TOKEN="$(sed -n 's/^REME_TOKEN=//p' "$REME_ENV_FILE")" \
+  reme health_check --url http://127.0.0.1:2333
 ```
 
 ### 3. Inspect logs, stop and restart
@@ -88,7 +83,7 @@ Choose a command as needed. `down` removes the containers and network and leaves
 
 | Goal | Compose environment file |
 | --- | --- |
-| Host port 2333 is busy | Set `REME_PUBLISHED_PORT=2444` and use `port=2444` on the host. Leave the internal `REME_PORT` at 2333. |
+| Host port 2333 is busy | Set `REME_PUBLISHED_PORT=2444` and use `--url http://127.0.0.1:2444` on the host. Leave the internal `REME_PORT` at 2333. |
 | Existing data is on another disk | Set `REME_DATA_DIR=/srv/reme-data`. Check its existence and contents first. Changing mounts does not move data. |
 | Use custom YAML | Append `./config.yaml:/etc/reme/config.yaml:ro` to `services.reme.volumes` and set `REME_CONFIG=/etc/reme/config.yaml`. |
 

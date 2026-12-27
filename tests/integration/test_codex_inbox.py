@@ -8,10 +8,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from reme.components.connector import Page
+from reme.plugins.context.connector import Page
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("language", ["en", "zh"])
 async def test_codex_reads_current_context_batch(tmp_path, codex, language):
     make_app, requests = codex
@@ -41,7 +40,6 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
         language=language,
         wrappers={"default": {"native_tools": True}},
     )
-    app.config.timezone = "Pacific/Honolulu"
     (tmp_path / "AGENTS.md").write_text("EXTERNAL_PROJECT_INSTRUCTIONS")
     home = tmp_path / ".codex"
     home.mkdir(exist_ok=True)
@@ -58,11 +56,11 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
     ]
     source.write_text("".join(json.dumps(event) + "\n" for event in events))
     async with asyncio.timeout(60), app:
-        agent = app.context.components["context_agent"]["auto_memory"]
+        agent = app.component_group("context_agent")["auto_memory"]
         jobs = agent.job_tools
         await agent.manage_task("update_task", task="Check this session.")
-        assert (await app.run_job("watch_codex")).success
-        result = await app.run_job("run_auto_memory")
+        assert (await app.call("watch_codex")).success
+        result = await app.call("run_auto_memory")
         assert result.success, result.answer
         # Ordinary replies on the same wrapper must keep their home and project settings.
         normal = await agent.agent_wrapper.reply("Regular session.")
@@ -101,7 +99,6 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
     assert "expected_generation" not in request and "reme health_check" not in request
 
 
-@pytest.mark.asyncio
 @pytest.mark.usefixtures("review_plugin")
 async def test_codex_receives_every_message_from_a_large_plugin_page(codex):
     make_app, requests = codex
@@ -115,7 +112,7 @@ async def test_codex_receives_every_message_from_a_large_plugin_page(codex):
     # Each call to the wrapper gets one tool invocation and a separate final response.
     app = make_app("default", *[("reme_read_inbox", {}), None] * 4, components=components, plugins=["test-review"])
     async with asyncio.timeout(60), app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         page = Page(items=items, next_cursor={"id": 1})
         feed = SimpleNamespace(name="test", fetch=AsyncMock(return_value=page))
         assert await agent.inbox.collect(feed) == 20

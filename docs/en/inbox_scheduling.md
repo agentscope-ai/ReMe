@@ -4,7 +4,9 @@ Why can a session show a test result before the project summary does? Agents rec
 
 ## How a turn reaches multiple agents
 
-The [collector](../../reme/components/connector/harness/journal.py) sends complete-turn references to each enabled [inbox](../../reme/components/inbox/harness.py). Each checks the session, version and line ranges, skipping queued or acknowledged references. If `codex/s42` belongs to `mailer`, the three destinations are as follows.
+The [collector](../../reme/plugins/connector_harness/journal.py) sends complete-turn references to each enabled [inbox](../../reme/plugins/connector_harness/inbox.py). Each checks the session, version and line ranges, skipping queued or acknowledged references. If `codex/s42` belongs to `mailer`, the three destinations are as follows.
+
+An [inbox](../../reme/plugins/auto_memory/plugin.yaml) selects sources with `settings.subscriptions`. `connector-harness.*` includes all built-in session sources. Listing `connector-harness.local_codex` as well still delivers just one copy. Disabling the processing Job allows deliveries to accumulate. Pausing an agent stops new deliveries. Removing its plugin removes the subscription.
 
 ```text
 codex/s42 · t7
@@ -15,7 +17,7 @@ codex/s42 · t7
 
 ## When does work start?
 
-In the [default preset](../../reme/builtin/config/default.yaml), notifications wake the [scheduled job](../../reme/jobs/cron.py) and coalesce for one second. Periodic checks also run without a notification. Each directory has its own count and waiting time.
+In the [default preset](../../reme/builtin/config/default.yaml), notifications wake the [scheduled job](../../app/core/schedules/timer.py) and coalesce for one second. Periodic checks also run without a notification. Each directory has its own count and waiting time.
 
 | Agent | Count together | Eligible when | Periodic check |
 | --- | --- | --- | --- |
@@ -27,22 +29,22 @@ Two sessions in one project can contribute three and two references to the same 
 
 ## Why can five references produce several batches?
 
-The [inbox](../../reme/components/inbox/batch.py) fixes the input list at the start of a run. New arrivals wait for the next run.
+The [inbox](../../reme/plugins/context/inbox/batch.py) fixes the input list at the start of a run. New arrivals wait for the next run.
 
 - `min_items` counts references to determine eligibility.
 - `batch_size` and `batch_max_bytes` bound each model batch. Defaults are five items or 32 KiB encoded, whichever comes first.
 
-A long turn can produce several items. An oversized item runs alone, with [InboxParts](../../reme/components/context_agent/parts.py) supplying read commands for chunks when needed. If a batch fails or an earlier input is temporarily unavailable, the remaining inputs stay eligible without waiting for five more references. New arrivals wait for their own batch.
+A long turn can produce several items. An oversized item runs alone, with [InboxParts](../../reme/plugins/context_agent/parts.py) supplying read commands for chunks when needed. If a batch fails or an earlier input is temporarily unavailable, the remaining inputs stay eligible without waiting for five more references. New arrivals wait for their own batch.
 
 ## Which progress survives independently?
 
-The collector cursor, each agent’s progress and saved notes persist independently. The [scheduled step](../../reme/steps/context_agent/run.py) acknowledges a batch after model completion and all required reads. If only acknowledgement fails, [remaining retries](./context_agent.md#retry) repeat just that step.
+The collector cursor, each agent’s progress and saved notes persist independently. The [scheduled step](../../reme/plugins/context_agent/steps/run.py) acknowledges a batch after model completion and all required reads. If only acknowledgement fails, [remaining retries](./context_agent.md#retry) repeat just that step.
 
 On a `default` service, check agent status, bindings and the project summary.
 
 ```bash
 reme manage_agent action=list agent_name=auto-project
-reme manage_agent action=list_projects
+reme manage_project action=list
 reme list_context type=project project_name=mailer
 ```
 

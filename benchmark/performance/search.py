@@ -10,7 +10,7 @@ from time import perf_counter
 
 from reme_engine import RemeIndex
 
-from reme.components.index.source import SourceDocument
+from reme.plugins.file_system.index.source import SourceDocument
 from reme.schema.file_path import RemePath
 from reme.schema.file_system import FileBlob
 
@@ -101,7 +101,7 @@ def filters(size, repeats):
 
 def build(workspace, sample=False):
     words = (
-        package_files("reme.components.index.keyword")
+        package_files("reme.plugins.file_system.index.keyword")
         .joinpath("stopwords.txt")
         .read_text(encoding="utf-8")
         .splitlines()

@@ -1,8 +1,14 @@
 # 使用导览
 
-**想找一句原话，用[搜索笔记](./memory_search.md)。想知道上次怎么决定的，用[查询摘要](./context.md)。** 这两件事用[文件服务](./installation.md#start)就能做，无需配置模型。
+## 第一次使用 {#first-run}
 
-如果你想让 ReMe 在每轮对话结束后自动整理笔记，先[配置模型](./model_config.md)，再[选择允许采集的会话](./connector.md#start)。
+先[启动文件服务](./installation.md#start)。当 `reme health_check` 返回 `ready=true`，按目标选一个练习。每个练习都能从空工作区开始。
+
+| 练习 | 准备工作 | 如何确认成功 |
+| --- | --- | --- |
+| [体验记忆](./quick_start.md) | 准备两个终端 | 找到原始笔记，读回保存的项目决定。 |
+| [接入你的 Agent](./quick_start_agent.md) | 保持文件服务运行，使用能执行终端命令的 Agent | 在新会话中读回上次写下的笔记。 |
+| [自动整理对话](./quick_start_context.md) | 停掉文件服务，[选择模型](./model_config.md)和[允许读取的日志目录](./connector.md#start)，再启动完整服务 | 在同一会话里补充证据，检查摘要是否更新。 |
 
 ## 按任务查找 {#tasks}
 
@@ -20,8 +26,8 @@
 以[体验记忆](./quick_start.md#summary)里保存的 `mailer` 项目决定为例。保持原服务运行，按你使用的客户端选一种方式。
 
 - **[CLI](./integration.md)**　在终端执行 `reme list_context type=project project_name=mailer`，看 `project.items`。
-- **[MCP](./mcp.md)**　让助手调用 `reme_list_context`，参数为 `{"type":"project","project_name":"mailer"}`。展开工具调用记录，核对返回的摘要。
-- **[HTTP API](./http_api.md)**　从程序向 `/list_context` 发送 POST 请求，正文与 MCP 参数相同。先看 `success`，再读 `answer.project.items`。
+- **[MCP](./mcp.md)**　让助手调用 `list_context`，参数为 `{"type":"project","project_name":"mailer"}`。展开工具调用记录，核对返回的摘要。
+- **[HTTP API](./http_api.md)**　从程序向 `/jobs/list_context` 发送 POST 请求，正文与 MCP 参数相同。先看 `success`，再读 `answer.project.items`。
 
 练习里的摘要以 `Keep one retry` 开头，路径是 `remefs://project/mailer`。如果你做的是 README 里的练习，保存的是[会话摘要](./context.md#examples)，项目列表可以为空。
 

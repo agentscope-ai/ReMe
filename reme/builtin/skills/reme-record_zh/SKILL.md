@@ -37,13 +37,7 @@ description: 用新证据核对旧疑问，精简 SUMMARY.md 和主题笔记。�
 
 ## 维护笔记
 
-按需使用当前会话提供的工具，具体参数和补丁示例见 `reme-fs-mcp`。
-
-| 目的 | 工具 |
-| --- | --- |
-| 核对本批材料 | `read_inbox` 取材料，`shell` 读原文，`view_image` 看配图，`python` 对照数据 |
-| 找已有主题 | `list_frontmatter` 看文件名、描述和标签，`search` 搜索，`list_tags` 查已有标签，`traverse` 查双向链接 |
-| 更新文件 | `apply_patch` 编辑正文或增删、改名主题。`update_frontmatter` 每次更新主题的一个字段 |
+用 `list_frontmatter` 找到相关主题。先读原文，再用 `apply_patch` 改正文。每次用 `update_frontmatter` 更新一个字段。只使用本次会话提供的工具。已加载 `reme-fs-mcp` 时，可查看其中的补丁示例。
 
 文件名就是主题名，无需另写 `name`。新建主题先写正文，再分别设置 `description` 和 `memory_tags`。描述用一句话概括结论及重要限制。标签优先复用已有词，默认最多三个，直接传数组，如 `"value":["重试","去重"]`，不要给整个数组加引号。
 

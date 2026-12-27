@@ -32,7 +32,7 @@ reme list_context type=session limit=3
 
 ## 按场景选择参数 {#list-context}
 
-CLI 和 MCP 的 `reme_list_context` 使用相同参数。不传参数时返回全局、会话、项目和插件四组，各自分页。每组只列出有权查看且 `SUMMARY.md` 正文非空的记忆。
+CLI 和 MCP 的 `list_context` 使用相同参数。不传参数时返回全局、会话、项目和插件四组，各自分页。每组只列出有权查看且 `SUMMARY.md` 正文非空的记忆。
 
 | 想知道什么 | 参数 |
 | --- | --- |
@@ -69,16 +69,13 @@ reme list_frontmatter path=remefs://session/codex/mail-42
 reme shell cmd="cat remefs://session/codex/mail-42/retry-checks.md"
 ```
 
-要核实会话原文，可按笔记中的 `resource_path` 和 `ranges` 取出对应行，把 `generation` 作为 [Shell](./shell.md) 的 `expected_generation`。原文过期或无权读取时，只能依据留存的笔记判断。
-
-例如，笔记引用了 `mail-42/messages.jsonl` 的第 8 到 10 行，会话代次为 `g1`。把下面的路径、行号和代次一起换成笔记中给出的值。
+用 [Shell](./shell.md) 按笔记中记录的 `resource_path` 和 `ranges` 读取当前副本。例如查看第 8 到 10 行。
 
 ```bash
-reme shell expected_generation=g1 \
-  cmd="sed -n '8,10p' remefs://resource/codex/mail-42/messages.jsonl"
+reme shell cmd="sed -n '8,10p' remefs://resource/codex/mail-42/messages.jsonl"
 ```
 
-这里数的是 ReMe 采集副本的行号。每次只指定一个会话文件。遇到 `source_expired`，说明原引用已过期或内容变了。不要去掉版本检查，拿现在的第 8 行当作当时的证据。可以回到获准查看的原日志核实，或者明确说明只能看到笔记。
+普通 Shell 只读取获准查看的当前内容。行号可能已变化，不能将当前内容直接当作历史原话。整理 Agent 会根据当前 Inbox 批次在内部核验会话版本和轮次。原文失效或无权访问时，请说明可用证据的范围。
 
 ## 统计和翻页
 
@@ -103,4 +100,4 @@ reme list_context harness=codex limit=5 page=2
 
 只看会话不需要绑定项目。要把几个仓库里的决定汇总到一起，见[绑定项目目录](./project_memory.md)。绑定后没有摘要时，按[项目检查步骤](./project_memory.md#verify)定位。
 
-参数见[查询实现](../../reme/steps/context/list_context.py)，引用如何校验见[会话版本检查](../../reme/components/connector/harness/sessions.py)和 [Shell 读取逻辑](../../reme/steps/file_system/execution.py)。
+参数见[查询实现](../../reme/plugins/file_system/steps/list_context.py)，引用如何校验见[会话版本检查](../../reme/plugins/connector_harness/sessions.py)和 [Shell 读取逻辑](../../reme/plugins/file_system/steps/execution.py)。

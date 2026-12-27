@@ -9,16 +9,16 @@ Read only what the task needs. Go straight to a known path, use `list_context` t
 
 ## 1. Connect to ReMe
 
-On first use or after a connection failure, run `reme health_check`. The default address is `127.0.0.1:2333`. For another service, pass its `host` and `port` with each command. Set `REME_API_TOKEN` if authentication is enabled.
+Check connectivity on first use or after a failure. The default address is `127.0.0.1:2333`. For another service, use `--url` or set `REME_URL`. Set `REME_TOKEN` if authentication is enabled.
 
 ```bash
 reme health_check
-reme health_check host=127.0.0.1 port=2444 cli_json=true
+reme health_check --url http://127.0.0.1:2444 --json
 ```
 
-`healthy` means all components have started. Check `metadata.health.components` in the JSON response for component and index readiness. Use `reme help` to discover available jobs, `reme help job=python` or `reme help job=shell` for detailed methods, arguments and examples, and `reme version` for the server version. To start a local file service, run `reme start config=file_system` in another terminal. Session collection and reminders require the full service.
+Check `answer.ready` in the JSON response. Indexes may still be rebuilding. Use `reme help` to discover available jobs, `reme help name=python` or `reme help name=shell` for detailed methods, arguments and examples, and `reme version` for the server version. To start a local file service, run `reme start config=file_system` in another terminal. Session collection and reminders require the full service.
 
-Ordinary CLI output is convenient for reading and pipelines. Pass `cli_json=true` to ordinary jobs when checking `success`, `answer` or `metadata`. For Shell and Python, also check `exit_code`, `timed_out`, `truncated` and `changed_paths` in `metadata.reme_shell` or `metadata.reme_python`. An `rg` exit code of 1 means no match. After a failed or partial write, read the affected files before retrying.
+Ordinary CLI output is convenient for reading and pipelines. Pass `--json` to ordinary jobs when checking `success`, `answer` or `metadata`. For Shell and Python, also check `exit_code`, `timed_out`, `truncated` and `changed_paths` in `metadata.reme_shell` or `metadata.reme_python`. An `rg` exit code of 1 means no match. After a failed or partial write, read the affected files before retrying.
 
 ## 2. Recover context with list_context
 
@@ -78,9 +78,9 @@ reme search path=remefs://project/mailer 'tags=["retry"]' page=1
 | Popular tags | `reme list_tags path=remefs://project/mailer order_by=file_count order=desc` |
 | Incoming links | `reme traverse path=remefs://project/mailer/plan.md direction=backward depth=1` (use `direction=forward` for outgoing links) |
 
-Search and context indexes update asynchronously. An empty result may mean changes have yet to be indexed. Read the known file or use `rg` to check exact text, regex, recent changes or unindexed files. For a keyword search, `cli_json=true` exposes `metadata.counts.returned`. If tags are missing, check `list_frontmatter`. Retry the index query after refresh or once a rebuilding index is ready.
+Search and context indexes update asynchronously. An empty result may mean changes have yet to be indexed. Read the known file or use `rg` to check exact text, regex, recent changes or unindexed files. For a keyword search, `--json` exposes `metadata.counts.returned`. If tags are missing, check `list_frontmatter`. Retry the index query after refresh or once a rebuilding index is ready.
 
-For exact quotes, read the cited `ranges` at `resource_path` using Shell `sed -n` and pass the citation's `generation` as `expected_generation`. Report expired or inaccessible evidence.
+Read the current `ranges` at `resource_path` with Shell `sed -n`. Lines can shift. Verify the original source before quoting it and report inaccessible or unverifiable evidence.
 
 ## 4. Write and manage notes
 
@@ -177,7 +177,7 @@ SH
 
 ### Python command reference
 
-Inside WASI, use the preloaded `reme` object. Each method executes one authorized ReMe Shell command. Shell and Python share a command allowlist. Each step can narrow it. Use `print(sorted(vars(reme)))` to list the methods available in this script. Pass separate string arguments, including flags and numbers. Supply text or bytes via `stdin=`. Shell syntax, including pipes and path expansion, belongs in `reme shell`. Use `reme help job=python` or a command’s `--help` for details.
+Inside WASI, use the preloaded `reme` object. Each method executes one authorized ReMe Shell command. Shell and Python share a command allowlist. Each step can narrow it. Use `print(sorted(vars(reme)))` to list the methods available in this script. Pass separate string arguments, including flags and numbers. Supply text or bytes via `stdin=`. Shell syntax, including pipes and path expansion, belongs in `reme shell`. Use `reme help name=python` or a command’s `--help` for details.
 
 | Task | Command |
 | --- | --- |
@@ -213,9 +213,9 @@ PY
 
 ## 6. Retrieve and handle reminders
 
-As the recipient, run `reme manage_reminder action=list` for pending items, urgent first. Listing leaves state unchanged.
+As the recipient, run `reme reminder_inbox action=list` for pending items, urgent first. Listing leaves state unchanged.
 
-| Goal | Arguments after `reme manage_reminder` |
+| Goal | Arguments after `reme reminder_inbox` |
 | --- | --- |
 | Handled or all | `action=list status=read` or `action=list status=all` |
 | Check receipts | `action=list notice_id=NOTICE_ID` |
@@ -225,18 +225,21 @@ Use each returned `notice_id`. Combine related updates without losing decisions 
 
 ## 7. Manage Context Agents
 
-`reme manage_agent action=list` shows which agents are enabled, running or have pending inputs. Use absolute source-machine directories in `paths`.
+`reme manage_agent action=list` shows which agents are enabled, running or have pending inputs.
 
 | Goal | Arguments after `reme manage_agent` |
 | --- | --- |
 | Resume pending work | `action=enable agent_name=auto-dream` |
 | Disable and cancel current run | `action=disable agent_name=auto-dream` |
-| Inspect bindings (only action with restricted access) | `action=list_projects` |
-| Add directory, creating project if needed | `action=bind project_name=mailer 'paths=["/work/mailer"]'` |
-| Replace all bindings | `action=replace project_name=mailer 'paths=["/work/mailer","/work/review"]'` |
-| Remove one binding | `action=unbind project_name=mailer 'paths=["/work/review"]'` |
 | Read active task and source | `action=get_task agent_name=auto-dream` |
 | Replace entire template | `action=update_task agent_name=auto-dream < task.md` |
 | Restore built-in task | `action=reset_task agent_name=auto-dream` |
 
-For a bound project, use `project_name=mailer` instead of `agent_name=auto-dream` in the last three rows. Read before editing. Optional `TASK.md` replaces the entire default task. Use `{memory_dir}` for the directory and `{path}` for the summary.
+Use absolute source-machine directories in `paths` when binding a project. Use `reme manage_project action=get_task project_name=mailer` for a project template. The same command accepts `update_task` or `reset_task`. Read before editing. Optional `TASK.md` replaces the entire default task. Use `{memory_dir}` for the directory and `{path}` for the summary.
+
+| Goal | Arguments after `reme manage_project` |
+| --- | --- |
+| Inspect bindings | `action=list` |
+| Add directory, creating project if needed | `action=bind project_name=mailer 'paths=["/work/mailer"]'` |
+| Replace all bindings | `action=replace project_name=mailer 'paths=["/work/mailer","/work/review"]'` |
+| Remove one binding | `action=unbind project_name=mailer 'paths=["/work/review"]'` |

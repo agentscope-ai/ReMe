@@ -16,13 +16,15 @@ components:
   storage:
     notes: {backend: sqlite}
   file_system:
-    default: {storage: notes}
+    file-system.default:
+      refs:
+        storage: notes
 ```
 
 The `default` file system uses storage instance `notes`, backed by `sqlite`. Rename `notes` in both places. Switching configuration leaves old data in place.
 
 ```bash
-reme start config=notes.yaml workspace_dir=.reme-demo-sqlite
+reme start config=notes.yaml workspace.root=.reme-demo-sqlite
 ```
 
 In another terminal, [create the sample notes](../quick_start.md#notes) in this fresh workspace. The path remains `remefs://project/mailer/mon.md`. Stop this demo service before continuing.
@@ -45,7 +47,8 @@ Implement these three methods in `catalog_demo/__init__.py`.
 | `cat remefs://project/hello.md` | `read_bytes` | File bytes, in order |
 
 ```python
-from reme.components.storage import BaseStorage
+from reme import register
+from reme.plugins.file_system.storage import BaseStorage
 from reme.schema.file_path import BackendPath
 from reme.schema.file_system_error import FileSystemError
 from reme.schema.storage import FileStat
@@ -56,6 +59,7 @@ NOTE = PROJECT.child("hello.md")
 CONTENT = b"Hello from storage\n"
 
 
+@register("catalog_demo")
 class CatalogStorage(BaseStorage):
     async def stat(self, path):
         if path in (ROOT, PROJECT):
@@ -84,8 +88,10 @@ For names from external storage, use `listed_child(parent, name)` from `reme.sch
 Create `catalog_demo/plugin.yaml`. Registration is local to applications that enable the plugin.
 
 ```yaml
+requires:
+  - file-system
 backends:
-  catalog_demo: catalog_demo:CatalogStorage
+  - catalog_demo
 ```
 
 Create `pyproject.toml` in `catalog-example/`.
@@ -98,7 +104,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-catalog-demo"
 version = "0.1"
-dependencies = ["reme-ai[core]"]
+dependencies = ["reme-ai[core,python]"]
 
 [project.entry-points."reme.plugins"]
 catalog-demo = "catalog_demo"
@@ -110,29 +116,31 @@ packages = ["catalog_demo"]
 catalog_demo = ["plugin.yaml"]
 ```
 
-Save `catalog.yaml` beside it. The read-only example disables snapshot maintenance and exposes Shell, Python and diagnostic commands.
+Save `catalog.yaml` alongside it. The example uses read-only storage and disables index maintenance.
 
 ```yaml
 extends: file_system
 plugins: [catalog-demo]
-service:
-  jobs: [health_check, help, shell, python]
 components:
   storage:
     notes: {backend: catalog_demo}
   file_system:
-    default: {storage: notes, read_only: true}
+    file-system.default:
+      refs:
+        storage: notes
+      settings:
+        read_only: true
 jobs:
-  refresh_indexes: {enabled: false}
-  reconcile_indexes: {enabled: false}
+  file-system.refresh_indexes: {enabled: false}
+  file-system.reconcile_indexes: {enabled: false}
 ```
 
 Install and start the service. Before publishing, [check the wheel](./testing.md#wheel) for `catalog_demo/plugin.yaml`.
 
 ```bash
 pip install .
-reme plugins validate catalog-demo
-reme start config=catalog.yaml workspace_dir=.reme-demo-catalog
+reme config check config=catalog.yaml
+reme start config=catalog.yaml workspace.root=.reme-demo-catalog
 ```
 
 In terminal two, confirm that you can list `hello.md` and read `Hello from storage`.
@@ -162,7 +170,7 @@ If listing works but reading fails, check the file type reported by `stat` and t
 
 Two editors read the same file. One saves first. A protected write using the earlier token must detect the conflict. Claim atomic conditional writes only when the check and commit form one indivisible operation.
 
-An index snapshot speeds up startup. Treat `head.bin` as the table of contents. Write pages first and publish the table last. Even after a crash, the original files must suffice to rebuild the index. Check the [snapshot implementation](../../../reme/components/index/snapshot.py) and [file system tests](../../../tests/unit/test_file_system.py).
+An index snapshot speeds up startup. Treat `head.bin` as the table of contents. Write pages first and publish the table last. Even after a crash, the original files must suffice to rebuild the index. Check the [snapshot implementation](../../../reme/plugins/file_system/index/snapshot.py) and [file system tests](../../../tests/unit/test_file_system.py).
 
 | Goal | Contract | Verify |
 | --- | --- | --- |
@@ -170,8 +178,8 @@ An index snapshot speeds up startup. Treat `head.bin` as the table of contents. 
 | Conditional writes | Support `any`, `missing` and `match` in `WriteCondition`. `WriteCondition.match(token, require_writable=True)` also checks write access. Return changed paths, an optional token and atomicity in `BackendMutationReceipt`. | Verify exclusive creation and stale writes preserve existing files. Check both paths after a move. |
 | Snapshots | Write pages first, then exclusively create `head.bin`. Check the old token and atomically replace the head on later publications. Confirm pages are obsolete before cleanup. | Test consecutive publications, competing writers, restart recovery and rebuilds after a missing page. |
 
-[BaseStorage](../../../reme/components/storage/base.py) infers available operations from your methods. Declare `exclusive_create`, `atomic_replace` and `condition_check` separately in [StorageOperations](../../../reme/schema/storage.py). Local uses `optimistic` checks and SQLite transactions use `atomic`. Use `none` for unsupported checks.
+[BaseStorage](../../../reme/plugins/file_system/storage/base.py) infers available operations from your methods. Declare `exclusive_create`, `atomic_replace` and `condition_check` separately in [StorageOperations](../../../reme/schema/storage.py). Local uses `optimistic` checks and SQLite transactions use `atomic`. Use `none` for unsupported checks.
 
-For conditional writes, return a token for the bytes you committed. If the backend cannot supply a reliable token from metadata, use [WriteContent](../../../reme/components/storage/base.py) to compute a content token while consuming the input. Reopening a path after publication may read a later writer’s data.
+For conditional writes, return a token for the bytes you committed. If the backend cannot supply a reliable token from metadata, use [WriteContent](../../../reme/plugins/file_system/storage/base.py) to compute a content token while consuming the input. Reopening a path after publication may read a later writer’s data.
 
-Once these checks pass, consider batching small reads. Preserve order and byte limits. Fall back to `read_bytes` when a batch cannot be served. See the [SQLite implementation](../../../reme/components/storage/sqlite.py) and [index refresh](../memory_search.md#refresh).
+Once these checks pass, consider batching small reads. Preserve order and byte limits. Fall back to `read_bytes` when a batch cannot be served. See the [SQLite implementation](../../../reme/plugins/file_system/storage/sqlite.py) and [index refresh](../memory_search.md#refresh).

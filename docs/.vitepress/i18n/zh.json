@@ -285,13 +285,13 @@
       "title": "怎么用这份说明？",
       "agent": "任务模板决定整理什么，系统提示词说明如何处理证据和使用工具。这里展示内置模板。用 manage_agent 的 get_task 查看当前工作区实际使用的任务。",
       "skill": "先看 description，判断助手何时需要这份 Skill。后台助手的系统提示词只列名称、描述和路径，需要时才读取 SKILL.md 正文。",
-      "tool": "先看用途，再到“参数”里核对字段。这里列出工具支持的参数，当前能用哪些取决于角色和授权。",
+      "tool": "先读工具说明，再在参数页查看所选操作接受的字段。",
       "batch": "这项工具只在后台助手处理一批输入时可用。会话记录和业务消息的格式不同，按来源选择说明。",
       "verify": {
         "agent": "改任务前先备份。每次只改一条规则，等下一批处理完成后，对照原文检查目标摘要。",
         "skill": "用一条符合描述的请求测试。检查结果，有调用记录时再确认助手是否读了这份文件。",
         "tool": "用 reme help 检查服务开放的命令，再对照实际调用的名称、参数和结果。",
-        "batch": "调用时传空对象 {}。要核对具体输入，查看这一批的调用记录。"
+        "batch": "仅在对应的整理批次中调用。用 read_inbox 读取分配的输入，再按任务要求处理。"
       }
     },
     "parameters": "参数",
@@ -303,7 +303,7 @@
     "usedBy": "默认绑定",
     "access": {
       "batch": "仅当前处理批次",
-      "local": "CLI · 本地 MCP 或 Agent 需授权本机目录",
+      "local": "本地 CLI 选择文件，HTTP 传输数据",
       "public": "CLI、HTTP 和 MCP，受服务配置限制"
     },
     "flags": {
@@ -330,8 +330,9 @@
     "toolParameters": "工具参数",
     "accessLabel": "可用范围",
     "scopeNotes": {
-      "shell": "后台助手调用时不提供 expected_generation。",
-      "manage_reminder": "接收方可查询和标记已读。发送方可查询、提交和撤销自己的提醒。include_read_hours 仅供发送方查重。"
+      "shell": "每次只在当前授权路径和命令范围内执行。",
+      "reminder_outbox": "整理助手可在当前批次内查看、添加或撤销自己的提醒。",
+      "reminder_inbox": "接收方查询提醒并标记已读。"
     },
     "sharedSystem": "共用系统提示词的助手"
   },
@@ -381,7 +382,7 @@
     "description": "从内置配置自动生成的可调用 Job、参数和服务边界。",
     "intro": "先运行 `reme help` 查看当前服务的命令。下面的 CLI 示例使用默认 HTTP 服务。需要 MCP 时，使用示例下方列出的工具名。本页根据 `file_system.yaml` 和 `default.yaml` 生成。",
     "visibility": "> 以下仅列出内置预设对外开放的 Job。后台任务和默认私有的定时任务不在此列。",
-    "transfer": "下表适用于 CLI 和[本地 MCP](../integration.md#file-transfers)。HTTP 只传输文件内容和工作区地址。",
+    "transfer": "参数表适用于 [CLI 文件传输](../integration.md#file-transfers)。HTTP 使用工作区 URI 传输文件内容。",
     "empty": "无参数。",
     "guides": {
       "list_frontmatter": "参见[读取 Markdown 文件头](../memory_files.md#list-frontmatter)。",

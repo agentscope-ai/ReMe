@@ -19,8 +19,8 @@
 Codex、Claude Code 和[单独开启的 OpenClaw、Hermes](./connector.md#sqlite) 都按工作目录匹配项目。OpenClaw 从会话头读取 `cwd`，Hermes 从 `sessions.cwd` 读取。日志或数据库所在的目录只用于采集。如果会话没有记录有效的绝对路径，`auto-project` 会跳过这一轮。
 
 ```bash
-reme manage_agent action=bind project_name=mailer paths='["/work/mailer"]'
-reme manage_agent action=list_projects project_name=mailer
+reme manage_project action=bind project_name=mailer paths='["/work/mailer"]'
+reme manage_project action=list project_name=mailer
 ```
 
 第二条命令会按目录列出绑定。看到下面这一项，就可以回到仓库里继续对话了。绑定只决定对话归到哪个项目，不会扫描仓库，也不会授予文件读取权限。
@@ -40,9 +40,9 @@ reme manage_agent action=list_projects project_name=mailer
 再用一次 `bind` 就能添加目录。重复添加同一路径只保留一份。假设管理后台有自己的发布计划，可以把它单独绑到 `admin`。
 
 ```bash
-reme manage_agent action=bind project_name=mailer paths='["/work/mailer-ui"]'
-reme manage_agent action=bind project_name=admin paths='["/work/mailer/admin"]'
-reme manage_agent action=list_projects
+reme manage_project action=bind project_name=mailer paths='["/work/mailer-ui"]'
+reme manage_project action=bind project_name=admin paths='["/work/mailer/admin"]'
+reme manage_project action=list
 ```
 
 同一个目录只能绑定一个项目。父目录和子目录都能匹配时，**离当前工作目录最近的那一层优先**。
@@ -75,21 +75,21 @@ reme list_context type=project project_name=mailer
 先列出当前目录，保留一份结果。下面两种操作按需选择，执行后再查一次清单。
 
 ```bash
-reme manage_agent action=list_projects project_name=mailer
+reme manage_project action=list project_name=mailer
 ```
 
 **迁移后端仓库，保留前端。** `replace` 会替换这个项目的**全部**目录。下面把后端迁到 `/new/mailer`。有其他目录要保留时，一起写进 `paths`。
 
 ```bash
-reme manage_agent action=replace project_name=mailer paths='["/new/mailer","/work/mailer-ui"]'
+reme manage_project action=replace project_name=mailer paths='["/new/mailer","/work/mailer-ui"]'
 ```
 
 **只解绑前端仓库。** 使用 `unbind`，只列要移除的目录。
 
 ```bash
-reme manage_agent action=unbind project_name=mailer paths='["/work/mailer-ui"]'
+reme manage_project action=unbind project_name=mailer paths='["/work/mailer-ui"]'
 ```
 
 正在整理的一批沿用开始时的项目。每批开始前都会重新核对绑定。改绑或解绑的输入会留到下次选批，旧项目不会接收或确认这些输入。解绑最后一个目录也会保留项目笔记和[自定义整理规则](./manage_agent.md#task)。如果解绑了子项目，记得检查父目录是否仍会接收它的新对话。
 
-受限权限下可以用 `list_projects` 查看可见的绑定。修改绑定需要完整工作区权限。参数见[管理命令](../../reme/steps/context_agent/manage.yaml)，目录归属见[项目助手](../../reme/components/context_agent/project.py)。
+受限权限下可以用 `list` 查看可见的绑定。修改绑定需要完整工作区权限。参数见[管理命令](../../reme/plugins/context_agent/steps/manage.py)，目录归属见[项目助手](../../reme/plugins/auto_project/agent.py)。

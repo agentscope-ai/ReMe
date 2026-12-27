@@ -7,8 +7,8 @@ A meeting moves from Wednesday to Friday. Update the date now and assess the dec
 Use Python 3.11+ at the repository root. Installation needs a network connection. Tests use simulated time and data without a model key, market account or Finance MCP service.
 
 ```bash
-pip install -e ".[core,dev]" -e ./plugins/auto-finance
-reme plugins validate auto-finance
+pip install -e ".[core,dev,python]" -e ./plugins/auto-finance
+reme config check 'plugins=["auto-finance"]'
 python -m pytest plugins/auto-finance/tests -q \
   -k "schedule_times_and_rescheduled_events or same_source_revision"
 ```
@@ -31,17 +31,14 @@ Stop the [practice service](./index.md#start) and keep `finance-demo.yaml`. Save
 Set `LLM_API_KEY` and `LLM_BASE_URL` in the environment or the project `.env`. The default Codex backend needs a Responses API endpoint. Use `LLM_MODEL_NAME` to select the model.
 
 ```yaml
-extends: default
-plugins: [auto-finance]
-jobs:
-  watch_codex: {enabled: false}
-  watch_claude: {enabled: false}
+plugins:
+  - auto-finance
 ```
 
 Start with a fresh workspace in terminal one. Leave the service running.
 
 ```bash
-reme start config=finance-live.yaml workspace_dir=.reme-shell-demo/finance-live
+reme start config=finance-live.yaml workspace.root=.reme-shell-demo/finance-live
 ```
 
 For an existing configuration extending `default`, append `auto-finance` to `plugins`, check which sessions it collects and restart. See [plugin management](./index.md) to unload or uninstall it.
@@ -54,10 +51,10 @@ Use the same Python environment in terminal two. Check the agent and active task
 reme manage_agent action=list
 reme manage_agent action=get_task agent_name=auto-finance
 reme list_context type=plugin agent_name=auto-finance
-reme manage_reminder action=list status=pending
+reme reminder_inbox action=list status=pending
 ```
 
-In a new workspace, expect `auto-finance` alongside three built-in agents. Look for `enabled=true`. Summaries and reminders may be empty before the first run.
+In a new workspace, expect only `auto-finance`. Look for `enabled=true`. Summaries and reminders may be empty before the first run.
 
 To pause collection and review, run `reme manage_agent action=disable agent_name=auto-finance`. Change `disable` to `enable` when ready to resume.
 
@@ -67,9 +64,9 @@ For the rescheduled meeting, check that the summary gives the new date and keeps
 
 | Symptom | What to check |
 | --- | --- |
-| The plugin appears in `reme plugins list` but the agent is missing | The list checks local installation. Check the server’s Python environment, plugin selection and client port. The plugin uses the model, tools and `remy` inbox supplied by `default` |
+| The plugin appears in `reme plugin list` but the agent is missing | The list checks local installation. Check the server’s Python environment, plugin selection and client port. The plugin uses the model, tools and `remy` inbox supplied by `context-agent` and its dependencies |
 | `enabled=true` and `running=false` | Normal between batches. Check logs at the next five-minute mark. The private `run_auto_finance` job stays off the public command list |
-| No pending reminders | The default list shows pending reminders only. Use `reme manage_reminder action=list status=read` or `reme manage_reminder action=list status=cancelled` for other states. Check `get_task` for overrides and alert conditions. A successful batch may stay silent |
+| No pending reminders | The default list shows pending reminders only. Use `reme reminder_inbox action=list status=read` or `reme reminder_inbox action=list status=cancelled` for other states. Check `get_task` for overrides and alert conditions. A successful batch may stay silent |
 | Missing data or queued events | Check logs for `Skipping unavailable` and `Finance backlog`. Quotes can fail independently. The agent processes queued events in batches. `has_pending` indicates input awaiting acknowledgement |
 
 ## Data and storage
@@ -98,11 +95,12 @@ components:
     finance_db:
       backend: sqlite
   file_system:
-    default:
-      storage: finance_db
+    file-system.default:
+      refs:
+        storage: finance_db
 ```
 
-Stop the previous service. Run `reme start config=finance.yaml workspace_dir=.reme-shell-demo/finance-sqlite`. Existing data stays on its original backend.
+Stop the previous service. Run `reme start config=finance.yaml workspace.root=.reme-shell-demo/finance-sqlite`. Existing data stays on its original backend.
 
 ## Customize the task
 
@@ -123,7 +121,7 @@ The [packaged task](../../../plugins/auto-finance/src/reme_auto_finance/agent.ya
 - Confirmed events affecting markets broadly or changing the AI industry, with `0 ≤ age_seconds ≤ 3600`. The agent measures age from first publication. Edits do not reset it. Calendar entries, date-only notices, closed candles and metal quotes provide background.
 - An absolute BTCUSDT change strictly above 5% from the current Beijing day’s open. Exactly 5% does not qualify.
 
-Before sending, the model should use `manage_reminder(action="list", include_read_hours=24)` to compare pending reminders and those handled in the last 24 hours. It should skip syndicated stories and send at most one price alert per Beijing day, even on reversals. ReMe handles identical retries. Check delivery and read receipts separately.
+Before sending, the model should use `reminder_inbox(action="list", include_read_hours=24)` to compare pending reminders and those handled in the last 24 hours. It should skip syndicated stories and send at most one price alert per Beijing day, even on reversals. ReMe handles identical retries. Check delivery and read receipts separately.
 
 | Logical path | Contents |
 | --- | --- |

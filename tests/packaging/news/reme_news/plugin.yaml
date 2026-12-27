@@ -1,0 +1,12 @@
+backends:
+  - steps
+defaults:
+  components:
+    counter:
+      default:
+        backend: sources
+  jobs:
+    news_report:
+      description: Count items by news source.
+      steps:
+        - backend: count_news

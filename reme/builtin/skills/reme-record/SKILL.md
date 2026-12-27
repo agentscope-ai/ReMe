@@ -37,13 +37,7 @@ For example, replace a pending restart check with the test result. If another no
 
 ## Maintain the notes
 
-Use the tools available in this session. See `reme-fs-mcp` for arguments and patch examples.
-
-| Goal | Tools |
-| --- | --- |
-| Check evidence | `read_inbox` for this batch, `shell` for source text, `view_image` for images, `python` for comparisons |
-| Find relevant topics | `list_frontmatter` for filenames, descriptions and tags, `search` for matches, `list_tags` for existing tags, `traverse` for links in both directions |
-| Change files | `apply_patch` to edit bodies or add, rename and delete topics. `update_frontmatter` to set one topic field at a time |
+Use `list_frontmatter` to find related topics. Read the source before editing a body with `apply_patch`. Set one field per `update_frontmatter` call. Use only tools provided in this session. If available, see `reme-fs-mcp` for patch examples.
 
 The filename is the topic name. Omit `name`. Create the body first, then set `description` and `memory_tags` separately. Summarize the conclusion and its main limitation in one sentence. Reuse existing tags, up to three by default. Pass an array directly, e.g. `"value":["retry","deduplication"]`. Never quote the whole array.
 

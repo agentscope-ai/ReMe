@@ -4,7 +4,7 @@
 
 ## 一轮处理如何改变结论
 
-假设两次测试都在 `mailer` 的绑定目录中进行。[后台任务](../../reme/steps/context_agent/run.py)把这一批记录交给[项目助手](../../reme/components/context_agent/project.py)。
+假设两次测试都在 `mailer` 的绑定目录中进行。[后台任务](../../reme/plugins/context_agent/steps/run.py)把这一批记录交给[项目助手](../../reme/plugins/auto_project/agent.py)。
 
 | 阶段 | 本例中的动作 |
 | --- | --- |
@@ -14,13 +14,13 @@
 | 修订 | 摘要保留一次重试的决定，注明跨重启去重失败。主题笔记保留两次测试条件和出处 |
 | 确认 | 该读的材料都读完了，模型正常结束，这批材料也仍然有效。助手告诉收件箱“这一批处理完了” |
 
-任务和模型决定要不要改笔记。若只是转述旧报告，可以保持原样。[运行时](../../reme/components/context_agent/base.py)负责核对输入、权限和确认条件。
+任务和模型决定要不要改笔记。若只是转述旧报告，可以保持原样。[运行时](../../reme/plugins/context_agent/base.py)负责核对输入、权限和确认条件。
 
 ## 什么时候可以写记忆？
 
-调用 [`read_inbox`](../../reme/steps/inbox/read_inbox.py) 后，运行时会检查输入是否仍然有效。会话输入先返回原文位置，拿到清单后还要把原文读完。
+调用 [`read_inbox`](../../reme/plugins/context_agent/steps/read_inbox.py) 后，运行时会检查输入是否仍然有效。会话输入先返回原文位置，拿到清单后还要把原文读完。
 
-1. 若返回 `parts`，按顺序执行每个 `cmd`，拼接[分片](../../reme/components/context_agent/parts.py)再解析 JSON。直接返回 `items` 时跳过这一步。
+1. 若返回 `parts`，按顺序执行每个 `cmd`，拼接[分片](../../reme/plugins/context_agent/parts.py)再解析 JSON。直接返回 `items` 时跳过这一步。
 2. 逐条执行[清单](#inbox)中的原文命令。每条都须成功、输出非空且未截断。直接携带事件正文的消息无需回读会话。
 3. 本批必需文本全部读完后，才可写目标目录。来源和 Skill 始终只读。
 
@@ -32,7 +32,7 @@
 
 ## 失败后从哪一步重试？
 
-[模型执行和收件箱确认](../../reme/components/context_agent/base.py)共用最多 **3 次尝试**，含首次调用。
+[模型执行和收件箱确认](../../reme/plugins/context_agent/base.py)共用最多 **3 次尝试**，含首次调用。
 
 - 漏读、模型返回 `failed` 或遇到可重试的异常时，下一次从头读取同一批材料。先核对已写入的笔记，避免重复追加。
 - 如果最后一次尝试仍然失败、模型抛错或材料未读完，该目录会保留当前批次及后续轮次。已选中的其他目录可以继续处理，整次运行仍报告失败。取消、停用和权限错误会停止本次运行。
@@ -75,7 +75,7 @@ Codex 不注入项目指令、宿主技能、原生记忆或环境说明。如�
 
 ## 时间和时区
 
-Agent 使用应用的 `timezone`，默认取系统时区。ReMe 启动 Codex 和 Claude Code 时，用应用时区覆盖子进程的 `TZ`，宿主进程不受影响。显式设置 `timezone: null` 时，Agent 跟随宿主机。如果宿主机只提供偏移量，无法识别区域时区，请指定 IANA 名称，例如 `Asia/Shanghai`。
+`app.timezone` 默认为 `Asia/Shanghai`。可设为其他 IANA 时区名，或设为 `null` 跟随宿主机。该设置影响助手运行环境。定时计划有独立的 `timezone`，默认 UTC。
 
 ReMe 不在系统指令或任务中写入当前时间。需要精确时间时，调用 [Shell](./shell.md) 的 `date +%FT%T%z`。记录历史事件时，以来源时间为准。
 
@@ -85,7 +85,7 @@ ReMe 不在系统指令或任务中写入当前时间。需要精确时间时，
 
 自定义任务替换整条用户消息。公共系统提示词已要求读取收件箱，任务只需说明要记录什么。占位符 `{memory_dir}` 和 `{path}` 分别表示目录和摘要路径。会话还可用 `{harness}`、`{session_id}`，项目用 `{project_name}`，插件用 `{agent_name}`。未知占位符和 JSON 保留原样。
 
-[管理步骤](../../reme/steps/context_agent/manage.py)通过 `agent_names` 限制可管理的助手，空列表表示全部禁用管理。工作区权限受限时，仅能用 `list_projects` 查看获准的绑定。
+[助手管理 Step](../../reme/plugins/context_agent/steps/manage.py) 按 `settings.agent_names` 筛选，空列表表示全部禁止管理。工作区访问受限时只能[查询项目绑定](../../reme/plugins/auto_project/manage.py)，结果按可读目录过滤。
 
 ### 为不同项目设置整理任务 {#project-task}
 

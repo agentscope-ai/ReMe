@@ -4,9 +4,10 @@ VitePress builds the English and Chinese guides from [`docs/`](../docs/) and the
 
 ## Run locally
 
-Use Node.js 22.13 or later. From the repository root, run the following commands.
+Use Python 3.11+ and Node.js 22.13 or later. From the repository root, run the following commands.
 
 ```bash
+python -m pip install -e ".[core,python]"
 cd github-pages
 npm ci
 npm run dev
@@ -26,7 +27,7 @@ For technical illustrations, edit [figures.mjs](./scripts/figures.mjs), run `npm
 
 ## Preview generated references
 
-[generate-content.mjs](./scripts/generate-content.mjs) builds the Job API from the `file_system` and `default` presets. [agent-reference.mjs](./scripts/agent-reference.mjs) reads the agent, tool and plugin definitions and localized Skills. The tool catalog includes private batch tools that the public Job API omits. The task templates keep their placeholders until runtime.
+[generate-content.mjs](./scripts/generate-content.mjs) runs [reference.py](./scripts/reference.py) to read resolved input models and visibility from the `file_system` and `default` presets. [agent-reference.mjs](./scripts/agent-reference.mjs) reads the agent, tool and plugin definitions and localized Skills. The tool catalog includes private batch tools that the public Job API omits. The task templates keep their placeholders until runtime.
 
 For live edits, run one of these commands from `github-pages/`.
 
@@ -36,7 +37,7 @@ For live edits, run one of these commands from `github-pages/`.
 | `npm run restart:prompts` | Rebuild the preview and start it in this terminal. |
 | `npm run stop:prompts` | Stop the watcher for this checkout. |
 
-The [watcher](./scripts/watch-prompts.mjs) tries port 4187 first. It watches the quick start examples, translation dictionaries, YAML definitions and Skills. If generation fails, the last valid preview stays available. Restart for changes to the theme, routes or generator.
+The [watcher](./scripts/watch-prompts.mjs) tries port 4187 first. It watches the quick start examples, translation dictionaries, Python and YAML under `app/` and `reme/`, the packaged Skills and the Auto Finance source. If generation fails, the last valid preview stays available. Restart for changes to the theme, routes or generator.
 
 ## Validate and publish
 

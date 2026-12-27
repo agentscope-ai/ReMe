@@ -57,7 +57,7 @@ reme shell cmd="sed -n '1,3p' remefs://project/mailer/tue.md"
 reme shell cmd="rg -n '^TODO ' remefs://project/mailer | sort"
 ```
 
-The first lists the directory. The second prints lines 1 through 3. The third uses [`rg`](../../reme/components/file_system/shell/commands.py) to find lines beginning with `TODO ` and sorts the results. The pipe `|` passes output from the command on the left to the command on the right.
+The first lists the directory. The second prints lines 1 through 3. The third uses [`rg`](../../reme/plugins/file_system/shell/commands.py) to find lines beginning with `TODO ` and sorts the results. The pipe `|` passes output from the command on the left to the command on the right.
 
 ```text
 remefs://project/mailer/mon.md:2:TODO trace message 42
@@ -82,7 +82,7 @@ Use `stat FILE` to inspect a file. In scripts, `stat -c '%s %Y %n' FILE` prints 
 
 ## Which shell handles the quotes?
 
-Your terminal processes the quotes first, then passes the value of `cmd` to [ReMe Shell](./shell_engine.md) on the service. Each [call](../../reme/components/file_system/shell/executor.py) starts at the workspace root with fresh variables.
+Your terminal processes the quotes first, then passes the value of `cmd` to [ReMe Shell](./shell_engine.md) on the service. Each [call](../../reme/plugins/file_system/shell/executor.py) starts at the workspace root with fresh variables.
 
 | Syntax | Effect |
 | --- | --- |
@@ -164,7 +164,7 @@ With `grep -c`, check both the count and the exit status. Run these individually
 ```bash
 reme shell cmd="grep -c '^TODO ' remefs://project/mailer/mon.md"
 reme shell cmd="grep -c '^DONE ' remefs://project/mailer/mon.md"
-reme shell cmd="grep -c '^TODO ' remefs://project/mailer/missing.md" cli_json=true
+reme shell cmd="grep -c '^TODO ' remefs://project/mailer/missing.md" --json
 ```
 
 The first finds one line, prints `1` and exits with `0`. The second finds no matches, prints `0` and exits with `1`. The third cannot read the file and exits with `2`. Check for `not_found` in `metadata.reme_shell.error.code` because other errors can also return `2`.
@@ -224,11 +224,11 @@ The first command uses ReMe’s time zone and prints the UTC offset. The second 
 
 ```bash
 reme shell cmd="rg --help"
-reme shell cmd="rg -n TODO remefs://project/mailer" cli_json=true
+reme shell cmd="rg -n TODO remefs://project/mailer" --json
 ```
 
 - **Permission denied.** Check the [shared command allowlist](./configuration.md#commands), the current Step and path grants.
-- **Unsupported option.** Check [ReMe’s own help](../../reme/components/file_system/shell/help.py). Programs installed on your computer are not automatically available.
+- **Unsupported option.** Check [ReMe’s own help](../../reme/plugins/file_system/shell/help.py). Programs installed on your computer are not automatically available.
 - **Incomplete display.** Check `metadata.reme_shell.truncated`. The default [display limit](../../reme/schema/shell.py) is 64 KiB. Use `head` for a preview, `grep -c` for counts or a pipe into [Python](./python.md) for custom summaries.
 - **Partial failure.** Inspect `exit_code`, `stderr` and `changed_paths`. Earlier writes may persist. Check for appended text before retrying.
 

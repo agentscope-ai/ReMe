@@ -7,22 +7,22 @@
 
 ## 先确认连的是哪个服务
 
-保持[文件服务](./installation.md#start)运行，在终端二运行以下命令。第一条命令列出本机发现的服务地址、端口和进程 ID。
+保持[文件服务](./installation.md#start)运行，在终端二运行以下命令。第一条命令检查当前工作区的守护进程。
 
 ```bash
-reme find_reme
+reme daemon status
 reme health_check
-reme help job=shell
+reme help name=shell
 reme shell cmd="echo hello"
 ```
 
-看到 `healthy`，说明服务已启动。`reme help job=shell` 列出当前服务对 `shell` 的说明和参数。最后一条打印 `hello`，说明服务确实执行了命令。要看所有开放的命令，运行 `reme help`。
+看到 `ready=true`，说明服务已启动。`reme help name=shell` 列出当前服务对 `shell` 的说明和参数。最后一条打印 `hello`，说明服务确实执行了命令。要看所有开放的命令，运行 `reme help`。
 
-本机有多个服务时，每次调用都要指定目标地址和端口。服务设置了令牌时，先在客户端环境设置相同的 [`REME_API_TOKEN`](./runtime.md#token)。
+本机有多个服务时，每次调用都要指定目标地址和端口。服务设置了令牌时，先在客户端环境设置相同的 [`REME_TOKEN`](./runtime.md#token)。
 
 ```bash
-reme health_check host=127.0.0.1 port=2333
-reme version port=2333
+reme health_check --url http://127.0.0.1:2333
+reme version --url http://127.0.0.1:2333
 ```
 
 ## 命令和参数怎么写？
@@ -54,21 +54,19 @@ reme python < script.py
 reme apply_patch < changes.patch
 ```
 
-[标准输入](../../reme/services/cli/stdin.py)只在你没填对应参数时才会用到。`shell` 读 `cmd`，`python` 读 `code`，`apply_patch` 读 `patch`，`manage_agent action=update_task` 读 `task`。输入要是非空的 UTF-8 文本，最多 32 MiB。执行时还要遵守各工具自己的限制。
+[标准输入](../../app/services/cli/commands.py)只在你没填对应参数时才会用到。`shell` 读 `cmd`，`python` 读 `code`，`apply_patch` 读 `patch`，`manage_agent action=update_task` 读 `task`。输入要是非空的 UTF-8 文本，最多 32 MiB。执行时还要遵守各工具自己的限制。
 
 ## 怎么让脚本判断是否成功？
 
 ```bash
-reme shell cmd="echo hello" cli_json=true
+reme shell cmd="echo hello" --json
 ```
 
-默认只打印 `hello`。使用默认 HTTP 连接并加上 `cli_json=true`，就能看到完整的响应。先看 `success`，再看 `answer`。Shell 的退出码、错误和输出是否截短分别在 `metadata.reme_shell` 的 `exit_code`、`stderr` 和 `truncated` 里。
+默认只打印 `hello`。使用默认 HTTP 连接并加上 `--json`，就能看到完整的响应。先看 `success`，再看 `answer`。Shell 的退出码、错误和输出是否截短分别在 `metadata.reme_shell` 的 `exit_code`、`stderr` 和 `truncated` 里。
 
-[CLI](../../reme/services/cli/output.py) 会把执行结果反映在进程退出码上。比如 `grep` 没匹配到时返回 `1`，文件不存在时返回 `2`。**两种情况的 `success` 都是 `false`**。脚本要区分这两种结果时，保留失败分支的 JSON，再看 [Shell 的诊断信息](./shell.md#exit)。连接失败时可能只有标准错误。
+[CLI](../../app/services/cli/output.py) 会把执行结果反映在进程退出码上。比如 `grep` 没匹配到时返回 `1`，文件不存在时返回 `2`。**两种情况的 `success` 都是 `false`**。脚本要区分这两种结果时，保留失败分支的 JSON，再看 [Shell 的诊断信息](./shell.md#exit)。连接失败时可能只有标准错误。
 
-调用流式 Job 时，[HTTP 客户端](../../reme/components/client/http.py) 按 SSE 逐条读取事件。即使事件里的文本看起来像 JSON，也会原样保留。连接在 `[DONE]` 前断开会报错。收到 `[DONE]` 只表示传输结束，执行是否成功还要看事件里的错误信息。
-
-在 Python 中，`client(name, **arguments)` 逐段返回文本，Job 报告失败时抛出 `RuntimeError`。按位置传入 Job 名，`action` 等关键字参数就能传给 Job。要读取完整的 JSON 字典或事件迭代器，可用 `async with client.job_response(name, payload) as response`。`client.stream_chunks(name, **arguments)` 只用于流式 Job。
+加上 `--stream` 请求 [SSE](./http_api.md#stream)。中间事件输出到标准错误，最后的 `done` 事件给出完整结果。使用 Python 时参见[嵌入示例](./runtime.md)。
 
 ## 上传和下载文件 {#file-transfers}
 
@@ -88,10 +86,10 @@ diff "$dir/note.md" "$dir/copy.md"
 ## 什么时候用本地命令？
 
 ```bash
-reme start config=file_system job=version workspace_dir=.reme-version-check
+reme run config=file_system workspace.root=.reme-version-check version
 ```
 
-[这条命令](../../reme/services/cli/local.py)在本机运行一次 `version` 就退出。这里特意用了另一个工作区，避免和正在运行的服务争用目录。要查已经启动的服务版本，用 [`reme version`](../../reme/services/cli/remote.py)。
+[这条命令](../../app/services/cli/commands.py)在本机运行一次 `version` 就退出。这里特意用了另一个工作区，避免和正在运行的服务争用目录。要查已经启动的服务版本，用 [`reme version`](../../app/services/cli/commands.py)。
 
 ## 换个入口调用 {#http-api}
 

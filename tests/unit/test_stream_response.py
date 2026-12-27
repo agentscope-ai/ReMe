@@ -1,102 +1,12 @@
-"""Exercise HTTP framing with the client's line decoder."""
+"""Agent events preserve native block identity and final outcomes."""
 
-import asyncio
-import json
-from contextlib import aclosing, asynccontextmanager, contextmanager
-
-import httpx
 import pytest
-from fastapi import FastAPI
 
-from reme.components.agent.agent_wrapper.claude_code.events import message_content_to_chunks, raw_event_to_chunk
-from reme.components.agent.agent_wrapper.codex.events import event_to_chunks
-from reme.components.client.base import display_chunk
-from reme.components.client.http import HttpClient, event_chunks
-from reme.jobs import StreamJob
-from reme.schema import StreamChunk, TokenUsage, collect_reply, replay_reply
-from reme.services.http.routes import register_stream
-
-
-@pytest.mark.asyncio
-async def test_http_client_keeps_json_text_inside_sse_literal():
-    literal = '{"answer":"literal","success":false}'
-    data = f"data:{StreamChunk(chunk=literal).model_dump_json()}\n\ndata:[DONE]\n\n"
-
-    def handle(request):
-        if request.url.path == "/stream":
-            return httpx.Response(200, text=data, headers={"content-type": "text/event-stream"})
-        if request.url.path == "/failed":
-            return httpx.Response(200, json={"answer": "refused", "success": False, "metadata": {}})
-        if request.url.path == "/invalid":
-            return httpx.Response(200, json={"answer": "missing status"})
-        return httpx.Response(200, json={"answer": "ok", "success": True, "metadata": {}})
-
-    client = HttpClient()
-    client.client = httpx.AsyncClient(transport=httpx.MockTransport(handle), base_url="http://test")
-    async with client:
-        assert [text async for text in client("stream")] == [literal]
-        assert [text async for text in client("version")] == ["ok"]
-        with pytest.raises(RuntimeError, match="refused"):
-            await anext(client("failed"))
-        with pytest.raises(ValueError, match="Job response"):
-            async with client.job_response("invalid", {}):
-                pytest.fail("invalid envelope accepted")
-        with pytest.raises(ValueError, match="stream"):
-            await anext(client.stream_chunks("version"))
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("mapping", [False, True])
-async def test_closing_client_text_stream_closes_http_response_immediately(mapping):
-    class Body(httpx.AsyncByteStream):
-        async def __aiter__(self):
-            yield b'data:{"chunk":"first"}\n\n'
-            yield b"data:[DONE]\n\n"
-
-    response = httpx.Response(200, stream=Body(), headers={"content-type": "text/event-stream"})
-    client = HttpClient()
-    client.client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response), base_url="http://test")
-    async with client:
-        async with aclosing(client.call_job("run", {}) if mapping else client("run")) as chunks:
-            assert await anext(chunks) == "first"
-            assert not response.is_closed
-        assert response.is_closed
-
-
-@pytest.mark.asyncio
-async def test_job_arguments_can_be_named_action():
-    def handle(request):
-        assert request.url.path == "/run"
-        assert json.loads(request.content) == {"action": "keep"}
-        data = f"data:{StreamChunk(chunk='ok').model_dump_json()}\n\ndata:[DONE]\n\n"
-        return httpx.Response(200, text=data, headers={"content-type": "text/event-stream"})
-
-    client = HttpClient()
-    client.client = httpx.AsyncClient(transport=httpx.MockTransport(handle), base_url="http://test")
-    async with client:
-        assert [text async for text in client("run", action="keep")] == ["ok"]
-        chunks = [chunk async for chunk in client.stream_chunks("run", action="keep")]
-        assert [chunk.chunk_type for chunk in chunks] == ["content", "done"]
-
-
-@pytest.mark.asyncio
-async def test_unicode_separators_and_single_done():
-    text = "中文\u0085next\u2028line\u2029paragraph"
-
-    class Producer(StreamJob):
-        async def __call__(self, stream_queue, **kwargs):
-            await stream_queue.put(StreamChunk(chunk=text))
-            await stream_queue.put(StreamChunk(chunk_type="done"))
-
-    api = FastAPI()
-    job = Producer(name="stream")
-    register_stream(api, job, {job.name}, {})
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api), base_url="http://test") as client:
-        response = await client.post("/stream", json={})
-        response.raise_for_status()
-        data = [line[5:] async for line in response.aiter_lines() if line.startswith("data:")]
-    assert StreamChunk.model_validate_json(data[0]).chunk == text
-    assert data[1:] == ["[DONE]"]
+from reme.plugins.context_agent.agent_wrapper.claude_code.events import message_content_to_chunks, raw_event_to_chunk
+from reme.plugins.context_agent.agent_wrapper.codex.events import event_to_chunks
+from reme.schema.agent_reply import collect_reply, replay_reply, reply_outcome
+from reme.schema.stream_chunk import StreamChunk
+from reme.schema.token_usage import TokenUsage
 
 
 def test_codex_turn_projects_serialized_items_without_copying_native_metadata():
@@ -178,9 +88,13 @@ def test_codex_usage_snapshot_is_scoped_to_the_turn():
 
 
 def test_agentscope_block_payloads_preserve_empty_text_and_tool_data():
-    from agentscope.event import TextBlockEndEvent, ToolResultDataDeltaEvent, ToolResultEndEvent
+    from agentscope.event import (
+        TextBlockEndEvent,
+        ToolResultDataDeltaEvent,
+        ToolResultEndEvent,
+    )
 
-    from reme.components.agent.agent_wrapper import AsAgentWrapper
+    from reme.plugins.context_agent.agent_wrapper import AsAgentWrapper
 
     convert = AsAgentWrapper._event_to_chunk
     end = convert(TextBlockEndEvent(reply_id="r", block_id="b", text=""))
@@ -255,124 +169,8 @@ def test_claude_unknown_event_preserves_non_block_index():
     assert chunk.chunk == raw and chunk.metadata["visibility"] == "diagnostic"
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("partial", ["", "progress", "error"])
-async def test_stream_reports_failed_response_once(partial):
-    class Producer(StreamJob):
-        async def _run_steps(self, context):
-            if partial == "progress":
-                await context.add_stream_chunk(StreamChunk(chunk="working"))
-            elif partial == "error":
-                await context.add_stream_chunk(StreamChunk(chunk_type="error", chunk="failed"))
-            context.response.success = False
-            context.response.answer = "failed" if partial else ""
-
-    async with Producer(stream_queue_size=1).stream() as chunks:
-        events = [chunk async for chunk in chunks]
-    assert [chunk.chunk_type for chunk in events[-2:]] == ["error", "done"]
-    assert len(events) == (3 if partial == "progress" else 2)
-    assert events[-2].chunk
-
-
-@pytest.mark.asyncio
-async def test_a_producer_that_stops_without_done_fails():
-    class Producer(StreamJob):
-        async def __call__(self, stream_queue, **kwargs):
-            await stream_queue.put(StreamChunk(chunk="progress"))
-
-    async with Producer().stream() as chunks:
-        assert (await anext(chunks)).chunk == "progress"
-        with pytest.raises(RuntimeError, match="without DONE"):
-            await anext(chunks)
-
-
-@contextmanager
-def no_unhandled_task_errors():
-    loop = asyncio.get_running_loop()
-    errors = []
-    previous = loop.get_exception_handler()
-    loop.set_exception_handler(lambda _, context: errors.append(context["message"]))
-    try:
-        yield
-    finally:
-        loop.set_exception_handler(previous)
-    assert not errors
-
-
-@pytest.mark.asyncio
-async def test_stream_joins_a_failed_producer_before_the_first_read():
-    class Producer(StreamJob):
-        async def __call__(self, **kwargs):
-            raise ValueError("startup failed")
-
-    with no_unhandled_task_errors():
-        async with Producer().stream():
-            await asyncio.sleep(0)
-
-
-@pytest.mark.asyncio
-async def test_http_disconnect_joins_a_read_that_failed_during_a_heartbeat(monkeypatch):
-    from reme.schema import Request
-
-    release, failed = asyncio.Event(), asyncio.Event()
-
-    class Producer(StreamJob):
-        @asynccontextmanager
-        async def stream(self, **kwargs):
-            async def events():
-                yield StreamChunk(chunk="progress")
-                await release.wait()
-                failed.set()
-                raise ValueError("late failure")
-
-            yield events()
-
-    monkeypatch.setattr("reme.services.http.routes._SSE_HEARTBEAT_INTERVAL", 0.01)
-    api = FastAPI()
-    register_stream(api, Producer(name="stream"), {"stream"}, {})
-    body = (await api.routes[-1].endpoint(Request())).body_iterator
-    with no_unhandled_task_errors():
-        async with asyncio.timeout(5), aclosing(body):
-            assert (await anext(body)).startswith(b":")
-            assert (await anext(body)).startswith(b"data:")
-            assert (await anext(body)).startswith(b":")
-            release.set()
-            await failed.wait()
-
-
-@pytest.mark.asyncio
-async def test_closing_a_bounded_stream_joins_its_producer():
-    closed = asyncio.Event()
-
-    class Producer(StreamJob):
-        async def _run_steps(self, context):
-            try:
-                while True:
-                    await context.add_stream_chunk(StreamChunk(chunk="progress"))
-            finally:
-                closed.set()
-
-    async with asyncio.timeout(5):
-        async with Producer(stream_queue_size=1).stream() as chunks:
-            assert (await anext(chunks)).chunk == "progress"
-        assert closed.is_set()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("tail", ["", 'data:{"chunk_type":"done"}'])
-async def test_http_stream_requires_the_wire_sentinel(tail):
-    async def lines():
-        yield 'data:{"chunk":"progress"}'
-        yield tail
-
-    with pytest.raises(RuntimeError, match="DONE"):
-        async for _ in event_chunks(lines()):
-            pass
-
-
-@pytest.mark.asyncio
 async def test_collect_reply_captures_outcome_before_callback_edits():
-    from reme.components.agent.agent_wrapper import BaseAgentWrapper
+    from reme.plugins.context_agent.agent_wrapper import BaseAgentWrapper
 
     outcome = BaseAgentWrapper._reply_result(session_id="s", result="ok", raw={"usage": {"input": 7}})
 
@@ -390,9 +188,8 @@ async def test_collect_reply_captures_outcome_before_callback_edits():
     assert reply["events"][-1]["chunk"]["raw"] == {"usage": {"input": 7}}
 
 
-@pytest.mark.asyncio
 async def test_reply_end_requires_one_matching_outcome():
-    from reme.components.agent.agent_wrapper import BaseAgentWrapper
+    from reme.plugins.context_agent.agent_wrapper import BaseAgentWrapper
 
     outcome = BaseAgentWrapper._reply_result(session_id="s", result="ok", raw={"native": 1})
     assert "events" not in outcome
@@ -436,7 +233,7 @@ async def test_reply_end_requires_one_matching_outcome():
         with pytest.raises(ValueError, match="reply_end"):
             await collect_reply(stream(chunk))
         with pytest.raises(ValueError, match="reply_end"):
-            display_chunk(chunk, {})
+            reply_outcome(chunk)
 
 
 @pytest.mark.parametrize(
@@ -451,12 +248,12 @@ async def test_reply_end_requires_one_matching_outcome():
     ],
 )
 def test_reply_end_validates_matching_fields_against_outcome_schema(fields):
-    from reme.components.agent.agent_wrapper import BaseAgentWrapper
+    from reme.plugins.context_agent.agent_wrapper import BaseAgentWrapper
 
     outcome = BaseAgentWrapper._reply_result(session_id="s", result="ok", raw={})
     chunk = BaseAgentWrapper._reply_end({**outcome, **fields}, "t")
     with pytest.raises(ValueError, match="reply_end"):
-        display_chunk(chunk, {})
+        reply_outcome(chunk)
 
 
 def test_done_is_a_marker_without_content():
@@ -465,21 +262,3 @@ def test_done_is_a_marker_without_content():
         StreamChunk(chunk="tail", done=True)
     with pytest.raises(ValueError, match="content"):
         StreamChunk(chunk_type="done", chunk="tail")
-
-
-@pytest.mark.asyncio
-async def test_stream_tail_is_delivered_identically_over_http():
-    class Producer(StreamJob):
-        async def _run_steps(self, context):
-            await context.add_stream_chunk(StreamChunk(chunk="tail"))
-
-    job = Producer(name="tail")
-    async with job.stream() as chunks:
-        local = [chunk async for chunk in chunks]
-    assert [chunk.chunk_type for chunk in local] == ["content", "done"]
-    api = FastAPI()
-    register_stream(api, job, {job.name}, {})
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api), base_url="http://test") as client:
-        response = await client.post("/tail", json={})
-        data = [line[5:] async for line in response.aiter_lines() if line.startswith("data:")]
-    assert data == [local[0].model_dump_json(), "[DONE]"]

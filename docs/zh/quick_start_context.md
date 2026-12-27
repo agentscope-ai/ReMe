@@ -43,18 +43,18 @@ CC_LLM_API_KEY=your-api-key
 
 **选中的对话内容会发送给上一步配置的模型。** 默认同时读取 `~/.codex/sessions` 和 `~/.claude/projects` 里的新对话。第一次体验，建议只开启你要用的客户端。下面的单来源命令会关闭另一个客户端的采集任务。
 
-**OpenClaw 和 Hermes 默认关闭。** 在下面选定的启动命令后加 `jobs.watch_openclaw.enabled=true` 开启 OpenClaw，加 `jobs.watch_hermes.enabled=true` 开启 Hermes。两个参数可以一起用。只想采集这两个来源时，见[会话采集示例](./connector.md#sqlite)。
+**OpenClaw 和 Hermes 默认关闭。** 在下面选定的启动命令后加 `jobs.connector-harness.watch_openclaw.enabled=true` 开启 OpenClaw，加 `jobs.connector-harness.watch_hermes.enabled=true` 开启 Hermes。两个参数可以一起用。只想采集这两个来源时，见[会话采集示例](./connector.md#sqlite)。
 
 按日志来源选一条命令。示例使用默认模型后端。使用 AgentScope 时，把开头的 `reme start` 换成 `reme start config=default_as`。使用 Claude Code 模型后端时，换成 `reme start config=default_cc`。保留其余参数。
 
 ::: code-group
 
 ```bash [只读 Codex 日志]
-reme start jobs.watch_claude.enabled=false
+reme start jobs.connector-harness.watch_claude.enabled=false
 ```
 
 ```bash [只读 Claude Code 日志]
-reme start jobs.watch_codex.enabled=false
+reme start jobs.connector-harness.watch_codex.enabled=false
 ```
 
 ```bash [两个默认目录]
@@ -63,8 +63,8 @@ reme start
 
 ```bash [两个自定义目录]
 reme start \
-  components.connector.local_codex.root=/data/codex/sessions \
-  components.connector.local_claude.root=/data/claude/projects
+  components.connector.connector-harness.local_codex.settings.root=/data/codex/sessions \
+  components.connector.connector-harness.local_claude.settings.root=/data/claude/projects
 ```
 
 :::
@@ -132,7 +132,7 @@ reme list_context type=session harness=codex session_id=mail-42
 要查项目，先看看这次对话的工作目录绑定到了哪里。
 
 ```bash
-reme manage_agent action=list_projects
+reme manage_project action=list
 ```
 
 如果没有匹配的目录（包括返回 `[]`），请先[绑定工作目录](./project_memory.md#bind)，后续讨论才能按项目整理。已有匹配目录时，把下面的 `mailer` 换成它对应的项目名。

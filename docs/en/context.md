@@ -32,7 +32,7 @@ Look at `session.items`. The **most recently updated summary** comes first. It c
 
 ## Choose parameters by task {#list-context}
 
-The CLI and MCP `reme_list_context` use the same arguments. Without filters, global, session, project and plugin memories each have their own page. Only accessible, nonempty summaries appear.
+The CLI and MCP `list_context` use the same arguments. Without filters, global, session, project and plugin memories each have their own page. Only accessible, nonempty summaries appear.
 
 | Question | Arguments |
 | --- | --- |
@@ -69,16 +69,13 @@ reme list_frontmatter path=remefs://session/codex/mail-42
 reme shell cmd="cat remefs://session/codex/mail-42/retry-checks.md"
 ```
 
-To verify a transcript excerpt, read the cited `resource_path` and `ranges` and pass its `generation` to [Shell](./shell.md) as `expected_generation`. Flag any evidence that has expired or falls outside your access scope.
-
-Suppose the note cites lines 8–10 of `mail-42/messages.jsonl` at generation `g1`. Replace the path, line numbers and generation together with the values from your note.
+Read the current copy with [Shell](./shell.md) using the note’s `resource_path` and `ranges`. For example, read lines 8–10.
 
 ```bash
-reme shell expected_generation=g1 \
-  cmd="sed -n '8,10p' remefs://resource/codex/mail-42/messages.jsonl"
+reme shell cmd="sed -n '8,10p' remefs://resource/codex/mail-42/messages.jsonl"
 ```
 
-Line numbers refer to ReMe’s captured copy. Specify one session file per call. `source_expired` means the citation expired or the source changed. Keep the generation check. Today’s line 8 may describe a different event. Check the original log if authorized, or state that only the note remains available.
+Shell reads the current authorized contents. Line numbers may have changed, so check the original log before quoting a historical statement. Context Agents verify the session version and turn internally for their active Inbox batch. Report inaccessible or expired evidence.
 
 ## Counts and pagination
 
@@ -103,4 +100,4 @@ With 12 Codex summaries and three Claude Code summaries, grouping yields `sessio
 
 Session queries work without bindings. To combine decisions across repos, see [Bind project directories](./project_memory.md). For a bound project without a summary, [check processing](./project_memory.md#verify).
 
-See the [query implementation](../../reme/steps/context/list_context.py), [generation checks](../../reme/components/connector/harness/sessions.py) and [Shell reader](../../reme/steps/file_system/execution.py).
+See the [query implementation](../../reme/plugins/file_system/steps/list_context.py), [generation checks](../../reme/plugins/connector_harness/sessions.py) and [Shell reader](../../reme/plugins/file_system/steps/execution.py).

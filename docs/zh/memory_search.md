@@ -83,7 +83,7 @@ reme update_frontmatter path=remefs://project/mail-tags/tue.md \
   key=memory_tags 'value=["mail","retry"]'
 ```
 
-等索引刷新后，用 [`list_tags`](../../reme/steps/index/list_tags.py) 看项目里有多少篇笔记带这些标签。`mail` 对应两篇，`retry` 对应一篇。
+等索引刷新后，用 [`list_tags`](../../reme/plugins/file_system/steps/list_tags.py) 看项目里有多少篇笔记带这些标签。`mail` 对应两篇，`retry` 对应一篇。
 
 ```bash
 reme list_tags path=remefs://project/mail-tags
@@ -130,7 +130,7 @@ reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1
 - `forward` 问“这份决定引用了谁”，应该找到 `tue.md`。
 - `backward` 问“谁引用了周二的记录”，应该找到 `decision.md`。如果[项目摘要](./quick_start.md#summary)也引用了它，还能看到 `SUMMARY.md`。
 
-[`traverse`](../../reme/steps/index/traverse.py) 跟着笔记里实际写下的链接走。两篇文章都提到邮件，还不足以建立引用。要查项目现在的决定，用 `reme list_context type=project project_name=mailer`。刚才写的是普通笔记，只有[符合要求的摘要](./indexes/context.md)才会出现在这里。
+[`traverse`](../../reme/plugins/file_system/steps/traverse.py) 跟着笔记里实际写下的链接走。两篇文章都提到邮件，还不足以建立引用。要查项目现在的决定，用 `reme list_context type=project project_name=mailer`。刚才写的是普通笔记，只有[符合要求的摘要](./indexes/context.md)才会出现在这里。
 
 ## 结果太多或没找到时 {#refine}
 
@@ -151,15 +151,7 @@ reme search path=remefs://project/mail-tags 'tags=["retry"]' query=accepted
 
 ## 什么时候能查到变更 {#refresh}
 
-急着核对刚才的修改，先用 `cat` 读文件，或用 `list_frontmatter` 看标签。文件已经保存，但[搜索](../../reme/steps/index/search.py)还看不到时，运行下面的命令。
-
-```bash
-reme health_check cli_json=true
-```
-
-在 `metadata.health.components` 里找 `keyword_index`、`tag_index`、`file_graph` 或 `context_index`。对应组件的 `index_ready=false` 表示还没准备好。已经就绪也可能有刚改过的文件还在排队。
-
-用 ReMe 写入的改动会通知[后台维护任务](../../reme/steps/index/maintenance.py)。用外部编辑器直接改 Local 文件，可能要等服务下次核对目录。各个索引不一定同时更新，详见[索引架构](./indexes/overview.md)。
+要立即核对修改，用 `cat` 读原文，或用 `list_frontmatter` 查看标签。ReMe 写入文件后会通知[后台维护任务](../../reme/plugins/file_system/steps/maintenance.py)。外部编辑器对 Local 文件的修改要等到目录核对时才能发现。如果[搜索](../../reme/plugins/file_system/steps/search.py)仍然漏掉文件，按顺序[检查服务、文件和查询](./indexes/overview.md#missing)。
 
 ## 搜到旧决定了，还能照着做吗？ {#decision}
 

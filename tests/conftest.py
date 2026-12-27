@@ -1,17 +1,23 @@
-"""Expose test plugins through the same entry-point discovery as installed plugins."""
+"""Discover a fixture with the same entry point and manifest as installed plugins."""
 
 from importlib.metadata import EntryPoint
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from reme.plugin import installed
+from reme.app.plugin import manager
 
 
 @pytest.fixture
 def review_plugin(monkeypatch):
-    monkeypatch.syspath_prepend(str(Path(__file__).parent / "fixtures"))
+    root = Path(__file__).parent / "fixtures"
+    monkeypatch.syspath_prepend(str(root))
+    entry = EntryPoint(name="test-review", value="review_plugin", group="reme.plugins")
+    entry = entry._for(SimpleNamespace(version="1", locate_file=root.joinpath))
+    original = manager.discover
 
-    entry = EntryPoint(name="test-review", value="review_plugin", group=installed.PLUGIN_ENTRY_POINT_GROUP)
-    plugin = installed.InstalledPlugin(entry.name, entry.value, "test-review", "1", entry)
-    monkeypatch.setattr(installed, "installed_plugins", lambda: [plugin])
+    def discover(group):
+        return {**original(group), entry.name: [entry]}
+
+    monkeypatch.setattr(manager, "discover", discover)

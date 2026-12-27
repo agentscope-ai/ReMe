@@ -2,13 +2,15 @@
 
 from datetime import datetime
 
-from reme.components.context_agent import PluginContextAgent
-from reme.components.inbox import Delivery
+from reme.app import register
+from reme.plugins.context.inbox.batch import Delivery
+from reme.plugins.context_agent.plugin import PluginContextAgent
 
 from .connector import now
 from .market import MarketSampler
 
 
+@register("auto-finance")
 class FinanceAgent(PluginContextAgent):
     def __init__(self, *, metals=False, **kwargs):
         super().__init__(**kwargs)

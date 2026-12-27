@@ -9,7 +9,7 @@
 1. [Connector](../../plugins/auto-finance/src/reme_auto_finance/connector.py) 从配置的新闻和日历来源收集事件，把消息放进 `auto-finance` 收件箱。
 2. [FinanceAgent](../../plugins/auto-finance/src/reme_auto_finance/agent.py) 在准备输入时还会调用[行情采样器](../../plugins/auto-finance/src/reme_auto_finance/market.py)。即使没有新消息，也会保留一次采样机会。采样结果和消息可以进入同一次运行，实际批次受输入大小限制。
 
-[领域 Agent](../../reme/components/context_agent/plugin.py) 可以在 `plugin/auto-finance/` 更新摘要和主题。仅安装基础服务不会启动这个插件。开发自己的事件来源可参考[领域 Context Agent](./plugins/domain_context_agent.md)。
+[领域 Agent](../../reme/plugins/context_agent/plugin.py) 可以在 `plugin/auto-finance/` 更新摘要和主题。仅安装基础服务不会启动这个插件。开发自己的事件来源可参考[领域 Context Agent](./plugins/domain_context_agent.md)。
 
 ## 什么变化值得提醒？
 
@@ -28,7 +28,7 @@
 
 ## 谁能提交、撤销和确认？
 
-[提醒工具](../../reme/steps/inbox/manage_reminder.py)按身份开放操作。发送方须绑定接收方、有工具权限，并在提交或撤销前读完本批必需材料。内置 `auto-dream` 也可以发送。
+[提醒 Job](../../reme/plugins/context_agent/steps/reminder.py) 分成发送方的 `reminder_outbox` 和接收方的 `reminder_inbox`。发送方需要绑定接收方、具备工具权限，并在提交或撤销前读完本批必需材料。
 
 | 操作 | 发送方 | 接收方 |
 | --- | --- | --- |
@@ -37,18 +37,18 @@
 | `cancel` | 撤销自己仍在等待处理的提醒 | — |
 | `mark_read` | — | 确认已处理 |
 
-[收件箱](../../reme/components/inbox/reme_inbox.py)按发送方和正文查重。相同正文复用待办。[归档记录](../../reme/components/inbox/reminder_archive.py)的 24 小时窗口，已读从处理时算，撤销从接收时算。换了措辞的同一事件由助手判断。
+[收件箱](../../reme/plugins/context_agent/inbox.py)按发送方和正文查重。相同正文复用待办。[归档记录](../../reme/plugins/context_agent/reminder_archive.py)的 24 小时窗口，已读从处理时算，撤销从接收时算。换了措辞的同一事件由助手判断。
 
 重试同一批材料时，工具按顺序使用引用 ID 标识批次。没有引用时使用本次运行的 ID。
 
 ## 写入收件箱是否代表通知送达？
 
-写入只代表有一条 `pending` 待办。接收助手确认后变为 `read`，原发送方撤销后变为 `cancelled`。两种结果都会[归档](../../reme/components/inbox/reminder_archive.py)。
+写入只代表有一条 `pending` 待办。接收助手确认后变为 `read`，原发送方撤销后变为 `cancelled`。两种结果都会[归档](../../reme/plugins/context_agent/reminder_archive.py)。
 
 在 `default` 服务上查询包含历史记录的完整响应，对照每条提醒的状态和回执。
 
 ```bash
-reme manage_reminder action=list status=all cli_json=true
+reme reminder_inbox action=list status=all --json
 ```
 
 桌面或聊天通知需要客户端接入。是否送达、用户是否已读，分别看渠道回报的[两种回执](./reminder.md#receipts)。

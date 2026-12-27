@@ -6,7 +6,11 @@ Keep recurring settings in YAML and pass one-off overrides at startup. This exam
 
 - [`file_system`](../../reme/builtin/config/file_system.yaml) provides file operations, search and saved summaries without a model.
 - [`default`](../../reme/builtin/config/default.yaml) adds session capture, automatic summaries and reminders. Choose a [model backend](./model_config.md) and review [log sources](#roots) before startup.
-- [`connector`](../../reme/builtin/config/connector.yaml) extends `file_system` with optional [screen capture](#screen-capture), which is off by default. This preset runs no session watchers or Context Agents.
+- [`connector`](../../reme/builtin/config/connector.yaml) depends on `file-system` through `context` and offers optional [screen capture](#screen-capture), which is off by default. This preset runs no session watchers or Context Agents.
+
+`reme start` selects `file-system`, `auto-memory`, `auto-dream` and `auto-project`. Their dependencies bring in `context`, `context-agent` and `connector-harness` for seven [built-in plugins](./architecture.md#layers) in total. The preset name `file_system` uses an underscore. The plugin name `file-system` uses a hyphen.
+
+YAML plugin lists combine in order. An explicit CLI list replaces the selection. For example, after installing and configuring `auto-finance` separately, `reme start 'plugins=["auto-finance"]'` loads only that plugin, `context-agent`, `context` and `file-system`. It collects no local sessions. To keep the default features too, add `auto-finance` to a YAML file that extends `default`. See [plugin precedence](./plugins/manifest.md#priority).
 
 ## Create your own configuration
 
@@ -24,40 +28,41 @@ service:
 Start it in terminal one. The demo uses a separate workspace to keep your regular notes untouched.
 
 ```bash
-reme start config=mailer.yaml workspace_dir=.reme-mailer
+reme start config=mailer.yaml workspace.root=.reme-mailer
 ```
 
-Verify in terminal two. Expect `healthy`, then a Chinese description of `shell`. Command and parameter names stay in English.
+Verify in terminal two. Expect `ready=true`, then a Chinese description of `shell`. Command and parameter names stay in English.
 
 ```bash
-reme health_check port=2444
-reme help job=shell port=2444
+reme health_check --url http://127.0.0.1:2444
+reme help name=shell --url http://127.0.0.1:2444
 ```
 
 ## Override a setting for one run
 
-Stop the demo with Ctrl+C in terminal one. Restart on port 2555 without editing the YAML. Check with `reme health_check port=2555` in terminal two.
+Stop the demo with Ctrl+C in terminal one. Restart on port 2555 without editing the YAML. Check with `reme health_check --url http://127.0.0.1:2555` in terminal two.
 
 ```bash
-reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
+reme start config=mailer.yaml workspace.root=.reme-mailer service.port=2555
 ```
 
-- Use `service.port` to start a listener and `port` to connect to it. Port numbers range from 1 to 65535. Dots select nested settings. See [argument parsing](../../reme/config/arguments.py).
-- When [merging settings](../../reme/config/loader.py), overriding `service.port` preserves `service.host`. Lists replace the previous list. For example, `skills: [custom/team-review]` drops both built-in skills. Supply the new backend’s settings when changing a component’s `backend`.
+Use `service.port` for the listener. Clients select the service with `--url` or `REME_URL`.
 
-The application, built-in components, Jobs and Steps check configuration fields. Spelling `commands` as `comands` stops startup. Set `jobs.watch_codex.enabled=false` to turn off Codex collection. Supply the service token through `REME_API_TOKEN`.
+When [merging settings](../../app/config/loader.py), overriding `service.port` preserves `service.host`. Ordinary lists replace the previous list. Only `plugins` combines across YAML files. For example, `skills: [custom/team-review]` drops both built-in skills. Supply the new backend’s settings when changing a component’s `backend`.
 
-ReMe reserves `.reme.lock` at the workspace root to prevent two services from writing to the same workspace. Choose a different top-level name for workspace directories and local storage mounts.
+The application, built-in components, Jobs and Steps check configuration fields. Spelling `commands` as `comands` stops startup.
 
-Set invocation defaults under the Job’s `defaults` field. For example, `jobs.search.defaults.limit=3` returns up to three files per search. Both `reme help job=search` and the MCP tool schema show that default. An explicit `limit` takes precedence. In the CLI, `null` supplies a null value and `effort=none` passes the string `none`.
+Override a plugin object by its full name. For example, turn off Codex collection with `jobs.connector-harness.watch_codex.enabled=false`. A short name defines an object owned by your application.
 
-To limit local file access, start the service with `'jobs.shell.allowed_paths=["project/mailer"]'`. Paths are relative to the workspace. Access requires permission from this list, the Step and the caller's grants. An empty list `[]` denies file access. Use `null` to apply no additional Job restriction.
+Set invocation defaults under the Job’s `defaults` field. For example, `jobs.file-system.search.defaults.limit=3` returns up to three files per search. Both `reme help name=search` and the MCP tool schema show that default. An explicit `limit` takes precedence. In the CLI, `null` supplies a null value and `effort=none` passes the string `none`.
+
+To limit file access, follow the [read-only example](./runtime.md#reader).
 
 ## Where do environment values come from?
 
 Put one setting per line in `.env`, such as `LLM_MODEL_NAME=your-model-name`. Use `${LLM_MODEL_NAME}` in YAML to read it or `${LLM_MODEL_NAME:-fallback}` to supply a value when undefined. Names must match the configuration.
 
-[ReMe](../../reme/config/environment.py) uses the first `.env` found in the working directory or up to five parent directories. Exported shell variables take precedence. Restart after edits and keep secrets out of source control.
+The CLI reads the launch directory’s `.env`, applies the inherited process environment, then applies the optional `--env-file`. The last value wins. A [worker restart](./http_api.md#restart) keeps these resolved values and rereads the selected configuration. To pick up changes to `.env`, stop the service and start it again. See [authentication](./runtime.md#token) for `REME_TOKEN`.
 
 ## Choose session directories {#roots}
 
@@ -66,8 +71,8 @@ The full service captures new Codex and Claude Code conversations by default. **
 ```yaml
 extends: default
 jobs:
-  watch_openclaw: {enabled: true}
-  watch_hermes: {enabled: true}
+  connector-harness.watch_openclaw: {enabled: true}
+  connector-harness.watch_hermes: {enabled: true}
 ```
 
 ```bash
@@ -78,23 +83,23 @@ Changing a directory leaves the capture settings unchanged. See [Capture session
 
 ## Enable screen capture {#screen-capture}
 
-Install [`reme-ai[core]`](./installation.md#start) and obtain screen recording permission before running this command. Selecting `config=connector` alone leaves capture off.
+Install [`reme-ai[core,python]`](./installation.md#start) and obtain screen recording permission before running this command. Selecting `config=connector` alone leaves capture off.
 
 ```bash
-reme start config=connector jobs.capture_screen.enabled=true
+reme start config=connector jobs.connector-screenshot.capture_screen.enabled=true
 ```
 
-The service checks each display every five minutes. To stop capture, restart the service without `jobs.capture_screen.enabled=true`. Retention still applies to saved screenshots. See [Screenshot storage and deduplication](./data_collection.md#screen-capture).
+The service checks each display every five minutes. To stop capture, restart the service without `jobs.connector-screenshot.capture_screen.enabled=true`. Retention still applies to saved screenshots. See [Screenshot storage and deduplication](./data_collection.md#screen-capture).
 
 ## Set retention periods {#retention}
 
-While the service is running, `cleanup_resources` runs daily at 03:00. Override a default at startup, for example with `reme start config=connector components.resource_store.screenshots.ttl_days=1`. Use a positive integer for days or `null` to disable that expiry check.
+While the service is running, `cleanup_resources` runs daily at 03:00 UTC. Override a default at startup, for example with `reme start config=connector components.resource_store.connector-screenshot.screenshots.settings.ttl_days=1`. Use a positive integer for days or `null` to disable that expiry check.
 
 | Preset | Setting | Default days |
 | --- | --- | --- |
-| `default` | `components.resource_store.harness.session_ttl_days` | 90 |
-| `default` | `components.resource_store.harness.image_ttl_days` | 7 |
-| `connector` | `components.resource_store.screenshots.ttl_days` | 3 |
+| `default` | `components.resource_store.connector-harness.harness.settings.session_ttl_days` | 90 |
+| `default` | `components.resource_store.connector-harness.harness.settings.image_ttl_days` | 7 |
+| `connector` | `components.resource_store.connector-screenshot.screenshots.settings.ttl_days` | 3 |
 
 When separate image expiry is disabled, session images still [expire with their transcript](./connector.md#retention).
 
@@ -112,8 +117,9 @@ Set `commands` once on the file system to share an allowlist across Shell and Py
 extends: file_system
 components:
   file_system:
-    default:
-      commands: [cat, grep, rg, python]
+    file-system.default:
+      settings:
+        commands: [cat, grep, rg, python]
 ```
 
 Omitting `commands` inherits the parent setting. With `commands: []`, the standalone `reme python` job can still perform calculations. Shell treats `python` and `python3` as one permission. To disable Python entirely, see the [read-only example](./runtime.md#reader).
@@ -122,12 +128,13 @@ To limit Python to reading and searching the project directory, append this bloc
 
 ```yaml
 jobs:
-  python:
+  file-system.python:
     steps:
       - backend: fs_python_step
-        commands: [cat, rg]
-        read_paths: [project_dir]
-        write_paths: []
+        settings:
+          commands: [cat, rg]
+          read_paths: [project_dir]
+          write_paths: []
 ```
 
 Run `print(sorted(vars(reme)))` in `reme python` to see `['cat', 'rg']`. The `fs_shell_step` also accepts `commands`. When Shell starts Python, both steps' restrictions apply. ReMe checks [paths and write access](./runtime.md) separately from the command allowlist.
@@ -136,7 +143,7 @@ List `grep` and `rg` separately.
 
 ### Tool descriptions and language
 
-`language` selects the descriptions used by CLI help, MCP and agents. Names and parameters stay the same. Both `zh-CN` and `ZH_cn` select `description_zh`, falling back to `description` if the translation is missing or empty. A single-step job can use its [step description and parameters](../../reme/steps/context_agent/manage.yaml). Override the corresponding field on the job to customize it.
+Choose `en` or `zh` with `language`. Chinese uses `description_zh` when available, falling back to `description`. Job, argument and tool names stay the same.
 
 ### Prompt conditions
 
@@ -144,7 +151,7 @@ A bracketed tag selects a line for the model. Rendering removes the tag. The too
 
 | Template | Conditions | Meaning |
 | --- | --- | --- |
-| manage_reminder | `[sender]`, `[recipient]` | Senders list, add and cancel. Recipients list and mark read |
+| reminder_inbox / reminder_outbox | — | Recipients review and mark read. Senders review, add and cancel. |
 | read_inbox | `[harness]` | How to read all transcript segments, inspect images and cite key evidence |
 | read_inbox | `[message]` | Each item contains the message, with fields specific to its source |
 
@@ -152,7 +159,7 @@ The agent’s inbox selects exactly one input format, `[harness]` or `[message]`
 
 ## Configure the system prompt and tools
 
-Configure ordinary agents’ prompts and tools under `components.agent_wrapper.<name>`. Omit `base_system_prompt` to use the localized default. A string replaces the entire default. This agent can only call the ReMe `version` tool.
+Configure ordinary agents’ prompts and tools under `components.agent_wrapper.<name>.settings`. Omit `base_system_prompt` to use the localized default. A string replaces the entire default. This agent can only call the ReMe `version` tool.
 
 ```yaml
 extends: default
@@ -160,15 +167,16 @@ components:
   agent_wrapper:
     reader:
       backend: codex
-      model: ${LLM_MODEL_NAME:-qwen4-35b-a3b}
-      base_system_prompt: Report the service version in one sentence.
-      job_tools: [version]
-      native_tools: false
+      settings:
+        model: ${LLM_MODEL_NAME:-qwen4-35b-a3b}
+        base_system_prompt: Report the service version in one sentence.
+        job_tools: [version]
+        native_tools: false
 ```
 
 Set `cwd` to choose the working directory for native tools. It defaults to the workspace root. Relative paths start there, and absolute paths select a directory on the host.
 
-[Background agents](./context_agent.md) start a new session per batch with `components.context_agent.<name>.job_tools` and native tools disabled. They use their own [`system_prompt`](../../reme/components/context_agent/base.yaml), independent of the wrapper’s `base_system_prompt`. The [task](./manage_agent.md#task) becomes a separate user message.
+[Background agents](./context_agent.md) start a new session per batch with `components.context_agent.<name>.settings.job_tools` and native tools disabled. They use their own [`system_prompt`](../../reme/plugins/context_agent/base.yaml), independent of the wrapper’s `base_system_prompt`. The [task](./manage_agent.md#task) becomes a separate user message.
 
 `reply`, `reply_stream` and `create_session` reject per-call prompt and tool overrides. Codex keeps the original system prompt when resuming or forking a session. Start a fresh session to verify changes.
 
@@ -192,8 +200,8 @@ When AgentScope reaches its iteration limit, ReMe reports one failure in `reply_
 
 Each AgentScope `usage` event reports one model call in `chunk` and preserves the original event in `metadata.native`. With `output_schema`, AgentScope makes one extra model call after a successful reply. Its result is in `reply["raw"]["structured_response"]`. A content filter on that call sets the final status to `failed`. The total in `reply["usage"]` includes both stages when both report usage.
 
-AgentScope wrappers share sessions in a workspace. Each state file has a 256 MiB limit by default. Set `components.agent_wrapper.default.session_max_bytes` in bytes and use the same value for all wrappers sharing the directory. If a save exceeds the limit, the turn reports a failure with the reply content and leaves the last saved state intact.
+AgentScope wrappers share sessions in a workspace. Each state file has a 256 MiB limit by default. Set `components.agent_wrapper.context-agent.default.settings.session_max_bytes` in bytes and use the same value for all wrappers sharing the directory. If a save exceeds the limit, the turn reports a failure with the reply content and leaves the last saved state intact.
 
 ## Verify the active preset
 
-[`reme help`](../../reme/steps/system/help.py) lists jobs available on the running service. Use `reme help port=2555` for the temporary port above. For missing jobs, check [service permissions](./runtime.md).
+[`reme help`](../../app/steps/system/help.py) lists jobs available on the running service. Use `reme help --url http://127.0.0.1:2555` for the temporary port above. For missing jobs, check [service permissions](./runtime.md).

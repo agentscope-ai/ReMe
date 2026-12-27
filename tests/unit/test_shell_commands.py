@@ -4,31 +4,25 @@ import os
 import shlex
 
 import pytest
+from native_cases import invoke, storage_components
 
-from reme import Application
-from reme.config import resolve_app_config
-from reme.core.job_scope import visible_jobs
-from reme.components.file_system import CallScope
+from reme import ReMe
+from reme.app.core import Caller
+from reme.plugins.file_system import CallScope
 
-pytestmark = pytest.mark.asyncio
 ROOT = "remefs://project"
 NOTE = ROOT + "/note.txt"
 
 
 async def shell(app, cmd, code=0, **kwargs):
-    result = await app.run_job("shell", cmd=cmd, **kwargs)
+    result = await invoke(app, "shell", cmd=cmd, **kwargs)
     data = result.metadata["reme_shell"]
     assert data["exit_code"] == code, (cmd, data)
     return data["stdout"]
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_stat_text_and_formats(make_app, storage):
-    options = {
-        "storage": {storage: {"backend": storage}},
-        "file_system": {"default": {"storage": storage}},
-    }
-    async with make_app(components=options) as app:
+    async with make_app(components=storage_components(storage)) as app:
         await shell(app, f"echo abc > {NOTE}")
         report = await shell(app, f"stat {NOTE} {ROOT}")
         assert report.startswith(f"  File: {NOTE}\n  Size: 4")
@@ -44,13 +38,13 @@ async def test_stat_text_and_formats(make_app, storage):
 
 @pytest.mark.parametrize("absent", [True, False])
 async def test_only_shell_is_published(tmp_path, absent):
-    cfg = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), service={"jobs": ["shell"]})
-    if absent:
-        cfg["jobs"] = {"shell": cfg["jobs"]["shell"]}
-    else:
-        cfg["jobs"]["python"]["steps"][0]["commands"] = ["cat"]
-    async with Application(**cfg) as app:
-        assert list(visible_jobs(app.context)) == ["shell"]
+    jobs = {"file-system.python": {"expose": False}}
+    if not absent:
+        jobs["file-system.python"]["steps"] = [
+            {"backend": "fs_python_step", "settings": {"commands": ["cat"], "read_paths": ["project_dir"]}}
+        ]
+    async with ReMe(config="file_system", workspace={"root": str(tmp_path)}, jobs=jobs) as app:
+        assert "python" not in app.job_manager.public(Caller(protocol="http"))
         await shell(app, f"echo note > {NOTE}")
         for name in ("python", "python3"):
             code = f"print(reme.cat('{NOTE}'), end='')"
@@ -79,7 +73,7 @@ async def test_neither_interpreter_bypasses_denial(make_app, options):
     async with make_app(**options) as app:
         for name in ("python", "python3"):
             for cmd in (f"{name} -c 'print(1)'", f"{name} - <<'PY'\nprint(1)\nPY", f"echo hi | xargs {name} -c"):
-                result = await app.run_job("shell", cmd=cmd)
+                result = await invoke(app, "shell", cmd=cmd)
                 assert not result.success and result.metadata["reme_shell"]["error"]["code"] == "permission_denied"
 
 
@@ -87,7 +81,7 @@ async def test_same_sandbox_permissions_and_static_source(make_app):
     async with make_app(
         components={"file_system": {"default": {"commands": ["python3", "cat", "echo", "xargs"]}}}
     ) as app:
-        fs = app.context.components["file_system"]["default"]
+        fs = app.component_group("file_system")["default"]
         for name in ("python", "python3"):
             assert await shell(app, f"{name} -c 'print(sorted(vars(reme)))'") == "['cat', 'echo', 'xargs']\n"
             for cmd in (
@@ -110,10 +104,8 @@ async def test_same_sandbox_permissions_and_static_source(make_app):
             assert await shell(app, shlex.join([name, "-c", code])) == "2\n"
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_conditionals_and_status(make_app, storage):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
-    async with make_app(components=components) as app:
+    async with make_app(components=storage_components(storage)) as app:
         assert (
             await shell(
                 app,
@@ -153,10 +145,8 @@ done""",
         await shell(app, f"test -e {NOTE}", 1)
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_block_output_redirection(make_app, storage):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
-    async with make_app(components=components) as app:
+    async with make_app(components=storage_components(storage)) as app:
         await shell(app, f"echo old > {NOTE}")
         script = f"""out={NOTE}
 last=before
@@ -169,7 +159,7 @@ done > "$out"
 if false; then echo skip; elif true; then echo "$last"; else echo skip; fi >> {NOTE}
 echo "$last"
 """
-        result = await app.run_job("shell", cmd=script)
+        result = await invoke(app, "shell", cmd=script)
         data = result.metadata["reme_shell"]
         assert result.success and data["stdout"] == "c\n" and data["changed_paths"] == [NOTE], data
         assert await shell(app, f"cat {NOTE}") == "a\nc\nc\n"
@@ -180,10 +170,8 @@ echo "$last"
         assert await shell(app, f"for n in; do echo skip; done > {NOTE}; cat {NOTE}") == ""
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_block_output_preserves_files_on_failure(make_app, storage):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
-    async with make_app(components=components) as app:
+    async with make_app(components=storage_components(storage)) as app:
         await shell(app, f"echo original > {NOTE}")
         for cmd, code in [
             (f"for n in note.txt missing note.txt; do cat {ROOT}/$n; done > {NOTE}", 1),
@@ -196,7 +184,7 @@ async def test_block_output_preserves_files_on_failure(make_app, storage):
             (f"echo bad > $(cat {ROOT}/missing; echo {NOTE})", 1),
             (f"""for n in x; do python -c 'print("partial"); raise SystemExit(7)'; done > {NOTE}""", 7),
         ]:
-            result = await app.run_job("shell", cmd=cmd)
+            result = await invoke(app, "shell", cmd=cmd)
             data = result.metadata["reme_shell"]
             assert data["exit_code"] == code and not data["stdout"] and not data["changed_paths"], data
             assert await shell(app, f"cat {NOTE}") == "original\n"
@@ -241,15 +229,13 @@ async def test_block_output_preflight_and_limits(make_app):
             (f"if true; then echo x; fi > {NOTE} >> {NOTE}", "shell_syntax"),
             ("for n in a; do echo x; done >", "shell_syntax"),
         ]:
-            result = await app.run_job("shell", cmd=cmd, _allowed_paths=["project"])
+            result = await invoke(app, "shell", cmd=cmd, _allowed_paths=["project"])
             data = result.metadata["reme_shell"]
             assert data["error"]["code"] == error and not data["changed_paths"], (cmd, data)
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_tee_requires_complete_command_substitutions(make_app, storage):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
-    async with make_app(components=components) as app:
+    async with make_app(components=storage_components(storage)) as app:
         await shell(app, f"echo original > {NOTE}")
         missing = f"cat {ROOT}/missing"
         partial = """python -c 'print("partial"); raise SystemExit(7)'"""
@@ -260,7 +246,7 @@ async def test_tee_requires_complete_command_substitutions(make_app, storage):
             (f"""printf '%s' "$({partial})" | tee {NOTE}""", 7),
             (f'echo "$({partial})" | cat | tee -a {NOTE}', 7),
         ]:
-            data = (await app.run_job("shell", cmd=cmd)).metadata["reme_shell"]
+            data = (await invoke(app, "shell", cmd=cmd)).metadata["reme_shell"]
             assert data["exit_code"] == code and not data["changed_paths"], data
             if code == 1:
                 assert data["error"]["code"] == "not_found"
@@ -273,15 +259,13 @@ async def test_tee_requires_complete_command_substitutions(make_app, storage):
         assert await shell(app, f"cat {NOTE}") == ""
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_failed_python_never_publishes_incomplete_output(make_app, storage):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
-    async with make_app(components=components) as app:
+    async with make_app(components=storage_components(storage)) as app:
         await shell(app, f"echo original > {NOTE}")
         for name in ("python", "python3"):
             cmd = shlex.join([name, "-c", 'print("partial"); raise SystemExit(7)'])
             for target in (">", ">>", "| tee", "| cat | tee -a", "| cat >"):
-                result = await app.run_job("shell", cmd=f"{cmd} {target} {NOTE}")
+                result = await invoke(app, "shell", cmd=f"{cmd} {target} {NOTE}")
                 data = result.metadata["reme_shell"]
                 assert data["exit_code"] == 7 and not data["changed_paths"], data
                 assert await shell(app, f"cat {NOTE}") == "original\n"
@@ -298,12 +282,12 @@ async def test_static_validation_precedes_writes_and_keeps_binary_input(make_app
             'python -c "$(echo bad)"',
             'sed -e "$(echo bad)"',
         ):
-            result = await app.run_job("shell", cmd=f"echo bad > {NOTE}; {command}")
+            result = await invoke(app, "shell", cmd=f"echo bad > {NOTE}; {command}")
             assert not result.success and not result.metadata["reme_shell"]["changed_paths"]
         await shell(app, f"test -f {NOTE}", 1)
         code = r"""assert reme.echo("\0").exit_code == 2
 assert reme.od("-c", stdin=b"\0").exit_code == 0"""
-        result = await app.run_job("python", code=code)
+        result = await invoke(app, "python", code=code)
         assert result.success, result.answer
 
 
@@ -327,10 +311,8 @@ async def test_stderr_redirection_order_and_nested_rpc(make_app):
             await shell(app, "echo bad " + bad, 2)
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_od_bytes_and_duplicate_rows(make_app, storage):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
-    async with make_app(components=components) as app:
+    async with make_app(components=storage_components(storage)) as app:
         assert await shell(app, "od -c") == "0000000\n"
         assert await shell(app, "printf 'A\\nB\\t' | od -c -") == "0000000   A  \\n   B  \\t\n0000004\n"
         await shell(app, f"echo AAHz/w== | base64 -d > {NOTE}")
@@ -376,11 +358,9 @@ async def test_jq_interpolation_and_variable_binding(make_app):
             await shell(app, f"test -e {NOTE}", 1)
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 @pytest.mark.parametrize("command", ["cp", "mv"])
 async def test_replace_regular_files_by_default(make_app, storage, command):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
-    async with make_app(components=components) as app:
+    async with make_app(components=storage_components(storage)) as app:
         folder = f"{ROOT}/dest"
         other = f"{ROOT}/other"
         await shell(app, f"mkdir {folder}")
@@ -419,7 +399,7 @@ async def test_reject_hard_links_but_allow_identical_files(make_app, tmp_path, c
         target = root / "out/src/note.md"
         target.hardlink_to(source)
         before = source.stat()
-        result = await app.run_job("shell", cmd=command)
+        result = await invoke(app, "shell", cmd=command)
         data = result.metadata["reme_shell"]
         assert data["exit_code"] != 0 and data["error"]["code"] == "same_file", data
         assert not data["changed_paths"]
@@ -459,7 +439,7 @@ async def test_shell_output_requires_writable_destination(make_app, tmp_path, op
             try:
                 writable = can_open_for_writing(target)
                 before = target.stat().st_mode
-                result = await app.run_job("shell", cmd=f"echo draft {operator} {NOTE}")
+                result = await invoke(app, "shell", cmd=f"echo draft {operator} {NOTE}")
                 data = result.metadata["reme_shell"]
                 assert result.success == writable, data
                 if writable:
@@ -490,7 +470,7 @@ async def test_cp_requires_writable_destination(make_app, tmp_path, command):
         try:
             writable = can_open_for_writing(target)
             mode = target.stat().st_mode
-            result = await app.run_job("shell", cmd=command)
+            result = await invoke(app, "shell", cmd=command)
             data = result.metadata["reme_shell"]
             assert result.success == writable, data
             if writable:
@@ -505,15 +485,13 @@ async def test_cp_requires_writable_destination(make_app, tmp_path, command):
         assert target.read_bytes() == b"draft\n"
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 @pytest.mark.parametrize("command", ["cp", "mv"])
 async def test_trailing_slash_requires_directory(make_app, storage, command):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
-    async with make_app(components=components) as app:
+    async with make_app(components=storage_components(storage)) as app:
         saved, missing, folder = f"{ROOT}/saved", f"{ROOT}/missing", f"{ROOT}/folder"
         await shell(app, f"echo draft > {NOTE}; echo approved > {saved}; mkdir {folder}")
         for args in (f"{NOTE} {saved}/", f"{NOTE}/ {saved}", f"{NOTE} {missing}/", f"{NOTE}/ {folder}/"):
-            result = await app.run_job("shell", cmd=f"{command} {args}")
+            result = await invoke(app, "shell", cmd=f"{command} {args}")
             data = result.metadata["reme_shell"]
             assert data["exit_code"] != 0 and data["error"]["code"] == "not_directory", data
             assert not data["changed_paths"]
@@ -528,10 +506,8 @@ async def test_trailing_slash_requires_directory(make_app, storage, command):
         assert await shell(app, f"cat {missing}/note.txt") == "draft\n"
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_trailing_slash_protects_file_operands_and_redirects(make_app, storage):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
-    async with make_app(components=components) as app:
+    async with make_app(components=storage_components(storage)) as app:
         missing, folder = f"{ROOT}/missing", f"{ROOT}/folder"
         await shell(app, f"echo original > {NOTE}")
         for command in (
@@ -546,12 +522,12 @@ async def test_trailing_slash_protects_file_operands_and_redirects(make_app, sto
             "echo new | tee",
             "echo new | tee -a",
         ):
-            result = await app.run_job("shell", cmd=f"{command} {NOTE}/")
+            result = await invoke(app, "shell", cmd=f"{command} {NOTE}/")
             data = result.metadata["reme_shell"]
             assert data["exit_code"] != 0 and not data["changed_paths"], (command, data)
             assert await shell(app, f"cat {NOTE}") == "original\n"
         for command in ("touch", "echo new >", "echo new >>", "echo new | tee", "echo new | tee -a"):
-            result = await app.run_job("shell", cmd=f"{command} {missing}/")
+            result = await invoke(app, "shell", cmd=f"{command} {missing}/")
             data = result.metadata["reme_shell"]
             assert data["exit_code"] != 0 and not data["changed_paths"], (command, data)
             await shell(app, f"test -e {missing}", 1)
@@ -566,26 +542,22 @@ async def test_trailing_slash_protects_file_operands_and_redirects(make_app, sto
         await shell(app, f"rmdir {folder}/")
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 @pytest.mark.parametrize("command", ["cp -r", "mv"])
 async def test_preserve_both_paths_on_type_conflict(make_app, storage, command):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
-    async with make_app(components=components) as app:
+    async with make_app(components=storage_components(storage)) as app:
         folder = f"{ROOT}/dest"
         child = f"{folder}/note.txt/child"
         await shell(app, f"mkdir -p {folder}/note.txt; echo child > {child}; echo saved > {NOTE}")
         for args, error in [(f"{folder} {NOTE}", "not_directory"), (f"{NOTE} {folder}", "is_directory")]:
-            result = await app.run_job("shell", cmd=f"{command} {args}")
+            result = await invoke(app, "shell", cmd=f"{command} {args}")
             data = result.metadata["reme_shell"]
             assert data["exit_code"] != 0 and data["error"]["code"] == error, data
             assert not data["changed_paths"]
             assert await shell(app, f"cat {NOTE} {child}") == "saved\nchild\n"
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_recursive_copy_replaces_files_and_preserves_other_children(make_app, storage):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
-    async with make_app(components=components) as app:
+    async with make_app(components=storage_components(storage)) as app:
         src, dest = f"{ROOT}/src", f"{ROOT}/dest"
         await shell(app, f"mkdir -p {src} {dest}/src; echo new > {src}/a")
         await shell(app, f"echo old > {dest}/src/a; echo keep > {dest}/src/b")
@@ -622,7 +594,7 @@ assert reme.grep("-Fx", "A.B", stdin="A.B\nAxB\n")=="A.B\n"
 assert reme.rg("--fixed-strings", "A.B", stdin="A.B\nAxB\n")=="A.B\n"
 """
     async with make_app() as app:
-        result = await app.run_job("python", code=code)
+        result = await invoke(app, "python", code=code)
         assert result.success, result.answer
 
 
@@ -643,7 +615,7 @@ async def test_note_edits_require_writable_destination(storage_workspace):
                 ("apply_patch", dict(patch=patch)),
                 ("update_frontmatter", dict(path=uri, key="title", value="draft")),
             ):
-                result = await app.run_job(job, **arguments)
+                result = await invoke(app, job, **arguments)
                 assert not result.success and result.metadata["file_system"]["error"]["code"] == "permission_denied"
                 assert target.read_bytes() == b"approved\n"
         finally:

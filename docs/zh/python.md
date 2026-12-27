@@ -17,7 +17,7 @@ PY
 The server accepted mail 42 before the client timed out.
 ```
 
-[ReMe](../../reme/steps/file_system/execution.py) 会在独立的 Python 环境里运行这段代码。这个环境叫沙箱。里面已经有 `reme` 对象，可以直接用它读写有权限的文件。不要用本机的 `open()` 打开 `remefs://` 路径，也不能依赖电脑上另外安装的包或者网络。
+[ReMe](../../reme/plugins/file_system/steps/execution.py) 会在独立的 Python 环境里运行这段代码。这个环境叫沙箱。里面已经有 `reme` 对象，可以直接用它读写有权限的文件。不要用本机的 `open()` 打开 `remefs://` 路径，也不能依赖电脑上另外安装的包或者网络。
 
 也可以只开放 `shell`，在 Shell 脚本中用 `python` 或 `python3`。两者使用相同的沙箱和预置的 `reme` 对象，无需 `import reme`。用 `-c` 处理管道数据，或用 `python3 - <<'PY'` 编写[多行脚本](./shell.md)。
 
@@ -171,5 +171,5 @@ PY
 ## 出错后怎么继续？
 
 - **脚本找不到上次的变量。** 每次 `reme python` 都是新的环境。要复用的代码放进同一段脚本，跨次保留的结果写进文件。
-- **输出太长。** 先统计再打印，只展示前几项和出处。要看执行详情，在 `reme python` 后、`<<'PY'` 前加 `cli_json=true`，查 `metadata.reme_python`。
+- **输出太长。** 先统计再打印，只展示前几项和出处。要看执行详情，在 `reme python` 后、`<<'PY'` 前加 `--json`，查 `metadata.reme_python`。
 - **内存不够或超时。** 先缩小目录和文件范围，分批处理。上面的详细报告会保存每处来源，只要数量时改用计数器。[默认限制](../../reme/schema/python_execution.py)包括 256 MiB 内存。脚本失败前写入的文件可能仍在，重试前先检查。

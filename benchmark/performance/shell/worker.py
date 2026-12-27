@@ -4,14 +4,14 @@ import asyncio
 import sys
 from pathlib import Path
 
-from reme.components.file_system import CallScope, FileSystem
-from reme.components.storage import LocalStorage, SQLiteStorage
-from reme.core.context import ApplicationContext
+from reme import ReMe
+from reme.plugins.file_system import CallScope, FileSystem
+from reme.plugins.file_system.storage import LocalStorage, SQLiteStorage
 from reme.schema.shell import ShellRequest
 
 
 async def serve(name):
-    context = ApplicationContext(workspace_dir=str(Path.cwd()))
+    context = ReMe(plugins=[], workspace={"root": str(Path.cwd())})
     backend = {"local": LocalStorage, "sqlite": SQLiteStorage}[name]
     scope = CallScope(read_paths=["remefs://project"], write_paths=["remefs://project"])
     async with backend(app_context=context) as storage, FileSystem(app_context=context, storage=storage) as fs:

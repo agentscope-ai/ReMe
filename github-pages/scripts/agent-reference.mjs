@@ -26,53 +26,6 @@ export function inheritedPrompt(sources, key, lang) {
   throw new Error(`Missing agent prompt: ${key}`);
 }
 
-export function localizedParameters(schema, lang) {
-  if (typeof schema === "boolean") return schema;
-  const result = { ...schema };
-  for (const key of Object.keys(result)) {
-    if (key.startsWith("description_")) delete result[key];
-  }
-  const description = localizedText(schema, "description", lang);
-  if (description !== undefined) result.description = description;
-  for (const key of ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]) {
-    if (schema[key]) result[key] = Object.fromEntries(Object.entries(schema[key])
-      .map(([name, field]) => [name, localizedParameters(field, lang)]));
-  }
-  for (const key of ["allOf", "anyOf", "oneOf", "prefixItems"]) {
-    if (schema[key]) result[key] = schema[key].map(field => localizedParameters(field, lang));
-  }
-  for (const key of ["items", "contains", "additionalProperties", "if", "then", "else", "not",
-    "propertyNames", "unevaluatedItems", "unevaluatedProperties", "contentSchema"]) {
-    if (schema[key] && typeof schema[key] === "object") result[key] = localizedParameters(schema[key], lang);
-  }
-  return result;
-}
-
-export function isExposedJob(job) {
-  if (job.enabled === false || job.backend === "background") return false;
-  return job.expose ?? (job.backend !== "cron");
-}
-
-export function jobParameters(job, lang, stepParameters = {}) {
-  const parameters = localizedParameters(mergeConfig(stepParameters, job.parameters ?? {}), lang);
-  for (const [key, value] of Object.entries(job.defaults ?? {})) {
-    if (parameters.properties?.[key]) parameters.properties[key].default = value;
-  }
-  if (parameters.required) {
-    parameters.required = parameters.required.filter(key => !Object.hasOwn(job.defaults ?? {}, key));
-  }
-  return parameters;
-}
-
-export function mergeConfig(base, update) {
-  const result = { ...base };
-  for (const [key, value] of Object.entries(update)) {
-    const nested = value && typeof value === "object" && !Array.isArray(value);
-    result[key] = nested ? mergeConfig(result[key] || {}, value) : value;
-  }
-  return result;
-}
-
 // Match PromptHandler.prompt_format before rendering the complete Markdown document.
 export function formatPrompt(template, flags) {
   return template.split("\n").flatMap(line => {
@@ -87,15 +40,15 @@ export async function agentReference(root, lang, skillNames, defaults) {
   const { common, prompt } = messages[lang];
   const yaml = async file => parse(await readFile(path.join(root, file), "utf8"));
   const [wrapper, context, finance, manifest, transfer] = await Promise.all([
-    "reme/components/agent/agent_wrapper/base.yaml",
-    "reme/components/context_agent/base.yaml",
+    "reme/plugins/context_agent/agent_wrapper/base.yaml",
+    "reme/plugins/context_agent/base.yaml",
     `${plugin}/agent.yaml`,
-    `${plugin}/plugin.yaml`, "reme/components/client/transfer.yaml",
+    `${plugin}/plugin.yaml`, "reme/plugins/file_system/client/transfer.yaml",
   ].map(yaml));
   const local = (data, key) => localizedText(data, key, lang).trim();
   const stepDefinitions = {};
-  for (const folder of ["file_system", "inbox", "context_agent"]) {
-    const dir = "reme/steps/" + folder;
+  for (const folder of ["file_system", "context_agent"]) {
+    const dir = `reme/plugins/${folder}/steps`;
     for (const file of await readdir(path.join(root, dir))) {
       if (file.endsWith(".yaml")) Object.assign(stepDefinitions, await yaml(dir + "/" + file));
     }
@@ -110,7 +63,7 @@ export async function agentReference(root, lang, skillNames, defaults) {
     const flags = dynamic ? new Set(Array.from(description.matchAll(/^\[(\w+)\]/gm), m => m[1])) : new Set();
     if (!flags.size) return { description: panel(common.description, description) };
     const active = [];
-    if (flags.delete("python") && defaults.jobs.python?.enabled !== false) active.push("python");
+    if (flags.delete("python") && defaults.jobs.python) active.push("python");
     const panels = {};
     for (const flag of flags) {
       if (!Object.hasOwn(prompt.flags, flag)) throw new Error(`Missing ${lang} label for [${flag}]`);
@@ -141,15 +94,17 @@ export async function agentReference(root, lang, skillNames, defaults) {
   };
   const agents = {};
   const tools = {};
-  const extra = manifest.application_defaults.components;
-  const configs = { ...defaults.components.context_agent, ...extra.context_agent };
+  const configs = { ...defaults.agents };
+  for (const [name, { backend, settings }] of Object.entries(manifest.defaults.components.context_agent)) {
+    configs[name] = { backend, ...settings };
+  }
   for (const [name, config] of Object.entries(configs)) {
     const target = targets[name];
     const purpose = prompt.purpose[name];
     if (!target || !purpose) throw new Error(`Add a prompt target for ${name}`);
     const agentPrompts = name === "auto-finance"
       ? finance
-      : await yaml(`reme/components/context_agent/${config.backend}.yaml`);
+      : await yaml(`reme/plugins/auto_${config.backend}/agent.yaml`);
     if (typeof agentPrompts.task !== "string" || !agentPrompts.task.trim()) {
       throw new Error(`Missing default task for ${name}`);
     }
@@ -172,13 +127,11 @@ export async function agentReference(root, lang, skillNames, defaults) {
   // Include private batch tools as well as ordinary tools that no Context Agent binds.
   const bound = new Set(Object.values(agents).flatMap(agent => agent.tools));
   for (const [name, job] of Object.entries(defaults.jobs)) {
-    if (job.backend === "stream") continue;
-    const published = isExposedJob(job) && (!defaults.service.jobs || defaults.service.jobs.includes(name));
-    if (!published && !(name === "read_inbox" && job.enabled !== false && bound.has(name))) continue;
-    const configured = localizedText(job, "description", lang);
-    const dynamic = !configured;
-    const description = dynamic ? local(stepDefinitions, name + "_description") : configured.trim();
-    const parameters = jobParameters(job, lang, stepDefinitions[name + "_parameters"]);
+    const published = job.expose;
+    if (!published && !bound.has(name)) continue;
+    const dynamic = Object.hasOwn(stepDefinitions, name + "_description");
+    const description = dynamic ? local(stepDefinitions, name + "_description") : job.description.trim();
+    const parameters = job.parameters;
     const access = !published ? "batch" : ["upload", "download"].includes(name) ? "local" : "public";
     // Mirror TransferRequest on the client. The HTTP Job only sees the workspace side.
     if (access === "local") {

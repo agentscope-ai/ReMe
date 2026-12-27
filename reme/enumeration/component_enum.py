@@ -6,8 +6,6 @@ from enum import Enum
 class ComponentEnum(str, Enum):
     """Enumeration of component types for dependency injection and registration."""
 
-    BASE = "base"
-
     AS_LLM = "as_llm"
 
     STORAGE = "storage"
@@ -20,14 +18,6 @@ class ComponentEnum(str, Enum):
     KEYWORD_INDEX = "keyword_index"
 
     TAG_INDEX = "tag_index"
-
-    SERVICE = "service"
-
-    CLIENT = "client"
-
-    STEP = "step"
-
-    JOB = "job"
 
     AGENT_WRAPPER = "agent_wrapper"
     CONTEXT_INDEX = "context_index"

@@ -3,17 +3,16 @@
 import os
 import time
 from dataclasses import replace
-from functools import partial
 from unittest.mock import Mock
 
 import pytest
+from native_cases import invoke, storage_components
 
-from reme.components.file_system import CallScope
-from reme.components.file_system.runtime.files import ScopedFileOps
+from reme.plugins.file_system import CallScope
+from reme.plugins.file_system.runtime.files import ScopedFileOps
 from reme.schema.file_path import RemePath
 from reme.schema.file_system_error import FileSystemError
 
-pytestmark = pytest.mark.asyncio
 workspaces = pytest.mark.parametrize("storage_workspace", ["local", "sftp"], indirect=True)
 A = "remefs://project/A/SUMMARY.md"
 B = "remefs://project/B/SUMMARY.md"
@@ -21,11 +20,11 @@ KINDS = ("keyword_index", "tag_index", "file_graph", "context_index")
 
 
 def indexes(app):
-    return [app.context.components[kind]["default"] for kind in KINDS]
+    return [app.component_group(kind)["default"] for kind in KINDS]
 
 
 async def run(app, job, **kwargs):
-    result = await app.run_job(job, **kwargs)
+    result = await invoke(app, job, **kwargs)
     assert result.success, result.answer
     return result.answer
 
@@ -49,13 +48,13 @@ def replace_with_link(path):
 
 async def check_b(app):
     # A query must not silently reconcile and mask a broken refresh.
-    app.context.schedule_cron = True
+    app.scheduler = True
     for index in indexes(app):
         assert index.source_snapshot_valid and set(index.sources) == {B}
     assert await run(app, "search", query="blueberry") == f"{B}\n[1-1] blueberry"
     assert not await run(app, "search", query="yesterday")
     assert (await run(app, "search", tags=["old"]))["total_files"] == 0
-    graph = app.context.components["file_graph"]["default"]
+    graph = app.component_group("file_graph")["default"]
     assert [node.path for node in await graph.get_nodes()] == ["project/B/SUMMARY.md"]
     assert (await run(app, "list_context", type="project"))["project"]["items"] == [
         {"project_name": "B", "path": "remefs://project/B", "summary": "blueberry"}
@@ -101,7 +100,7 @@ async def test_link_never_becomes_a_source(storage_workspace, monkeypatch):
             await run(app, "reconcile_indexes")
         await check_b(app)
         for cmd in (f"cat {A}", "ls remefs://project/A"):
-            rejected = await app.run_job("shell", cmd=cmd)
+            rejected = await invoke(app, "shell", cmd=cmd)
             assert not rejected.success and rejected.metadata["reme_shell"]["error"]["code"] == "invalid_path"
 
         # Replace a queued regular file before refresh.
@@ -170,8 +169,8 @@ async def test_uncertain_read_is_not_a_removal(storage_workspace, monkeypatch, s
         # A failed refresh must keep both the record and the queued retry.
         for code in ("invalid_path", "permission_denied", "io_error", "limit_exceeded"):
             with subtests.test(code=code):
-                result = await app.run_job("refresh_indexes")
-                assert not result.success and all(kind in result.answer for kind in KINDS)
+                result = await invoke(app, "refresh_indexes")
+                assert not result.success and all(kind in result.metadata["error"]["message"] for kind in KINDS)
                 assert all(A in index.sources for index in indexes(app))
         monkeypatch.setattr(ScopedFileOps, "stat", stat)
         a.write_text("updated")
@@ -192,7 +191,7 @@ async def test_unrepresentable_siblings_do_not_hide_notes(storage_workspace, mon
     b.write_text("yesterday")
     root = "remefs://project"
     async with start() as app:
-        fs = app.context.components["file_system"]["default"]
+        fs = app.component_group("file_system")["default"]
         log = Mock()
         monkeypatch.setattr(fs, "logger", log)
         await run(app, "reconcile_indexes")
@@ -213,7 +212,7 @@ async def test_unrepresentable_siblings_do_not_hide_notes(storage_workspace, mon
             assert [info.path.name for info in items] == ["B"]
         log.warning.assert_not_called()
         for cmd in (f"ls {root}", f"cat {root}/a%5Cbad.txt", f"cat {root}/b%0Asecond%20line.txt"):
-            rejected = await app.run_job("shell", cmd=cmd)
+            rejected = await invoke(app, "shell", cmd=cmd)
             assert not rejected.success and rejected.metadata["reme_shell"]["error"]["code"] == "invalid_path"
 
         await run(app, "shell", cmd=f"printf blueberry > {B}")
@@ -245,7 +244,7 @@ async def test_long_encoded_uri_skips_only_that_branch(make_app, tmp_path, monke
         os.close(fd)
 
     async with make_app() as app:
-        fs = app.context.components["file_system"]["default"]
+        fs = app.component_group("file_system")["default"]
         log = Mock()
         monkeypatch.setattr(fs, "logger", log)
         await run(app, "reconcile_indexes")
@@ -265,7 +264,7 @@ async def test_incomplete_listing_preserves_every_snapshot(storage_workspace, mo
     async with start() as app:
         await run(app, "reconcile_indexes")
         tokens = [index.snapshot.change_token for index in indexes(app)]
-        storage = app.context.components["file_system"]["default"].storage
+        storage = app.component_group("file_system")["default"].storage
         iterdir = storage.iterdir
 
         async def interrupted(path):
@@ -283,8 +282,8 @@ async def test_incomplete_listing_preserves_every_snapshot(storage_workspace, mo
             patch.setattr(storage, "iterdir", interrupted)
             for code in ("io_error", "permission_denied", "invalid_path", "limit_exceeded", "not_directory"):
                 with subtests.test(code=code):
-                    result = await app.run_job("reconcile_indexes")
-                    assert not result.success and all(kind in result.answer for kind in KINDS)
+                    result = await invoke(app, "reconcile_indexes")
+                    assert not result.success and all(kind in result.metadata["error"]["message"] for kind in KINDS)
                     assert [index.snapshot.change_token for index in indexes(app)] == tokens
                     assert all(set(index.sources) == {A, B} for index in indexes(app))
         await run(app, "reconcile_indexes")
@@ -308,9 +307,9 @@ async def test_oversized_replacement_does_not_take_a_keyword_slot(make_app, tmp_
             assert await run(app, "search", **query, tags=tags) == f"{good}\n[4-4] fresh blueberry note"
 
     async with make_app() as app:
-        app.context.schedule_cron = True
+        app.scheduler = True
         await run(app, "reconcile_indexes")
-        index = app.context.components["keyword_index"]["default"]
+        index = app.component_group("keyword_index")["default"]
         assert await run(app, "search", **query, tags=["review"]) == f"{large}\n[4-4] blueberry blueberry blueberry\n"
 
         replacement = tmp_path / "replacement"
@@ -333,7 +332,7 @@ async def test_oversized_replacement_does_not_take_a_keyword_slot(make_app, tmp_
         assert index.document_ids == {good}
         await check_good(app)
     async with make_app() as app:
-        app.context.schedule_cron = True
+        app.scheduler = True
         await check_good(app)
 
 
@@ -342,9 +341,9 @@ async def test_keyword_hit_replaced_during_read(make_app, tmp_path, monkeypatch,
     a, _ = prepare_notes(tmp_path / "workspace/project")
     a.write_text("blueberry blueberry")
     async with make_app() as app:
-        app.context.schedule_cron = True
+        app.scheduler = True
         await run(app, "reconcile_indexes")
-        index = app.context.components["keyword_index"]["default"]
+        index = app.component_group("keyword_index")["default"]
         collect = ScopedFileOps.collect
 
         async def swap(self, path):
@@ -372,7 +371,7 @@ async def test_keyword_hit_preserves_read_errors(make_app, tmp_path, monkeypatch
     prepare_notes(tmp_path / "workspace/project")
     async with make_app() as app:
         await run(app, "reconcile_indexes")
-        index = app.context.components["keyword_index"]["default"]
+        index = app.component_group("keyword_index")["default"]
         scope = index.source_scope
         (row,) = await index.ranked_files("blueberry", 1, scope=scope)
         with pytest.raises(FileSystemError) as error:
@@ -399,7 +398,7 @@ async def test_record_indexes_verify_files_without_stat_tokens(make_app, tmp_pat
 
     monkeypatch.setattr(ScopedFileOps, "_info", without_token)
     async with make_app() as app:
-        app.context.schedule_cron = True
+        app.scheduler = True
         _, tags, _, context = indexes(app)
         await tags.reconcile()
         await context.reconcile()
@@ -424,7 +423,7 @@ async def test_combined_search_filters_mismatched_checksums_before_ranking(stora
         os.utime(note, (stamp, stamp))
 
     async with start() as app:
-        app.context.schedule_cron = True
+        app.scheduler = True
         keyword, tags, *_ = indexes(app)
         write("old")
         await run(app, "reconcile_indexes")
@@ -435,7 +434,7 @@ async def test_combined_search_filters_mismatched_checksums_before_ranking(stora
         assert tags.sources[uri].content_hash != keyword.sources[uri].content_hash
         assert await tags.paths_for_tags(["new"]) == ["project/note.md"]
 
-        result = await app.run_job("search", query="blueberry", tags=["new"])
+        result = await invoke(app, "search", query="blueberry", tags=["new"])
         assert result.success and result.metadata["counts"] == {"keyword": 0, "returned": 0}
         await keyword.reconcile()
         assert await run(app, "search", query="blueberry", tags=["new"])
@@ -453,7 +452,7 @@ async def test_indexes_recheck_same_size_and_mtime_on_sftp(storage_workspace):
             os.utime(path, (stamp, stamp))
 
     async def check_updated(app):
-        app.context.schedule_cron = True
+        app.scheduler = True
         assert not await run(app, "search", query="blueberry")
         assert await run(app, "search", query="cranberry") == f"{B}\n[1-1] cranberry"
         assert (await run(app, "search", tags=["new"]))["total_files"] == 1
@@ -463,7 +462,7 @@ async def test_indexes_recheck_same_size_and_mtime_on_sftp(storage_workspace):
 
     write("old", "blueberry")
     async with start() as app:
-        app.context.schedule_cron = True
+        app.scheduler = True
         await run(app, "reconcile_indexes")
         keyword, tags, graph, context = indexes(app)
         assert all(index.sources[B].change_token is None for index in (keyword, tags, graph, context))
@@ -485,14 +484,11 @@ async def test_indexes_recheck_same_size_and_mtime_on_sftp(storage_workspace):
         await check_updated(app)
 
 
-@pytest.mark.parametrize("backend", ["local", "sqlite", "sftp"])
-async def test_shared_source_reads(storage_workspace, make_app, backend, monkeypatch):
+@pytest.mark.parametrize(
+    "storage_workspace, reread", [("local", False), ("sqlite", False), ("sftp", True)], indirect=["storage_workspace"]
+)
+async def test_shared_source_reads(storage_workspace, reread, monkeypatch):
     start, _ = storage_workspace
-    if backend != "sftp":
-        start = partial(
-            make_app,
-            components={"storage": {backend: {"backend": backend}}, "file_system": {"default": {"storage": backend}}},
-        )
     original = ScopedFileOps.read_blob
     reads = []
 
@@ -503,7 +499,7 @@ async def test_shared_source_reads(storage_workspace, make_app, backend, monkeyp
         return blob
 
     async with start() as app:
-        app.context.schedule_cron = True
+        app.scheduler = True
         await run(app, "shell", cmd=f"mkdir -p remefs://project/B && echo blueberry > {B}")
         monkeypatch.setattr(ScopedFileOps, "read_blob", count)
         await run(app, "reconcile_indexes")
@@ -511,7 +507,7 @@ async def test_shared_source_reads(storage_workspace, make_app, backend, monkeyp
         assert all(B in index.sources for index in indexes(app))
         reads.clear()
         await run(app, "reconcile_indexes")
-        assert reads == ([10] if backend == "sftp" else [])
+        assert reads == ([10] if reread else [])
 
 
 async def test_content_hashes_skip_oversized_replacements(storage_workspace):
@@ -524,7 +520,7 @@ async def test_content_hashes_skip_oversized_replacements(storage_workspace):
     for path in (a, b, note, project / "b.md"):
         os.utime(path, (stamp, stamp))
     async with start() as app:
-        app.context.schedule_cron = True
+        app.scheduler = True
         await run(app, "reconcile_indexes")
         _, tags, _, context = indexes(app)
         assert tags.sources["remefs://project/a.md"].content_hash and context.sources[A].content_hash
@@ -541,7 +537,7 @@ async def test_local_content_guard_without_precise_metadata(make_app, tmp_path, 
     from reme.schema.storage import WriteCondition
 
     async with make_app() as app:
-        app.context.schedule_cron = True
+        app.scheduler = True
         fs = indexes(app)[0].file_system
         backend_info = fs.storage._info
 
@@ -566,9 +562,9 @@ async def test_local_content_guard_without_precise_metadata(make_app, tmp_path, 
 
 @pytest.mark.parametrize("backend", ["local", "sqlite"])
 async def test_touch_keeps_same_content_visible_before_refresh(make_app, backend):
-    components = {"storage": {backend: {"backend": backend}}, "file_system": {"default": {"storage": backend}}}
+    components = storage_components(backend)
     async with make_app(components=components) as app:
-        app.context.schedule_cron = True
+        app.scheduler = True
         await run(app, "shell", cmd=f"mkdir -p remefs://project/A && echo blueberry > {A}")
         note = "remefs://project/A/note.md"
         await run(app, "shell", cmd=f"echo blueberry > {note}")
@@ -593,7 +589,7 @@ async def test_touch_keeps_same_content_visible_before_refresh(make_app, backend
 async def test_conflicted_rebuild_keeps_published_snapshots(make_app, tmp_path, monkeypatch):
     prepare_notes(tmp_path / "workspace/project")
     async with make_app() as app:
-        app.context.schedule_cron = True
+        app.scheduler = True
         await run(app, "reconcile_indexes")
         read = ScopedFileOps.read_blob
 

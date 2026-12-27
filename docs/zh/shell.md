@@ -57,7 +57,7 @@ reme shell cmd="sed -n '1,3p' remefs://project/mailer/tue.md"
 reme shell cmd="rg -n '^TODO ' remefs://project/mailer | sort"
 ```
 
-第一条列目录，第二条只读第 1 到第 3 行。第三条用 [`rg`](../../reme/components/file_system/shell/commands.py) 找出所有以 `TODO ` 开头的行，再按文字排序。`|` 左边的命令把结果交给右边的命令。
+第一条列目录，第二条只读第 1 到第 3 行。第三条用 [`rg`](../../reme/plugins/file_system/shell/commands.py) 找出所有以 `TODO ` 开头的行，再按文字排序。`|` 左边的命令把结果交给右边的命令。
 
 ```text
 remefs://project/mailer/mon.md:2:TODO trace message 42
@@ -82,7 +82,7 @@ TODO trace message 42
 
 ## 这些引号和符号是谁在处理？
 
-本机终端先处理引号，再把 `cmd` 的值交给服务端的 [ReMe Shell](./shell_engine.md)。每次[执行](../../reme/components/file_system/shell/executor.py)都从工作区根目录开始，变量只在这一次调用中有效。
+本机终端先处理引号，再把 `cmd` 的值交给服务端的 [ReMe Shell](./shell_engine.md)。每次[执行](../../reme/plugins/file_system/shell/executor.py)都从工作区根目录开始，变量只在这一次调用中有效。
 
 | 写法 | 会发生什么 |
 | --- | --- |
@@ -164,7 +164,7 @@ SH
 ```bash
 reme shell cmd="grep -c '^TODO ' remefs://project/mailer/mon.md"
 reme shell cmd="grep -c '^DONE ' remefs://project/mailer/mon.md"
-reme shell cmd="grep -c '^TODO ' remefs://project/mailer/missing.md" cli_json=true
+reme shell cmd="grep -c '^TODO ' remefs://project/mailer/missing.md" --json
 ```
 
 第一条找到一行，打印 `1`，退出码为 `0`。第二条没匹配到，打印 `0`，退出码为 `1`。第三条读不到文件，退出码为 `2`。检查 `metadata.reme_shell.error.code` 是否为 `not_found`，其他读取错误也可能返回 `2`。
@@ -224,11 +224,11 @@ reme shell cmd="date -u +%FT%TZ"
 
 ```bash
 reme shell cmd="rg --help"
-reme shell cmd="rg -n TODO remefs://project/mailer" cli_json=true
+reme shell cmd="rg -n TODO remefs://project/mailer" --json
 ```
 
 - **命令被拒绝。** 检查 Shell 和 Python 共用的[命令白名单](./configuration.md#commands)、当前步骤和目录权限。
-- **选项不支持。** 以 ReMe 的[命令帮助](../../reme/components/file_system/shell/help.py)为准。电脑上装了某个程序，不代表 ReMe 也能运行它。
+- **选项不支持。** 以 ReMe 的[命令帮助](../../reme/plugins/file_system/shell/help.py)为准。电脑上装了某个程序，不代表 ReMe 也能运行它。
 - **输出不完整。** 在 `metadata.reme_shell` 里看 `truncated`，默认[显示上限](../../reme/schema/shell.py)是 64 KiB。只看几行可以加 `head`，统计匹配行数可以用 `grep -c`，自定义统计可以通过管道交给 [Python](./python.md)。
 - **脚本中途失败。** 先查 `exit_code`、`stderr` 和 `changed_paths`，再打开改过的文件。前面成功的写入可能还在，重跑前尤其要检查追加操作。
 

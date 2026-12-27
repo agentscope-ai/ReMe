@@ -30,7 +30,7 @@ TODO check the server log
 
 ## 2. Change one line {#patch}
 
-The log confirms that the server accepted the request before the timeout. Apply a [patch](../../reme/steps/file_system/operations.py) to the second line. Keep the leading space on the unchanged first line. The `-` line identifies old text and the `+` line supplies its replacement.
+The log confirms that the server accepted the request before the timeout. Apply a [patch](../../reme/plugins/file_system/steps/operations.py) to the second line. Keep the leading space on the unchanged first line. The `-` line identifies old text and the `+` line supplies its replacement.
 
 ```bash
 reme apply_patch <<'PATCH'
@@ -60,7 +60,7 @@ reme update_frontmatter path=remefs://project/mail-practice/draft.md \
   key=review 'value={"done":true,"attempts":2}'
 ```
 
-[`update_frontmatter`](../../reme/steps/file_system/update_frontmatter.py) updates one top-level field in an existing file. It preserves the names and values of other fields and the Markdown body, adding a header if needed. The receipt contains `path` and `changed`. Submitting the same value returns `changed=false` without rewriting the file.
+[`update_frontmatter`](../../reme/plugins/file_system/steps/update_frontmatter.py) updates one top-level field in an existing file. It preserves the names and values of other fields and the Markdown body, adding a header if needed. The receipt contains `path` and `changed`. Submitting the same value returns `changed=false` without rewriting the file.
 
 | Goal | What to watch for |
 | --- | --- |
@@ -85,7 +85,7 @@ Find `draft.md` in `items`. Its `frontmatter` should contain these values.
 }
 ```
 
-[This command](../../reme/steps/file_system/list_frontmatter.py) reads files directly. It lists readable Markdown in this directory only, sorted by path, without bodies. Supply a file path to inspect just one note. An empty `frontmatter` object can indicate a missing or malformed header. Use `cat` to inspect the full file.
+[This command](../../reme/plugins/file_system/steps/list_frontmatter.py) reads files directly. It lists readable Markdown in this directory only, sorted by path, without bodies. Supply a file path to inspect just one note. An empty `frontmatter` object can indicate a missing or malformed header. Use `cat` to inspect the full file.
 
 New tags appear here immediately. [Tag search](./memory_search.md#tags) needs an index refresh. Keep the project’s `SUMMARY.md` free of frontmatter and tag sibling notes instead.
 
@@ -160,6 +160,6 @@ PATCH
 
 :::
 
-[Patches run in order](../../reme/components/file_system/runtime/operations.py). If the second edit fails, the first may already be saved. Inspect `changed_paths`, reread the files, merge edits and retry only unfinished changes. See [editing from Python](./python.md#edits).
+[Patches run in order](../../reme/plugins/file_system/runtime/operations.py). If the second edit fails, the first may already be saved. Inspect `changed_paths`, reread the files, merge edits and retry only unfinished changes. See [editing from Python](./python.md#edits).
 
 A background [Context Agent](./context_agent.md) patches Markdown bodies only. It can update an existing `SUMMARY.md`. New or moved topic notes require an unused destination.

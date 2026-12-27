@@ -6,7 +6,7 @@
 
 ## 标签怎样变成候选文件
 
-[标签索引](../../../reme/components/index/tag/local.py)默认读取文件头的 `memory_tags`，忽略正文中的同名词。`Mail Retry` 和 `mail_retry` 归为同一个标签。索引双向记录文件和标签的关系。
+[标签索引](../../../reme/plugins/file_system/index/tag/local.py)默认读取文件头的 `memory_tags`，忽略正文中的同名词。`Mail Retry` 和 `mail_retry` 归为同一个标签。索引双向记录文件和标签的关系。
 
 ```text
 mon.md → mail          mail  → mon.md, tue.md
@@ -15,7 +15,7 @@ tue.md → mail, retry   retry → tue.md
 
 从周二的笔记删除 `retry` 只会解除这一条关联。只改正文会更新内容摘要，复用原来的标签。
 
-[默认上限](../../../reme/components/index/tag/base.py)是每个标签 64 个字符、每篇笔记 20 个标签。直接编辑文件时索引取前 20 个有效且不同的标签。通过 `update_frontmatter` 写入时，规范化并去重后仍超限会被拒绝。
+[默认上限](../../../reme/plugins/file_system/index/tag/base.py)是每个标签 64 个字符、每篇笔记 20 个标签。直接编辑文件时索引取前 20 个有效且不同的标签。通过 `update_frontmatter` 写入时，规范化并去重后仍超限会被拒绝。
 
 空白合并为下划线后、大小写折叠后，标签都要满足长度上限。例如上限为 6 时，`Straße` 折叠为 7 个字符的 `strasse`，不会进入索引。`list_tags` 返回的每个标签都可以直接用于搜索。
 
@@ -82,9 +82,9 @@ reme list_tags path=remefs://project/mail-tags/tue.md
 reme search query=mail 'tags=["retry"]' path=remefs://project/mail-tags limit=1 context_lines=0
 ```
 
-[联合搜索](../../../reme/steps/index/search.py)要求两个索引使用同一存储。按可读路径筛选后，只有标签与正文的原文摘要一致的文件才参加[全文排名](./full_text.md)。这里仅有 `tue.md` 符合要求。如果两个索引暂时不同步，请等待刷新后重试。
+[联合搜索](../../../reme/plugins/file_system/steps/search.py)要求两个索引使用同一存储。按可读路径筛选后，只有标签与正文的原文摘要一致的文件才参加[全文排名](./full_text.md)。这里仅有 `tue.md` 符合要求。如果两个索引暂时不同步，请等待刷新后重试。
 
-[标签索引](../../../reme/components/index/tag/local.py)只统计指定路径下、调用者可读且内容仍与索引一致的文件。两名权限不同的调用者即使查询同一个目录，看到的标签数也可能不同。
+[标签索引](../../../reme/plugins/file_system/index/tag/local.py)只统计指定路径下、调用者可读且内容仍与索引一致的文件。两名权限不同的调用者即使查询同一个目录，看到的标签数也可能不同。
 
 ## 两个人同时改标签怎么办
 

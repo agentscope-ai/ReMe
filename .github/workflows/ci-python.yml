@@ -89,7 +89,7 @@ jobs:
           cache: 'pip'
 
       - name: Install the checkout with the published engine
-        run: python -m pip install --only-binary=reme-engine ".[dev,core]"
+        run: python -m pip install --only-binary=reme-engine -e ".[dev,core,python]"
 
       - name: Ensure ripgrep is available for the Bash comparison
         if: runner.os == 'Linux'
@@ -104,6 +104,18 @@ jobs:
           FASTMCP_MCP_CAMELCASE_COMPAT: "false"
         run: python -m pytest tests/unit -q --tb=short
 
+      - name: Check Windows CLI startup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: reme run config=file_system "workspace.root=$env:RUNNER_TEMP/reme-version-smoke" version
+
+      - name: Check container entry points and local Codex integration
+        if: matrix.python-version == '3.11'
+        run: python -m pytest tests/docker tests/integration -q --tb=short
+
+      - name: Replace the editable checkout with its wheel
+        run: python -m pip install --force-reinstall --no-deps .
+
       - name: Check public entry points against the installed package
         working-directory: ${{ runner.temp }}
         env:
@@ -115,21 +127,12 @@ jobs:
           "${{ github.workspace }}/tests/unit/test_stream_response.py"
           "${{ github.workspace }}/tests/unit/test_workflows.py"
 
-      - name: Check Windows CLI startup
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: reme start config=file_system job=version "workspace_dir=$env:RUNNER_TEMP/reme-version-smoke"
-
-      - name: Check container entry points and local Codex integration
-        if: matrix.python-version == '3.11'
-        run: python -m pytest tests/docker tests/integration -q --tb=short
-
       - name: Validate and test Auto Finance
         if: matrix.python-version == '3.11'
         run: |
           python -m pip install ./plugins/auto-finance
-          python -m pytest plugins/auto-finance/tests -q --tb=short
           cd "$RUNNER_TEMP"
+          python -I -m pytest -o pythonpath= "$GITHUB_WORKSPACE/plugins/auto-finance/tests" -q --tb=short
           python -I - <<'PY'
           from importlib import import_module
           from importlib.metadata import distribution
@@ -143,4 +146,5 @@ jobs:
               installed = distribution(dist).locate_file(f"{name}/__init__.py")
               assert installed.resolve() == Path(import_module(name).__file__).resolve(), name
           PY
-          reme plugins validate auto-finance
+          reme plugin list name=auto-finance
+          reme config check 'plugins=["auto-finance"]'

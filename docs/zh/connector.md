@@ -15,13 +15,13 @@ ReMe 支持 Codex、Claude Code、OpenClaw 和 Hermes。ReMe 从你选定的目�
 | OpenClaw | `~/.openclaw/agents` | `*/agent/openclaw-agent.sqlite` | `REME_OPENCLAW_AGENTS` |
 | Hermes | `~/.hermes` | `state.db` | `REME_HERMES_HOME` |
 
-[启动](./quick_start_context.md#start)时，**只修改 Codex 或 Claude Code 的 `root`，另一个来源仍然启用。** 只采集 Codex 时加 `jobs.watch_claude.enabled=false`，只采集 Claude Code 时加 `jobs.watch_codex.enabled=false`。
+[启动](./quick_start_context.md#start)时，**只修改 Codex 或 Claude Code 的 `root`，另一个来源仍然启用。** 只采集 Codex 时加 `jobs.connector-harness.watch_claude.enabled=false`，只采集 Claude Code 时加 `jobs.connector-harness.watch_codex.enabled=false`。
 
 例如，用 AgentScope 整理指定目录里的 Codex 对话。
 
 ```bash
-reme start config=default_as jobs.watch_claude.enabled=false \
-  components.connector.local_codex.root=/data/codex/sessions
+reme start config=default_as jobs.connector-harness.watch_claude.enabled=false \
+  components.connector.connector-harness.local_codex.settings.root=/data/codex/sessions
 ```
 
 如果日志在 `/data/codex/sessions/2026/06/01/rollout-demo.jsonl`，根目录填到 `sessions` 这一层。命令行参数优先于环境变量。更换来源时请使用新工作区，避免沿用旧目录的读取进度。
@@ -33,29 +33,29 @@ reme start config=default_as jobs.watch_claude.enabled=false \
 ::: code-group
 
 ```bash [加上 OpenClaw]
-reme start jobs.watch_openclaw.enabled=true
+reme start jobs.connector-harness.watch_openclaw.enabled=true
 ```
 
 ```bash [加上 Hermes]
-reme start jobs.watch_hermes.enabled=true
+reme start jobs.connector-harness.watch_hermes.enabled=true
 ```
 
 ```bash [四个来源都开启]
-reme start jobs.watch_openclaw.enabled=true jobs.watch_hermes.enabled=true
+reme start jobs.connector-harness.watch_openclaw.enabled=true jobs.connector-harness.watch_hermes.enabled=true
 ```
 
 ```bash [只采集 OpenClaw 和 Hermes]
-reme start jobs.watch_codex.enabled=false jobs.watch_claude.enabled=false \
-  jobs.watch_openclaw.enabled=true jobs.watch_hermes.enabled=true
+reme start jobs.connector-harness.watch_codex.enabled=false jobs.connector-harness.watch_claude.enabled=false \
+  jobs.connector-harness.watch_openclaw.enabled=true jobs.connector-harness.watch_hermes.enabled=true
 ```
 
 :::
 
 前三条命令保留默认的 Codex 和 Claude Code 采集。只采集 OpenClaw 或 Hermes 时，选最后一条，删掉不需要的那个 `enabled=true` 参数。也可以[把开关写进 YAML](./configuration.md#roots)。
 
-`components.connector.local_openclaw.root` 指向包含各个 Agent 的 `agents` 目录。ReMe 读取每个 Agent 的常规 SQLite 库，给会话编号加上 Agent 名。例如 `main.s42` 和 `work.s42` 会分别保存。归档 JSONL、隐身库和 PostgreSQL 不在采集范围内。
+`components.connector.connector-harness.local_openclaw.settings.root` 指向包含各个 Agent 的 `agents` 目录。ReMe 读取每个 Agent 的常规 SQLite 库，给会话编号加上 Agent 名。例如 `main.s42` 和 `work.s42` 会分别保存。归档 JSONL、隐身库和 PostgreSQL 不在采集范围内。
 
-`components.connector.local_hermes.root` 指向一个包含 `state.db` 的 Hermes 配置目录。使用其他配置时，启动前设置 `REME_HERMES_HOME`。例如 `REME_HERMES_HOME=/data/hermes/profiles/work`。两个来源都只读已提交的记录，首次运行默认跳过已结束的历史轮次。需要历史时，把对应组件的 `start_at` 设为 `beginning`，参见[导入历史](#history)。
+`components.connector.connector-harness.local_hermes.settings.root` 指向一个包含 `state.db` 的 Hermes 配置目录。使用其他配置时，启动前设置 `REME_HERMES_HOME`。例如 `REME_HERMES_HOME=/data/hermes/profiles/work`。两个来源都只读已提交的记录，首次运行默认跳过已结束的历史轮次。需要历史时，把对应组件的 `start_at` 设为 `beginning`，参见[导入历史](#history)。
 
 ## 完成一轮对话，分三步检查 {#check}
 
@@ -91,18 +91,19 @@ reme list_context type=session limit=3
 extends: default
 components:
   connector:
-    local_codex:
-      root: /data/approved/sessions
-      start_at: beginning
+    connector-harness.local_codex:
+      settings:
+        root: /data/approved/sessions
+        start_at: beginning
 jobs:
-  watch_claude:
+  connector-harness.watch_claude:
     enabled: false
 ```
 
 先停止占用同一端口的服务。要改为只导入 Claude Code，把 `local_codex` 换成 `local_claude`，`root` 改为获准读取的项目日志目录，同时把 `watch_claude` 换成 `watch_codex`。
 
 ```bash
-reme start config=history.yaml workspace_dir=./history-workspace
+reme start config=history.yaml workspace.root=./history-workspace
 ```
 
 ## 日志目录暂时不可用或 JSONL 单行超限怎么办？ {#recovery}
@@ -114,7 +115,7 @@ Codex 和 Claude Code 只采集配置路径当前指向的真实目录。原目�
 JSONL 每条记录默认最多 **20 MiB（20,971,520 字节），包含换行符**。回放遇到更大的记录时，该文件会暂停，其他会话可以继续采集。查看 `failed_files` 和警告中的文件名。
 
 1. 核对这条记录的大小和内容。调高上限会增加内存开销。
-2. 保持工作区、日志根目录和其他设置不变，只调高受影响来源的 `max_record_bytes` 并重启。例如，记录不超过 24 MiB 时，在原启动命令后加上 `components.connector.local_claude.max_record_bytes=25165824`。Codex 使用 `local_codex`。
+2. 保持工作区、日志根目录和其他设置不变，只调高受影响来源的 `max_record_bytes` 并重启。例如，记录不超过 24 MiB 时，在原启动命令后加上 `components.connector.connector-harness.local_claude.max_record_bytes=25165824`。Codex 使用 `local_codex`。
 3. 检查文件是否恢复采集，回复是否仍归入原来未结束的轮次。保留原始日志、基线和游标文件。删除游标无法重新导入历史对话。
 
 如果会话副本已经写入，元数据保存却中断，收件箱会保留之前排队的轮次。采集器从原始日志重放并核对尚未提交的内容后，才会恢复投递。
@@ -125,7 +126,7 @@ JSONL 每条记录默认最多 **20 MiB（20,971,520 字节），包含换行符
 
 客户端的日志仍留在原处。每个会话在 `remefs://resource/<harness>/<session_id>/` 下独立保存。查看 `messages.jsonl` 可读到处理过的消息，`images/` 存放本会话的图片。默认每条消息最多保留 1,000 个文本字符，过长时留首尾。脱敏可能漏掉敏感信息，启动前仍要确认目录范围。
 
-[默认配置](../../reme/builtin/config/default.yaml)每天凌晨 3 点运行[清理任务](../../reme/components/connector/harness/cleanup.py)。进行中的会话和收件箱里还有待处理输入的会话会暂缓清理。图片默认从最近一次被消息引用起保留 7 天。原文默认从最后修改起保留 90 天，到期时连同剩余图片一起清理。保留 `cursor.json` 和 `meta.json`，以便继续采集并识别失效的引用。已有摘要和笔记不受影响。清理中断后，ReMe 会保留旧副本的标识，直到所有收件箱都清除了对应的确认记录。下一次清理完成后，该会话可继续采集。
+[默认配置](../../reme/builtin/config/default.yaml)每天凌晨 3 点运行[清理任务](../../reme/plugins/connector_harness/cleanup.py)。进行中的会话和收件箱里还有待处理输入的会话会暂缓清理。图片默认从最近一次被消息引用起保留 7 天。原文默认从最后修改起保留 90 天，到期时连同剩余图片一起清理。保留 `cursor.json` 和 `meta.json`，以便继续采集并识别失效的引用。已有摘要和笔记不受影响。清理中断后，ReMe 会保留旧副本的标识，直到所有收件箱都清除了对应的确认记录。下一次清理完成后，该会话可继续采集。
 
 清理 Codex 或 Claude Code 会话副本前，ReMe 会在游标中保存已处理的消息数量和顺序摘要。客户端替换日志后，采集器先核对这段历史，再投递新轮次。历史内容被改写或缺失时，只暂停该文件的采集。用相同内容的副本替换日志不会恢复已过期的消息或图片。
 

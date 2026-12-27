@@ -4,7 +4,9 @@
 
 ## 同一轮对话如何分发
 
-[采集器](../../reme/components/connector/harness/journal.py)把完整轮次的引用交给各个启用的[收件箱](../../reme/components/inbox/harness.py)。收件箱核对会话、版本和行号，跳过排队中或已确认的引用。假设 `codex/s42` 来自绑定到 `mailer` 的目录，三个去向如下。
+[采集器](../../reme/plugins/connector_harness/journal.py)把完整轮次的引用交给各个启用的[收件箱](../../reme/plugins/connector_harness/inbox.py)。收件箱核对会话、版本和行号，跳过排队中或已确认的引用。假设 `codex/s42` 来自绑定到 `mailer` 的目录，三个去向如下。
+
+[收件箱](../../reme/plugins/auto_memory/plugin.yaml)用 `settings.subscriptions` 选择来源。`connector-harness.*` 订阅所有内置会话来源。同时指定 `connector-harness.local_codex` 也只投递一份。关闭整理 Job 期间依旧收件，暂停助手期间不收新消息。移除插件会撤掉对应的订阅。
 
 ```text
 codex/s42 · t7
@@ -15,7 +17,7 @@ codex/s42 · t7
 
 ## 收到消息后，什么时候运行？
 
-[默认预设](../../reme/builtin/config/default.yaml)收到通知就唤醒[定时任务](../../reme/jobs/cron.py)，将一秒内的通知合并检查。没有通知时也会定期检查。能否开始整理取决于同一目录里的消息数和等待时间。
+[默认预设](../../reme/builtin/config/default.yaml)收到通知就唤醒[定时任务](../../app/core/schedules/timer.py)，将一秒内的通知合并检查。没有通知时也会定期检查。能否开始整理取决于同一目录里的消息数和等待时间。
 
 | Agent | 在哪个范围内累计 | 启动处理的条件 | 定时检查 |
 | --- | --- | --- | --- |
@@ -27,22 +29,22 @@ codex/s42 · t7
 
 ## 为什么领到五条消息，还会分成多批？
 
-[收件箱](../../reme/components/inbox/batch.py)在开始处理时固定本轮清单，新消息留到下一轮。
+[收件箱](../../reme/plugins/context/inbox/batch.py)在开始处理时固定本轮清单，新消息留到下一轮。
 
 - `min_items` 决定何时可以开始，按引用计数。
 - `batch_size` 和 `batch_max_bytes` 决定一次给模型多少材料，默认最多 5 项或打包后 32 KiB，先达到哪项就先分批。
 
-一轮长对话能拆成多项。单项超限会单独处理，必要时由 [InboxParts](../../reme/components/context_agent/parts.py) 分段提供读取命令。如果某一批失败，或排在前面的材料暂时无法读取，剩余材料恢复后不用重新等到满 5 条。新到的材料单独排队。
+一轮长对话能拆成多项。单项超限会单独处理，必要时由 [InboxParts](../../reme/plugins/context_agent/parts.py) 分段提供读取命令。如果某一批失败，或排在前面的材料暂时无法读取，剩余材料恢复后不用重新等到满 5 条。新到的材料单独排队。
 
 ## 哪些进度可以独立恢复？
 
-采集游标、各助手的处理进度和已保存的笔记分别保留。[后台任务](../../reme/steps/context_agent/run.py)在模型完成且本批必读内容已读完后确认消费。若只有确认失败，[剩余重试](./context_agent.md#retry)只重做确认。
+采集游标、各助手的处理进度和已保存的笔记分别保留。[后台任务](../../reme/plugins/context_agent/steps/run.py)在模型完成且本批必读内容已读完后确认消费。若只有确认失败，[剩余重试](./context_agent.md#retry)只重做确认。
 
 在 `default` 服务上检查项目助手、目录绑定和摘要。
 
 ```bash
 reme manage_agent action=list agent_name=auto-project
-reme manage_agent action=list_projects
+reme manage_project action=list
 reme list_context type=project project_name=mailer
 ```
 

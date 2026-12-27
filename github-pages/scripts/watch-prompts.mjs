@@ -13,8 +13,7 @@ const next = path.join(site, ".generated/prompts-next");
 const live = path.join(site, ".generated/prompts");
 const inputs = [
   "docs/.vitepress/i18n", ...languages.map(lang => `docs/${lang}`),
-  "reme/builtin/config", "reme/builtin/skills", "reme/components/agent/agent_wrapper",
-  "reme/components/context_agent", "reme/components/client", "reme/steps/file_system", "reme/steps/inbox", "reme/steps/context_agent",
+  "reme", "app",
   "plugins/auto-finance/src/reme_auto_finance",
 ];
 
@@ -137,7 +136,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => server.kill
 let timer;
 for (const dir of inputs) {
   watch(path.join(root, dir), { recursive: true }, (_, file) => {
-    if (file && !/^(quick_start|installation)\.md$|\.ya?ml$|SKILL\.md$|\.json$/.test(file)) return;
+    if (file && !/^(quick_start|installation)\.md$|\.py$|\.ya?ml$|SKILL\.md$|\.json$/.test(file)) return;
     clearTimeout(timer);
     timer = setTimeout(refresh, 200);
   });

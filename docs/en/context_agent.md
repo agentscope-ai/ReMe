@@ -4,7 +4,7 @@ Reusing a message ID prevented duplicate delivery on Tuesday. The same ID led to
 
 ## How one batch changes a decision
 
-Suppose both tests ran in directories bound to `mailer`. The [scheduled step](../../reme/steps/context_agent/run.py) passes the batch to the [project agent](../../reme/components/context_agent/project.py).
+Suppose both tests ran in directories bound to `mailer`. The [scheduled step](../../reme/plugins/context_agent/steps/run.py) passes the batch to the [project agent](../../reme/plugins/auto_project/agent.py).
 
 | Stage | Example |
 | --- | --- |
@@ -14,13 +14,13 @@ Suppose both tests ran in directories bound to `mailer`. The [scheduled step](..
 | Revise | Keep the one-retry decision and flag the failure across restarts. Preserve both test conditions and sources in a topic note |
 | Acknowledge | Confirm consumption once all required input has been read, the model completes and the batch is still valid |
 
-The task and model determine whether anything needs editing. A repeated report can leave the note unchanged. The [runtime](../../reme/components/context_agent/base.py) checks inputs, access and acknowledgement conditions.
+The task and model determine whether anything needs editing. A repeated report can leave the note unchanged. The [runtime](../../reme/plugins/context_agent/base.py) checks inputs, access and acknowledgement conditions.
 
 ## When can the agent write?
 
-The runtime checks that inputs are current when the agent calls [`read_inbox`](../../reme/steps/inbox/read_inbox.py). Session inputs provide references, so the agent still has to read the cited text.
+The runtime checks that inputs are current when the agent calls [`read_inbox`](../../reme/plugins/context_agent/steps/read_inbox.py). Session inputs provide references, so the agent still has to read the cited text.
 
-1. For `parts`, execute each `cmd` in order, concatenate the [chunks](../../reme/components/context_agent/parts.py) and parse the JSON. Skip this for inline `items`.
+1. For `parts`, execute each `cmd` in order, concatenate the [chunks](../../reme/plugins/context_agent/parts.py) and parse the JSON. Skip this for inline `items`.
 2. Run each [source command](#inbox). It must succeed with nonempty, untruncated output. Self-contained event messages require no transcript read.
 3. Only after all required text has been read can the agent write to the target directory. Sources and skills remain read-only.
 
@@ -32,7 +32,7 @@ The inbox reads each session once per batch and splits sessions across batches t
 
 ## Where does a retry resume?
 
-[Model execution and acknowledgement](../../reme/components/context_agent/base.py) share **three attempts** including the first call.
+[Model execution and acknowledgement](../../reme/plugins/context_agent/base.py) share **three attempts** including the first call.
 
 - Missing reads, a `failed` reply or a retryable exception require fresh reads of the same batch. Check existing writes before appending.
 - If the last attempt ends in a failed reply, a model error or an incomplete read, this directory keeps the batch and all later turns. Other directories in the snapshot can finish. The run still reports the failure. Cancellation, deactivation and permission errors stop the run.
@@ -75,7 +75,7 @@ Codex omits project instructions, host skills, native memories and environment d
 
 ## Time and time zones
 
-Agents use the application’s `timezone`, which defaults to the system time zone. ReMe overrides `TZ` for Codex and Claude Code child processes and leaves the host environment unchanged. With `timezone: null`, agents follow the host. If the host provides only an offset and the regional time zone cannot be identified, set an IANA name such as `Asia/Shanghai`.
+`app.timezone` defaults to `Asia/Shanghai`. Use an IANA zone or `null` for the host setting. This controls the agent environment. Schedules have their own `timezone`, which defaults to UTC.
 
 ReMe leaves the current time out of system instructions and tasks. Run `date +%FT%T%z` in [Shell](./shell.md) when an exact time matters. Use source timestamps for past events.
 
@@ -85,7 +85,7 @@ ReMe leaves the current time out of system instructions and tasks. Run `date +%F
 
 A custom task replaces the entire user message. The system prompt already requires inbox reads. Use `{memory_dir}` for the directory and `{path}` for the summary. Sessions also accept `{harness}` and `{session_id}`, projects `{project_name}` and plugins `{agent_name}`. Unknown placeholders and JSON pass through unchanged.
 
-The [management step](../../reme/steps/context_agent/manage.py) filters agents by `agent_names`. An empty list permits none. With restricted workspace access, only `list_projects` is available and results follow the caller’s grants.
+The [agent management Step](../../reme/plugins/context_agent/steps/manage.py) filters by `settings.agent_names`. An empty list permits none. In restricted workspaces, only [project listing](../../reme/plugins/auto_project/manage.py) is available, filtered by readable directories.
 
 ### Customize one project's task {#project-task}
 

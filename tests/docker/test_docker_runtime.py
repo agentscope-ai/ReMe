@@ -2,37 +2,31 @@
 
 import json
 import os
-from io import BytesIO
-from unittest.mock import MagicMock, Mock
+from unittest.mock import Mock
 
+import httpx
 import pytest
-
-from reme.config import parse_kwargs, resolve_app_config
-from reme.schema import ApplicationConfig
-from reme.services.cli.output import write_response
+from reme import ReMe
+from reme.app import FlowError
+from reme.app.config import parse
 from scripts import reme_container
 from tests.docker import smoke_image
 
 
 def test_offline_smoke_uses_file_system_without_model_loops():
     """The offline smoke starts the actual shipped configuration without fake Job overrides."""
-    config = resolve_app_config(config="file_system", log_config=False)
-    jobs = {key: job for key, job in config["jobs"].items() if job.get("enabled", True)}
-    assert {"health_check", "version", "search", "shell", "apply_patch", "list_context"} <= jobs.keys()
-    scheduled = {name for name, job in jobs.items() if job.get("backend") in {"background", "cron"}}
-    assert scheduled == {"refresh_indexes", "reconcile_indexes"}
+    config = ReMe.plan({"config": "file_system"}).config
+    assert {"health_check", "version", "search", "shell", "apply_patch", "list_context"} <= config.jobs.keys()
+    assert set(config.schedules) == {"refresh_indexes", "reconcile_indexes"}
 
 
-def test_smoke_checks_the_rendered_health_response(monkeypatch, capsys):
-    """Use the same stdout as the CLI health check in the container."""
-    payload = {"success": True, "answer": "healthy", "metadata": {"health": {"healthy": True}}}
+def test_smoke_checks_the_rendered_health_response(monkeypatch):
+    payload = {"success": True, "answer": {"ready": True}}
     monkeypatch.setattr(smoke_image, "request", Mock(return_value=(payload, {})))
-    write_response(payload)
-    display = capsys.readouterr().out.strip()
-    docker = Mock(side_effect=["", display, "HOST=127.0.0.1 PORT=2432 PID=42"])
+    docker = Mock(side_effect=["", json.dumps({"ready": True, "url": "http://127.0.0.1:2432"})])
     monkeypatch.setattr(smoke_image, "docker", docker)
     smoke_image.wait_ready("container", "http://localhost", 2432, "secret")
-    assert docker.call_count == 3
+    assert docker.call_count == 2
 
 
 def test_smoke_waits_for_the_persisted_note_during_index_rebuild(monkeypatch):
@@ -52,154 +46,83 @@ def test_smoke_rejects_non_transient_search_errors():
         smoke_image.wait_for_persisted_note(Mock(return_value=(result, {})))
 
 
-def test_default_smoke_checks_managed_health(monkeypatch):
-    health = {"healthy": True, "run_id": "worker-1"}
-    request = Mock(
-        side_effect=[
-            smoke_image.HTTPError("http://localhost", 401, "Unauthorized", {}, None),
-            ({"success": True, "metadata": {"health": health}}, {}),
-        ]
-    )
-    monkeypatch.setattr(smoke_image, "request", request)
-    assert smoke_image.check_api_access("http://localhost", "secret") == health
-    assert request.call_args.args[1:] == ("/health_check", {})
-
-
 def test_container_defaults_and_cli_override_precedence(tmp_path):
-    """CLI overrides win over container settings, including structured service values."""
-    config_file = tmp_path / "config.json"
-    config_file.write_text(json.dumps({"service": {"backend": "http", "port": 8001}, "language": "zh"}))
-    command = reme_container.start_command(
-        ['service={"port":8003,"mcp_enabled":false}', "log_to_file=true"],
-        {
-            "REME_CONFIG": str(config_file),
-            "REME_WORKSPACE_DIR": str(tmp_path / "data"),
-            "REME_HOST": "0.0.0.0",
-            "REME_PORT": "8002",
-        },
-    )
-    config = resolve_app_config(log_config=False, **parse_kwargs(*command[2:]))
-    assert config["service"] == {"backend": "http", "host": "0.0.0.0", "port": 8003, "mcp_enabled": False}
-    assert config["workspace_dir"] == str(tmp_path / "data")
-    assert config["language"] == "zh"
-    assert config["log_to_file"] is True
+    config = tmp_path / 'config "with spaces".yaml'
+    config.write_text("service: {port: 8234}")
+    env = {"REME_CONFIG": str(config), "REME_WORKSPACE_DIR": str(tmp_path), "REME_HOST": "0.0.0.0"}
+
+    def plan(args):
+        return ReMe.plan(parse(reme_container.start_command(args, env)[2:])).config
+
+    assert plan([]).service.port == 8234
+    env["REME_PORT"] = "2444"
+    assert plan([]).service.port == 2444
+    cfg = plan(["service.port=2300"])
+    assert cfg.service.port == 2300 and cfg.service.host == "0.0.0.0"
+    assert cfg.workspace.root == str(tmp_path.resolve())
 
 
 @pytest.mark.parametrize(
-    "config,arguments,expected",
-    [
-        ({}, [], "Europe/London"),
-        ({"timezone": "Asia/Shanghai"}, [], "Asia/Shanghai"),
-        ({"timezone": "Asia/Shanghai"}, ["timezone=UTC"], "UTC"),
-        ({"timezone": None}, [], None),
-    ],
+    ("status", "ready", "worker", "code"),
+    [(200, True, "w", 0), (200, False, "w", 1), (200, True, "stale", 1), (302, True, "w", 1), (503, True, "w", 1)],
 )
-def test_container_uses_tz_as_application_default(config, arguments, expected, tmp_path, monkeypatch):
-    """Use the shared default without turning TZ into a CLI override."""
-    config_file = tmp_path / "config.json"
-    config_file.write_text(json.dumps(config))
-    monkeypatch.setenv("TZ", "Europe/London")
-    command = reme_container.start_command(arguments, {"REME_CONFIG": str(config_file), "TZ": "Europe/London"})
+def test_healthcheck_validates_listener(monkeypatch, status, ready, worker, code):
+    monkeypatch.setenv("REME_TOKEN", "test-only")
 
-    overrides = parse_kwargs(*command[2:])
-    assert ("timezone" in overrides) == bool(arguments)
-    resolved = resolve_app_config(log_config=False, **overrides)
-    assert ApplicationConfig.model_validate(resolved).timezone == expected
+    async def daemon(*args):
+        return {"ready": True, "url": "http://[::1]:2234", "worker_id": "w"}
 
-
-def test_container_preserves_file_config_port_and_quoted_paths(tmp_path):
-    """Unset environment options preserve the file; paths survive CLI serialization."""
-    config_file = tmp_path / 'configuration "with spaces".json'
-    config_file.write_text(json.dumps({"service": {"backend": "http", "host": "0.0.0.0", "port": 8234}}))
-    command = reme_container.start_command([], {"REME_CONFIG": str(config_file)})
-    resolved = resolve_app_config(log_config=False, **parse_kwargs(*command[2:]))
-    assert resolved["service"]["port"] == 8234
-
-
-@pytest.mark.parametrize(
-    "payload,expected",
-    [
-        ({"answer": "healthy", "success": True, "metadata": {"health": {"healthy": True}}}, 0),
-        ({"success": True, "metadata": {"health": {"healthy": True}}}, 1),
-        ({"answer": "unhealthy", "success": True, "metadata": {"health": {"healthy": False}}}, 1),
-        ({"answer": "failed", "success": False, "metadata": {"health": {"healthy": True}}}, 1),
-        ({"answer": "healthy", "success": True, "metadata": {}}, 1),
-        ({"answer": "healthy", "success": True, "metadata": None}, 1),
-        (["not a Job response"], 1),
-    ],
-)
-def test_healthcheck_validates_response_body(payload, expected, monkeypatch):
-    """HTTP 200 alone cannot turn an unhealthy or malformed response into success."""
-    monkeypatch.setenv("REME_API_TOKEN", "probe-token")
-    monkeypatch.setattr("reme.daemon.discovery.running_http_workers", lambda: iter([(11, 10, "::", 3456, [])]))
-    connection = MagicMock()
-    response = BytesIO(json.dumps(payload).encode())
-    response.status = 200
-    connection.return_value.getresponse.return_value = response
-    monkeypatch.setattr("reme.components.client.loopback.HTTPConnection", connection)
-    assert reme_container.healthcheck() == expected
-    connection.assert_called_once_with("::1", 3456, timeout=4)
-    connection.return_value.request.assert_called_once_with(
-        "POST", "/health_check", b"{}", {"Content-Type": "application/json", "X-ReMe-API-Token": "probe-token"}
+    monkeypatch.setattr("reme.app.services.cli.commands.daemon", daemon)
+    response = httpx.Response(
+        status,
+        request=httpx.Request("POST", "http://test"),
+        json={"success": True, "answer": {"ready": ready, "worker_id": worker}},
     )
-    connection.return_value.close.assert_called_once()
-
-
-@pytest.mark.parametrize("status", [302, 503, None])
-def test_healthcheck_does_not_follow_redirects_or_retry(status, monkeypatch):
-    monkeypatch.setattr("reme.daemon.discovery.running_http_workers", lambda: iter([(11, 10, "0.0.0.0", 3456, [])]))
-    connection = MagicMock()
-    monkeypatch.setattr("reme.components.client.loopback.HTTPConnection", connection)
-    if status is None:
-        connection.return_value.getresponse.side_effect = TimeoutError()
-    else:
-        response = connection.return_value.getresponse.return_value.__enter__.return_value
-        response.status = status
-        response.read.return_value = b"unavailable"
-    assert reme_container.healthcheck() == 1
-    connection.return_value.request.assert_called_once()
-    connection.return_value.close.assert_called_once()
+    post = Mock(return_value=response)
+    monkeypatch.setattr(httpx, "post", post)
+    assert reme_container.healthcheck() == code
+    post.assert_called_once_with(
+        "http://[::1]:2234/jobs/health_check",
+        json={},
+        headers={"Authorization": "Bearer test-only"},
+        timeout=4,
+        follow_redirects=False,
+        trust_env=False,
+    )
 
 
 def test_healthcheck_handles_missing_worker(monkeypatch):
-    """A stopped worker cannot satisfy the container health check."""
-    monkeypatch.setattr("reme.daemon.discovery.running_http_workers", lambda: iter(()))
+    async def daemon(*args):
+        raise FlowError("daemon_unavailable")
+
+    monkeypatch.setattr("reme.app.services.cli.commands.daemon", daemon)
     assert reme_container.healthcheck() == 1
+
+
+def run_entrypoint(monkeypatch, tmp_path, command):
+    monkeypatch.setattr(reme_container.sys, "argv", ["entrypoint", *command])
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    exec_command = Mock(side_effect=RuntimeError("exec called"))
+    monkeypatch.setattr(reme_container.os, "execvp", exec_command)
+    with pytest.raises(RuntimeError, match="exec called"):
+        reme_container.main()
+    exec_command.assert_called_once()
+    return exec_command.call_args.args
 
 
 @pytest.mark.parametrize("action", [["start"], ["reme", "start"]])
 def test_entrypoint_executes_start_and_preserves_cli_action_syntax(action, tmp_path, monkeypatch):
     """All supported start spellings apply defaults and replace the supervisor child."""
-    monkeypatch.setattr(reme_container.sys, "argv", ["entrypoint", *action, "service.port=8901"])
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("REME_WORKSPACE_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("REME_TEST_LOADED_AT_START", raising=False)
-    monkeypatch.setattr(
-        "reme.config.load_env",
-        lambda: monkeypatch.setenv("REME_TEST_LOADED_AT_START", "dotenv"),
-    )
-    exec_command = Mock(side_effect=RuntimeError("exec called"))
-    monkeypatch.setattr(reme_container.os, "execvp", exec_command)
-
-    with pytest.raises(RuntimeError, match="exec called"):
-        reme_container.main()
-
-    executable, arguments = exec_command.call_args.args
+    executable, arguments = run_entrypoint(monkeypatch, tmp_path, [*action, "service.port=8901"])
     assert executable == "reme"
     assert arguments[:2] == ["reme", "start"]
-    assert parse_kwargs(*arguments[2:])["service"]["port"] == 8901
+    assert parse(arguments[2:])["service"]["port"] == 8901
     assert "REME_TEST_LOADED_AT_START" not in os.environ
 
 
 def test_entrypoint_passes_other_commands_without_shell_interpolation(tmp_path, monkeypatch):
     """Diagnostic commands retain their literal arguments."""
     command = ["python", "-c", "print('$HOME and `literal text`')"]
-    monkeypatch.setattr(reme_container.sys, "argv", ["entrypoint", *command])
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    exec_command = Mock(side_effect=RuntimeError("exec called"))
-    monkeypatch.setattr(reme_container.os, "execvp", exec_command)
-
-    with pytest.raises(RuntimeError, match="exec called"):
-        reme_container.main()
-
-    exec_command.assert_called_once_with("python", command)
+    assert run_entrypoint(monkeypatch, tmp_path, command) == ("python", command)

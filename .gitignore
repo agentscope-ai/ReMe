@@ -53,3 +53,6 @@ vault/
 *.db
 *.sqlite
 *.sqlite3
+
+# Optional checkout link for tools without editable-install support
+/reme/app

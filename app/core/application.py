@@ -1,0 +1,173 @@
+import asyncio
+import logging
+import re
+from types import ModuleType
+from typing import ClassVar
+
+from .._version import __version__
+from ..jobs.executor import JobManager
+from ..schema import FlowError
+from ..schema.config import Settings
+from ..schema.job import uid
+from .access.policy import Caller, current_caller
+from .events import EventBus
+from .graph import ComponentGraph
+from .schedules import Schedules
+
+
+class Application:
+    app_name = "application"
+    version = __version__
+    defaults: str | None = None
+    plugin_group = "reme.plugins"
+    env_prefix = ""
+    default_port = 8080
+    launch_env: ClassVar[tuple[str, ...]] = ()
+    logo = ""
+    web_assets: str | None = None
+    settings_model = Settings
+    backends: ClassVar[tuple[ModuleType, ...]] = ()
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if not re.fullmatch(r"[a-zA-Z][\w-]*", cls.app_name):
+            raise ValueError("invalid app_name")
+
+    @classmethod
+    def cli(cls):
+        from ..services import run_cli
+
+        return run_cli(cls)
+
+    @classmethod
+    def configure(cls, merged, registry):
+        """Apply application-owned validation and derived bindings before schema validation."""
+
+    def new_component(self, cls, *, name, backend, settings):
+        return cls(name=name, backend=backend, settings=settings)
+
+    async def http_response(self, job, request, caller):
+        return None
+
+    def mcp_result(self, job, response):
+        return None
+
+    @classmethod
+    def mcp_enabled(cls, full_name: str) -> bool:
+        """Restrict MCP publication of a job by its source-qualified name."""
+        return True
+
+    @classmethod
+    async def cli_transfer(cls, job, params, *, app=None, client=None):
+        """Handle a native file transfer after resolving the job and its visibility."""
+        return None
+
+    @classmethod
+    def cli_render(cls, job, result, options):
+        return False
+
+    @classmethod
+    def stdin_field(cls, job, params):
+        return None
+
+    @classmethod
+    def task_sequences(cls, registry):
+        return {}
+
+    @classmethod
+    def app_settings(cls, config):
+        return cls.settings_model.model_validate(config.app)
+
+    @classmethod
+    def plan(cls, config, managed=False, **options):
+        from ..config.plan import compile_plan
+
+        return compile_plan(cls, config, managed, **options)
+
+    def __init__(
+        self,
+        *,
+        logger=None,
+        borrowed=None,
+        daemon_client=None,
+        worker_id=None,
+        scheduler=False,
+        launch=None,
+        scope=None,
+        lazy_components=False,
+        runtime_plan=None,
+        **config,
+    ):
+        if runtime_plan is not None and config:
+            raise ValueError("cannot override a compiled plan")
+        plan = runtime_plan or self.plan(config, daemon_client is not None, launch=launch, borrowed=borrowed)
+        self.runtime_plan = plan
+        self.registry, self.config, self.plugins, self.paths = (
+            plan.registry,
+            plan.config,
+            plan.plugins,
+            plan.paths,
+        )
+        self.settings = self.app_settings(self.config)
+        self.logger = logger if logger is not None else logging.getLogger(self.app_name)
+        self.worker_id = worker_id or uid()
+        self.scheduler = scheduler
+        self.started = False
+        self._lock = asyncio.Lock()
+        self.scope = scope or Caller()
+        self.events = EventBus(self.app_name)
+        self.daemon = daemon_client
+        borrowed = dict(borrowed or {})
+        if self.daemon:
+            borrowed["daemon_client"] = {"default": self.daemon}
+        self.graph = ComponentGraph(self, borrowed, lazy=lazy_components)
+        self.schedules = Schedules(self)
+        self.job_manager = JobManager(self)
+
+    async def start(self):
+        async with self._lock:
+            if self.started:
+                return
+            try:
+                await self.graph.start()
+                if self.scheduler:
+                    await self.job_manager.start()
+                self.started = True
+            except BaseException as original:
+                try:
+                    await self._close()
+                except BaseException as error:
+                    original.add_note(f"Application shutdown failed during startup rollback: {error!r}")
+                raise
+
+    async def _close(self):
+        self.started = False
+        await self.job_manager.close()
+        await self.events.close()
+        await self.graph.close()
+
+    async def close(self):
+        async with self._lock:
+            await self._close()
+
+    async def __aenter__(self):
+        await self.start()
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.close()
+
+    def _caller(self) -> Caller:
+        if not self.started:
+            raise FlowError("not_started")
+        return current_caller.get() or self.scope
+
+    async def call(self, job_name: str, /, **arguments):
+        return await self.job_manager.call(job_name, arguments, self._caller())
+
+    def stream(self, job_name: str, /, **arguments):
+        caller = self._caller()
+        job = self.job_manager.get_visible(job_name, caller)
+        if job is None:
+            raise FlowError("not_found")
+        return job.stream(arguments, caller)

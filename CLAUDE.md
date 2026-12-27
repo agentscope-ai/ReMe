@@ -1,1 +1,1 @@
-Read [AGENTS.md](AGENTS.md) before working in this repository.
+Read [AGENTS.md](AGENTS.md) for the ReMe application, shared framework and plugin development rules.

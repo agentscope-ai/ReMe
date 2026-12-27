@@ -15,13 +15,13 @@ Codex and Claude Code are enabled by default. OpenClaw and Hermes are opt-in. Lo
 | OpenClaw | `~/.openclaw/agents` | `*/agent/openclaw-agent.sqlite` | `REME_OPENCLAW_AGENTS` |
 | Hermes | `~/.hermes` | `state.db` | `REME_HERMES_HOME` |
 
-[Choose which default sources to keep at startup](./quick_start_context.md#start). **Changing one `root` leaves the other source enabled.** For Codex only, add `jobs.watch_claude.enabled=false`. For Claude Code only, add `jobs.watch_codex.enabled=false`.
+[Choose which default sources to keep at startup](./quick_start_context.md#start). **Changing one `root` leaves the other source enabled.** For Codex only, add `jobs.connector-harness.watch_claude.enabled=false`. For Claude Code only, add `jobs.connector-harness.watch_codex.enabled=false`.
 
 For example, use AgentScope to process Codex conversations in a specific directory.
 
 ```bash
-reme start config=default_as jobs.watch_claude.enabled=false \
-  components.connector.local_codex.root=/data/codex/sessions
+reme start config=default_as jobs.connector-harness.watch_claude.enabled=false \
+  components.connector.connector-harness.local_codex.settings.root=/data/codex/sessions
 ```
 
 For `/data/codex/sessions/2026/06/01/rollout-demo.jsonl`, stop at `sessions`. CLI options override environment variables. Use a new workspace when switching sources to avoid reusing the previous reading position.
@@ -33,29 +33,29 @@ For `/data/codex/sessions/2026/06/01/rollout-demo.jsonl`, stop at `sessions`. CL
 ::: code-group
 
 ```bash [Add OpenClaw]
-reme start jobs.watch_openclaw.enabled=true
+reme start jobs.connector-harness.watch_openclaw.enabled=true
 ```
 
 ```bash [Add Hermes]
-reme start jobs.watch_hermes.enabled=true
+reme start jobs.connector-harness.watch_hermes.enabled=true
 ```
 
 ```bash [All four sources]
-reme start jobs.watch_openclaw.enabled=true jobs.watch_hermes.enabled=true
+reme start jobs.connector-harness.watch_openclaw.enabled=true jobs.connector-harness.watch_hermes.enabled=true
 ```
 
 ```bash [OpenClaw and Hermes only]
-reme start jobs.watch_codex.enabled=false jobs.watch_claude.enabled=false \
-  jobs.watch_openclaw.enabled=true jobs.watch_hermes.enabled=true
+reme start jobs.connector-harness.watch_codex.enabled=false jobs.connector-harness.watch_claude.enabled=false \
+  jobs.connector-harness.watch_openclaw.enabled=true jobs.connector-harness.watch_hermes.enabled=true
 ```
 
 :::
 
 The first three commands keep Codex and Claude Code enabled. For OpenClaw alone or Hermes alone, use the last command and omit the other source’s `enabled=true` argument. You can also [save these settings in YAML](./configuration.md#roots).
 
-Set `components.connector.local_openclaw.root` to the `agents` directory. ReMe reads the regular SQLite database for each agent. The agent name prefixes the session ID so `main.s42` and `work.s42` stay separate. Archived JSONL, incognito databases and PostgreSQL are outside this watcher’s scope.
+Set `components.connector.connector-harness.local_openclaw.settings.root` to the `agents` directory. ReMe reads the regular SQLite database for each agent. The agent name prefixes the session ID so `main.s42` and `work.s42` stay separate. Archived JSONL, incognito databases and PostgreSQL are outside this watcher’s scope.
 
-Set `components.connector.local_hermes.root` to one Hermes profile directory containing `state.db`. To select a different profile, set `REME_HERMES_HOME` before starting ReMe, for example `REME_HERMES_HOME=/data/hermes/profiles/work`. Both watchers read only committed rows. By default the first poll skips completed historical turns. To [import history](#history), set the corresponding component’s `start_at` to `beginning`.
+Set `components.connector.connector-harness.local_hermes.settings.root` to one Hermes profile directory containing `state.db`. To select a different profile, set `REME_HERMES_HOME` before starting ReMe, for example `REME_HERMES_HOME=/data/hermes/profiles/work`. Both watchers read only committed rows. By default the first poll skips completed historical turns. To [import history](#history), set the corresponding component’s `start_at` to `beginning`.
 
 ## Finish a turn and check three stages {#check}
 
@@ -91,18 +91,19 @@ To import only approved Codex history, save this as `history.yaml` and replace `
 extends: default
 components:
   connector:
-    local_codex:
-      root: /data/approved/sessions
-      start_at: beginning
+    connector-harness.local_codex:
+      settings:
+        root: /data/approved/sessions
+        start_at: beginning
 jobs:
-  watch_claude:
+  connector-harness.watch_claude:
     enabled: false
 ```
 
 Stop any service using the same port. To import only Claude Code history, replace `local_codex` with `local_claude`, point `root` at the approved projects directory and disable `watch_codex` in place of `watch_claude`.
 
 ```bash
-reme start config=history.yaml workspace_dir=./history-workspace
+reme start config=history.yaml workspace.root=./history-workspace
 ```
 
 ## When a JSONL source is unavailable or a record is too large {#recovery}
@@ -114,7 +115,7 @@ Codex and Claude Code watch the directory at the configured path. If you move it
 Each JSONL record can occupy **20 MiB (20,971,520 bytes) including the newline** by default. If replay encounters a larger record, the affected file pauses. Check `failed_files` and the warning for the file name. Other sessions can continue.
 
 1. Check the size and contents of the record. A higher limit can increase memory use.
-2. Restart with the same workspace, source root and settings. Raise only the affected connector's `max_record_bytes`. For a record up to 24 MiB, add `components.connector.local_claude.max_record_bytes=25165824` to your start command. For Codex, use `local_codex`.
+2. Restart with the same workspace, source root and settings. Raise only the affected connector's `max_record_bytes`. For a record up to 24 MiB, add `components.connector.connector-harness.local_claude.max_record_bytes=25165824` to your start command. For Codex, use `local_codex`.
 3. Verify that the file resumes and the original open turn receives its reply. Keep the original logs, baseline and cursor files intact. Deleting a cursor will not reimport history.
 
 If a write stops between saving a session copy and its metadata, the inbox keeps earlier turns queued. The watcher replays the source to verify the pending bytes before delivery resumes.
@@ -125,7 +126,7 @@ If a write stops between saving a session copy and its metadata, the inbox keeps
 
 Client logs stay in place. Each session has its own folder at `remefs://resource/<harness>/<session_id>/`. It contains the processed messages in `messages.jsonl` and the session’s attachments in `images/`. By default, messages keep up to 1,000 text characters, preserving both ends of long messages. Redaction can miss sensitive details. Review the selected directories first.
 
-The [default preset](../../reme/builtin/config/default.yaml) runs [cleanup](../../reme/components/connector/harness/cleanup.py) daily at 03:00. Active sessions and sessions with pending inbox entries are protected. Images expire seven days after the last message referencing them. Transcripts expire 90 days after their last modification, together with any remaining attachments. ReMe keeps `cursor.json` and `meta.json` to resume collection and detect expired citations. Summaries and notes remain available. If cleanup stops midway, ReMe retains the identity of the old copy until every inbox has removed its receipts. The next cleanup finishes that work before collection can resume for the session.
+The [default preset](../../reme/builtin/config/default.yaml) runs [cleanup](../../reme/plugins/connector_harness/cleanup.py) daily at 03:00. Active sessions and sessions with pending inbox entries are protected. Images expire seven days after the last message referencing them. Transcripts expire 90 days after their last modification, together with any remaining attachments. ReMe keeps `cursor.json` and `meta.json` to resume collection and detect expired citations. Summaries and notes remain available. If cleanup stops midway, ReMe retains the identity of the old copy until every inbox has removed its receipts. The next cleanup finishes that work before collection can resume for the session.
 
 Before deleting a Codex or Claude Code transcript, ReMe saves the message count and an ordered digest in the cursor. If the client replaces the log, ReMe verifies that history before delivering new turns. A changed or incomplete history pauses collection for that file. Replacing a log with an identical copy cannot restore expired messages or images.
 

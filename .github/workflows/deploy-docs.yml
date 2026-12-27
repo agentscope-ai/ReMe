@@ -4,22 +4,20 @@ on:
   push:
     branches: [main]
     paths:
-      - "github-pages/**"
-      - "docs/**"
-      - "reme/builtin/config/**"
-      - "reme/builtin/skills/**"
-      - "reme/components/agent/agent_wrapper/base.yaml"
-      - "reme/components/context_agent/*.yaml"
-      - "reme/steps/**/*.yaml"
-      - "plugins/auto-finance/src/reme_auto_finance/*.yaml"
-      - "README.md"
-      - "README_ZH.md"
-      - "CONTRIBUTING*.md"
-      - "benchmark/performance/README*.md"
-      - "benchmark/performance/small.json"
-      - "plugins/auto-finance/README*.md"
-      - ".github/workflows/deploy-docs.yml"
-      - ".github/workflows/_build-docs.yml"
+      - '.github/workflows/ci-docs.yml'
+      - '.github/workflows/deploy-docs.yml'
+      - '.github/workflows/_build-docs.yml'
+      - 'README*.md'
+      - 'CONTRIBUTING*.md'
+      - 'benchmark/performance/README*.md'
+      - 'benchmark/performance/small.json'
+      - 'docs/**'
+      - 'github-pages/**'
+      - 'app/**'
+      - 'pyproject.toml'
+      - 'reme/**'
+      - 'plugins/auto-finance/src/reme_auto_finance/*.yaml'
+      - 'plugins/auto-finance/README*.md'
   workflow_dispatch:
 
 permissions:

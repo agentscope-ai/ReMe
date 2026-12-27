@@ -6,14 +6,15 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
 COPY pyproject.toml README.md LICENSE ./
 COPY reme/ reme/
+COPY app/ app/
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --upgrade pip \
-    && python -m pip install --only-binary=reme-engine ".[core]" \
+    && python -m pip install --only-binary=reme-engine ".[core,python]" \
     && python -m pip check
 # Check installed resources away from the checkout, so source files cannot mask
 # incomplete wheels.
 WORKDIR /tmp
-RUN python -I -c "import reme, reme_engine; from reme.config import resolve_app_config; assert 'search' in reme_engine.engine_info().supported_operations; assert resolve_app_config(log_config=False)['service']['backend'] == 'http'"
+RUN python -I -c "import reme_engine; from reme import ReMe; assert 'search' in reme_engine.engine_info().supported_operations; assert 'shell' in ReMe.plan({'config': 'file_system'}).config.jobs"
 
 FROM python:3.11-slim-bookworm AS runtime
 RUN apt-get update \
@@ -30,6 +31,7 @@ ENV PATH="/opt/venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \
     HOME=/tmp/reme-home \
     REME_WORKSPACE_DIR=/data \
+    REME_PORT=2333 \
     REME_HOST=0.0.0.0
 WORKDIR /app
 USER reme

@@ -30,7 +30,7 @@ TODO check the server log
 
 ## 2. 只改一行 {#patch}
 
-查过日志，确认服务端在超时前就收到了请求。用[补丁](../../reme/steps/file_system/operations.py)改掉第二行。第一行只用来定位，保留它前面的一个空格。`-` 表示要去掉的原文，`+` 表示要换上的新文字。
+查过日志，确认服务端在超时前就收到了请求。用[补丁](../../reme/plugins/file_system/steps/operations.py)改掉第二行。第一行只用来定位，保留它前面的一个空格。`-` 表示要去掉的原文，`+` 表示要换上的新文字。
 
 ```bash
 reme apply_patch <<'PATCH'
@@ -60,7 +60,7 @@ reme update_frontmatter path=remefs://project/mail-practice/draft.md \
   key=review 'value={"done":true,"attempts":2}'
 ```
 
-[`update_frontmatter`](../../reme/steps/file_system/update_frontmatter.py) 每次更新已有文件的一个顶层字段，保留其他字段的名称、值和正文。缺少文件头时会自动添加。回执包含 `path` 和 `changed`。重复提交相同的值会返回 `changed=false`，不会重写文件。
+[`update_frontmatter`](../../reme/plugins/file_system/steps/update_frontmatter.py) 每次更新已有文件的一个顶层字段，保留其他字段的名称、值和正文。缺少文件头时会自动添加。回执包含 `path` 和 `changed`。重复提交相同的值会返回 `changed=false`，不会重写文件。
 
 | 想做什么 | 注意什么 |
 | --- | --- |
@@ -85,7 +85,7 @@ reme list_frontmatter path=remefs://project/mail-practice
 }
 ```
 
-[这个命令](../../reme/steps/file_system/list_frontmatter.py)直接读文件，只看当前目录这一层可读的 Markdown，按路径排列，不返回正文。给它完整的文件路径就只看那一篇。`frontmatter: {}` 可能是没有文件头，也可能是格式写错了。用 `cat` 可以一起看文件头和正文。
+[这个命令](../../reme/plugins/file_system/steps/list_frontmatter.py)直接读文件，只看当前目录这一层可读的 Markdown，按路径排列，不返回正文。给它完整的文件路径就只看那一篇。`frontmatter: {}` 可能是没有文件头，也可能是格式写错了。用 `cat` 可以一起看文件头和正文。
 
 刚写完就能在这里看到标签。[按标签搜索](./memory_search.md#tags)还要等索引刷新。项目的 `SUMMARY.md` 只写摘要正文，标签放在旁边的主题笔记里。
 
@@ -160,6 +160,6 @@ PATCH
 
 :::
 
-[补丁按顺序执行](../../reme/components/file_system/runtime/operations.py)。若第二个文件修改失败，第一个可能已经保存。先检查 `changed_paths`，读回相关文件，合并后只重试未完成的改动。另见 [Python 编辑示例](./python.md#edits)。
+[补丁按顺序执行](../../reme/plugins/file_system/runtime/operations.py)。若第二个文件修改失败，第一个可能已经保存。先检查 `changed_paths`，读回相关文件，合并后只重试未完成的改动。另见 [Python 编辑示例](./python.md#edits)。
 
 后台 [Context Agent](./context_agent.md) 使用补丁时只改 Markdown 正文。它可以更新已有的 `SUMMARY.md`，新增或移动主题笔记时目标必须不存在。

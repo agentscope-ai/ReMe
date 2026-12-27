@@ -47,7 +47,7 @@ body:
     id: reme-version
     attributes:
       label: ReMe version
-      placeholder: Output of reme version or a commit SHA
+      placeholder: Output of reme run config=file_system version or a commit SHA
     validations:
       required: true
 

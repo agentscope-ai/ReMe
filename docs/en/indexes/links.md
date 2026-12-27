@@ -6,13 +6,13 @@ If Tuesday’s test result is wrong, which conclusions need a correction? Use `t
 
 ## How Python maintains backlinks
 
-The [graph](../../../reme/components/index/graph/local.py) tracks sources and targets of Markdown and wiki links in the [body](../../../reme/components/index/markdown.py). Both arrows below point from a citing note to its target. `#Evidence` is an anchor on the first edge.
+The [graph](../../../reme/plugins/file_system/index/graph/local.py) tracks sources and targets of Markdown and wiki links in the [body](../../../reme/plugins/file_system/index/markdown.py). Both arrows below point from a citing note to its target. `#Evidence` is an anchor on the first edge.
 
 ```text
 review.md ──[[links#Evidence]]──▶ links.md ──[See Tuesday](tue.md)──▶ tue.md
 ```
 
-The [resolver](../../../reme/components/index/resolver.py) starts in the source directory. `[[tue]]` prefers a file there. Use an explicit relative path when several candidates elsewhere share a name.
+The [resolver](../../../reme/plugins/file_system/index/resolver.py) starts in the source directory. `[[tue]]` prefers a file there. Use an explicit relative path when several candidates elsewhere share a name.
 
 When `links.md` switches to `mon.md`, the next refresh moves that backlink from `tue.md` to `mon.md`. Header-only edits reuse existing links.
 
@@ -84,7 +84,7 @@ Breadth-first traversal processes nearby notes first. Nodes are deduplicated by 
 Use both endpoints as seeds.
 
 ```bash
-reme traverse 'path=["remefs://project/mailer/review.md","remefs://project/mailer/tue.md"]' direction=both depth=1 cli_json=true
+reme traverse 'path=["remefs://project/mailer/review.md","remefs://project/mailer/tue.md"]' direction=both depth=1 --json
 ```
 
 Both seeds have depth 0. `links.md` appears once at depth 1. Results include notes reachable from either seed. For shared references, compare `source` and `target` in `metadata.graph.edges`. `seeds` lists starting notes and `nodes` lists all nodes.
@@ -93,5 +93,5 @@ Both seeds have depth 0. `links.md` appears once at depth 1. Results include not
 
 - **Only the starting node appears.** Check `depth`, `direction` and the source. Images, external URLs and links inside code blocks do not create edges between notes. If you only have keywords, find a file path with [`search`](../memory_search.md).
 - **A node has `indexed=false`.** The graph has no indexed record for that path. The file may still exist. Read it directly or wait for the [index refresh](../memory_search.md#refresh) after an edit.
-- **A start is outside the scope.** The [traversal step](../../../reme/steps/index/traverse.py) rejects the entire request if any start falls outside the readable index scope. Only neighbors within that scope appear in results.
+- **A start is outside the scope.** The [traversal step](../../../reme/plugins/file_system/steps/traverse.py) rejects the entire request if any start falls outside the readable index scope. Only neighbors within that scope appear in results.
 - **The result is too large.** A traversal keeps up to 1,000 nodes and 4,000 edges. If `metadata.graph.truncated` is true, use fewer starts or a smaller depth, then continue from a relevant node.

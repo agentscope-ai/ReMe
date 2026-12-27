@@ -24,8 +24,6 @@ dependencies = [
     "fastapi>=0.162.0",
     "fastmcp>=4.1.4,<5",
     "httpx[socks]>=0.28.1",
-    "jsonschema>=4.18",
-    "loguru>=0.7.3",
     "mcp>=2.3.0,<3",
     "mistletoe>=1.6.0",
     "psutil>=7.2.2",
@@ -33,16 +31,15 @@ dependencies = [
     "pydantic-core",
     "pyyaml>=6.0.3",
     "reme-engine==0.1.4",
-    "rich>=15.0.0",
     "starlette",
     "typing-extensions",
     "tzdata>=2025.2",
     "tzlocal>=5.4.5",
     "uvicorn>=0.54.0",
-    "wasi-python==0.1.8",
 ]
 
 [project.optional-dependencies]
+python = ["wasi-python==0.1.8"]
 core = [
     "agentscope[model-ollama]==2.0.13",
     "anthropic>=0.40",
@@ -55,6 +52,7 @@ core = [
 ]
 dev = [
     "aiohttp>=3.9,<4",
+    "jsonschema>=4.18",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.4.1",
@@ -67,13 +65,25 @@ Repository = "https://github.com/agentscope-ai/ReMe"
 [project.scripts]
 reme = "reme.reme:main"
 
-[tool.setuptools]
-packages = { find = { namespaces = false, include = ["reme", "reme.*"] } }
+[project.entry-points."reme.plugins"]
+file-system = "reme.plugins.file_system"
+context = "reme.plugins.context"
+context-agent = "reme.plugins.context_agent"
+connector-harness = "reme.plugins.connector_harness"
+connector-screenshot = "reme.plugins.connector_screenshot"
+auto-memory = "reme.plugins.auto_memory"
+auto-dream = "reme.plugins.auto_dream"
+auto-project = "reme.plugins.auto_project"
+
+[tool.setuptools.package-dir]
+reme = "reme"
+"reme.app" = "app"
 
 [tool.setuptools.package-data]
 "reme" = ["builtin/skills/*/SKILL.md"]
-"reme.components.index.keyword" = ["stopwords.txt"]
-"*" = ["**/*.yaml"]
+"reme.app" = ["py.typed"]
+"reme.plugins.file_system.index.keyword" = ["stopwords.txt"]
+"*" = ["*.yaml"]
 
 [tool.setuptools.dynamic]
 version = { attr = "reme._version.__version__" }
@@ -87,6 +97,7 @@ line-length = 120
 target-version = ["py311"]
 
 [tool.pytest.ini_options]
+asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
 testpaths = ["tests/unit"]

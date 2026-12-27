@@ -7,12 +7,11 @@ Use Auto Finance to check source and installed copies, repeated events and a cle
 [Install the example plugin](./index.md#install), then run these commands at the repository root.
 
 ```bash
-reme plugins validate ./plugins/auto-finance
-reme plugins validate auto-finance
-reme plugins show auto-finance
+python -m pip show reme-auto-finance
+reme config check 'plugins=["auto-finance"]'
 ```
 
-Expect `Valid ReMe plugin: auto-finance` twice. The first check reads the source directory and the second resolves the installed entry point. Compare `show` with the [package and manifest](./manifest.md#entry). If only the first check passes, [check the environment](./index.md#troubleshooting).
+Check the package location against the [discovered entry point](./index.md#verify). Plan validation loads the plugin without running its schedules.
 
 ## 2. Send the same event twice {#tests}
 
@@ -65,16 +64,15 @@ Stay in the same terminal to keep `out`. The subshell moves to the temporary dir
   unset PYTHONPATH
   python -m venv check
   source check/bin/activate
-  python -m pip install "reme-ai[core]" ./reme_ai-*.whl ./reme_auto_finance-*.whl
+  python -m pip install "reme-ai[core,python]" ./reme_ai-*.whl ./reme_auto_finance-*.whl
   python -m pip check
-  reme plugins validate auto-finance
-  reme plugins show auto-finance
-  reme start 'plugins=["auto-finance"]' job=manage_agent \
-    action=get_task agent_name=auto-finance workspace_dir=./workspace
+  reme config check 'plugins=["auto-finance"]'
+    reme run 'plugins=["auto-finance"]' workspace.root=./workspace \
+    manage_agent action=get_task agent_name=auto-finance
 )
 ```
 
-Check that `pip check` finds no conflicts and `show` lists `run_auto_finance`. The final local call returns `source=default` and the packaged task without starting scheduled collection or calling a model.
+Check that `pip check` finds no conflicts and `plugin list` lists `run_auto_finance`. The final local call returns `source=default` and the packaged task without starting scheduled collection or calling a model.
 
 If only the final command fails, find the missing filename in the error and compare it with the wheel contents. Continue to [Auto Finance](./auto-finance.md) to try the live service.
 
@@ -96,9 +94,9 @@ export MAIL_SAMPLE_ROOT="$PWD"
 
 | Example | Validate by name | Exercise the installed copy |
 | --- | --- | --- |
-| Conversation logs | `reme plugins validate mail-plugin` | [Poll twice](./harness_connector.md#verify), append a turn and check for duplicates |
-| Domain agent | `reme plugins validate auto-mail` | [Read the default task](./domain_context_agent.md#verify) to verify the template ships |
-| Storage | `reme plugins validate catalog-demo` | [Read a file and try a write](./storage_backend.md#verify) to verify read-only access |
-| Command | `reme plugins validate mail-status` | [Check a delivery](./job_step.md#verify), then try an invalid ID |
+| Conversation logs | `reme plugin list name=mail-plugin` | [Poll twice](./harness_connector.md#verify), append a turn and check for duplicates |
+| Domain agent | `reme plugin list name=auto-mail` | [Read the default task](./domain_context_agent.md#verify) to verify the template ships |
+| Storage | `reme plugin list name=catalog-demo` | [Read a file and try a write](./storage_backend.md#verify) to verify read-only access |
+| Command | `reme plugin list name=mail-status` | [Check a delivery](./job_step.md#verify), then try an invalid ID |
 
 Include the commands and results in your [pull request](../../../CONTRIBUTING.md).

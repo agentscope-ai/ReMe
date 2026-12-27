@@ -24,7 +24,7 @@ description: 整理团队评审记录时核对结论、负责人和待办事项�
 每项待办保留负责人和确认时间。没有明确负责人时写“待认领”。
 ```
 
-[ReMe](../../reme/components/context_agent/catalog.py) 会核对 `name` 是否和目录名 `team-review` 一致，`description` 不能为空。描述要说清楚什么时候用，横线下面的正文再写具体做法。其他存储后端需要把文件写到对应的工作区路径。
+[ReMe](../../reme/plugins/context_agent/catalog.py) 会核对 `name` 是否和目录名 `team-review` 一致，`description` 不能为空。描述要说清楚什么时候用，横线下面的正文再写具体做法。其他存储后端需要把文件写到对应的工作区路径。
 
 ## 2. 只给会话助手添加这份说明
 
@@ -34,14 +34,15 @@ description: 整理团队评审记录时核对结论、负责人和待办事项�
 extends: default
 components:
   context_agent:
-    auto_memory:
-      skills: [reme-fs-mcp, reme-record, custom/team-review]
+    auto-memory.auto_memory:
+      settings:
+        skills: [reme-fs-mcp, reme-record, custom/team-review]
 ```
 
 按[模型配置](./model_config.md)选择继承的预设（`default`、`default_as` 或 `default_cc`）。停止旧服务后，下面的命令只采集 Codex 新对话。如需只采集 Claude Code，把 `watch_claude` 换成 `watch_codex`。启动前确认[允许采集的目录](./connector.md#start)。
 
 ```bash
-reme start config=review.yaml workspace_dir=.reme-review jobs.watch_claude.enabled=false
+reme start config=review.yaml workspace.root=.reme-review jobs.connector-harness.watch_claude.enabled=false
 ```
 
 ## 3. 看助手有没有用上新规则
@@ -60,7 +61,7 @@ cat remefs://skills/custom/team-review/SKILL.md
 
 ## 改完文件要重启吗？
 
-[后台助手](../../reme/components/context_agent/base.py)先看到名称、描述和路径，需要时才读完整正文。选中了某个 Skill，也不代表每轮都要打开它。
+[后台助手](../../reme/plugins/context_agent/base.py)先看到名称、描述和路径，需要时才读完整正文。选中了某个 Skill，也不代表每轮都要打开它。
 
 | 引用 | Agent 可读的路径 | 何时更新 |
 | --- | --- | --- |
@@ -69,4 +70,4 @@ cat remefs://skills/custom/team-review/SKILL.md
 
 - **只改说明正文**，等下一批任务。已经开始的这批和它的重试仍用原来的版本。
 - **增加或删除 Skill**，改 `skills` 列表后重新加载配置。`skills: []` 会清空该助手的列表。同一个助手不能选择两个同名 Skill。
-- **助手知道名字却打不开文件**，检查 `job_tools` 有没有 `shell`，是否允许 `cat`。自定义工具列表也要保留 `read_inbox`。需要提醒工具时，检查 `personal_agent_id`。
+- **助手知道名字却打不开文件**，检查 `job_tools` 有没有 `shell`，是否允许 `cat`。自定义工具列表也要保留 `read_inbox`。需要提醒工具时，检查 `refs.personal`。

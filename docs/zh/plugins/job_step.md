@@ -7,10 +7,10 @@
 ## 先看一条现成命令 {#version}
 
 ```bash
-reme start config=file_system job=version
+reme run config=file_system version
 ```
 
-**Job 是别人能点名要做的事，Step 是具体怎么做。** 在[内置配置](../../../reme/builtin/config/file_system.yaml)里搜 `version:`。这个 Job 不收参数，只有一个 Step。[VersionStep](../../../reme/steps/system/version.py) 取出版本号，放进 `response.answer`，你就在终端看到了它。
+**Job 是别人能点名要做的事，Step 是具体怎么做。** 在[内置配置](../../../app/builtin/config/default.yaml)里搜 `version:`。这个 Job 不收参数，只有一个 Step。[VersionStep](../../../app/steps/system/version.py) 取出版本号，放进 `response.answer`，你就在终端看到了它。
 
 ## 1. 建一个小插件 {#package}
 
@@ -29,7 +29,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-mail-status"
 version = "0.1"
-dependencies = ["reme-ai[core]"]
+dependencies = ["reme-ai[core,python]"]
 
 [project.entry-points."reme.plugins"]
 mail-status = "mail_status"
@@ -46,107 +46,76 @@ mail_status = ["plugin.yaml"]
 保存为 `mail_status/__init__.py`。
 
 ```python
-from reme.steps.base_step import BaseStep
+from pydantic import Field
+
+from reme import BaseStep, Request, register
 
 
+class Lookup(Request):
+    mail_id: int = Field(gt=0)
+
+
+@register("mail_status_step")
 class MailStatusStep(BaseStep):
-    async def execute(self):
-        mail_id = self.context["mail_id"]
-        response = self.context.response
-        status = {42: "accepted", 43: "delivered"}.get(mail_id)
-        if status is None:
-            response.success = False
-            response.answer = f"No record for mail {mail_id}"
-        else:
-            response.answer = {"mail_id": mail_id, "status": status}
-        return response
+    input_model = Lookup
+
+    async def execute(self, ctx):
+        mail_id = ctx.request.mail_id
+        status = {42: "accepted", 43: "delivered"}.get(mail_id, "unknown")
+        ctx.metadata["found"] = status != "unknown"
+        return {"mail_id": mail_id, "status": status}
 ```
 
-[每次调用](../../../reme/jobs/base.py)都会新建 Step。参数和结果放在本次调用的 `context` 里。用类变量保存邮件编号会让并发请求互相干扰。
+输入模型同时用于请求校验、CLI 帮助和 MCP 参数。每次调用都会创建新的 Step。框架把返回值放入 `answer`。
 
-## 3. 给命令起名，规定怎么调用 {#job}
+## 声明 Job {#job}
 
-配置和 CLI 都用原始 Job 名 `mail_status`。`reme_` 是保留前缀，由 MCP 注册工具时添加，工具名为 `reme_mail_status`。
-
-保存为 `mail_status/plugin.yaml`。先把 `mail_status_step` 指向刚写的类，再让 `mail_status` 这个 Job 用它。
+保存为 `mail_status/plugin.yaml`。这里直接在包入口中定义 Step。
 
 ```yaml
 backends:
-  mail_status_step: mail_status:MailStatusStep
-application_defaults:
+  - mail_status
+defaults:
   jobs:
     mail_status:
-      backend: base
-      description: Look up one mail delivery status by numeric ID.
-      description_zh: 按邮件编号查询投递状态。
-      parameters:
-        type: object
-        additionalProperties: false
-        required: [mail_id]
-        properties:
-          mail_id: {type: integer, minimum: 1}
+      description: Look up a delivery by numeric ID.
+      description_zh: 按编号查询投递状态。
       steps:
         - backend: mail_status_step
 ```
 
-`required` 要求传编号，`minimum` 限制最小值，`additionalProperties: false` 拒绝多余字段并启用这里的参数校验。拼错成 `mailid` 时，Job 会在查询前拦住它。编号合法但查不到记录，才由 Step 返回失败。
-
-在 `pyproject.toml` 旁创建 `status.yaml`。只让演示服务提供健康检查和新命令。
+在 `pyproject.toml` 旁保存 `status.yaml`。
 
 ```yaml
-extends: file_system
-plugins: [mail-status]
-service:
-  jobs: [health_check, mail_status]
+plugins:
+  - mail-status
 ```
 
-## 4. 先在本地试，再从三个入口调用 {#verify}
+## 验证插件 {#verify}
 
 ```bash
-reme plugins validate .
-pip install -e .
-reme start config=status.yaml workspace_dir=./demo job=mail_status mail_id=42
+python -m pip install -e .
+reme plugin list name=mail-status
+reme config check config=status.yaml
+reme run config=status.yaml workspace.root=./demo mail_status mail_id=42
+reme start config=status.yaml workspace.root=./demo
 ```
 
-本地调用返回 `accepted` 后进程退出。接下来启动服务并保持运行。
+本地调用返回 `accepted`。在另一个终端检查运行中的服务。
 
 ```bash
-reme start config=status.yaml workspace_dir=./demo
-```
-
-在终端二使用同一环境。依次从 CLI、HTTP 和 MCP 查询。
-
-```bash
+reme help name=mail_status
 reme mail_status mail_id=42
-curl -sS http://127.0.0.1:2333/mail_status \
+curl -sS http://127.0.0.1:2333/jobs/mail_status \
   -H 'Content-Type: application/json' -d '{"mail_id":43}'
-reme mail_status backend=mcp \
-  host=127.0.0.1 port=2333 mail_id=42
 ```
 
-预期依次返回 `accepted`、`delivered`、`accepted`。HTTP 结果在 `answer` 里。接下来逐条运行，前两条故意触发错误。
-
-```bash
-reme mail_status mail_id=0
-reme mail_status mail_id=99
-reme mail_status mail_id=43
-```
-
-`0` 不满足参数的最小值要求。`99` 通过校验，但 Step 找不到记录。`43` 仍返回 `delivered`。测试后按 Ctrl+C 停止服务。
+HTTP 结果包含 `delivered`。在 [MCP 客户端](../mcp.md)中给 `mail_status` 传入 `{"mail_id":42}`。试试 `0` 触发输入校验，再用 `99` 查看合法但没有记录的查询结果。
 
 ## 谁能调用？ {#visibility}
 
-在 `mail_status/plugin.yaml` 切换 `expose`，按下表同步修改 `status.yaml` 的 `service.jobs`，再重启服务。
+用 `jobs.mail-status.mail_status.expose=false` 将 Job 限制在应用内部。用 `enabled=false` 完全停止执行。详见[服务权限](../runtime.md)。
 
-| `expose` | `service.jobs` | [HTTP](../../../reme/services/http/routes.py) 和默认 CLI | [MCP](../../../reme/services/mcp/tools.py) |
-| --- | --- | --- | --- |
-| `false` | `[health_check]` | 不开放 | 不开放 |
-| `true` | `[health_check, mail_status]` | 可用 | 可用 |
+## 多个 Step 怎么配合？ {#dependencies}
 
-`expose: false` 时若仍在列表里保留 `mail_status`，[服务启动检查](../../../reme/core/job_scope.py)会拒绝这份配置。表中只列普通 Job，其他类型见[服务权限](../runtime.md)。接真实邮箱前，还要检查调用者是否有权读取该邮件。
-
-## 多个步骤怎么配合？ {#dependencies}
-
-`steps` 按顺序执行，共享本次调用的 `context`。前一步的返回值不会自动成为下一步的参数。设置 `success = False` 后仍会执行后续步骤，需要中断时抛出异常。例子见[采集和处理事件](./domain_context_agent.md#schedule)。
-
-长期连接由应用负责启停。参考[采集步骤](../../../reme/steps/connector/collection.py)用 [`Ref`](../../../reme/core/dependencies.py) 声明依赖，在 YAML 里指定实例名。发布前[检查安装包](./testing.md#wheel)包含 `mail_status/plugin.yaml`。
+从 `ctx.request` 读取输入。中间值放在 `ctx.values` 中，诊断信息写入 `ctx.metadata`，直接返回最终结果。Step 上的 [Ref](../../../app/core/dependencies.py) 负责注入组件实例。参见[采集与整理](./domain_context_agent.md#schedule)和[打包](./testing.md#wheel)。

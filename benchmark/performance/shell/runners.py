@@ -9,12 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from reme.components.storage import LocalStorage, SQLiteStorage
-from reme.core.context import ApplicationContext
+from reme import ReMe
+from reme.plugins.file_system.storage import LocalStorage, SQLiteStorage
 from reme.schema.storage import WriteCondition
 
-from . import NAMES
 from ..fixtures import ROOT
+from . import NAMES
 
 BASH = ["bash", "--noprofile", "--norc"]
 REME = [sys.executable, "-m", "reme.reme"]
@@ -158,7 +158,7 @@ async def runners(mode):
             group = []
             for name in NAMES:
                 workspace = Path(base) / name
-                context = ApplicationContext(workspace_dir=str(workspace))
+                context = ReMe(plugins=[], workspace={"root": str(workspace)})
                 backend = SQLiteStorage if name == "sqlite" else LocalStorage
                 storage = await stack.enter_async_context(backend(app_context=context))
                 await storage.mkdir(ROOT)

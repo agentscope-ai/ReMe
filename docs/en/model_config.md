@@ -9,8 +9,8 @@ Look at the final path in the provider’s request example. The model needs tool
 | Request path | Background agent | Command |
 | --- | --- | --- |
 | `/responses` | [Codex](../../reme/builtin/config/default.yaml) | `reme start` |
-| `/chat/completions` | [AgentScope](../../reme/builtin/config/backend/default_as.yaml) | `reme start config=default_as` |
-| `/v1/messages` | [Claude Code](../../reme/builtin/config/backend/default_cc.yaml) | `reme start config=default_cc` |
+| `/chat/completions` | [AgentScope](../../reme/builtin/config/default_as.yaml) | `reme start config=default_as` |
+| `/v1/messages` | [Claude Code](../../reme/builtin/config/default_cc.yaml) | `reme start config=default_cc` |
 
 ## Set three values
 
@@ -21,7 +21,7 @@ Set `LLM_MODEL_NAME` in the launch directory’s `.env`, then choose the base UR
 | Codex or AgentScope | `LLM_BASE_URL`, such as `https://example.com/v1` | `LLM_API_KEY` |
 | Claude Code | `CC_LLM_BASE_URL`, such as `https://example.com` | `CC_LLM_API_KEY` |
 
-`REME_API_TOKEN` authenticates a ReMe client. Your model provider needs its own key.
+`REME_TOKEN` authenticates a ReMe client. Your model provider needs its own key.
 
 ## Verify an actual model call
 
@@ -35,7 +35,7 @@ reme manage_agent action=list agent_name=auto_memory
 reme list_context type=session limit=3
 ```
 
-[`healthy`](../../reme/steps/system/health_check.py) confirms component startup only. Find the new session and check its `summary` for both the retry decision and the outstanding test. An agent may decide no update is needed. If you see nothing, check the following.
+[`ready=true`](../../app/steps/system/health_check.py) confirms component startup only. Find the new session and check its `summary` for both the retry decision and the outstanding test. An agent may decide no update is needed. If you see nothing, check the following.
 
 | Symptom | First check |
 | --- | --- |

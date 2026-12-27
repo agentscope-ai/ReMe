@@ -2,9 +2,26 @@
 
 邮件发送超时，能再发一次吗？如果服务端已收到邮件，重发可能让收件人收到两封。
 
-ReMe 的**记忆基础设施**把记录存成可检索的文件，方便核对当时发生了什么。**上下文层**把新证据和已有决定放在一起，帮助助手判断原来的办法是否仍然适用。
+ReMe 的**文件系统（File System）**负责保存文件和建立索引，方便核对当时发生了什么。**上下文层（Context Layer）**采集新证据，由助手据此更新同一工作区里的决定和摘要。
 
 ![直接使用文件工具，或从授权会话整理概览，两种方式共享同一工作区](../figure/reme-overview-animated.svg)
+
+## 两层分别由哪些插件提供？ {#layers}
+
+ReMe 内置八个插件。文件系统可以独立使用，上下文层通过 `context` 依赖文件系统。[配置](./configuration.md)中的 `plugins` 填下表的插件名，框架会自动加载依赖，共用的依赖只加载一次。
+
+| 所属层 | 内置插件 | 用途 | 直接依赖 |
+| --- | --- | --- | --- |
+| File System | `file-system` | 读写文件、建立索引、搜索笔记和查询已有摘要 | 无 |
+| Context Layer | `context` | 提供消息收件箱、采集和清理步骤 | `file-system` |
+| Context Layer | `context-agent` | 运行和管理助手，提供模型、工具和提醒 | `context` |
+| Context Layer | `connector-harness` | 采集本地会话，默认读取 Codex 和 Claude Code | `context` |
+| Context Layer | `connector-screenshot` | 采集屏幕截图，采集任务默认关闭 | `context` |
+| Context Layer | `auto-memory` | 为下次会话整理交接笔记 | `context-agent`、`connector-harness` |
+| Context Layer | `auto-dream` | 从多次会话中提炼稳定的全局偏好 | `context-agent`、`connector-harness` |
+| Context Layer | `auto-project` | 按绑定的项目目录更新项目记忆 | `context-agent`、`connector-harness` |
+
+例如，选择 `auto-project` 会连带启用本地会话采集。独立安装的 `auto-finance` 也在上下文层工作，只直接依赖 `context-agent`，从自己的金融数据源获取消息。单独选它时不会采集本地会话或屏幕截图。
 
 ## 看懂一条记录的三个位置 {#locations}
 
@@ -43,14 +60,14 @@ Replay the same ID and count deliveries.
 reme shell cmd="rg -n '^TODO ' remefs://project/mailer | head -n 1"
 ```
 
-1. **入口。** [CLI](../../reme/services/cli/remote.py) 请求 HTTP 服务的 `/shell`。MCP 客户端把同一段 `cmd` 传给 `reme_shell`。两者都受[服务授权](./runtime.md)约束。
-2. **Job。** [文件预设](../../reme/builtin/config/file_system.yaml)指定 `shell` 这个 [Job](../../reme/jobs/base.py) 执行 `fs_shell_step`。
-3. **Step。** [Shell 步骤](../../reme/steps/file_system/execution.py)取配置权限与调用方权限的交集。[依赖解析](../../reme/core/dependencies.py)把步骤声明的 [`Ref`](../../reme/steps/file_system/_base.py) 绑定到 `components.file_system.default`。
+1. **入口。** [CLI](../../app/services/cli/commands.py) 请求 HTTP 服务的 `/jobs/shell`。MCP 客户端把同一段 `cmd` 传给 `shell`。两者都受[服务授权](./runtime.md)约束。
+2. **Job。** [文件预设](../../reme/plugins/file_system/plugin.yaml)指定 `shell` 这个 [Job](../../app/jobs/base.py) 执行 `fs_shell_step`。
+3. **Step。** [Shell 步骤](../../reme/plugins/file_system/steps/execution.py)取配置权限与调用方权限的交集。[依赖解析](../../app/core/dependencies.py)把步骤声明的 [`Ref`](../../reme/plugins/file_system/steps/_base.py) 绑定到 `components.file_system.default`。
 4. **组件。** [文件系统](./memory_fs.md)核对路径，通过存储后端读文件。[Shell](./shell_engine.md) 找到第一条待办即可停止扫描。[Python](./python_engine.md) 也能处理同一批文件。
 
 ## 从会话记录到上下文查询
 
-`file_system` 预设已经支持文件操作和四类索引，无需配置模型就能查询手写的摘要。[默认预设](../../reme/builtin/config/default.yaml)继承它，增加会话采集、收件箱和 Context Agent。配置模型并授权会话目录后，就可以[体验自动整理](./quick_start_context.md)。
+`file_system` 预设已经支持文件操作和四类索引，无需配置模型就能查询手写的摘要。[默认预设](../../reme/builtin/config/default.yaml)还会启用会话采集、收件箱和 Context Agent。配置模型并授权会话目录后，就可以[体验自动整理](./quick_start_context.md)。
 
 ### 一轮对话怎样变成可查询的项目决定？ {#flow}
 
@@ -82,4 +99,4 @@ reme list_context type=project project_name=mailer
 
 ## 哪些内容可以重建
 
-只要原文还在，就能重建索引和[快照](../../reme/components/index/snapshot.py)。反过来，只有索引，找不回删掉的原文。
+只要原文还在，就能重建索引和[快照](../../reme/plugins/file_system/index/snapshot.py)。反过来，只有索引，找不回删掉的原文。

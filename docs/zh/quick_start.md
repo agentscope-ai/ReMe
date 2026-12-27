@@ -10,7 +10,7 @@
 reme health_check
 ```
 
-看到 `healthy` 就可以开始。Local、SQLite、SSH 和 SFTP 使用相同的 `remefs://` 路径。
+看到 `ready=true` 就可以开始。Local、SQLite、SSH 和 SFTP 使用相同的 `remefs://` 路径。
 
 ## 1. 写入两份项目笔记 {#notes}
 

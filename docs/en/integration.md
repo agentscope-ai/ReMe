@@ -7,22 +7,22 @@ Use `reme` to send commands to a running service. You can work directly in the t
 
 ## Check the connection
 
-Keep the [file service](./installation.md#start) running. Run these commands in terminal 2. The first command lists locally discoverable services with their host, port and process ID.
+Keep the [file service](./installation.md#start) running. Run these commands in terminal 2. The first command checks the daemon for the current workspace.
 
 ```bash
-reme find_reme
+reme daemon status
 reme health_check
-reme help job=shell
+reme help name=shell
 reme shell cmd="echo hello"
 ```
 
-Look for `healthy`, then check the description and parameters returned by `reme help job=shell`. The last command prints `hello`, confirming that the service ran the command. Run `reme help` for all available jobs.
+Look for `ready=true`, then check the description and parameters returned by `reme help name=shell`. The last command prints `hello`, confirming that the service ran the command. Run `reme help` for all available jobs.
 
-If several services are running, specify the host and port on each call. For an authenticated service, set the matching [`REME_API_TOKEN`](./runtime.md#token) in the client environment first.
+If several services are running, specify the host and port on each call. For an authenticated service, set the matching [`REME_TOKEN`](./runtime.md#token) in the client environment first.
 
 ```bash
-reme health_check host=127.0.0.1 port=2333
-reme version port=2333
+reme health_check --url http://127.0.0.1:2333
+reme version --url http://127.0.0.1:2333
 ```
 
 ## Pass arguments
@@ -54,21 +54,19 @@ reme python < script.py
 reme apply_patch < changes.patch
 ```
 
-[Standard input](../../reme/services/cli/stdin.py) fills a missing argument only. It supplies `cmd` for `shell`, `code` for `python`, `patch` for `apply_patch` and `task` for `manage_agent action=update_task`. Input must be nonempty UTF-8 text up to 32 MiB. Individual tools also enforce their own execution limits.
+[Standard input](../../app/services/cli/commands.py) fills a missing argument only. It supplies `cmd` for `shell`, `code` for `python`, `patch` for `apply_patch` and `task` for `manage_agent action=update_task` or `manage_project action=update_task`. Input must be nonempty UTF-8 text up to 32 MiB. Individual tools also enforce their own execution limits.
 
 ## Check success in a script
 
 ```bash
-reme shell cmd="echo hello" cli_json=true
+reme shell cmd="echo hello" --json
 ```
 
-The default output is `hello`. Over the default HTTP connection, `cli_json=true` prints the full response. Check `success` and `answer` first. For Shell, inspect `exit_code`, `stderr` and `truncated` under `metadata.reme_shell`.
+The default output is `hello`. Over the default HTTP connection, `--json` prints the full response. Check `success` and `answer` first. For Shell, inspect `exit_code`, `stderr` and `truncated` under `metadata.reme_shell`.
 
-The [CLI](../../reme/services/cli/output.py) also sets the process exit status. For example, `grep` returns `1` for no matches and `2` for a missing file. **Both set `success` to `false`.** Keep the JSON on failure and check the [Shell diagnostics](./shell.md#exit) to distinguish these outcomes. A connection failure can produce only standard error.
+The [CLI](../../app/services/cli/output.py) also sets the process exit status. For example, `grep` returns `1` for no matches and `2` for a missing file. **Both set `success` to `false`.** Keep the JSON on failure and check the [Shell diagnostics](./shell.md#exit) to distinguish these outcomes. A connection failure can produce only standard error.
 
-For a streaming Job, the [HTTP client](../../reme/components/client/http.py) reads server-sent events. Text inside an event stays intact, even when it looks like JSON. A stream that closes before `[DONE]` is incomplete. The marker ends the stream. Check the events for errors.
-
-In Python, `client(name, **arguments)` yields text and raises `RuntimeError` if the Job reports failure. Pass the Job name positionally so arguments such as `action` reach the Job. For the complete JSON response or an event iterator, use `async with client.job_response(name, payload) as response`. Use `client.stream_chunks(name, **arguments)` only for streaming Jobs.
+Pass `--stream` to request [SSE](./http_api.md#stream). Intermediate events go to standard error. The `done` event contains the final response. For Python see the [embedded example](./runtime.md).
 
 ## Upload and download files {#file-transfers}
 
@@ -88,10 +86,10 @@ diff "$dir/note.md" "$dir/copy.md"
 ## Run a one-off local job
 
 ```bash
-reme start config=file_system job=version workspace_dir=.reme-version-check
+reme run config=file_system workspace.root=.reme-version-check version
 ```
 
-[This command](../../reme/services/cli/local.py) runs `version` locally and exits. The separate workspace avoids a conflict with the running service. Use [`reme version`](../../reme/services/cli/remote.py) to check the running service instead.
+[This command](../../app/services/cli/commands.py) runs `version` locally and exits. The separate workspace avoids a conflict with the running service. Use [`reme version`](../../app/services/cli/commands.py) to check the running service instead.
 
 ## Other ways to connect {#http-api}
 

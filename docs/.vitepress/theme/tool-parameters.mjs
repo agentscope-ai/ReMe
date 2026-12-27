@@ -48,19 +48,43 @@ export function parameterMode(schema) {
   return Object.keys(schema.properties ?? {}).find(key => {
     const field = schema.properties[key];
     return field.enum && (schema.required?.includes(key) || field.default !== undefined) &&
-      schema.allOf?.some(rule => rule.if?.properties?.[key]);
+      (schema.oneOf?.some(branch => branch.properties?.[key]?.const !== undefined) ||
+       schema.allOf?.some(rule => rule.if?.properties?.[key]));
   });
+}
+
+// Action schemas can use different constraints for the same field.
+export function displayField(schema, name) {
+  const common = schema.properties[name];
+  if (Object.keys(common).length) return common;
+  const branch = schema.oneOf?.find(row => row.required?.includes(name));
+  return branch?.properties[name] ?? common;
 }
 
 export function parameterRows(schema, text, selected = undefined) {
   const labels = text.parameters;
   const mode = parameterMode(schema);
-  return Object.entries(schema.properties ?? {}).map(([name, field]) => {
+  const actions = mode ? schema.oneOf ?? [] : [];
+  const branch = actions.find(row => row.properties?.[mode]?.const === selected);
+  return Object.entries(schema.properties ?? {}).map(([name, original]) => {
+    const field = name === mode ? original : branch?.properties?.[name] ?? displayField(schema, name);
     const variants = field.oneOf ?? field.anyOf ?? [];
     const alternative = schema.anyOf?.some(option => option.required?.includes(name));
     const explicitMode = name === mode && selected !== undefined && selected !== field.default;
     let status = explicitMode || schema.required?.includes(name) ? "required" : alternative ? "alternative" : "optional";
     const hints = [];
+    if (actions.length && name !== mode) {
+      if (branch) {
+        if (!branch.properties[name]) status = "excluded";
+        else if (branch.required?.includes(name)) status = "required";
+      } else {
+        for (const row of actions) {
+          if (!row.required?.includes(name)) continue;
+          status = "conditional";
+          hints.push(format(labels.when, { condition: mode + " = " + row.properties[mode].const, result: labels.required }));
+        }
+      }
+    }
     for (const rule of schema.allOf ?? []) {
       if (!rule.if) continue;
       const match = rule.if.properties?.[mode];

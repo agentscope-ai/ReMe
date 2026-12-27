@@ -18,26 +18,26 @@ Start with the first failing step. If search misses a note, open it directly bef
 Discover local instances, then check the target service’s health, version and available commands.
 
 ```bash
-reme find_reme
-reme health_check cli_json=true
+reme daemon status
+reme health_check --json
 reme version
 reme help
 ```
 
-- For `unhealthy`, look for `is_started=false` in `metadata.health.components`. MCP returns only the status.
+- Check `answer.ready`. If false, inspect startup logs and the worker state.
 - Check that the process and port match the service you started. `reme version` reports the server version.
 - For missing commands, check the [preset](./configuration.md) and [job visibility](./runtime.md). CLI and MCP can expose different jobs.
 
 ### How do I check a different port?
 
-For a service started with `service.port=2444`, pass `port=2444` on each call, such as `reme health_check port=2444`. `find_reme` only discovers local processes.
+For a service started with `service.port=2444`, pass `--url http://127.0.0.1:2444` on each call, such as `reme health_check --url http://127.0.0.1:2444`. `reme daemon status` only discovers local processes.
 
 | Message | What to do |
 | --- | --- |
 | `reme already running` | Another ReMe instance owns the address. It keeps its current config. Stop it before switching settings. |
 | `port 2333 occupied` | Identify the owner. Choose another port and workspace for a second instance. Leave unfamiliar processes alone. |
 | Refused or timed out | Probe from the service host first. If that fails, inspect startup logs. If only remote calls fail, check the listener, published port and network. |
-| HTTP 401 | The service answered. Check the client’s token. Restart any client or MCP bridge still using an older environment. |
+| HTTP 401 | The service answered. Check the client’s token. Restart any client still using an older environment. |
 | Version works but writes fail | Check [the Job’s `expose` setting, path grants and read-only mode](./runtime.md). A token change alone cannot grant write access. |
 
 ## Works inside Docker but fails on the host {#docker}
@@ -45,7 +45,7 @@ For a service started with `service.port=2444`, pass `port=2444` on each call, s
 Follow the [deployment checks](./deployment.md#docker-compose) for `ps`, the in-container `health_check` and recent logs.
 
 - With `127.0.0.1:2444->2333/tcp`, use port 2444 on the host and 2333 inside. Other machines cannot connect directly.
-- For a host-side 401, check `REME_API_TOKEN` on both sides. Changing a host variable leaves a running container unchanged.
+- For a host-side 401, check `REME_TOKEN` on both sides. Changing a host variable leaves a running container unchanged.
 - For `/data` errors, check the mount, `REME_UID` and `REME_GID`.
 
 ## The engine reports missing capabilities at startup
@@ -80,7 +80,7 @@ reme search query=timeout path=remefs://project/mailer
 | --- | --- |
 | `cat` fails | Check workspace, path and read access |
 | `grep` misses | Check spelling. Tuesday says `timed out`, so try `accepted` |
-| `Index rebuilding` | Inspect `metadata.health.components.keyword_index.default.index_ready` in the health response. Use `grep` while waiting |
+| `Index rebuilding` | Read source files with `grep` during the rebuild |
 | Only `grep` finds it | Check [coverage and refresh](./memory_search.md#refresh). Session copies in `resource/` are outside default note search |
 | Missing reference | Check for a [Markdown link](./memory_search.md#links) to an indexed file |
 | Write conflict | Check `changed_paths`, reread the files, merge edits and retry only unfinished changes |
@@ -94,7 +94,7 @@ reme search query=timeout path=remefs://project/mailer
 ```bash
 reme manage_agent action=list
 reme list_context type=session harness=codex limit=5
-reme manage_agent action=list_projects
+reme manage_project action=list
 ```
 
 1. **No new input.** Check the [log root](./connector.md#check) and finish a new turn after startup.
@@ -108,7 +108,7 @@ reme manage_agent action=list_projects
 Replace `NOTICE_ID` with the [inbox](./reminder.md#review) ID. Lookup by ID includes read and cancelled reminders.
 
 ```bash
-reme manage_reminder action=list notice_id=NOTICE_ID
+reme reminder_inbox action=list notice_id=NOTICE_ID
 ```
 
 `read` means the agent handled the reminder. Check the client channel and [delivery and user-read receipts](./reminder.md#receipts) to confirm what reached the user.

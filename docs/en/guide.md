@@ -1,8 +1,14 @@
 # Find a guide
 
-**[Search notes](./memory_search.md) for the original wording. [Query summaries](./context.md) for the latest recorded decision.** Both work with the [file service](./installation.md#start) without a model.
+## First run {#first-run}
 
-To have ReMe organize notes after a conversation turn, [configure a model](./model_config.md) and [choose which conversations to capture](./connector.md#start).
+Start with the [file service](./installation.md#start). Once `reme health_check` reports `ready=true`, choose the exercise that matches your goal. Each works from an empty workspace.
+
+| Exercise | What you need | How to check it worked |
+| --- | --- | --- |
+| [Explore memory](./quick_start.md) | Two terminals | Find the source notes and read the saved project decision. |
+| [Connect your agent](./quick_start_agent.md) | The same service and an agent with terminal access | In a new session, read back a note written in the previous session. |
+| [Summarize conversations](./quick_start_context.md) | Stop the file service, [choose a model](./model_config.md) and [approve log directories](./connector.md#start), then start the full service | Add evidence in the same session and check the updated summary. |
 
 ## Find a task {#tasks}
 
@@ -20,8 +26,8 @@ To have ReMe organize notes after a conversation turn, [configure a model](./mod
 Use the `mailer` decision you saved in [Explore memory](./quick_start.md#summary). Keep the same service running and choose one client.
 
 - **[CLI](./integration.md)** – In a terminal, run `reme list_context type=project project_name=mailer` and inspect `project.items`.
-- **[MCP](./mcp.md)** – Ask the assistant to call `reme_list_context` with `{"type":"project","project_name":"mailer"}`. Open the tool trace to check the summary.
-- **[HTTP API](./http_api.md)** – POST the same JSON to `/list_context` from your application. Check `success` and read `answer.project.items`.
+- **[MCP](./mcp.md)** – Ask the assistant to call `list_context` with `{"type":"project","project_name":"mailer"}`. Open the tool trace to check the summary.
+- **[HTTP API](./http_api.md)** – POST the same JSON to `/jobs/list_context` from your application. Check `success` and read `answer.project.items`.
 
 The summary starts with `Keep one retry` and the path is `remefs://project/mailer`. The README exercise saves a [session summary](./context.md#examples), so the project list can be empty after that exercise.
 

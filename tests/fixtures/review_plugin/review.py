@@ -1,7 +1,9 @@
-"""Test agent with a plugin-specific task."""
+"""Fixture with a plugin-specific recording task."""
 
-from reme.components.context_agent import PluginContextAgent
+from reme import register
+from reme.plugins.context_agent.plugin import PluginContextAgent
 
 
+@register("review")
 class ReviewAgent(PluginContextAgent):
     pass

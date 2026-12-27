@@ -3,7 +3,7 @@
 from time import perf_counter_ns
 from unittest.mock import patch
 
-from reme.components.file_system import CallScope, FileSystem
+from reme.plugins.file_system import CallScope, FileSystem
 from reme.schema.shell import ShellRequest
 
 from ..common import latency, rounds
@@ -28,7 +28,7 @@ async def read_counts(storage, cases):
     """Repeat outside the measured workers to count logical Storage calls."""
     scope = CallScope(read_paths=["remefs://project"])
     counts = {}
-    async with FileSystem(app_context=storage.app_context, storage=storage) as fs:
+    async with FileSystem(app_context=storage.app, storage=storage) as fs:
         for case in cases:
             request = ShellRequest(cmd=case.script.replace("@", "remefs://project"))
             batch_reads = 0

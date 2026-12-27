@@ -243,7 +243,7 @@ for (const lang of languages) {
   }
   const jobReference = await readFile(path.join(outputDir, lang, "guide/reference/jobs.html"), "utf8");
   assert.ok(jobReference.includes(text.jobs.title));
-  assert.match(jobReference, /reme_shell/);
+  assert.match(jobReference, /MCP · <code[^>]*>shell<\/code>/);
 }
 assert.doesNotMatch(await readFile(path.join(outputDir, "llms-full.txt"), "utf8"), /<(HomePage|TrafficPage) /);
 

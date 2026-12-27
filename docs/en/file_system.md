@@ -10,7 +10,7 @@ After [installing ReMe](./installation.md), start the file service in the direct
 reme start config=file_system
 ```
 
-The workspace defaults to `.reme` under the launch directory. Set `workspace_dir` at startup to choose another directory.
+The workspace defaults to `.reme` under the launch directory. Set `workspace.root` at startup to choose another directory.
 
 In terminal 2, check the service and list projects. A new workspace may have none.
 
@@ -58,16 +58,16 @@ If the count is higher, look for `---` at the top. Adding tags puts extra lines 
 Both [built-in presets](../../reme/builtin/config/file_system.yaml) allow external file tools to read and write in these five roots. Note search covers Markdown in the first four. Creating a folder alone does not [bind a repository](./project_memory.md).
 
 - Read access does not guarantee writes. A read-only service allows `cat` but refuses edits. Check [permissions](./runtime.md) and [client file transfers](./integration.md#file-transfers).
-- Leave captured records and their companion files under `resource/` intact. Changing line numbers can invalidate citations. When checking a citation pass its saved `generation` as `expected_generation` to Shell. Recheck the [source](./data_collection.md) on `source_expired`.
+- Leave session records and their companion files under `resource/` intact. Edits can shift cited line numbers. Shell reads current contents. Context Agents verify evidence for their active Inbox batch.
 
 ## Change storage
 
 | Goal | Backend | Check first |
 | --- | --- | --- |
-| Edit notes as ordinary files | [Local](../../reme/components/storage/local.py) | Workspace access |
-| Store notes in a local database | [SQLite](../../reme/components/storage/sqlite.py) | Access notes through ReMe |
-| Store notes on a remote shell account | [SSH](../../reme/components/storage/ssh.py) | Login, shell and standard Unix tools |
-| Use a file-transfer-only account | [SFTP](../../reme/components/storage/sftp.py) | Working SFTP and writable directory |
+| Edit notes as ordinary files | [Local](../../reme/plugins/file_system/storage/local.py) | Workspace access |
+| Store notes in a local database | [SQLite](../../reme/plugins/file_system/storage/sqlite.py) | Access notes through ReMe |
+| Store notes on a remote shell account | [SSH](../../reme/plugins/file_system/storage/ssh.py) | Login, shell and standard Unix tools |
+| Use a file-transfer-only account | [SFTP](../../reme/plugins/file_system/storage/sftp.py) | Working SFTP and writable directory |
 
 Stop the current service and choose a [storage example](./installation.md#storage). SSH and SFTP require the `core` dependencies and an existing writable remote directory. The SQLite example stores the `notes` database at `storage/sqlite/notes.db` in the new workspace.
 

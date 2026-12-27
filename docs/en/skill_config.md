@@ -24,7 +24,7 @@ description: Check decisions, owners and action items when summarizing a team re
 Keep the owner and confirmation date for each action item. Mark missing owners as unassigned.
 ```
 
-[ReMe](../../reme/components/context_agent/catalog.py) checks that `name` matches the directory name `team-review` and that `description` is nonempty. Describe when to use the skill in the header and put the procedure below it. For other storage backends, save the file at the corresponding workspace path.
+[ReMe](../../reme/plugins/context_agent/catalog.py) checks that `name` matches the directory name `team-review` and that `description` is nonempty. Describe when to use the skill in the header and put the procedure below it. For other storage backends, save the file at the corresponding workspace path.
 
 ## 2. Assign it to the session agent
 
@@ -34,14 +34,15 @@ Save `review.yaml` in the launch directory. Keep the two built-ins because this 
 extends: default
 components:
   context_agent:
-    auto_memory:
-      skills: [reme-fs-mcp, reme-record, custom/team-review]
+    auto-memory.auto_memory:
+      settings:
+        skills: [reme-fs-mcp, reme-record, custom/team-review]
 ```
 
 Choose the parent preset (`default`, `default_as` or `default_cc`) for your [model](./model_config.md). Stop the previous service and review [approved directories](./connector.md#start). This example captures only new Codex conversations. For Claude Code only, replace `watch_claude` with `watch_codex`.
 
 ```bash
-reme start config=review.yaml workspace_dir=.reme-review jobs.watch_claude.enabled=false
+reme start config=review.yaml workspace.root=.reme-review jobs.connector-harness.watch_claude.enabled=false
 ```
 
 ## 3. Check the result
@@ -60,7 +61,7 @@ cat remefs://skills/custom/team-review/SKILL.md
 
 ## When do changes take effect?
 
-The [background agent](../../reme/components/context_agent/base.py) sees the name, description and path first. It opens the full instructions when needed, so a selected skill may go unused on a given turn.
+The [background agent](../../reme/plugins/context_agent/base.py) sees the name, description and path first. It opens the full instructions when needed, so a selected skill may go unused on a given turn.
 
 | Reference | Read-only path for the agent | Update |
 | --- | --- | --- |
@@ -69,4 +70,4 @@ The [background agent](../../reme/components/context_agent/base.py) sees the nam
 
 - **Edited the instructions?** Wait for the next batch. The current batch and its retries keep their original version.
 - **Added or removed a skill?** Reload the configuration after changing `skills`. An empty list clears all selections. Avoid duplicate names on one agent.
-- **The agent knows the name but cannot open the file?** Check that `job_tools` includes `shell` and permits `cat`. Keep `read_inbox` when customizing the tool list. Reminder tools also need `personal_agent_id`.
+- **The agent knows the name but cannot open the file?** Check that `job_tools` includes `shell` and permits `cat`. Keep `read_inbox` when customizing the tool list. Reminder tools also need `refs.personal`.

@@ -7,12 +7,11 @@
 按[第一个插件](./index.md#install)完成安装，在仓库根目录运行。
 
 ```bash
-reme plugins validate ./plugins/auto-finance
-reme plugins validate auto-finance
-reme plugins show auto-finance
+python -m pip show reme-auto-finance
+reme config check 'plugins=["auto-finance"]'
 ```
 
-两次校验都应显示 `Valid ReMe plugin: auto-finance`。第一条读源码目录，第二条找已安装的入口。用 `show` 核对[包名、入口和任务](./manifest.md#entry)。只通过第一条时，先[检查 Python 环境](./index.md#troubleshooting)。
+对照[发现的插件入口](./index.md#verify)核对安装位置。配置检查会加载插件，但不会启动定时任务。
 
 ## 2. 故意让同一条消息来两遍 {#tests}
 
@@ -65,16 +64,15 @@ python -m zipfile -l "$out"/reme_auto_finance-*.whl
   unset PYTHONPATH
   python -m venv check
   source check/bin/activate
-  python -m pip install "reme-ai[core]" ./reme_ai-*.whl ./reme_auto_finance-*.whl
+  python -m pip install "reme-ai[core,python]" ./reme_ai-*.whl ./reme_auto_finance-*.whl
   python -m pip check
-  reme plugins validate auto-finance
-  reme plugins show auto-finance
-  reme start 'plugins=["auto-finance"]' job=manage_agent \
-    action=get_task agent_name=auto-finance workspace_dir=./workspace
+  reme config check 'plugins=["auto-finance"]'
+    reme run 'plugins=["auto-finance"]' workspace.root=./workspace \
+    manage_agent action=get_task agent_name=auto-finance
 )
 ```
 
-确认 `pip check` 无冲突，`show` 列出 `run_auto_finance`。最后一次本地调用应返回 `source=default` 和完整任务，证明模板已随包安装。它不会启动定时抓取或调用模型。
+确认 `pip check` 无冲突，`plugin list` 列出 `run_auto_finance`。最后一次本地调用应返回 `source=default` 和完整任务，证明模板已随包安装。它不会启动定时抓取或调用模型。
 
 如果只有最后一步失败，先看报错里缺的是哪个文件，再回到第三步核对包内路径。要试真实服务，继续看 [Auto Finance](../../../plugins/auto-finance/README.md)。
 
@@ -96,9 +94,9 @@ export MAIL_SAMPLE_ROOT="$PWD"
 
 | 示例 | 按名字校验 | 安装后再试一次 |
 | --- | --- | --- |
-| 会话日志 | `reme plugins validate mail-plugin` | [反复采集](./harness_connector.md#verify)，再追加一轮，看旧消息有没有重复 |
-| 领域助手 | `reme plugins validate auto-mail` | [查看默认任务](./domain_context_agent.md#verify)，确认任务模板随包安装 |
-| 存储 | `reme plugins validate catalog-demo` | [读文件再试写入](./storage_backend.md#verify)，确认只读限制生效 |
-| 新命令 | `reme plugins validate mail-status` | [查邮件状态](./job_step.md#verify)，再故意传错一个编号 |
+| 会话日志 | `reme plugin list name=mail-plugin` | [反复采集](./harness_connector.md#verify)，再追加一轮，看旧消息有没有重复 |
+| 领域助手 | `reme plugin list name=auto-mail` | [查看默认任务](./domain_context_agent.md#verify)，确认任务模板随包安装 |
+| 存储 | `reme plugin list name=catalog-demo` | [读文件再试写入](./storage_backend.md#verify)，确认只读限制生效 |
+| 新命令 | `reme plugin list name=mail-status` | [查邮件状态](./job_step.md#verify)，再故意传错一个编号 |
 
 提交代码时，把你实际跑过的命令和结果写进 [PR 说明](../../../CONTRIBUTING_ZH.md)。

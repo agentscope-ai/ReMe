@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reme-news"
+version = "1.0.0"
+dependencies = ["reme-ai"]
+
+[project.entry-points."reme.plugins"]
+news = "reme_news"
+
+[tool.setuptools.package-data]
+"reme_news" = ["plugin.yaml"]

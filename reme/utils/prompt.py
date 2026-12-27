@@ -30,47 +30,6 @@ def _localized_text(data: dict, name: str, language: str) -> str | None:
     return None
 
 
-def pop_description_translation(options: dict, language: str) -> str | None:
-    """Consume translation metadata so it cannot become a Job argument or a public schema keyword."""
-    variants = {key: options.pop(key) for key in tuple(options) if key.startswith("description_")}
-    return _localized_text(variants, "description", language)
-
-
-def localized_schema(schema: dict | bool, language: str) -> dict | bool:
-    """Resolve schema annotations without translating property names, examples or literal values."""
-    return _localized_schema(schema, primary_language(language))
-
-
-def _localized_schema(schema: dict | bool, language: str) -> dict | bool:
-    if isinstance(schema, bool):
-        return schema
-    result = dict(schema)
-    if translation := pop_description_translation(result, language):
-        result["description"] = translation
-    for key in ("properties", "patternProperties", "$defs", "definitions", "dependentSchemas"):
-        if key in schema:
-            result[key] = {k: _localized_schema(v, language) for k, v in schema[key].items()}
-    for key in ("allOf", "anyOf", "oneOf", "prefixItems"):
-        if key in schema:
-            result[key] = [_localized_schema(v, language) for v in schema[key]]
-    for key in (
-        "items",
-        "contains",
-        "additionalProperties",
-        "if",
-        "then",
-        "else",
-        "not",
-        "propertyNames",
-        "unevaluatedItems",
-        "unevaluatedProperties",
-        "contentSchema",
-    ):
-        if isinstance(schema.get(key), dict):
-            result[key] = _localized_schema(schema[key], language)
-    return result
-
-
 class PromptHandler:
     """Loads prompts from YAML/JSON files and renders them with optional flags.
 

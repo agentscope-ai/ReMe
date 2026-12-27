@@ -10,13 +10,13 @@ from pathlib import Path
 
 def start_command(arguments: list[str], environment: dict[str, str]) -> list[str]:
     """Add container defaults only to `start`; explicit CLI arguments win."""
-    from reme.config import deep_merge_config, parse_kwargs
+    from reme.app.config import merge, parse
 
-    defaults = {"log_to_file": False}
+    defaults = {}
     if config := environment.get("REME_CONFIG"):
         defaults["config"] = config
     if workspace := environment.get("REME_WORKSPACE_DIR"):
-        defaults["workspace_dir"] = workspace
+        defaults["workspace"] = {"root": workspace}
     service = {}
     if host := environment.get("REME_HOST"):
         service["host"] = host
@@ -24,27 +24,45 @@ def start_command(arguments: list[str], environment: dict[str, str]) -> list[str
         service["port"] = int(port)
     if service:
         defaults["service"] = service
-    overrides = deep_merge_config(defaults, parse_kwargs(*arguments))
+    overrides = merge(defaults, parse(arguments, deployment=True))
     return ["reme", "start", *[f"{key}={json.dumps(value, ensure_ascii=False)}" for key, value in overrides.items()]]
 
 
 def healthcheck() -> int:
     """Probe the currently running child's listener, including after a port change."""
-    from reme.components.client.loopback import local_response
-    from reme.config import load_env
-    from reme.daemon.discovery import running_http_workers
-    from reme.utils.execution import decode_job_response
+    import asyncio
+
+    import httpx
+    from reme import ReMe
+    from reme.app import FlowError
+    from reme.app.config import parse
+    from reme.app.config.environment import LaunchEnvironment
+    from reme.app.services.cli.commands import daemon
 
     try:
-        _, _, host, port, _ = next(running_http_workers())
-        load_env()
-        with local_response(host, port, "health_check", {}, timeout=4) as response:
-            payload = decode_job_response(response.read())
-        if payload["success"] and payload["metadata"].get("health", {}).get("healthy") is True:
-            return 0
-    except (StopIteration, OSError, RuntimeError, ValueError, TypeError, AttributeError):
+        with LaunchEnvironment().applied():
+            config = parse(start_command([], dict(os.environ))[2:])
+            status = asyncio.run(daemon(ReMe, "status", config, {}))
+            if not status["ready"]:
+                return 1
+            headers = {}
+            if token := os.getenv("REME_TOKEN"):
+                headers["Authorization"] = "Bearer " + token
+            response = httpx.post(
+                status["url"] + "/jobs/health_check",
+                json={},
+                headers=headers,
+                timeout=4,
+                follow_redirects=False,
+                trust_env=False,
+            )
+            response.raise_for_status()
+            data = response.json()
+            if data["success"] and data["answer"]["ready"] and data["answer"]["worker_id"] == status["worker_id"]:
+                return 0
+    except (OSError, KeyError, TypeError, ValueError, FlowError, httpx.HTTPError):
         pass
-    print("ReMe HTTP health check failed; inspect the container logs and POST /health_check", file=sys.stderr)
+    print("ReMe readiness check failed. Inspect the container logs and POST /jobs/health_check.", file=sys.stderr)
     return 1
 
 

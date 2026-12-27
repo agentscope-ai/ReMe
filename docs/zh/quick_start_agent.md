@@ -9,7 +9,7 @@
 服务已在运行时，直接[验证 CLI](#cli)。首次使用需要 Python 3.11+。在终端一运行以下命令并保持服务运行。
 
 ```bash
-pip install "reme-ai[core]>=0.5"
+pip install "reme-ai[core,python]>=0.5"
 reme start config=file_system
 ```
 
@@ -24,7 +24,7 @@ command -v reme
 reme health_check
 ```
 
-记下 `reme` 的绝对路径。健康检查应返回 `healthy`，否则先[检查连接](#troubleshooting)。
+记下 `reme` 的绝对路径。健康检查应返回 `ready=true`，否则先[检查连接](#troubleshooting)。
 
 ## 3. 给助手安装 `reme-cli` Skill {#skill}
 
@@ -77,7 +77,7 @@ Codex CLI 和 Claude Code 的脚本只创建缺少的文件。`cmp` 确认安装
 
 运行 `codex` 后输入 `$` 选择 `reme-cli`，或运行 `claude` 后输入 `/reme-cli`。使用 QwenPaw 时，在控制台选择刚刚安装了 Skill 的 Agent，新开对话。
 
-先让 Agent 使用 `reme-cli` 在终端执行 `reme health_check`。看到 `healthy` 后，再试着写入和读取笔记。
+先让 Agent 使用 `reme-cli` 在终端执行 `reme health_check`。看到 `ready=true` 后，再试着写入和读取笔记。
 
 ### 第一次对话 · 写入约定
 
@@ -115,8 +115,8 @@ reme shell cmd="cat remefs://project/mailer/release.md"
 | --- | --- |
 | 助手找不到 `reme-cli` | 检查项目里的 `SKILL.md` 路径。使用 QwenPaw 时，确认当前 Agent 已启用该 Skill。再开一个新会话。 |
 | 你的终端能运行，助手却找不到 `reme` | 让助手执行 `command -v reme`，检查它是否继承了正确的 Python 环境。 |
-| 命令存在，但连接失败 | 确认客户端可以访问服务地址。使用自定义端口时，告诉助手每条命令都带上实际端口，例如 `port=2444`。 |
-| 服务正常，却找不到笔记 | 核对服务启动目录、`workspace_dir` 和读取权限。使用容器或远程终端时，`127.0.0.1` 指向客户端所在的环境。 |
+| 命令存在，但连接失败 | 确认客户端可以访问服务地址。使用自定义端口时，告诉助手每条命令都带上实际端口，例如 `--url http://127.0.0.1:2444`。 |
+| 服务正常，却找不到笔记 | 核对服务启动目录、`workspace.root` 和读取权限。使用容器或远程终端时，`127.0.0.1` 指向客户端所在的环境。 |
 
 ## 换一个客户端怎么接？
 

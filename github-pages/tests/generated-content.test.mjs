@@ -5,7 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { figures } from "../scripts/figures.mjs";
-import { formatPrompt, inheritedPrompt, localizedParameters } from "../scripts/agent-reference.mjs";
+import { formatPrompt, inheritedPrompt } from "../scripts/agent-reference.mjs";
 import { sections } from "../../docs/.vitepress/routes.mjs";
 import { messages } from "../../docs/.vitepress/i18n/index.mjs";
 import { alternatives, parameterMode, parameterRows } from "../../docs/.vitepress/theme/tool-parameters.mjs";
@@ -21,9 +21,10 @@ const developerGuides = Object.values(sections.developers).flat()
 const technicalGuides = ["runtime", ...sections.principles.memoryInfrastructure, ...sections.principles.indexes];
 
 test("quick start headings match the sidebar and readers can opt into either session source", async () => {
-  const defaults = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/default.yaml"), "utf8"));
+  const { defaults } = parseYaml(await readFile(path.join(repoDir, "reme/plugins/connector_harness/plugin.yaml"), "utf8"));
   for (const name of ["watch_codex", "watch_claude"]) {
-    assert.equal(defaults.jobs[name].backend, "cron");
+    assert.equal(defaults.jobs[name].expose, false);
+    assert.equal(defaults.schedules[name].job, name);
   }
   for (const lang of ["zh", "en"]) {
     for (const slug of ["introduction", ...tutorials]) {
@@ -33,12 +34,12 @@ test("quick start headings match the sidebar and readers can opt into either ses
         const starts = [...article.matchAll(/^```bash \[.+?\]\n([\s\S]*?)\n```$/gm)].map(match => match[1]);
         assert.equal(starts.length, 4);
         assert.deepEqual(starts.slice(0, 3), [
-          "reme start jobs.watch_claude.enabled=false",
-          "reme start jobs.watch_codex.enabled=false",
+          "reme start jobs.connector-harness.watch_claude.enabled=false",
+          "reme start jobs.connector-harness.watch_codex.enabled=false",
           "reme start",
         ]);
-        assert.ok(starts[3].includes('components.connector.local_codex.root=/data/codex/sessions'));
-        assert.ok(starts[3].includes('components.connector.local_claude.root=/data/claude/projects'));
+        assert.ok(starts[3].includes('components.connector.connector-harness.local_codex.settings.root=/data/codex/sessions'));
+        assert.ok(starts[3].includes('components.connector.connector-harness.local_claude.settings.root=/data/claude/projects'));
         const [first, update] = article.split("{#check}");
         assert.match(first, /^reme list_context type=session limit=3$/m);
         assert.match(update, /^reme list_context type=session harness=codex session_id=mail-42$/m);
@@ -135,11 +136,11 @@ test("developer exercises keep live and offline finance configurations separate"
     for (const slug of ["index", "manifest", "auto-finance"]) {
       const page = await readFile(path.join(generatedDir, lang, "plugins", slug + ".md"), "utf8");
       const config = [...page.matchAll(/^```yaml\n([\s\S]*?)^```/gm)]
-        .map(match => parseYaml(match[1])).find(value => value.extends === "default");
-      assert.equal(config.jobs.watch_codex.enabled, false);
-      assert.equal(config.jobs.watch_claude.enabled, false);
+        .map(match => parseYaml(match[1])).find(value => value.plugins?.includes("auto-finance"));
+      assert.deepEqual(config.plugins, ["auto-finance"]);
+      assert.equal(config.extends, undefined);
       const live = slug === "auto-finance";
-      assert.equal(config.jobs.run_auto_finance?.enabled ?? true, live);
+      assert.equal(config.jobs?.["auto-finance.run_auto_finance"]?.enabled ?? true, live);
       const filename = live ? "finance-live.yaml" : "finance-demo.yaml";
       assert.ok(page.includes(filename));
       if (!live) assert.ok(!page.includes("finance-live.yaml"));
@@ -216,38 +217,38 @@ test("uses the default CLI for text operations in both languages", async () => {
 test("generates only callable Jobs from the default and file system presets", async () => {
   const files = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/file_system.yaml"), "utf8"));
   const config = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/default.yaml"), "utf8"));
-  assert.equal(config.extends, "file_system");
-  const jobs = { ...files.jobs };
-  for (const [name, job] of Object.entries(config.jobs)) jobs[name] = { ...jobs[name], ...job };
+  assert.deepEqual(files.plugins, ["file-system"]);
+  assert.deepEqual(config.plugins, ["file-system", "auto-memory", "auto-dream", "auto-project"]);
+  const fileJobs = parseYaml(await readFile(path.join(repoDir, "reme/plugins/file_system/plugin.yaml"), "utf8")).defaults.jobs;
+  const builtinJobs = parseYaml(await readFile(path.join(repoDir, "app/builtin/config/default.yaml"), "utf8")).jobs;
   const callableJobs = [
     "shell", "apply_patch", "view_image", "python", "upload", "download", "list_frontmatter", "update_frontmatter",
     "search", "list_tags", "traverse", "health_check", "help", "version",
-    "manage_reminder", "list_context", "manage_agent",
+    "reminder_inbox", "list_context", "manage_agent", "manage_project",
   ];
 
   for (const language of ["zh", "en"]) {
     const reference = await readFile(path.join(generatedDir, language, "reference", "jobs.md"), "utf8");
     assert.doesNotMatch(reference, /read_inbox|watch_codex|run_auto_project|run_auto_dream/);
     assert.match(reference, /reme list_context type=session/);
-    assert.match(reference, /reme manage_agent action=list_projects/);
+    assert.match(reference, /reme manage_project action=list/);
     assert.match(reference, /reme manage_agent action=get_task agent_name=auto_memory/);
-    assert.doesNotMatch(reference, /^reme manage_agent action=bind /m, "status examples must not change project bindings");
-    assert.match(reference, /^reme help job=shell$/m);
+    assert.doesNotMatch(reference, /^reme manage_project action=bind /m, "status examples must not change project bindings");
+    assert.match(reference, /^reme help name=shell$/m);
     assert.doesNotMatch(reference, /^reme .*?(?: \.\.\.|=NOTICE_ID)$/m);
     const headings = [...reference.matchAll(/^### `([a-z_]+)`$/gm)].map(([, name]) => name);
     assert.deepEqual(headings.sort(), [...callableJobs].sort());
     for (const name of callableJobs) {
       const section = reference.split("### `" + name + "`")[1].split("\n##")[0];
       assert.ok(section.includes("reme " + name), name);
-      assert.equal(section.includes("file_system · default"), name in files.jobs, name);
+      assert.equal(section.includes("file_system · default"), name in fileJobs || name in builtinJobs, name);
       if (name === "upload" || name === "download") {
         assert.match(section, /\| `local_path` \| `string` \| (yes|是) \|/);
         assert.match(section, /integration.md#file-transfers/);
         assert.doesNotMatch(section, /data_base64/);
       }
-      const mcp = section.indexOf("MCP · `reme_" + name + "`");
-      const job = jobs[name];
-      assert.equal(mcp >= 0, job.backend !== "stream" && !["upload", "download"].includes(name), name);
+      const mcp = section.indexOf("MCP · `" + name + "`");
+      assert.equal(mcp >= 0, !["upload", "download"].includes(name), name);
       if (mcp >= 0) assert.ok(section.indexOf("reme " + name) < mcp, name);
     }
     assert.match(reference, /reme shell cmd="cat remefs:\/\/project\/mailer\/tue\.md"/);
@@ -315,7 +316,7 @@ test("links the launch article and the shipped Skills in both languages", async 
 test("each prompt panel renders and exports its own complete source", async () => {
   const variants = {
     shell: ["writable", "readonly"], python: ["writable", "readonly"],
-    read_inbox: ["harness", "message"], manage_reminder: ["recipient", "sender"],
+    read_inbox: ["harness", "message"],
   };
   for (const lang of ["zh", "en"]) {
     const file = path.join(generatedDir, ".vitepress", `agents-${lang}.json`);
@@ -357,7 +358,8 @@ test("each prompt panel renders and exports its own complete source", async () =
         if (name === "shell") assert.match(panel.source, /python3 -/);
       }
     }
-    const { recipient, sender } = tools.manage_reminder.panels;
+    const recipient = tools.reminder_inbox.panels.description;
+    const sender = tools.reminder_outbox.panels.description;
     assert.match(recipient.html, /<ol>/);
     assert.match(recipient.source, /mark_read/);
     assert.doesNotMatch(recipient.source, /include_read_hours/);
@@ -517,21 +519,10 @@ test("Job tables explain alternatives and required arguments for each action", a
   }
 });
 
-test("prompt templates keep matching flags and localize nested parameter descriptions", () => {
-  const template = "Reminder\n[recipient] read\n[sender] send\n{path}";
-  assert.equal(formatPrompt(template, ["recipient"]), "Reminder\nread\n{path}");
-  assert.equal(formatPrompt(template, ["sender"]), "Reminder\nsend\n{path}");
-  const field = { type: "string", description: "Path", description_zh: "路径", description_xx: "Custom path" };
-  const literal = { description_xx: "data" };
-  const schema = { anyOf: [{ type: "array", items: field }], additionalProperties: false,
-    $defs: { description_xx: field }, examples: [literal] };
-  for (const [lang, description] of [["zh", "路径"], ["XX_test", "Custom path"], ["en", "Path"]]) {
-    const result = localizedParameters(schema, lang);
-    assert.deepEqual(result.anyOf[0].items, { type: "string", description });
-    assert.deepEqual(result.$defs.description_xx, { type: "string", description });
-    assert.deepEqual(result.examples, [literal]);
-    assert.equal(result.additionalProperties, false);
-  }
+test("prompt templates select only the flags enabled for a batch", () => {
+  const template = "Input\n[harness] citation\n[message] event\n{path}";
+  assert.equal(formatPrompt(template, ["harness"]), "Input\ncitation\n{path}");
+  assert.equal(formatPrompt(template, ["message"]), "Input\nevent\n{path}");
 });
 
 test("the tool sidebar shares Job API groups and includes each available tool once", async () => {
@@ -566,21 +557,27 @@ test("a subclass can replace a localized role independently of its task", () => 
 
 test("the prompt explorer assembles each localized agent and includes its tools inline", async () => {
   const yaml = async file => parseYaml(await readFile(path.join(repoDir, file), "utf8"));
-  const defaults = await yaml("reme/builtin/config/default.yaml");
-  const files = await yaml("reme/builtin/config/file_system.yaml");
-  const manage = await yaml("reme/steps/context_agent/manage.yaml");
+  const manifests = await Promise.all(["file_system", "context_agent", "auto_memory", "auto_dream", "auto_project"]
+    .map(name => yaml("reme/plugins/" + name + "/plugin.yaml")));
+  const builtin = await yaml("app/builtin/config/default.yaml");
+  const jobs = Object.assign({}, builtin.jobs, ...manifests.map(entry => entry.defaults.jobs));
   const simple = [
-    "list_context", "manage_agent", "help", "version", "health_check", "upload", "download",
+    "list_context", "manage_agent", "manage_project", "reminder_inbox", "reminder_outbox", "help", "version", "health_check", "upload", "download",
     "apply_patch", "view_image", "list_frontmatter", "update_frontmatter", "list_tags", "search", "traverse",
   ];
   const steps = {
-    shell: "file_system/execution", python: "file_system/execution",
-    read_inbox: "inbox/read_inbox", manage_reminder: "inbox/manage_reminder",
+    shell: "file_system/steps/execution", python: "file_system/steps/execution",
+    read_inbox: "context_agent/steps/read_inbox",
   };
   const plugin = await yaml("plugins/auto-finance/src/reme_auto_finance/plugin.yaml");
-  const configs = { ...defaults.components.context_agent, ...plugin.application_defaults.components.context_agent };
-  const system = await yaml("reme/components/agent/agent_wrapper/base.yaml");
-  const context = await yaml("reme/components/context_agent/base.yaml");
+  const configs = {};
+  for (const entry of [...manifests, plugin]) {
+    for (const [name, { backend, settings }] of Object.entries(entry.defaults.components.context_agent ?? {})) {
+      configs[name] = { backend, ...settings };
+    }
+  }
+  const system = await yaml("reme/plugins/context_agent/agent_wrapper/base.yaml");
+  const context = await yaml("reme/plugins/context_agent/base.yaml");
   const finance = await yaml("plugins/auto-finance/src/reme_auto_finance/agent.yaml");
   for (const lang of ["zh", "en"]) {
     const suffix = lang === "zh" ? "_zh" : "";
@@ -589,19 +586,19 @@ test("the prompt explorer assembles each localized agent and includes its tools 
     assert.deepEqual(Object.keys(data.tools).sort(), [...simple, ...Object.keys(steps)].sort());
     for (const name of simple) {
       const tool = data.tools[name];
-      const job = files.jobs[name] ?? defaults.jobs[name];
+      const job = jobs[name];
       assert.equal(tool.dynamic, false);
-      assert.equal(tool.panels.description.source, job["description" + suffix]);
+      assert.equal(tool.panels.description.source, job["description" + suffix] ?? job.description);
       assert.ok(tool.parameters.properties);
       for (const [field, value] of Object.entries(job.defaults ?? {})) {
         assert.deepEqual(tool.parameters.properties[field].default, value, name + "." + field);
       }
       assert.ok(!("yaml" in tool));
-      assert.equal(tool.access, ["upload", "download"].includes(name) ? "local" : "public");
+      assert.equal(tool.access, job.expose === false ? "batch" : ["upload", "download"].includes(name) ? "local" : "public");
     }
-    const expectedManage = localizedParameters(manage.manage_agent_parameters, lang);
-    expectedManage.properties.action.default = defaults.jobs.manage_agent.defaults.action;
-    assert.deepEqual(data.tools.manage_agent.parameters, expectedManage);
+    assert.deepEqual(data.tools.manage_project.parameters.properties.action.enum,
+      ["list", "bind", "replace", "unbind", "get_task", "reset_task", "update_task"]);
+    assert.ok(!data.tools.manage_agent.parameters.properties.action.enum.includes("bind"));
     for (const name of ["upload", "download"]) {
       const { required, properties } = data.tools[name].parameters;
       assert.deepEqual(required, ["local_path", "remefs_path"]);
@@ -612,8 +609,8 @@ test("the prompt explorer assembles each localized agent and includes its tools 
     }
     const fields = data.tools.update_frontmatter.parameters.properties;
     assert.equal(fields.key.enum, undefined);
-    assert.equal(fields.key.description, files.jobs.update_frontmatter.parameters.properties.key["description" + suffix]);
-    assert.deepEqual(fields.value.anyOf.map(option => option.type), ["array", "string", "number", "boolean", "object", "null"]);
+    assert.ok(fields.key.description);
+    assert.equal(fields.value.$ref, "#/$defs/JsonValue");
     assert.equal(data.tools.read_inbox.access, "batch");
     const reference = await readFile(path.join(generatedDir, lang, "reference/jobs.md"), "utf8");
     assert.doesNotMatch(reference, /\[(batch|default|recipient|sender)\]|\{tag_key\}|\{directory\}/);
@@ -624,13 +621,9 @@ test("the prompt explorer assembles each localized agent and includes its tools 
         assert.ok(Object.hasOwn(JSON.parse(sample), "action"), name + " " + sample);
       }
     }
-    const reminder = data.tools.manage_reminder.panels.template.source;
-    assert.ok(reminder.lastIndexOf("[recipient]") < reminder.indexOf("[sender]"));
-    for (const tag of ["recipient", "sender"]) {
-      const lines = reminder.split("\n").filter(line => line.startsWith("[" + tag + "] "));
-      assert.ok(lines.length > 0);
-      for (const line of lines) assert.equal(reference.includes(line.slice(tag.length + 3)), tag === "recipient");
-    }
+    assert.ok(reference.includes(data.tools.reminder_inbox.panels.description.source));
+    assert.equal(data.tools.reminder_outbox.access, "batch");
+    assert.ok(!reference.includes(data.tools.reminder_outbox.panels.description.source));
     for (const [name, syntax, delimiter] of [["shell", "sh", "SH"], ["python", "python", "PY"]]) {
       const description = data.tools[name].panels.writable.source;
       assert.doesNotMatch(description, /^\[\w+\]|\{directory\}/m);
@@ -653,7 +646,7 @@ test("the prompt explorer assembles each localized agent and includes its tools 
       const panels = data.tools[name].panels;
       const description = panels.writable ?? panels.description;
       const samples = [...description.source.matchAll(/`(\{[^`\n]*\})`/g)];
-      assert.ok(samples.length > 0, name);
+      assert.ok(section.includes(description.source.split("\n")[0]), name);
       for (const [, sample] of samples) {
         assert.ok(section.includes("`" + sample + "`"), sample);
       }
@@ -665,7 +658,7 @@ test("the prompt explorer assembles each localized agent and includes its tools 
       for (const job of agent.tools) {
         const definition = data.tools[job];
         if (steps[job]) {
-          const step = await yaml("reme/steps/" + steps[job] + ".yaml");
+          const step = await yaml("reme/plugins/" + steps[job] + ".yaml");
           assert.equal(definition.panels.template.source, step[job + "_description" + suffix]);
           assert.equal(definition.dynamic, true);
         }
@@ -673,7 +666,7 @@ test("the prompt explorer assembles each localized agent and includes its tools 
         assert.doesNotMatch(JSON.stringify(definition.parameters), /"description_zh":/);
         assert.ok(!("yaml" in definition));
       }
-      const source = name === "auto-finance" ? finance : await yaml(`reme/components/context_agent/${config.backend}.yaml`);
+      const source = name === "auto-finance" ? finance : await yaml(`reme/plugins/auto_${config.backend}/agent.yaml`);
       const { query, system: role } = agent.panels;
       assert.equal(query.source, source["task" + suffix] ?? source.task);
       assert.ok(query.source.includes("{memory_dir}"));
@@ -692,9 +685,8 @@ test("the prompt explorer assembles each localized agent and includes its tools 
     }
     const { message, finance: pluginInput } = data.tools.read_inbox.panels;
     assert.equal(pluginInput.source, message.source + "\n\n" + finance["input_description" + suffix]);
-    const generation = files.jobs.shell.parameters.properties.expected_generation;
-    assert.equal(data.tools.shell.parameters.properties.expected_generation.description,
-      generation["description" + suffix]);
+    assert.deepEqual(Object.keys(data.tools.shell.parameters.properties).sort(), ["cmd", "execution_timeout"]);
+    assert.match(data.tools.shell.parameters.properties.cmd.description, lang === "zh" ? /命令/ : /command/i);
   }
 });
 
@@ -706,40 +698,39 @@ test("tool parameter views preserve types, defaults, nested fields and action ru
   assert.deepEqual(field("shell", "execution_timeout").types, ["number", "null"]);
   assert.equal(field("shell", "execution_timeout").defaultText, "null");
   assert.equal(field("upload", "overwrite").defaultText, "false");
-  assert.equal(field("search", "tags").defaultText, "[]");
+  assert.deepEqual(field("search", "tags").types, ["string[]"]);
   assert.deepEqual(field("traverse", "path").types, ["string", "string[]"]);
   assert.deepEqual(rows("read_inbox"), []);
 
-  assert.equal(parameterMode(tools.manage_reminder.parameters), "action");
-  assert.equal(rows("manage_reminder").length, 6);
-  assert.equal(field("manage_reminder", "action").defaultText, '"list"');
-  assert.equal(field("manage_reminder", "action", "list").status, "optional");
-  assert.equal(field("manage_reminder", "action", "add").status, "required");
+  assert.equal(parameterMode(tools.reminder_outbox.parameters), "action");
+  assert.equal(rows("reminder_outbox").length, 6);
+  assert.equal(field("reminder_outbox", "action").defaultText, '"list"');
+  assert.equal(field("reminder_outbox", "action", "list").status, "optional");
+  assert.equal(field("reminder_outbox", "action", "add").status, "required");
   for (const name of ["priority", "content"]) {
-    assert.equal(field("manage_reminder", name).status, "conditional");
-    assert.equal(field("manage_reminder", name, "add").status, "required");
-    assert.equal(field("manage_reminder", name, "list").status, "excluded");
+    assert.equal(field("reminder_outbox", name).status, "conditional");
+    assert.equal(field("reminder_outbox", name, "add").status, "required");
+    assert.equal(field("reminder_outbox", name, "list").status, "excluded");
   }
-  assert.deepEqual(field("manage_reminder", "priority").values, ["P0", "P1", "P2"]);
-  assert.equal(field("manage_reminder", "notice_id", "cancel").status, "required");
-  assert.equal(field("manage_reminder", "include_read_hours", "list").status, "optional");
+  assert.deepEqual(field("reminder_outbox", "priority").values, ["P0", "P1", "P2"]);
+  assert.equal(field("reminder_outbox", "notice_id", "cancel").status, "required");
+  assert.equal(field("reminder_outbox", "include_read_hours", "list").status, "optional");
   for (const name of ["notice_id", "status", "include_read_hours"]) {
-    assert.equal(field("manage_reminder", name, "add").status, "excluded");
+    assert.equal(field("reminder_outbox", name, "add").status, "excluded");
   }
-  for (const action of ["mark_read", "cancel"]) {
-    assert.equal(field("manage_reminder", "status", action).status, "excluded");
-    assert.equal(field("manage_reminder", "include_read_hours", action).status, "excluded");
-  }
+  assert.equal(field("reminder_inbox", "status", "mark_read").status, "excluded");
+  assert.equal(field("reminder_inbox", "notice_id", "mark_read").status, "required");
+  assert.equal(field("reminder_outbox", "include_read_hours", "cancel").status, "excluded");
   assert.equal(field("manage_agent", "task", "list").status, "excluded");
   assert.equal(field("manage_agent", "task", "update_task").status, "required");
   assert.equal(parameterMode(tools.manage_agent.parameters), "action");
   assert.equal(field("manage_agent", "action").defaultText, '"list"');
-  assert.equal(field("manage_agent", "agent_name", "reset_task").status, "exclusive");
-  assert.equal(field("manage_agent", "project_name", "get_task").status, "exclusive");
+  assert.equal(field("manage_agent", "agent_name", "reset_task").status, "required");
+  assert.equal(field("manage_project", "project_name", "get_task").status, "required");
   assert.equal(field("manage_agent", "agent_name", "enable").status, "required");
-  assert.equal(field("manage_agent", "project_name", "list_projects").status, "optional");
-  assert.equal(field("manage_agent", "agent_name", "bind").status, "excluded");
-  assert.equal(field("manage_agent", "paths", "unbind").status, "required");
+  assert.equal(field("manage_project", "project_name", "list").status, "optional");
+  assert.equal(field("manage_project", "agent_name", "bind"), undefined);
+  assert.equal(field("manage_project", "paths", "unbind").status, "required");
   assert.equal(alternatives(tools.search.parameters, messages.zh).length, 2);
   assert.match(field("search", "page").hints[0], /query.*不可用/);
   assert.match(field("list_context", "type").hints[0], /harness.*session_id.*group_by.*session/);
@@ -749,12 +740,15 @@ test("the home page and guides share one two-command quick start", async () => {
   const { start, notes } = JSON.parse(await readFile(path.join(generatedDir, ".vitepress/project-setup.json"), "utf8"));
   for (const day of ["mon", "tue"]) assert.ok(notes.includes(`> "$dir/${day}.md"`));
   assert.match(notes, /set -C/);
-  assert.equal(start, 'pip install "reme-ai[core]>=0.5"\nreme start config=file_system');
+  assert.equal(start, 'pip install "reme-ai[core,python]>=0.5"\nreme start config=file_system');
   for (const lang of ["en", "zh"]) {
-    for (const guide of ["overview", "installation", "quick_start_agent", "deployment"]) {
+    for (const guide of ["overview", "installation", "quick_start_agent"]) {
       const page = await readFile(path.join(generatedDir, lang, guide + ".md"), "utf8");
       assert.equal(page.match(/^```bash\n([\s\S]*?)\n```$/m)?.[1], start, lang + "/" + guide);
     }
+    const deployment = await readFile(path.join(generatedDir, lang, "deployment.md"), "utf8");
+    assert.ok(deployment.includes("(./installation.md#start)"));
+    assert.ok(deployment.includes("docker compose") && deployment.includes("healthy"));
     for (const guide of ["quick_start", "file_system", "memory_fs"]) {
       const page = await readFile(path.join(generatedDir, lang, guide + ".md"), "utf8");
       assert.ok(page.includes(".reme/project/mailer/tue.md"), lang + "/" + guide);

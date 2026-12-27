@@ -40,16 +40,16 @@ reme manage_agent action=list agent_name=auto-dream
 reme manage_agent action=enable agent_name=auto-dream
 ```
 
-重新启用时，如果上一轮还在退出，助手会等它退出后再检查待处理的输入。用 `reme health_check` 检查服务状态。已启动的定时任务意外退出时，健康检查会返回 `unhealthy`。
+通过 `reme health_check --json` 检查工作进程是否就绪。如果积压长期不变，查看服务日志。
 
 启停 `auto-project` 会影响所有项目。只想改一个项目的整理方式，保持助手开启，按下面的步骤操作。
 
 ## 只改 mailer 的整理规则 {#task}
 
-先[绑定 mailer](./project_memory.md#bind)。查状态和启停用 `agent_name`。读写项目任务只传 `project_name`，两个名字不能一起传。
+用 `manage_agent` 和 `agent_name` 管理助手状态和开关。用 `manage_project` 和 `project_name` 管理[目录绑定](./project_memory.md#bind)和项目模板。
 
 ```bash
-reme manage_agent action=get_task project_name=mailer
+reme manage_project action=get_task project_name=mailer
 ```
 
 看返回的 `source`。`default` 表示正在用内置规则，`workspace` 表示已经有人改过。`task` 是完整模板，执行时才会填入 `{project_name}`、记忆目录 `{memory_dir}` 和摘要路径 `{path}`。保留这些占位符。
@@ -58,7 +58,7 @@ reme manage_agent action=get_task project_name=mailer
 
 ```bash
 dir=$(mktemp -d) &&
-reme manage_agent action=get_task project_name=mailer cli_json=true > "$dir/backup.json" &&
+reme manage_project action=get_task project_name=mailer --json > "$dir/backup.json" &&
 python -c 'import json, sys
 saved = json.load(sys.stdin)["answer"]
 print(saved["source"], file=sys.stderr)
@@ -72,8 +72,8 @@ echo "$dir/task.md"
 **`update_task` 替换全文。** 保存文件后提交，再读回来，确认 `source` 是 `workspace` 且原规则还在。
 
 ```bash
-reme manage_agent action=update_task project_name=mailer < "$dir/task.md"
-reme manage_agent action=get_task project_name=mailer
+reme manage_project action=update_task project_name=mailer < "$dir/task.md"
+reme manage_project action=get_task project_name=mailer
 ```
 
 下一批整理时，`mailer` 的所有绑定目录共用这份规则。它保存在 `remefs://agents/auto-project/mailer/TASK.md`。等有了新对话，再查 `reme list_context type=project project_name=mailer`，核对提议有没有单独列出。改规则不会立即重写旧笔记。
@@ -83,15 +83,15 @@ reme manage_agent action=get_task project_name=mailer
 根据修改前的 `source` **二选一**。原先是 `workspace` 时，用备份恢复上一次的自定义内容。
 
 ```bash
-reme manage_agent action=update_task project_name=mailer < "$dir/original.md"
+reme manage_project action=update_task project_name=mailer < "$dir/original.md"
 ```
 
 原先是 `default` 时，删除自定义任务，重新使用当前内置规则。`reset_task` 不保留修改历史。
 
 ```bash
-reme manage_agent action=reset_task project_name=mailer
+reme manage_project action=reset_task project_name=mailer
 ```
 
-会话和全局任务也支持这三种操作，分别换成 `agent_name=auto_memory` 和 `agent_name=auto-dream`。修改会影响这个助手处理的所有会话。管理操作需要完整工作区权限，受限调用只能查看允许的项目绑定。
+会话或全局模板由 `reme manage_agent action=get_task agent_name=auto_memory` 管理，也可指定 `agent_name=auto-dream`。受限工作区只能通过 `manage_project action=list` 查看有权限的项目绑定。两个 Job 可以分别决定是否对外公开。
 
-整理任务决定要记什么。要调整助手能查阅的操作说明，见 [Skill 配置](./skill_config.md)。要核对工具权限，见 [Context Agent](./context_agent.md)。参数和行为分别见[命令定义](../../reme/steps/context_agent/manage.yaml)和[任务读写代码](../../reme/components/context_agent/base.py)。
+整理任务决定要记什么。要调整助手能查阅的操作说明，见 [Skill 配置](./skill_config.md)。要核对工具权限，见 [Context Agent](./context_agent.md)。参数和行为分别见[命令定义](../../reme/plugins/context_agent/steps/manage.py)和[任务读写代码](../../reme/plugins/context_agent/base.py)。

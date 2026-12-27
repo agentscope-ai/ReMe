@@ -3,14 +3,11 @@
 import asyncio
 import base64
 
-import pytest
-
 PNG_3X2 = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGMQaPgHQQxwFgBXyAlV9mmW3QAAAABJRU5ErkJggg=="
 )
 
 
-@pytest.mark.asyncio
 async def test_codex_sends_dynamic_tool_image_to_model(tmp_path, codex):
     make_app, requests = codex
     app = make_app(
@@ -20,7 +17,7 @@ async def test_codex_sends_dynamic_tool_image_to_model(tmp_path, codex):
     )
     async with asyncio.timeout(60), app:
         (tmp_path / "workspace/resource/preview.png").write_bytes(PNG_3X2)
-        wrapper = app.context.components["agent_wrapper"]["default"]
+        wrapper = app.component_group("agent_wrapper")["default"]
         result = await wrapper.reply(
             "View the preview.",
             injected_job_kwargs={"_allowed_paths": ["resource/preview.png"]},

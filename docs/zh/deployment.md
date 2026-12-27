@@ -6,17 +6,12 @@
 
 ## 在本机启动 {#local}
 
-在终端一用 Python 3.11+ 安装并启动文件服务。工作区默认为当前目录的 `.reme`。
-
-```bash
-pip install "reme-ai[core]>=0.5"
-reme start config=file_system
-```
+在终端一[安装并启动文件服务](./installation.md#start)。本地守护进程命令也在同一启动目录执行。
 
 在终端二确认能找到服务、组件已启动、项目目录可读。新目录可以为空。
 
 ```bash
-reme find_reme
+reme daemon status
 reme health_check
 reme shell cmd="ls remefs://project"
 ```
@@ -40,7 +35,7 @@ export REME_ENV_FILE="$HOME/.config/reme/compose.env"
 import os, secrets
 with open(os.environ["REME_ENV_FILE"], "x") as f:
     print("REME_CONFIG=file_system", file=f)
-    print("REME_API_TOKEN=" + secrets.token_urlsafe(32), file=f)
+    print("REME_TOKEN=" + secrets.token_urlsafe(32), file=f)
 PY
 )
 ```
@@ -59,7 +54,7 @@ docker compose --env-file "$REME_ENV_FILE" up --build -d &&
 docker compose --env-file "$REME_ENV_FILE" ps
 ```
 
-等待 `ps` 显示 `healthy`，在容器内检查服务。
+等到 `ps` 显示 `healthy`，再在容器内执行以下命令，确认服务返回 `ready=true`。
 
 ```bash
 docker compose --env-file "$REME_ENV_FILE" exec -T reme reme health_check
@@ -68,8 +63,8 @@ docker compose --env-file "$REME_ENV_FILE" exec -T reme reme health_check
 宿主机装了 CLI 时，可以再用刚才生成的令牌验证映射端口。
 
 ```bash
-REME_API_TOKEN="$(sed -n 's/^REME_API_TOKEN=//p' "$REME_ENV_FILE")" \
-  reme health_check port=2333
+REME_TOKEN="$(sed -n 's/^REME_TOKEN=//p' "$REME_ENV_FILE")" \
+  reme health_check --url http://127.0.0.1:2333
 ```
 
 ### 3. 看日志、停服务、重新启动
@@ -88,7 +83,7 @@ REME_API_TOKEN="$(sed -n 's/^REME_API_TOKEN=//p' "$REME_ENV_FILE")" \
 
 | 需求 | Compose 环境文件里的设置 |
 | --- | --- |
-| 宿主机 2333 被占用 | `REME_PUBLISHED_PORT=2444`，外部 CLI 改用 `port=2444`。容器内的 `REME_PORT` 可以保持 2333。 |
+| 宿主机 2333 被占用 | `REME_PUBLISHED_PORT=2444`，外部 CLI 改用 `--url http://127.0.0.1:2444`。容器内的 `REME_PORT` 可以保持 2333。 |
 | 已有数据在另一块盘 | `REME_DATA_DIR=/srv/reme-data`。先确认目录存在且内容正确。换挂载不会搬数据。 |
 | 使用自己的 YAML | 在 `services.reme.volumes` 里追加 `./config.yaml:/etc/reme/config.yaml:ro`，再设 `REME_CONFIG=/etc/reme/config.yaml`。 |
 

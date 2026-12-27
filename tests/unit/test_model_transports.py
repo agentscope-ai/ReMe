@@ -6,8 +6,6 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-pytestmark = pytest.mark.asyncio
-
 
 @pytest.mark.parametrize("provider", ["dashscope", "deepseek", "moonshot", "ollama", "openai", "anthropic"])
 @pytest.mark.parametrize("owned", [True, False])
@@ -29,8 +27,8 @@ async def test_model_connection_lifetime(make_app, monkeypatch, provider, owned)
 
     credential = {} if provider == "ollama" else {"api_key": "test"}
     options = {"backend": provider, "model": "test", "credential": credential}
-    app = make_app(components={"as_llm": {"probe": options}})
-    llm = app.context.components["as_llm"]["probe"]
+    app = make_app("default_as", components={"as_llm": {"probe": options}})
+    llm = app.component_group("as_llm")["probe"]
     async with app:
         assert llm._model is None
     async with await asyncio.start_server(serve, "127.0.0.1", 0) as server:
@@ -57,7 +55,7 @@ async def test_model_connection_lifetime(make_app, monkeypatch, provider, owned)
 
 
 async def test_failed_start_closes_only_owned_client(monkeypatch):
-    from reme.components.agent.as_llm.dashscope import DashScopeAsLLM
+    from reme.plugins.context_agent.as_llm.dashscope import DashScopeAsLLM
 
     async with httpx.AsyncClient() as shared:
         for owned in (True, False):

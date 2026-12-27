@@ -7,22 +7,22 @@
 启动[上下文服务](./quick_start_context.md#start)，在终端二查看待办。列表按优先级排序，同级先到先列。查询不会改变状态。
 
 ```bash
-reme manage_reminder action=list
+reme reminder_inbox action=list
 ```
 
 `[]` 表示没有待办。读完 `content`，记下 `notice_id`。**处理完再标记已读**，把 `NOTICE_ID` 换成实际编号。
 
 ```bash
-reme manage_reminder action=mark_read notice_id=NOTICE_ID
-reme manage_reminder action=list notice_id=NOTICE_ID
+reme reminder_inbox action=mark_read notice_id=NOTICE_ID
+reme reminder_inbox action=list notice_id=NOTICE_ID
 ```
 
 第二条应返回 `status=read`。默认列表会隐藏这条记录。超时后先按编号核对，也可以按状态查历史。
 
 ```bash
-reme manage_reminder action=list status=read
-reme manage_reminder action=list status=cancelled
-reme manage_reminder action=list status=all
+reme reminder_inbox action=list status=read
+reme reminder_inbox action=list status=cancelled
+reme reminder_inbox action=list status=all
 ```
 
 ## 哪些助手能发提醒？ {#roles}
@@ -39,7 +39,7 @@ reme manage_reminder action=list status=all
 
 ## 如何判断是否送达
 
-`status=read` 只说明接收助手已处理。判断用户是否收到，要分别看[收件箱](../../reme/components/inbox/reme_inbox.py)里的三种回执。
+`status=read` 只说明接收助手已处理。判断用户是否收到，要分别看[收件箱](../../reme/plugins/context_agent/inbox.py)里的三种回执。
 
 | 回执 | 含义 | 谁来记录 |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ reme manage_reminder action=list status=all
 
 ## 发送方如何查重和提交
 
-下面是发送方调用 `reme_manage_reminder` 时的参数。
+下面是发送方调用 `reminder_outbox` 时的参数。
 
 | 场景 | 参数 |
 | --- | --- |
@@ -77,16 +77,16 @@ reme manage_reminder action=list status=all
 
 ## 提醒存在哪里？
 
-默认待办在 `remefs://agents/remy/inbox.json`。标记已读或撤销后，记录移入同目录的 [`archive/`](../../reme/components/inbox/reminder_archive.py)。`recent.json` 可从归档重建。查单条记录优先用 `notice_id`，避免读取全部历史。
+默认待办在 `remefs://agents/remy/inbox.json`。标记已读或撤销后，记录移入同目录的 [`archive/`](../../reme/plugins/context_agent/reminder_archive.py)。`recent.json` 可从归档重建。查单条记录优先用 `notice_id`，避免读取全部历史。
 
 即使空的收件箱文件缺失，添加新提醒也会保留归档里的近期已读记录。同一批次重试沿用原编号。跨批次时，同一发送方的相同正文在 24 小时内复用原记录，已读从处理时算，撤销从接收时算，归档分页不影响查重。
 
 ## 何时值得提醒？
 
-重复的超时日志可以留在笔记里。发现重复投递已影响上线，需要人决定是否暂停时，再[发出提醒](https://reme.agentscope.io/zh/prompts#tool/manage_reminder)，写清影响和下一步。
+重复的超时日志可以留在笔记里。发现重复投递已影响上线，需要人决定是否暂停时，再[发出提醒](https://reme.agentscope.io/zh/prompts#tool/reminder_outbox)，写清影响和下一步。
 
 ## 遇到问题怎么查？
 
 - **有摘要，没提醒。** 检查[哪个助手处理了输入](./manage_agent.md#status)。它可能没有发送权限，或判断无需打扰。
-- **操作被拒绝。** 对照[调用身份](../../reme/steps/inbox/manage_reminder.py)和工作区权限。已读和已撤销是最终状态，不能互相切换。
+- **操作被拒绝。** 对照[调用身份](../../reme/plugins/context_agent/steps/reminder.py)和工作区权限。已读和已撤销是最终状态，不能互相切换。
 - **归档中断。** 按编号核对后重试原操作。容量不足时先处理待办。

@@ -7,7 +7,7 @@ import pytest
 from benchmark.performance.fixtures import BACKENDS, project
 from reme.schema.shell import ShellRequest
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.parametrize("backend", BACKENDS)]
+pytestmark = pytest.mark.parametrize("backend", BACKENDS)
 ROOT = "remefs://project"
 INITIAL = {"a": "a\nb\na\n", "b": "old\n"}
 

@@ -2,16 +2,15 @@
 
 import json
 
-import pytest_asyncio
+import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from reme import Application
-from reme.config import resolve_app_config
+from reme import ReMe
 
 
-@pytest_asyncio.fixture
-async def codex(tmp_path):
+@pytest.fixture
+async def codex(tmp_path, monkeypatch):
     requests = []
     calls = []
 
@@ -40,47 +39,52 @@ async def codex(tmp_path):
         data = "".join(f"event: {kind}\ndata: {json.dumps({'type': kind, **body})}\n\n" for kind, body in events)
         return web.Response(text=data, content_type="text/event-stream")
 
-    def make_app(preset, *tool_calls, model=None, jobs=None, wrappers=None, language="", components=None, plugins=None):
+    def make_app(preset, *tool_calls, model=None, wrappers=None, language="en", components=None, plugins=None):
         calls.extend(tool_calls)
-        workspace = tmp_path / "workspace"
-        env = {"LLM_API_KEY": "local-stub", "LLM_BASE_URL": str(server.make_url("/v1"))}
         if model:
-            env["LLM_MODEL_NAME"] = model
-        config = resolve_app_config(
-            config=preset,
-            _environment=env,
-            workspace_dir=str(workspace),
-            language=language,
-            log_config=False,
-            log_to_file=False,
-        )
-        if plugins is not None:
-            config["plugins"] = plugins
-        if jobs is not None:
-            config["jobs"] = {key: config["jobs"][key] for key in jobs}
-        groups = config["components"]
-        for group, entries in (components or {}).items():
-            groups.setdefault(group, {}).update(entries)
+            monkeypatch.setenv("LLM_MODEL_NAME", model)
+        groups = {}
+        selected = ["context-agent"]
         if preset == "default":
-            groups["connector"]["local_codex"].update(root=str(tmp_path / "sessions"), start_at="beginning")
-            groups["connector"]["local_claude"]["root"] = str(tmp_path / "claude")
-        else:
-            groups["codex_app_server"] = {
-                "default": {"backend": "sdk", "api_key": env["LLM_API_KEY"], "base_url": env["LLM_BASE_URL"]}
+            selected = ["auto-memory", "auto-dream", "auto-project", *(plugins or ())]
+            groups["connector"] = {
+                f"connector-harness.local_{name}": {"settings": {"root": str(tmp_path / name)}}
+                for name in ("claude", "hermes", "openclaw")
             }
-            groups["agent_wrapper"] = {"default": {"backend": "codex", "model": model or "gpt-5.2"}}
-        sdk = groups["codex_app_server"]["default"]
-        sdk["codex_home"] = str(tmp_path / ".codex")
-        sdk.setdefault("config_overrides", []).append("features.plugins=false")
-        base = groups["agent_wrapper"]["default"]
-        groups["agent_wrapper"] = {
-            name: {**base, "cwd": str(tmp_path), **options} for name, options in (wrappers or {"default": {}}).items()
+            groups["connector"]["connector-harness.local_codex"] = {
+                "settings": {"root": str(tmp_path / "sessions"), "start_at": "beginning"}
+            }
+        groups["codex_app_server"] = {
+            "context-agent.default": {
+                "settings": {"codex_home": str(tmp_path / ".codex"), "config_overrides": ["features.plugins=false"]}
+            }
         }
-        app = Application(**config)
-        app.context.schedule_cron = False
-        return app
+        groups["agent_wrapper"] = {}
+        for name, options in (wrappers or {"default": {}}).items():
+            key = "context-agent.default" if name == "default" else name
+            settings = {"cwd": str(tmp_path), **options}
+            if preset != "default":
+                settings["model"] = model or "gpt-5.2"
+            groups["agent_wrapper"][key] = {"backend": "codex", "settings": settings}
+        for group, entries in (components or {}).items():
+            for name, options in entries.items():
+                options = dict(options)
+                binding = {"backend": options.pop("backend")}
+                if group == "context_agent":
+                    binding["refs"] = {"inbox": name, "agent_wrapper": options.pop("agent_wrapper")}
+                groups.setdefault(group, {})[name] = {**binding, "settings": options}
+        return ReMe(
+            config=preset,
+            plugins=selected,
+            workspace={"root": str(tmp_path / "workspace")},
+            components=groups,
+            app={"timezone": "Pacific/Honolulu"},
+            language=language,
+        )
 
     endpoint = web.Application()
     endpoint.router.add_post("/v1/responses", respond)
     async with TestServer(endpoint) as server:
+        monkeypatch.setenv("LLM_API_KEY", "local-stub")
+        monkeypatch.setenv("LLM_BASE_URL", str(server.make_url("/v1")))
         yield make_app, requests

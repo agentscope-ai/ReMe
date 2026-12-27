@@ -2,9 +2,10 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { codeToTokens } from "shiki";
-import { parse as parseYaml } from "yaml";
+import { displayField } from "../../docs/.vitepress/theme/tool-parameters.mjs";
+import { execFileSync } from "node:child_process";
 import { defaultLanguage, format, languages, messages, validateMessages } from "../../docs/.vitepress/i18n/index.mjs";
-import { agentReference, isExposedJob, jobParameters, localizedText, mergeConfig, referenceMarkdown } from "./agent-reference.mjs";
+import { agentReference, referenceMarkdown } from "./agent-reference.mjs";
 
 validateMessages(messages);
 
@@ -40,7 +41,7 @@ const overviewRewrites = [
 const jobGroups = [
   { id: "files", expanded: true, names: ["shell", "python", "apply_patch", "view_image", "upload", "download", "list_frontmatter", "update_frontmatter"] },
   { id: "retrieval", names: ["search", "list_tags", "traverse"] },
-  { id: "agent", names: ["read_inbox", "list_context", "manage_agent", "manage_reminder"] },
+  { id: "agent", names: ["read_inbox", "list_context", "manage_agent", "manage_project", "reminder_inbox", "reminder_outbox"] },
   { id: "system", names: ["health_check", "help", "version"] },
 ];
 
@@ -57,7 +58,7 @@ function groupJobs(names, language) {
 }
 
 function cliExamples(name, job) {
-  if (name === "help") return ["reme help", "reme help job=shell"];
+  if (name === "help") return ["reme help", "reme help name=shell"];
   if (name === "list_frontmatter") return [
     "reme list_frontmatter path=remefs://project/mailer",
     "reme list_frontmatter path=remefs://project/mailer/mon.md",
@@ -73,13 +74,13 @@ function cliExamples(name, job) {
   ];
   if (name === "manage_agent") return [
     "reme manage_agent action=list",
-    "reme manage_agent action=list_projects",
     "reme manage_agent action=get_task agent_name=auto_memory",
   ];
-  if (name === "manage_reminder") return [
-    "reme manage_reminder action=list",
-    "reme manage_reminder action=list status=all",
-    "reme manage_reminder action=list status=pending",
+  if (name === "manage_project") return ["reme manage_project action=list"];
+  if (name === "reminder_inbox") return [
+    "reme reminder_inbox action=list",
+    "reme reminder_inbox action=list status=all",
+    "reme reminder_inbox action=list status=pending",
   ];
   if (name === "view_image") return ["reme view_image path=remefs://project/mailer/board.png"];
   if (name === "shell") return ['reme shell cmd="cat remefs://project/mailer/tue.md"'];
@@ -117,6 +118,10 @@ function typeLabel(schema = {}) {
 // These are the action-dependent requirements used by the built-in Job schemas.
 function requirement(name, parameters, labels) {
   if (parameters.required?.includes(name)) return labels.yes;
+  const branches = (parameters.oneOf || []).filter(option => option.required?.includes(name));
+  if (branches.length && name !== "action") {
+    return branches.map(option => "`" + option.properties.action.const + "`").join(labels.separator);
+  }
   const requirements = [];
   for (const rule of parameters.allOf || []) {
     const action = rule.if?.properties?.action;
@@ -155,12 +160,7 @@ function markdownCell(value) {
 function buildJobReference(config, language, baseJobs, tools, guide) {
   const { jobs: labels, common, parameters: fields } = messages[language];
   const columns = [labels.parameter, common.type, fields.status.required, common.defaultValue, common.description];
-  const allowed = config.service?.jobs;
-  const jobs = Object.keys(config.jobs || {}).filter(name => {
-    const job = config.jobs[name];
-    if (allowed && !allowed.includes(name)) return false;
-    return isExposedJob(job);
-  });
+  const jobs = Object.keys(config.jobs).filter(name => config.jobs[name].expose);
   const lines = [
     "---", `title: ${labels.title}`, `description: ${labels.description}`, "---", "",
     `# ${labels.title}`, "", guide, "", labels.visibility, "",
@@ -171,30 +171,20 @@ function buildJobReference(config, language, baseJobs, tools, guide) {
     for (const name of names) {
       const job = config.jobs[name];
       const tool = tools[name];
-      const parameters = structuredClone(tool?.parameters ?? jobParameters(job, language));
-      if (name === "manage_reminder") {
-        // The public Job acts as recipient. The prompt explorer shows both roles.
-        for (const field of ["priority", "content", "include_read_hours"]) delete parameters.properties[field];
-        delete parameters.not;
-        const actions = ["list", "mark_read"];
-        parameters.properties.action.enum = actions;
-        parameters.allOf = parameters.allOf.filter(rule => actions.includes(rule.if.properties.action.const));
-      }
+      const parameters = tool.parameters;
       const properties = parameters.properties ?? {};
       // Use the same formatted panel as the explorer for a public call.
       const panels = tool?.panels;
-      const summary = panels
-        ? (panels.description ?? panels.writable ?? panels.recipient).source
-        : localizedText(job, "description", language);
-      const preset = name in baseJobs ? "file_system · default" : "default";
+      const summary = (panels.description ?? panels.writable).source;
+      const preset = baseJobs.includes(name) ? "file_system · default" : "default";
       // Keep newlines in scripts and literal pipes and redirects in inline JSON.
       const description = summary.split(/(^```[^\n]*\n[\s\S]*?^```$|`[^`\n]+`)/m)
         .map(part => part.startsWith("`") ? part : part.split("\n").map(markdownCell).join("\n"))
         .join("");
       lines.push(`### \`${name}\``, "", description, "", preset, "");
       lines.push("```bash", ...cliExamples(name, job), "```", "");
-      if (job.backend !== "stream" && !["upload", "download"].includes(name)) {
-        lines.push("MCP · `reme_" + name + "`", "");
+      if (job.mcp) {
+        lines.push("MCP · `" + job.mcp + "`", "");
       }
       if (name === "upload" || name === "download") lines.push(labels.transfer, "");
       if (!Object.keys(properties).length) {
@@ -203,7 +193,8 @@ function buildJobReference(config, language, baseJobs, tools, guide) {
       }
       if (labels.guides[name]) lines.push(labels.guides[name], "");
       lines.push(`| ${columns.join(" | ")} |`, "|---|---|---:|---|---|");
-      for (const [parameter, schema] of Object.entries(properties)) {
+      for (const parameter of Object.keys(properties)) {
+        const schema = displayField(parameters, parameter);
         lines.push(
           `| \`${parameter}\` | \`${markdownCell(typeLabel(schema))}\` | ${requirement(parameter, parameters, labels)} | ${markdownCell(schema.default)} | ${parameterNotes(schema)} |`,
         );
@@ -237,17 +228,6 @@ for (const [destination, source] of externalDocuments) {
   }
   await writeFile(destinationPath, content);
   sourceMap[destination] = source;
-}
-
-async function loadConfig(filename, ancestors = []) {
-  if (ancestors.includes(filename)) throw new Error(`Config inheritance cycle: ${filename}`);
-  const { extends: parents = [], ...config } = parseYaml(await readFile(filename, "utf8"));
-  let merged = {};
-  for (const parent of typeof parents === "string" ? [parents] : parents) {
-    const source = path.resolve(path.dirname(filename), path.extname(parent) ? parent : `${parent}.yaml`);
-    merged = mergeConfig(merged, await loadConfig(source, [...ancestors, filename]));
-  }
-  return mergeConfig(merged, config);
 }
 
 const skillsRoot = path.join(repoDir, "reme/builtin/skills");
@@ -299,9 +279,11 @@ const demos = await Promise.all(examples.map(async (example) => {
 }));
 await writeFile(path.join(outputDir, ".vitepress", "project-demo.json"), JSON.stringify(demos, null, 2));
 
-const baseConfig = await loadConfig(path.join(repoDir, "reme/builtin/config/file_system.yaml"));
-const defaultConfig = await loadConfig(path.join(repoDir, "reme/builtin/config/default.yaml"));
+const presets = JSON.parse(execFileSync("python", ["github-pages/scripts/reference.py", ...languages], {
+  cwd: repoDir, encoding: "utf8", env: { ...process.env, PYTHONPATH: repoDir },
+}));
 for (const language of languages) {
+  const defaultConfig = presets[language];
   const destination = path.join(outputDir, language, "reference", "jobs.md");
   await mkdir(path.join(outputDir, language, "prompts"), { recursive: true });
   const data = await agentReference(repoDir, language, skillNames, defaultConfig);
@@ -311,9 +293,9 @@ for (const language of languages) {
     await writeFile(path.join(outputDir, language, page + ".md"), referenceMarkdown(data, language, kind));
   }
   sourceMap[`${language}/prompts/skills.md`] = "reme/builtin/skills";
-  sourceMap[`${language}/prompts.md`] = "reme/components/context_agent";
+  sourceMap[`${language}/prompts.md`] = "reme/plugins/context_agent";
   const guide = await readFile(path.join(repoDir, "docs", language, "reference/jobs.md"), "utf8");
-  await writeFile(destination, buildJobReference(defaultConfig, language, baseConfig.jobs, data.tools, guide.trim()));
+  await writeFile(destination, buildJobReference(defaultConfig, language, presets.file_system, data.tools, guide.trim()));
   sourceMap[`${language}/reference/jobs.md`] = "reme/builtin/config/default.yaml";
 }
 

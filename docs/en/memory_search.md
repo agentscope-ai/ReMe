@@ -83,7 +83,7 @@ reme update_frontmatter path=remefs://project/mail-tags/tue.md \
   key=memory_tags 'value=["mail","retry"]'
 ```
 
-After the index refreshes, [`list_tags`](../../reme/steps/index/list_tags.py) reports how many notes use each tag. Expect two for `mail` and one for `retry`.
+After the index refreshes, [`list_tags`](../../reme/plugins/file_system/steps/list_tags.py) reports how many notes use each tag. Expect two for `mail` and one for `retry`.
 
 ```bash
 reme list_tags path=remefs://project/mail-tags
@@ -130,7 +130,7 @@ reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1
 - `forward` follows the decision to `tue.md`.
 - `backward` returns `decision.md` and any other note citing Tuesday’s record, including the [project summary](./quick_start.md#summary) if it links there.
 
-[`traverse`](../../reme/steps/index/traverse.py) follows explicit links. Discussing the same topic alone creates no edge. For the current project decision run `reme list_context type=project project_name=mailer`. The note you created is an ordinary file. Only [eligible summaries](./indexes/context.md) appear in context queries.
+[`traverse`](../../reme/plugins/file_system/steps/traverse.py) follows explicit links. Discussing the same topic alone creates no edge. For the current project decision run `reme list_context type=project project_name=mailer`. The note you created is an ordinary file. Only [eligible summaries](./indexes/context.md) appear in context queries.
 
 ## Refine a broad or empty search {#refine}
 
@@ -151,15 +151,7 @@ reme search path=remefs://project/mail-tags 'tags=["retry"]' query=accepted
 
 ## When changes become visible {#refresh}
 
-To verify an edit immediately, read the file with `cat` or inspect tags with `list_frontmatter`. If [search](../../reme/steps/index/search.py) still misses a saved note, run this check.
-
-```bash
-reme health_check cli_json=true
-```
-
-Look under `metadata.health.components` for `keyword_index`, `tag_index`, `file_graph` or `context_index`. An `index_ready` value of `false` means the index is unavailable. A ready index can still have recent edits queued.
-
-Edits made through ReMe notify [index maintenance](../../reme/steps/index/maintenance.py). External edits to Local files may need to wait for the next directory check. See [Index architecture](./indexes/overview.md) for why indexes can update at different times.
+To verify a recent edit, read the source with `cat` or inspect its tags with `list_frontmatter`. ReMe writes notify [index maintenance](../../reme/plugins/file_system/steps/maintenance.py). External edits to Local files are picked up during directory checks. If [search](../../reme/plugins/file_system/steps/search.py) still misses the file, [check the worker, file and query together](./indexes/overview.md#missing).
 
 ## Does an earlier decision still apply? {#decision}
 

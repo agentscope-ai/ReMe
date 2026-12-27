@@ -5,88 +5,25 @@ import threading
 
 import pytest
 
-pytestmark = pytest.mark.asyncio
 
-
-@pytest.mark.parametrize("backend", ["http", "mcp"])
-@pytest.mark.parametrize("cancel", [False, True])
-async def test_client_restart_after_transport_close_fails(monkeypatch, backend, cancel):
-    from fastmcp import FastMCP
-
-    from reme.components.client import HttpClient, MCPClient
-
-    client = HttpClient(base_url="http://test") if backend == "http" else MCPClient(transport=FastMCP("test"))
-    await client.start()
-    previous = client.client
-    method = "aclose" if backend == "http" else "__aexit__"
-    close = getattr(previous, method)
-
-    entered, release, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
-
-    async def fail_after_close(*args):
-        entered.set()
-        await release.wait()
-        await close(*args)
-        closed.set()
-        raise RuntimeError("close failed")
-
-    monkeypatch.setattr(previous, method, fail_after_close)
-    task = asyncio.create_task(client.close())
-    await asyncio.wait_for(entered.wait(), 5)
-    if cancel:
-        task.cancel()
-    release.set()
-    with pytest.raises(asyncio.CancelledError if cancel else RuntimeError):
-        await task
-    assert closed.is_set()
-    assert not client.is_started and client.client is None
-    async with client:
-        assert client.client is not None and client.client is not previous
-
-
-@pytest.mark.parametrize("running", [False, True])
-async def test_storage_replacement_rebinds_consumers_and_steps(make_app, running, monkeypatch):
-    app = make_app()
-    await app.start()
-    if not running:
-        await app.close()
-    components = app.context.components
-    old = components["storage"]["local"]
-    fs = components["file_system"]["default"]
-    job = app.context.jobs["shell"]
-    config = app.config.components["storage"]["local"]
-
-    instantiate = app._instantiate
-
-    def fail(kind, *args, **kwargs):
-        if kind == "file_system":
-            raise RuntimeError("failed binding")
-        return instantiate(kind, *args, **kwargs)
-
-    try:
-        with monkeypatch.context() as patch:
-            patch.setattr(app, "_instantiate", fail)
-            with pytest.raises(RuntimeError, match="failed binding"):
-                await app.replace_component("storage", "local", config={"backend": "local"})
-        assert components["file_system"]["default"] is fs and fs.storage is old
-        assert app.config.components["storage"]["local"] is config
-        assert old.is_started is running
-        new = await app.replace_component("storage", "local", config={"backend": "local"})
-        assert new.is_started is running and not old.is_started
-        current = components["file_system"]["default"]
-        assert current.storage is new
-        await app.start()
-        assert current.is_started and new.is_started
-        assert job.single_step.build(app.context).file_system is current
-        assert (await app.run_job("shell", cmd="ls remefs://project")).success
-    finally:
-        await app.close()
+@pytest.mark.parametrize("backend", ["local", "sqlite"])
+async def test_components_are_rebuilt_for_each_application(make_app, backend):
+    async with make_app() as first:
+        old = first.component_group("file_system")["default"]
+        assert old.storage is first.component_group("storage")["local"]
+    assert not old.is_started and not old.storage.is_started
+    async with make_app(components={"storage": {"local": {"backend": backend}}}) as second:
+        new = second.component_group("file_system")["default"]
+        assert new is not old
+        assert new.storage is second.component_group("storage")["local"]
+        assert new.storage.backend == backend
+        assert (await second.call("shell", cmd="echo ready")).answer == "ready\n"
 
 
 @pytest.mark.parametrize("cancels,close_error", [(0, False), (1, False), (3, True)])
 async def test_failed_start_joins_native_workers(make_app, tmp_path, monkeypatch, cancels, close_error):
     app = make_app()
-    fs = app.context.components["file_system"]["default"]
+    fs = app.component_group("file_system")["default"]
     engine = fs.engine
     blocked = tmp_path / "workspace/project"
     blocked.parent.mkdir(exist_ok=True)

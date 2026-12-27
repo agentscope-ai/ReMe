@@ -1,0 +1,21 @@
+# Opt in to operations. Management jobs are private by default.
+components:
+  machine:
+    default: {backend: local}
+jobs:
+  manage_jobs:
+    expose: false
+    description: Inspect jobs and control their execution.
+    steps: [{backend: manage_jobs_step}]
+  machine_status:
+    expose: false
+    description: Read host resource metrics.
+    steps: [{backend: machine_status_step, refs: {machine: default}}]
+  manage_components:
+    expose: false
+    description: Inspect component dependencies, health and statistics.
+    steps: [{backend: manage_components_step}]
+  manage_plugins:
+    expose: false
+    description: Inspect activated plugins.
+    steps: [{backend: manage_plugins_step}]

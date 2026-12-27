@@ -7,8 +7,8 @@
 在仓库根目录用 Python 3.11+ 安装并验证插件。安装需要联网，测试使用模拟时间和数据，无需模型密钥、行情账号或 Finance MCP 服务。
 
 ```bash
-pip install -e ".[core,dev]" -e ./plugins/auto-finance
-reme plugins validate auto-finance
+pip install -e ".[core,dev,python]" -e ./plugins/auto-finance
+reme config check 'plugins=["auto-finance"]'
 python -m pytest plugins/auto-finance/tests -q \
   -k "schedule_times_and_rescheduled_events or same_source_revision"
 ```
@@ -31,17 +31,14 @@ python -m pytest plugins/auto-finance/tests -q \
 在环境变量或项目 `.env` 里设置 `LLM_API_KEY` 和 `LLM_BASE_URL`。默认 Codex 后端需要支持 Responses API 的服务，可用 `LLM_MODEL_NAME` 指定模型。
 
 ```yaml
-extends: default
-plugins: [auto-finance]
-jobs:
-  watch_codex: {enabled: false}
-  watch_claude: {enabled: false}
+plugins:
+  - auto-finance
 ```
 
 在终端一用新工作区启动服务，保持运行。
 
 ```bash
-reme start config=finance-live.yaml workspace_dir=.reme-shell-demo/finance-live
+reme start config=finance-live.yaml workspace.root=.reme-shell-demo/finance-live
 ```
 
 已有继承 `default` 的配置时，把 `auto-finance` 加进原来的 `plugins` 列表，检查会话采集范围后重启。要卸载或停止加载，见[插件管理](../../docs/zh/plugins/index.md)。
@@ -54,10 +51,10 @@ reme start config=finance-live.yaml workspace_dir=.reme-shell-demo/finance-live
 reme manage_agent action=list
 reme manage_agent action=get_task agent_name=auto-finance
 reme list_context type=plugin agent_name=auto-finance
-reme manage_reminder action=list status=pending
+reme reminder_inbox action=list status=pending
 ```
 
-新工作区应列出 `auto-finance` 和三个内置助手。`enabled=true` 表示助手已启用。第一次处理前，摘要和提醒可能为空。
+新工作区只会列出 `auto-finance`。检查 `enabled=true`。首次运行前，摘要和提醒可能为空。
 
 需要暂停采集和整理时执行 `reme manage_agent action=disable agent_name=auto-finance`。确认要恢复时，把 `disable` 换成 `enable`。
 
@@ -67,9 +64,9 @@ reme manage_reminder action=list status=pending
 
 | 现象 | 检查方法 |
 | --- | --- |
-| `reme plugins list` 能看到插件，`manage_agent` 看不到 | 前者检查本地安装。确认服务使用同一个 Python 环境，启动时选中了 `auto-finance`，客户端端口正确。插件需要 `default` 提供的模型、工具和 `remy` 收件箱 |
+| `reme plugin list` 能看到插件，`manage_agent` 看不到 | 前者检查本地安装。确认服务使用同一个 Python 环境，启动时选中了 `auto-finance`，客户端端口正确。模型、工具和 `remy` 收件箱来自 `context-agent` 及其依赖 |
 | `enabled=true`，但 `running=false` | 两轮之间通常如此。等到下一个整五分钟，再看服务日志。`run_auto_finance` 是私有定时任务，不会出现在默认服务的公开命令中 |
-| 一直没有提醒 | 默认只列出待处理提醒。用 `reme manage_reminder action=list status=read` 查看已处理记录，用 `reme manage_reminder action=list status=cancelled` 查看已撤销记录，再用 `get_task` 核对工作区覆盖和触发条件。成功处理也可以保持静默 |
+| 一直没有提醒 | 默认只列出待处理提醒。用 `reme reminder_inbox action=list status=read` 查看已处理记录，用 `reme reminder_inbox action=list status=cancelled` 查看已撤销记录，再用 `get_task` 核对工作区覆盖和触发条件。成功处理也可以保持静默 |
 | 数据缺失或积压 | 查看日志中 `Skipping unavailable` 和 `Finance backlog`。行情可以单独失败。积压会分批处理，`has_pending` 表示还有待确认的输入 |
 
 ## 采集和存储
@@ -113,11 +110,12 @@ components:
     finance_db:
       backend: sqlite
   file_system:
-    default:
-      storage: finance_db
+    file-system.default:
+      refs:
+        storage: finance_db
 ```
 
-停止原服务后，用 `reme start config=finance.yaml workspace_dir=.reme-shell-demo/finance-sqlite` 启动。各工作区的数据彼此独立。
+停止原服务后，用 `reme start config=finance.yaml workspace.root=.reme-shell-demo/finance-sqlite` 启动。各工作区的数据彼此独立。
 
 ## 默认任务如何判断
 
@@ -143,7 +141,7 @@ reme manage_agent action=update_task agent_name=auto-finance < finance.md
 
 [助手](src/reme_auto_finance/agent.py)按首次发布时间算 `age_seconds`。新闻须满足 `0 ≤ age_seconds ≤ 3600`，更正不会重置时效。日程、只有日期的公告、已收盘行情和金银快照只作背景。
 
-发送前，模型应通过 `manage_reminder(action="list", include_read_hours=24)` 核对待处理和最近 24 小时已处理的提醒。同一事件换来源不重发，BTC 按北京时间每天最多提醒一次，即使反向越线也跳过。这些规则靠模型判断，系统只拦截相同内容的重试。进入收件箱后，送达和已读另看回执。
+发送前，模型应通过 `reminder_inbox(action="list", include_read_hours=24)` 核对待处理和最近 24 小时已处理的提醒。同一事件换来源不重发，BTC 按北京时间每天最多提醒一次，即使反向越线也跳过。这些规则靠模型判断，系统只拦截相同内容的重试。进入收件箱后，送达和已读另看回执。
 
 ## 工作区文件
 

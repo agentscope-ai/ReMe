@@ -2,9 +2,26 @@
 
 An email request timed out. Should you retry? If the server already accepted the message, a retry could deliver it twice.
 
-ReMe’s **memory infrastructure** stores searchable files so you can check what happened. The **context layer** helps an agent compare new evidence with earlier decisions and decide whether they still apply.
+ReMe’s **File System** stores and indexes the evidence so you can check what happened. The **Context Layer** collects new evidence and uses agents to update decisions and summaries in those same files.
 
 ![Direct file tools and session processing share the same workspace](../figure/reme-overview-animated.svg)
+
+## Which plugins provide each layer? {#layers}
+
+ReMe includes eight plugins. The File System works independently. The Context Layer depends on it through `context`. Use the plugin names below in your [configuration](./configuration.md) under `plugins`. ReMe loads each shared dependency once.
+
+| Layer | Built-in plugin | Purpose | Direct dependencies |
+| --- | --- | --- | --- |
+| File System | `file-system` | Read, write and index files, search notes and query saved summaries | None |
+| Context Layer | `context` | Provide message inboxes and steps for collection and cleanup | `file-system` |
+| Context Layer | `context-agent` | Run and manage agents with models, tools and reminders | `context` |
+| Context Layer | `connector-harness` | Collect local sessions from Codex and Claude Code by default | `context` |
+| Context Layer | `connector-screenshot` | Capture screenshots with a job that starts disabled | `context` |
+| Context Layer | `auto-memory` | Write handoff notes for the next session | `context-agent`, `connector-harness` |
+| Context Layer | `auto-dream` | Identify stable global preferences across sessions | `context-agent`, `connector-harness` |
+| Context Layer | `auto-project` | Update project memory for bound directories | `context-agent`, `connector-harness` |
+
+For example, selecting `auto-project` turns on local session collection. The separately installed `auto-finance` plugin also works in the Context Layer. It depends directly on `context-agent` alone and uses its own financial feeds. Selecting it on its own collects no local sessions or screenshots.
 
 ## Where to look for a decision {#locations}
 
@@ -43,14 +60,14 @@ After creating Monday’s and Tuesday’s notes in the [quick start](./quick_sta
 reme shell cmd="rg -n '^TODO ' remefs://project/mailer | head -n 1"
 ```
 
-1. **Entry point.** The [CLI](../../reme/services/cli/remote.py) calls HTTP `/shell`. An MCP client passes the same `cmd` to `reme_shell`. Both follow [service permissions](./runtime.md).
-2. **Job.** The [file preset](../../reme/builtin/config/file_system.yaml) tells the `shell` [job](../../reme/jobs/base.py) to run `fs_shell_step`.
-3. **Step.** The [Shell step](../../reme/steps/file_system/execution.py) intersects configured access with the caller’s grants. [Dependency resolution](../../reme/core/dependencies.py) binds the step’s [`Ref`](../../reme/steps/file_system/_base.py) to `components.file_system.default`.
+1. **Entry point.** The [CLI](../../app/services/cli/commands.py) calls HTTP `/jobs/shell`. An MCP client passes the same `cmd` to `shell`. Both follow [service permissions](./runtime.md).
+2. **Job.** The [file preset](../../reme/plugins/file_system/plugin.yaml) tells the `shell` [job](../../app/jobs/base.py) to run `fs_shell_step`.
+3. **Step.** The [Shell step](../../reme/plugins/file_system/steps/execution.py) intersects configured access with the caller’s grants. [Dependency resolution](../../app/core/dependencies.py) binds the step’s [`Ref`](../../reme/plugins/file_system/steps/_base.py) to `components.file_system.default`.
 4. **Component.** The [file system](./memory_fs.md) checks paths and reads through storage. [Shell](./shell_engine.md) can stop at the first matching task. [Python](./python_engine.md) can process the same files.
 
 ## From conversation logs to context queries
 
-The `file_system` preset provides file operations and all four indexes. You can query handwritten summaries without a model. The [default preset](../../reme/builtin/config/default.yaml) extends it with session watchers, inboxes and Context Agents. Configure a model and authorize session directories to [try automatic updates](./quick_start_context.md).
+The `file_system` preset provides file operations and all four indexes. You can query handwritten summaries without a model. The [default preset](../../reme/builtin/config/default.yaml) also enables session watchers, inboxes and Context Agents. Configure a model and authorize session directories to [try automatic updates](./quick_start_context.md).
 
 ### How a conversation becomes a project decision {#flow}
 
@@ -82,4 +99,4 @@ reme list_context type=project project_name=mailer
 
 ## What can be rebuilt
 
-Indexes and [snapshots](../../reme/components/index/snapshot.py) can be rebuilt from source files. Rebuilding cannot recover deleted evidence or repeat an agent’s judgment.
+Indexes and [snapshots](../../reme/plugins/file_system/index/snapshot.py) can be rebuilt from source files. Rebuilding cannot recover deleted evidence or repeat an agent’s judgment.

@@ -12,8 +12,8 @@ from unittest.mock import patch
 import pytest
 
 from benchmark.performance.fixtures import BACKENDS, ROOT, project
-from reme.components.file_system import CallScope, ReadOnlyTree
-from reme.components.storage import LocalStorage, SQLiteStorage
+from reme.plugins.file_system import CallScope, ReadOnlyTree
+from reme.plugins.file_system.storage import LocalStorage, SQLiteStorage
 from reme.schema.file_path import RemePath
 from reme.schema.file_system import FileBlob
 from reme.schema.file_system_error import FileSystemError
@@ -33,7 +33,6 @@ class PlainIterator(AsyncIterator):
         return await anext(self.stream)
 
 
-@pytest.mark.asyncio
 async def test_snapshot_accepts_plain_storage_iterators(tmp_path, monkeypatch):
     async with project(LocalStorage, tmp_path) as (fs, scope):
         await put(fs.storage, "note", b"live")
@@ -49,7 +48,6 @@ async def test_snapshot_accepts_plain_storage_iterators(tmp_path, monkeypatch):
             assert await files.collect(note) == b"pinned"
 
 
-@pytest.mark.asyncio
 async def test_file_session_closes_each_paused_reader_once_even_on_failure(tmp_path, monkeypatch):
     closed = []
 
@@ -77,7 +75,6 @@ async def test_file_session_closes_each_paused_reader_once_even_on_failure(tmp_p
             await files.collect("remefs://project/note")
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("shutdown", ["session", "component", "external", "finalizer"])
 async def test_session_releases_paused_streams_in_their_own_context(tmp_path, monkeypatch, shutdown):
     current = ContextVar("current", default=None)
@@ -119,7 +116,6 @@ async def test_session_releases_paused_streams_in_their_own_context(tmp_path, mo
         assert not fs._active
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["wc", "jq"])
 async def test_engine_closes_input_once_on_early_exit(tmp_path, kind):
     current = ContextVar("current", default=None)
@@ -156,7 +152,6 @@ async def test_engine_closes_input_once_on_early_exit(tmp_path, kind):
         assert not fs.engine.streams and not fs.engine.pending
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("backend", BACKENDS)
 async def test_scan_batches_and_short_circuit(tmp_path, backend):
     async with project(backend, tmp_path) as (fs, scope):
@@ -183,7 +178,6 @@ async def test_scan_batches_and_short_circuit(tmp_path, backend):
             bulk.assert_not_awaited()
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("backend", BACKENDS)
 async def test_mixed_inputs_and_authorization(tmp_path, backend):
     async with project(backend, tmp_path) as (fs, scope):
@@ -211,7 +205,6 @@ async def test_mixed_inputs_and_authorization(tmp_path, backend):
             assert bulk.await_args.args[0] == [ROOT.child("f")]
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("backend", BACKENDS)
 @pytest.mark.parametrize("key,limit", [("max_visited_files", 1), ("max_file_bytes", 3), ("max_total_read_bytes", 5)])
 async def test_scan_budget(tmp_path, backend, key, limit):
@@ -224,7 +217,6 @@ async def test_scan_budget(tmp_path, backend, key, limit):
         assert result.stdout.count("hit") == (0 if key == "max_file_bytes" else 1)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("backend", BACKENDS)
 @pytest.mark.parametrize("action", ["replace", "delete", "close"])
 async def test_paused_reader_releases_resources(tmp_path, backend, action):
@@ -250,7 +242,6 @@ async def test_paused_reader_releases_resources(tmp_path, backend, action):
             assert not await storage._io(lambda: storage._connection.in_transaction)
 
 
-@pytest.mark.asyncio
 @pytest.mark.skipif(os.name == "nt", reason="requires unprivileged symlinks")
 async def test_no_follow_on_batch_open(tmp_path):
     async with project(LocalStorage, tmp_path) as (fs, scope):
@@ -269,7 +260,6 @@ async def test_no_follow_on_batch_open(tmp_path):
         assert result.error["code"] == "invalid_path" and not result.stdout
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("backend", BACKENDS)
 async def test_cancel_during_group_read(tmp_path, backend):
     async with project(backend, tmp_path) as (fs, scope):
@@ -298,7 +288,6 @@ async def test_cancel_during_group_read(tmp_path, backend):
         assert (await fs.shell(request, scope=scope)).stdout == "remefs://project/note:match again\n"
 
 
-@pytest.mark.asyncio
 async def test_sqlite_rejects_inconsistent_size(tmp_path):
     async with project(SQLiteStorage, tmp_path) as (fs, _):
         storage = fs.storage

@@ -18,20 +18,19 @@ def _tool_specs(request):
             yield tool
 
 
-@pytest.mark.asyncio
 async def test_native_tools_are_isolated_across_codex_threads(codex):
     """Check native, ReMe-only and empty tool sets on one SDK process."""
     make_app, requests = codex
     wrappers = {
         "default": {"base_system_prompt": "Keep this prompt.", "job_tools": ["version"]},
-        "native": {"native_tools": True},
+        "native": {"native_tools": True, "job_tools": ["version"]},
         "empty": {"job_tools": []},
     }
     async with (
         asyncio.timeout(60),
-        make_app("file_system", model="gpt-6.3-astra", jobs=["version"], wrappers=wrappers) as app,
+        make_app("file_system", model="gpt-6.3-astra", wrappers=wrappers) as app,
     ):
-        agents = app.context.components["agent_wrapper"]
+        agents = app.component_group("agent_wrapper")
 
         async def run(name="default", **kwargs):
             result = await agents[name].reply("Say done.", **kwargs)
@@ -45,7 +44,7 @@ async def test_native_tools_are_isolated_across_codex_threads(codex):
         assert [tool["name"] for tool in regular] == ["reme_version"]
         _, native = await run("native")
         native_schema = json.dumps(native)
-        assert all(name in native_schema for name in ("exec_command", "apply_patch", "reme_version"))
+        assert all(name in native_schema for name in ("exec_command", "write_stdin", "reme_version"))
         _, resumed = await run(resume=session)
         _, forked = await run(resume=session, fork_session=True)
         assert resumed == forked == regular
@@ -59,17 +58,16 @@ async def test_native_tools_are_isolated_across_codex_threads(codex):
         assert [tool["name"] for tool in custom_model] == ["reme_version"]
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("job_tools", [[], ["version"]])
 async def test_codex_prompt_and_tools_survive_restart_and_fork_before_first_turn(codex, job_tools):
     make_app, requests = codex
 
     def start(prompt):
         wrappers = {"default": {"base_system_prompt": prompt, "job_tools": job_tools}}
-        return make_app("file_system", jobs=["version"], wrappers=wrappers)
+        return make_app("file_system", wrappers=wrappers)
 
     async with start("Original prompt.") as app:
-        agent = app.context.components["agent_wrapper"]["default"]
+        agent = app.component_group("agent_wrapper")["default"]
         source = await agent.create_session()
         path = await agent.get_session_path(source)
         assert not requests
@@ -80,7 +78,7 @@ async def test_codex_prompt_and_tools_survive_restart_and_fork_before_first_turn
     assert metadata["payload"]["multi_agent_version"] == "disabled"
 
     async with start("Replacement prompt.") as app:
-        agent = app.context.components["agent_wrapper"]["default"]
+        agent = app.component_group("agent_wrapper")["default"]
         child = await agent.create_session(resume=source, fork_session=True)
         assert not requests
 
@@ -98,7 +96,6 @@ async def test_codex_prompt_and_tools_survive_restart_and_fork_before_first_turn
         await check("Replacement prompt.")
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("ephemeral", [False, True])
 async def test_empty_fork_keeps_parent_prompt_with_another_wrapper(codex, ephemeral):
     make_app, requests = codex
@@ -106,8 +103,8 @@ async def test_empty_fork_keeps_parent_prompt_with_another_wrapper(codex, epheme
         "default": {"base_system_prompt": "Parent prompt.", "job_tools": ["version"]},
         "other": {"base_system_prompt": "Other prompt.", "job_tools": ["version"]},
     }
-    async with make_app("file_system", jobs=["version"], wrappers=wrappers) as app:
-        agents = app.context.components["agent_wrapper"]
+    async with make_app("file_system", wrappers=wrappers) as app:
+        agents = app.component_group("agent_wrapper")
         source = await agents["default"].create_session(ephemeral=ephemeral)
         child = await agents["other"].create_session(resume=source, fork_session=True)
         assert not requests
@@ -118,17 +115,16 @@ async def test_empty_fork_keeps_parent_prompt_with_another_wrapper(codex, epheme
         assert [tool["name"] for tool in _tool_specs(requests[-1])] == ["reme_version"]
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("original,replacement", [(["version"], ["help"]), (["version"], []), ([], ["version"])])
 async def test_changed_codex_tools_fail_before_dispatch_even_after_restart(codex, original, replacement):
     make_app, requests = codex
 
     def start():
         wrappers = {"default": {"job_tools": original}, "other": {"job_tools": replacement}}
-        return make_app("file_system", jobs=["version", "help"], wrappers=wrappers)
+        return make_app("file_system", wrappers=wrappers)
 
     async def check(app, source):
-        other = app.context.components["agent_wrapper"]["other"]
+        other = app.component_group("agent_wrapper")["other"]
         with pytest.raises(ValueError, match="Start a new session"):
             await other.reply("Test", resume=source)
         with pytest.raises(ValueError, match="Start a new session"):
@@ -136,40 +132,41 @@ async def test_changed_codex_tools_fail_before_dispatch_even_after_restart(codex
         assert not requests
 
     async with start() as app:
-        source = await app.context.components["agent_wrapper"]["default"].create_session()
+        source = await app.component_group("agent_wrapper")["default"].create_session()
         await check(app, source)
     async with start() as app:
         await check(app, source)
-        agent = app.context.components["agent_wrapper"]["default"]
+        agent = app.component_group("agent_wrapper")["default"]
         assert (await agent.reply("Test", resume=source))["status"] == "completed"
         assert [tool["name"] for tool in _tool_specs(requests[-1])] == ["reme_" + name for name in original]
 
 
-@pytest.mark.asyncio
 async def test_codex_rejects_changed_tool_schema_with_same_name(codex):
     make_app, requests = codex
     wrappers = {"default": {"job_tools": ["shell"]}}
     async with make_app("file_system", wrappers=wrappers) as app:
-        source = await app.context.components["agent_wrapper"]["default"].create_session()
+        source = await app.component_group("agent_wrapper")["default"].create_session()
     async with make_app("file_system", wrappers=wrappers) as app:
-        agent = app.context.components["agent_wrapper"]["default"]
+        agent = app.component_group("agent_wrapper")["default"]
         with pytest.raises(ValueError, match="Start a new session"):
             await agent.reply("Test", resume=source, injected_job_kwargs={"cmd": "pwd"})
         assert not requests
 
 
-@pytest.mark.asyncio
 async def test_codex_cannot_reuse_a_live_thread_with_native_tools_disabled(codex):
     make_app, requests = codex
-    wrappers = {"default": {"native_tools": True}, "restricted": {"native_tools": False}}
-    async with make_app("file_system", jobs=["version"], wrappers=wrappers) as app:
-        agents = app.context.components["agent_wrapper"]
+    wrappers = {
+        "default": {"native_tools": True, "job_tools": ["version"]},
+        "restricted": {"native_tools": False, "job_tools": ["version"]},
+    }
+    async with make_app("file_system", wrappers=wrappers) as app:
+        agents = app.component_group("agent_wrapper")
         source = await agents["default"].create_session()
         with pytest.raises(ValueError, match="native_tools"):
             await agents["restricted"].reply("Test", resume=source)
         assert not requests
 
-    async with make_app("file_system", jobs=["version"], wrappers=wrappers) as app:
-        agent = app.context.components["agent_wrapper"]["restricted"]
+    async with make_app("file_system", wrappers=wrappers) as app:
+        agent = app.component_group("agent_wrapper")["restricted"]
         assert (await agent.reply("Test", resume=source))["status"] == "completed"
         assert [tool["name"] for tool in _tool_specs(requests[-1])] == ["reme_version"]

@@ -40,16 +40,16 @@ While disabled, this agent stops accepting new input. Capture and other agents c
 reme manage_agent action=enable agent_name=auto-dream
 ```
 
-If the previous run is still stopping when you enable the agent, the agent checks pending inputs again once that run exits. Run `reme health_check` to check the service. It reports `unhealthy` if a scheduled loop has exited unexpectedly.
+Check `reme health_check --json` for worker readiness. Review service logs if pending work never progresses.
 
 Switching `auto-project` affects every project. To change how one project is handled, leave the agent enabled and follow the steps below.
 
 ## Edit only the mailer task {#task}
 
-[Bind mailer](./project_memory.md#bind) first. Use `agent_name` for status and switches. Use only `project_name` for a project task. The two names are mutually exclusive.
+Use `manage_agent` with `agent_name` for status and switches. Use `manage_project` with `project_name` for [project bindings](./project_memory.md#bind) and templates.
 
 ```bash
-reme manage_agent action=get_task project_name=mailer
+reme manage_project action=get_task project_name=mailer
 ```
 
 Check `source`. `default` means built-in rules, and `workspace` means someone has customized them. `task` is the full template. Keep placeholders such as `{project_name}`, the memory directory `{memory_dir}` and summary path `{path}`. They are filled at run time.
@@ -58,7 +58,7 @@ Check `source`. `default` means built-in rules, and `workspace` means someone ha
 
 ```bash
 dir=$(mktemp -d) &&
-reme manage_agent action=get_task project_name=mailer cli_json=true > "$dir/backup.json" &&
+reme manage_project action=get_task project_name=mailer --json > "$dir/backup.json" &&
 python -c 'import json, sys
 saved = json.load(sys.stdin)["answer"]
 print(saved["source"], file=sys.stderr)
@@ -72,8 +72,8 @@ Open the printed file, check that it contains the original task, then append a r
 **`update_task` replaces the whole task.** Submit the saved file. Read it back and check for `workspace` and the original rules.
 
 ```bash
-reme manage_agent action=update_task project_name=mailer < "$dir/task.md"
-reme manage_agent action=get_task project_name=mailer
+reme manage_project action=update_task project_name=mailer < "$dir/task.md"
+reme manage_project action=get_task project_name=mailer
 ```
 
 All directories bound to `mailer` share this rule from the next batch. It lives in `remefs://agents/auto-project/mailer/TASK.md`. After new input, run `reme list_context type=project project_name=mailer` and check how proposals are recorded. Editing the task does not rewrite old notes immediately.
@@ -83,15 +83,15 @@ All directories bound to `mailer` share this rule from the next batch. It lives 
 **Choose one** based on the original `source`. For `workspace`, restore the previous customization from the backup.
 
 ```bash
-reme manage_agent action=update_task project_name=mailer < "$dir/original.md"
+reme manage_project action=update_task project_name=mailer < "$dir/original.md"
 ```
 
 For `default`, remove the override to use the current built-in task. `reset_task` keeps no edit history.
 
 ```bash
-reme manage_agent action=reset_task project_name=mailer
+reme manage_project action=reset_task project_name=mailer
 ```
 
-For session and global tasks, replace the selector with `agent_name=auto_memory` or `agent_name=auto-dream`. Changes affect every session handled by that agent. Management requires full workspace access. Restricted callers can only list visible project bindings.
+For session or global templates, use `reme manage_agent action=get_task agent_name=auto_memory` or specify `agent_name=auto-dream`. Only `manage_project action=list` is available for restricted project reads. Each Job can be exposed separately.
 
-The task defines what to record. See [Skill configuration](./skill_config.md) for instructions available to the agent and [Context Agent](./context_agent.md) for tool access. See the [command schema](../../reme/steps/context_agent/manage.yaml) and [task implementation](../../reme/components/context_agent/base.py).
+The task defines what to record. See [Skill configuration](./skill_config.md) for instructions available to the agent and [Context Agent](./context_agent.md) for tool access. See the [command schema](../../reme/plugins/context_agent/steps/manage.py) and [task implementation](../../reme/plugins/context_agent/base.py).

@@ -66,7 +66,6 @@ const href = (group: Kind, item: string, tab = group === "agent" ? "query" : "")
   "#" + group + "/" + item + (tab ? "/" + tab : "");
 // Open the description this agent sees, not the first variant in the catalog.
 function agentLink(group: "skill" | "tool", item: string) {
-  if (item === "manage_reminder") return href(group, item, "sender");
   if (item === "read_inbox") return href(group, item, name.value === "auto-finance" ? "finance" : "harness");
   return href(group, item);
 }

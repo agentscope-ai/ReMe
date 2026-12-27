@@ -6,13 +6,13 @@
 
 ## Python 如何维护反链
 
-[链接图](../../../reme/components/index/graph/local.py)从[正文](../../../reme/components/index/markdown.py)解析 Markdown 和 Wiki 链接，同时记录引用来源和目标。下面两条边都从引用方指向目标，`#Evidence` 是第一条边的锚点。
+[链接图](../../../reme/plugins/file_system/index/graph/local.py)从[正文](../../../reme/plugins/file_system/index/markdown.py)解析 Markdown 和 Wiki 链接，同时记录引用来源和目标。下面两条边都从引用方指向目标，`#Evidence` 是第一条边的锚点。
 
 ```text
 review.md ──[[links#Evidence]]──▶ links.md ──[See Tuesday](tue.md)──▶ tue.md
 ```
 
-[解析器](../../../reme/components/index/resolver.py)以来源目录为基准。`[[tue]]` 优先找同目录文件。其他目录有多个同名候选时，使用明确的相对路径。
+[解析器](../../../reme/plugins/file_system/index/resolver.py)以来源目录为基准。`[[tue]]` 优先找同目录文件。其他目录有多个同名候选时，使用明确的相对路径。
 
 把 `links.md` 的引用改指 `mon.md` 后，刷新会移除 `tue.md` 的这条反链，再为 `mon.md` 登记来源。只改文件头可复用原来的链接。
 
@@ -84,7 +84,7 @@ remefs://project/mailer/review.md -> remefs://project/mailer/links.md (depth=2, 
 将两端放进同一组起点。
 
 ```bash
-reme traverse 'path=["remefs://project/mailer/review.md","remefs://project/mailer/tue.md"]' direction=both depth=1 cli_json=true
+reme traverse 'path=["remefs://project/mailer/review.md","remefs://project/mailer/tue.md"]' direction=both depth=1 --json
 ```
 
 两篇起点都在第 0 层，`links.md` 在第 1 层只出现一次。结果包含任一起点能到达的笔记。要查共同引用，按 `metadata.graph.edges` 中的 `source` 和 `target` 比较。`seeds` 和 `nodes` 分别列出起点和全部节点。
@@ -93,5 +93,5 @@ reme traverse 'path=["remefs://project/mailer/review.md","remefs://project/maile
 
 - **只有起点**。检查 `depth`、`direction` 和原文。图片、外部网址、代码块中的链接都不会建立笔记之间的边。只有关键词时先用 [`search`](../memory_search.md) 找到文件路径。
 - **节点显示 `indexed=false`**。链接图里暂时没有这份文件的索引记录。文件仍可能存在。先读目标路径，刚改过链接时等[索引刷新](../memory_search.md#refresh)再查。
-- **起点超出范围**。[遍历步骤](../../../reme/steps/index/traverse.py)要求所有起点都在可读的索引范围内。任一起点越界，整次请求都会被拒绝。遍历途中只显示范围内的关联路径。
+- **起点超出范围**。[遍历步骤](../../../reme/plugins/file_system/steps/traverse.py)要求所有起点都在可读的索引范围内。任一起点越界，整次请求都会被拒绝。遍历途中只显示范围内的关联路径。
 - **结果过大**。一次遍历最多保留 1,000 个节点和 4,000 条边。若 `metadata.graph.truncated` 为真，减少起点或深度，选中感兴趣的节点继续查。

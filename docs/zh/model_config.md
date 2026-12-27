@@ -9,8 +9,8 @@
 | 请求路径 | 后台助手 | 启动命令 |
 | --- | --- | --- |
 | `/responses` | [Codex](../../reme/builtin/config/default.yaml) | `reme start` |
-| `/chat/completions` | [AgentScope](../../reme/builtin/config/backend/default_as.yaml) | `reme start config=default_as` |
-| `/v1/messages` | [Claude Code](../../reme/builtin/config/backend/default_cc.yaml) | `reme start config=default_cc` |
+| `/chat/completions` | [AgentScope](../../reme/builtin/config/default_as.yaml) | `reme start config=default_as` |
+| `/v1/messages` | [Claude Code](../../reme/builtin/config/default_cc.yaml) | `reme start config=default_cc` |
 
 ## 填好三项配置
 
@@ -21,7 +21,7 @@
 | Codex、AgentScope | `LLM_BASE_URL`，例如 `https://example.com/v1` | `LLM_API_KEY` |
 | Claude Code | `CC_LLM_BASE_URL`，例如 `https://example.com` | `CC_LLM_API_KEY` |
 
-`REME_API_TOKEN` 用于连接 ReMe 服务。模型服务需要自己的密钥。
+`REME_TOKEN` 用于连接 ReMe 服务。模型服务需要自己的密钥。
 
 ## 验证模型真的工作了
 
@@ -35,7 +35,7 @@ reme manage_agent action=list agent_name=auto_memory
 reme list_context type=session limit=3
 ```
 
-[`healthy`](../../reme/steps/system/health_check.py) 只能说明组件启动了。找到刚才那次会话，核对 `summary` 里是否写明“先重试一次”和“重启后还要测”。助手也可能判断无需更新，所以没看到摘要时，再检查以下几项。
+[`ready=true`](../../app/steps/system/health_check.py) 只能说明组件启动了。找到刚才那次会话，核对 `summary` 里是否写明“先重试一次”和“重启后还要测”。助手也可能判断无需更新，所以没看到摘要时，再检查以下几项。
 
 | 现象 | 先检查什么 |
 | --- | --- |

@@ -16,7 +16,7 @@
 Fork [ReMe](https://github.com/agentscope-ai/ReMe)，克隆自己的仓库，从最新的 `main` 创建分支。在仓库根目录使用 Python 3.11+。示例适用于 Bash 和 Zsh。
 
 ```bash
-pip install -e ".[core,dev]"
+pip install -e ".[core,dev,python]"
 pip check
 ```
 
@@ -27,7 +27,7 @@ pip check
 在第一个终端启动文件服务。请选择新的工作区。`file_system` 预设不采集个人会话。直接运行 `reme start` 会选择 `default`，可能读取本机的 Codex 和 Claude 日志。
 
 ```bash
-reme start config=file_system workspace_dir=.reme-shell-demo/contributing
+reme start config=file_system workspace.root=.reme-shell-demo/contributing
 ```
 
 在终端二进入同一仓库，执行以下命令。
@@ -39,18 +39,18 @@ reme shell cmd="set -C && echo hello > remefs://project/demo/note.md"
 reme shell cmd="cat remefs://project/demo/note.md"
 ```
 
-看到 `healthy` 和 `hello` 后，在终端一按 Ctrl+C 停止服务。
+看到 `ready=true` 和 `hello` 后，在终端一按 Ctrl+C 停止服务。
 
 ## 找到代码和相关测试
 
-跟着上面的 `cat` 看一次调用。[文件系统预设](reme/builtin/config/file_system.yaml)把 `shell` 交给 `fs_shell_step`。[ShellStep](reme/steps/file_system/execution.py)确定可访问的路径，[FileSystem](reme/components/file_system/service.py)通过存储后端读取笔记。[默认预设](reme/builtin/config/default.yaml)继承这条命令。
+跟着上面的 `cat` 看一次调用。[文件系统插件清单](reme/plugins/file_system/plugin.yaml)把 `shell` 交给 `fs_shell_step`。[ShellStep](reme/plugins/file_system/steps/execution.py)确定可访问的路径，[FileSystem](reme/plugins/file_system/service.py)通过存储后端读取笔记。[默认预设](reme/builtin/config/default.yaml)继承这条命令。
 
 | 改动方向 | 代码入口 | 怎么验证 |
 | --- | --- | --- |
-| CLI、HTTP、MCP 或 Job | `reme/services/`、`reme/jobs/`、`reme/core/` | 在 [test_file_system.py](tests/unit/test_file_system.py) 比较 HTTP 与 MCP 的访问权限。在 [test_stream_response.py](tests/unit/test_stream_response.py) 检查错误报告和结束事件。 |
-| 存储与文件操作 | [Storage 接口](reme/components/storage/base.py)、`reme/steps/file_system/` | 模拟读取后被别人修改的文件，再尝试提交补丁，再访问未授权路径，确认原文件保持不变。 |
+| CLI、HTTP、MCP 或 Job | `app/services/`、`app/jobs/`、`app/core/` | 在 [test_file_system.py](tests/unit/test_file_system.py) 比较 HTTP 与 MCP 的访问权限。在 [test_stream_response.py](tests/unit/test_stream_response.py) 检查错误报告和结束事件。 |
+| 存储与文件操作 | [Storage 接口](reme/plugins/file_system/storage/base.py)、`reme/plugins/file_system/steps/` | 模拟读取后被别人修改的文件，再尝试提交补丁，再访问未授权路径，确认原文件保持不变。 |
 | Shell 和 Python | [Shell 指南](docs/zh/shell.md)、[Python 指南](docs/zh/python.md) | 在 [test_shell_batching.py](tests/unit/test_shell_batching.py) 验证 Local 和 SQLite 的管道能否提前结束。检查嵌套 Python 调用是否保留上层限制。 参照 [Linux 命令测试](tests/unit/test_shell_linux.py) 检查输出、退出码和文件内容。 |
-| [记忆检索](docs/zh/memory_search.md) | `reme/components/index/` | 用两篇笔记复现漏检。重启、重建索引后再核对原文和行号。工作区文件是事实来源。 |
+| [记忆检索](docs/zh/memory_search.md) | `reme/plugins/file_system/index/` | 用两篇笔记复现漏检。重启、重建索引后再核对原文和行号。工作区文件是事实来源。 |
 | 性能评测 | [Shell 用例](benchmark/performance/shell/cases.py)、[已发布的实测结果](benchmark/performance/README_ZH.md) | 先对照 Bash、Local 和 SQLite 的输出、退出码及文件变化，再报告环境、重复次数、中位数和 P95。 |
 
 先跑与改动直接相关的测试。这个用例通过 HTTP 写入文件，再用 MCP 读回同一份内容。
@@ -86,15 +86,11 @@ python -m pytest tests/unit/test_file_system.py::test_http_and_mcp_share_workspa
 
 [Auto Finance 清单](plugins/auto-finance/src/reme_auto_finance/plugin.yaml) 将 Agent 与同名收件箱配对。默认预设的 `manage_agent` 会自动发现已加载的 Agent。可参考[插件测试](plugins/auto-finance/tests/test_auto_finance.py)核对未确认消息和重试结果。
 
-```bash
-pip install -e ./plugins/auto-finance
-reme plugins validate auto-finance
-python -m pytest plugins/auto-finance/tests -q --tb=short
-```
+开始真实采集前，先[安装示例插件](docs/zh/plugins/index.md#install)并完成[离线测试](docs/zh/plugins/testing.md#tests)。
 
 ### Harness Connector
 
-对照 [Codex](reme/components/connector/harness/codex.py) 和 [Claude Code](reme/components/connector/harness/claude_code.py) 的解析器，用前面的重启用例验证去重。再模拟写入失败，检查恢复、脱敏和权限。核对 `agent_names` 指定的收件箱是否收到了消息。
+对照 [Codex](reme/plugins/connector_harness/codex.py) 和 [Claude Code](reme/plugins/connector_harness/claude_code.py) 的解析器，用前面的重启用例验证去重。再模拟写入失败，检查恢复、脱敏和权限。核对 `settings.subscriptions` 指定的收件箱是否收到了消息。
 
 ```bash
 python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inbox.py -q
@@ -111,25 +107,16 @@ python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inb
 | Auto Finance | 中文用 `plugins/auto-finance/README.md`，英文用 `docs/en/plugins/auto-finance.md` |
 | Shell 性能评测 | `benchmark/performance/README_ZH.md` 和 `benchmark/performance/README.md` |
 | 智能体与工具 | [提示词生成脚本](github-pages/scripts/agent-reference.mjs)读取的助手模板和工具定义 |
-| Job 和 Skill 参考 | `reme/builtin/config/` 和 `reme/builtin/skills/` |
+| Job 和 Skill 参考 | `app/builtin/`、`reme/plugins/` 和 `reme/builtin/skills/` |
 
-使用 Node.js 22.13 或更高版本。测试和构建共用生成目录，请按顺序运行[站点检查](github-pages/README.md)。
-
-```bash
-cd github-pages
-npm ci
-npm test
-npm run build
-```
-
-运行 `npm run preview`，从侧边栏分别打开中英文页面。点一次文中的链接，确认标题、所在栏目和目标章节都正确。在空工作区运行示例，核对输出。按 Ctrl+C 停止预览后，用 `cd ..` 回仓库根目录。
+按[站点指南](github-pages/README.md#validate-and-publish)安装依赖，依次完成测试、构建和预览。另开一个空工作区运行示例，核对输出。
 
 ## 提交 Pull Request
 
 回到仓库根目录，根据改动范围选择检查项。修改 Python 代码时运行下面的完整测试。单独执行 `pytest` 默认只跑 `tests/unit`，插件测试另行运行。若已构建 Docker 镜像，使用 `python tests/docker/smoke_image.py --image reme:smoke` 检查，把镜像标签换成实际值。
 
 ```bash
-python -m pytest tests/unit tests/integration tests/docker -q --tb=short
+python -m pytest tests/unit tests/integration tests/docker -q --tb=short --durations=20
 pre-commit run --all-files
 git diff --check
 ```

@@ -8,16 +8,29 @@ from importlib.util import find_spec
 import reme_engine
 import yaml
 
-from reme.config import resolve_app_config
-from reme.config.prepare import prepare_context
+from reme.app import Application
+
+
+def read_yaml(module: str, resource: str):
+    return yaml.safe_load(files(module).joinpath(resource).read_text(encoding="utf-8"))
 
 
 def check_wheel(version: str) -> None:
     package = metadata.distribution("reme-ai")
     assert package.version == version, (package.version, version)
-    assert set(package.metadata.get_all("Provides-Extra")) == {"core", "dev"}
+    assert set(package.metadata.get_all("Provides-Extra")) == {"core", "dev", "python"}
     for name in ("agentscope", "asyncssh", "openai_codex", "claude_agent_sdk"):
         assert find_spec(name) is None, name
+
+    assert "reme.application" not in sys.modules
+    assert files("reme.app").joinpath("builtin/config/default.yaml").is_file()
+    assert files("reme.app").joinpath("py.typed").is_file()
+    assert not Application.plan({}).plugins.loaded
+    assert not any(n.startswith("reme.plugins.") for n in sys.modules)
+    entries = [e for e in package.entry_points if e.group == "reme.plugins"]
+    assert len(entries) == 8
+    for entry in entries:
+        assert package.locate_file(entry.module.replace(".", "/") + "/plugin.yaml").is_file()
 
     engine = reme_engine.engine_info()
     assert engine.package_version == metadata.version("reme-engine")
@@ -36,34 +49,30 @@ def check_wheel(version: str) -> None:
             skill = builtin.joinpath("skills", name + suffix, "SKILL.md")
             header = yaml.safe_load(skill.read_text(encoding="utf-8").split("---", 2)[1])
             assert header["name"] == name and header["description"], skill
-    assert files("reme.components.index.keyword").joinpath("stopwords.txt").read_text(encoding="utf-8").strip()
-    for package, resource, key in (
-        ("reme.components.client", "transfer.yaml", "grant"),
-        ("reme.steps.system", "help.yaml", "no_args"),
-    ):
-        prompts = yaml.safe_load(files(package).joinpath(resource).read_text(encoding="utf-8"))
-        assert prompts[key] and prompts[f"{key}_zh"]
-    agents = files("reme.components.context_agent")
-    role = yaml.safe_load(agents.joinpath("base.yaml").read_text(encoding="utf-8"))
+    assert files("reme.plugins.file_system.index.keyword").joinpath("stopwords.txt").read_text(encoding="utf-8").strip()
+    transfer = read_yaml("reme.plugins.file_system.client", "transfer.yaml")
+    assert transfer["grant"] and transfer["grant_zh"]
+    role = read_yaml("reme.plugins.context_agent", "base.yaml")
     for key in ("system_prompt", "system_prompt_zh"):
         assert "`read_inbox`" in role[key]
     for backend in ("memory", "project", "dream"):
-        task = yaml.safe_load(agents.joinpath(f"{backend}.yaml").read_text(encoding="utf-8"))
+        task = read_yaml(f"reme.plugins.auto_{backend}", "agent.yaml")
         for key in ("task", "task_zh"):
             assert "{memory_dir}" in task[key] and "`read_inbox`" not in task[key]
-    wrapper = files("reme.components.agent.agent_wrapper")
-    prompts = yaml.safe_load(wrapper.joinpath("base.yaml").read_text(encoding="utf-8"))
+    prompts = read_yaml("reme.plugins.context_agent.agent_wrapper", "base.yaml")
     assert prompts["base_system_prompt"] and prompts["base_system_prompt_zh"]
 
-    for name in ("file_system", "default", "default_as", "default_cc", "connector"):
-        jobs = resolve_app_config(config=name, log_config=False)["jobs"]
-        assert "shell" in jobs and "restart_service" not in jobs, name
-        if name in {"default", "default_as", "default_cc"}:
-            assert "run_auto_memory" in jobs
+    from reme import ReMe
+
+    for name, count in (("file_system", 1), ("connector", 3)):
+        plan = ReMe.plan({"config": name})
+        assert "shell" in plan.config.jobs and len(plan.plugins.loaded) == count, name
+        assert "manage_service" not in plan.config.jobs
         if name == "connector":
-            assert jobs["capture_screen"]["enabled"] is False
-    managed = prepare_context({}, managed=True)
-    assert managed.app_config.jobs["restart_service"].expose
+            assert "connector-screenshot" in plan.plugins.loaded
+    assert "manage_service" in ReMe.plan({"config": "file_system"}, managed=True).config.jobs
+    empty = ReMe.plan({"plugins": []})
+    assert set(empty.explain()["http"]) == {"version", "help", "health_check"}
 
 
 if __name__ == "__main__":

@@ -1,51 +1,111 @@
 """Keep shipped presets offline and isolated from local sessions."""
 
-from copy import deepcopy
-from functools import lru_cache, partial
-from types import SimpleNamespace
+from functools import partial
+from importlib.metadata import distribution
 
 import asyncssh
 import pytest
-import pytest_asyncio
-import yaml
+from native_cases import storage_components
 
-from reme import Application
-from reme.config import loader
-
-_parse_yaml = lru_cache(maxsize=8)(yaml.safe_load)
+from reme import ReMe
+from reme.app.plugin import read_manifest
 
 
-def _load_yaml(stream):
-    return deepcopy(_parse_yaml(stream.read()))
+@pytest.fixture(scope="session")
+def plugin_names():
+    """Resolve test overrides from the shipped manifests, including in wheel tests."""
+    names = {}
+    for entry in distribution("reme-ai").entry_points.select(group="reme.plugins"):
+        defaults = read_manifest(entry).get("defaults", {})
+        groups = {**defaults.get("components", {}), "jobs": defaults.get("jobs", {})}
+        for kind, entries in groups.items():
+            for key in entries:
+                assert (kind, key) not in names, f"Ambiguous test override: {kind}.{key}"
+                names[kind, key] = f"{entry.name}.{key}"
+    return names
+
+
+def binding(kind, name, values):
+    data = dict(values)
+    item = {"backend": data.pop("backend")} if "backend" in data else {}
+    refs = {}
+    if kind == "context_agent":
+        refs["inbox"] = name
+    for key in (
+        "agent_wrapper",
+        "skill_catalog",
+        "personal_agent_id",
+        "storage",
+        "file_system",
+        "store",
+        "connector",
+        "context_agent",
+    ):
+        if key in data:
+            refs["personal" if key == "personal_agent_id" else key] = data.pop(key)
+    if kind == "step" and name == "manage_project":
+        refs["agent"] = "auto-project"
+    if refs:
+        item["refs"] = refs
+    if data:
+        item["settings"] = data
+    return item
 
 
 @pytest.fixture
-def make_app(tmp_path, monkeypatch):
+def make_app(tmp_path, monkeypatch, plugin_names):
     monkeypatch.setenv("REME_CODEX_SESSIONS", str(tmp_path / "codex"))
     monkeypatch.setenv("REME_CLAUDE_PROJECTS", str(tmp_path / "claude"))
     monkeypatch.setenv("REME_OPENCLAW_AGENTS", str(tmp_path / "openclaw"))
     monkeypatch.setenv("REME_HERMES_HOME", str(tmp_path / "hermes"))
-    monkeypatch.setenv("REME_SERVICE_INFO", "")
 
     def start(preset="file_system", **options):
-        # Only reuse parsing of identical YAML. Expand the current environment and apply overrides on fresh data.
-        with monkeypatch.context() as patch:
-            patch.setattr(loader, "yaml", SimpleNamespace(safe_load=_load_yaml))
-            config = loader.resolve_app_config(
-                config=preset, workspace_dir=str(tmp_path / "workspace"), log_config=False, log_to_file=False, **options
-            )
-        app = Application(**config)
-        app.context.schedule_cron = False
-        return app
+        groups = {}
+        for kind, entries in options.pop("components", {}).items():
+            groups[kind] = {
+                plugin_names.get((kind, key), key): binding(kind, key, value) for key, value in entries.items()
+            }
+        jobs = {}
+        for key, settings in options.pop("jobs", {}).items():
+            job = dict(settings)
+            if "steps" in job:
+                job["steps"] = [binding("step", key, step) for step in job["steps"]]
+            jobs[plugin_names.get(("jobs", key), key)] = job
+        settings = {
+            k: options.pop(k)
+            for k in list(options)
+            if k.endswith("_dir") or k in {"timezone", "environment", "allowed_paths"}
+        }
+        if "test-review" in options.get("plugins", []):
+            options["plugins"] = ["auto-memory", "auto-dream", "auto-project", *options["plugins"]]
+        if "language" in options:
+            options["language"] = options["language"].split("-")[0]
+        return ReMe(
+            config=preset,
+            workspace={"root": str(tmp_path / "workspace"), "resource_dir": settings.pop("resource_dir", "resource")},
+            app=settings,
+            components=groups,
+            jobs=jobs,
+            **options,
+        )
 
     return start
 
 
-@pytest_asyncio.fixture(params=["sftp"])
+@pytest.fixture(params=["local", "sqlite"])
+def storage(request):
+    """Exercise the same behavior on both built-in persistent stores."""
+    return request.param
+
+
+@pytest.fixture(params=["sftp"])
 async def storage_workspace(make_app, tmp_path, request):
-    """Start fresh applications against the same local or loopback SFTP files."""
+    """Return a restartable app and the project directory for file-backed stores."""
     if request.param == "local":
         yield make_app, tmp_path / "workspace/project"
+        return
+    if request.param == "sqlite":
+        yield partial(make_app, components=storage_components("sqlite")), None
         return
     assert request.param == "sftp"
 

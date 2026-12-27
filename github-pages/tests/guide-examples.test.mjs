@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { messages } from "../../docs/.vitepress/i18n/index.mjs";
 
 const site = new URL("../.generated/site/", import.meta.url);
 const read = (path) => readFile(new URL(path, site), "utf8");
+
+test("the application validates guide configuration examples before startup", () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  execFileSync("python", ["github-pages/scripts/check_guides.py"], {
+    cwd: root, env: { ...process.env, PYTHONPATH: root },
+  });
+});
 
 for (const lang of ["zh", "en"]) {
   const guide = (name) => read(lang + "/" + name + ".md");
@@ -32,7 +41,7 @@ for (const lang of ["zh", "en"]) {
       assert.ok(markdown.includes(panels.query.source));
       assert.equal(markdown.split(panels.system.source).length - 1, 1);
     }
-    for (const name of ["shell", "manage_reminder"]) {
+    for (const name of ["shell", "reminder_inbox", "reminder_outbox"]) {
       assert.ok(tools[name].scopeNote && markdown.includes(tools[name].scopeNote));
     }
   });
@@ -40,11 +49,12 @@ for (const lang of ["zh", "en"]) {
   test(lang + " read-only example also disables Python inside Shell", async () => {
     const yaml = (await guide("runtime")).match(/^```yaml\n([\s\S]*?)^```/m);
     const { service, components, jobs } = parse(yaml[1]);
-    assert.equal(components.file_system.default.read_only, true);
-    assert.equal(jobs.python.enabled, false);
-    assert.deepEqual(service.jobs.toSorted(), ["health_check", "help", "shell"]);
-    assert.deepEqual(jobs.shell.steps[0].read_paths, ["project_dir"]);
-    assert.deepEqual(jobs.shell.steps[0].write_paths, []);
+    assert.equal(components.file_system["file-system.default"].settings.read_only, true);
+    assert.equal(jobs["file-system.python"].enabled, false);
+    assert.equal(service.port, 2444);
+    assert.deepEqual(components.file_system["file-system.default"].settings.commands, ["cat", "ls", "rg"]);
+    assert.deepEqual(jobs["file-system.shell"].steps[0].settings.read_paths, ["project_dir"]);
+    assert.deepEqual(jobs["file-system.shell"].steps[0].settings.write_paths, []);
   });
 
   test(lang + " generated queries use the same paths and IDs as the exercises", async () => {

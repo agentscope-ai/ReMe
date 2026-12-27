@@ -17,9 +17,9 @@ The [built-in configuration](../../../reme/builtin/config/file_system.yaml) poin
 
 ## How does a write become searchable?
 
-1. **Queue the path.** When ReMe saves `project/mailer/tue.md`, the [file system](../../../reme/components/file_system/service.py) notifies affected [indexes](../../../reme/components/index/base.py). Each queues the path once and skips internal files.
-2. **Batch changes.** `index.changes` wakes `refresh_indexes`. The default coalescing window is 0.25 seconds. The [maintenance step](../../../reme/steps/index/maintenance.py) processes indexes in sequence and can reuse file lists and content. Queueing and reading take additional time.
-3. **Update changed parts.** Within a batch and access scope, indexes share [reads and parsing](../../../reme/components/index/source.py) up to a memory limit. A hash covers the entire file. Tag-only edits reuse body postings and links. Indexes publish independently and can briefly disagree.
+1. **Queue the path.** When ReMe saves `project/mailer/tue.md`, the [file system](../../../reme/plugins/file_system/service.py) notifies affected [indexes](../../../reme/plugins/file_system/index/base.py). Each queues the path once and skips internal files.
+2. **Batch changes.** `index.changes` wakes `refresh_indexes`. The default coalescing window is 0.25 seconds. The [maintenance step](../../../reme/plugins/file_system/steps/maintenance.py) processes indexes in sequence and can reuse file lists and content. Queueing and reading take additional time.
+3. **Update changed parts.** Within a batch and access scope, indexes share [reads and parsing](../../../reme/plugins/file_system/index/source.py) up to a memory limit. A hash covers the entire file. Tag-only edits reuse body postings and links. Indexes publish independently and can briefly disagree.
 
 For example, `touch` changes timestamps. If a file has the same size but a different change token, queries check its contents. A matching hash keeps the result visible. A read conflict during a rebuild preserves the last published snapshot and schedules a retry.
 
@@ -37,16 +37,16 @@ Source scans skip symbolic links and special files. If a link replaces an indexe
 
 If a name contains a backslash or newline, or its encoded URI exceeds 4,096 bytes, the scan logs and skips that entry. Ordinary file operations still enforce the same path rules. A file larger than `max_file_bytes` is skipped. If a directory read is incomplete or the shared read budget runs out, the index reports the failure and keeps the previous snapshot for a retry.
 
-Startup tries to restore [snapshots](../../../reme/components/index/snapshot.py) and [Rust postings](../../../reme/components/index/keyword/snapshot.py). Rebuilding reads source files without calling a model.
+Startup tries to restore [snapshots](../../../reme/plugins/file_system/index/snapshot.py) and [Rust postings](../../../reme/plugins/file_system/index/keyword/snapshot.py). Rebuilding reads source files without calling a model.
 
-When an embedded application disables scheduling, the [query step](../../../reme/steps/index/search.py) reconciles only the required indexes before querying. A tag-only lookup checks just the tag index.
+When an embedded application disables scheduling, the [query step](../../../reme/plugins/file_system/steps/search.py) reconciles only the required indexes before querying. A tag-only lookup checks just the tag index.
 
-## What if a readable file is missing from results?
+## What if a readable file is missing from results? {#missing}
 
 ```bash
-reme health_check cli_json=true
+reme health_check --json
 reme shell cmd="cat remefs://project/mailer/tue.md"
 reme search query=accepted path=remefs://project/mailer
 ```
 
-In [`metadata.health.components`](../../../reme/steps/system/health_check.py), `is_started` reports component startup and `index_ready` indicates a queryable index. Recent edits may still be queued when both are true. For persistent misses, [check the source and search scope](../troubleshooting.md#search-check).
+`answer.ready` reports worker readiness. Rebuilding indexes and pending updates can delay search results. Read the file through Shell, then repeat the query.

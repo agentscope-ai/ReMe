@@ -9,16 +9,16 @@ description: 找回跨会话上下文，管理 ReMe 笔记、文件和提醒。
 
 ## 1. 连接 ReMe
 
-首次使用或连接失败时运行 `reme health_check`。默认地址是 `127.0.0.1:2333`。连接其他服务时，每条命令传入对应的 `host` 和 `port`。服务开启认证时设置环境变量 `REME_API_TOKEN`。
+首次使用或连接失败时先检查服务状态。默认地址是 `127.0.0.1:2333`。连接其他服务时，传入 `--url` 或设置 `REME_URL`。服务开启认证时设置环境变量 `REME_TOKEN`。
 
 ```bash
 reme health_check
-reme health_check host=127.0.0.1 port=2444 cli_json=true
+reme health_check --url http://127.0.0.1:2444 --json
 ```
 
-`healthy` 表示组件均已启动。JSON 响应的 `metadata.health.components` 可查看组件和索引就绪状态。用 `reme help` 查看可用 Job，`reme help job=python` 或 `reme help job=shell` 展开单个 Job 的方法、参数和示例，`reme version` 查看服务端版本。需要启动本地文件服务时，在另一个终端运行 `reme start config=file_system`。采集会话和管理提醒需要完整服务。
+查看 JSON 中的 `answer.ready`。服务就绪时，索引仍可能在重建。用 `reme help` 查看可用 Job，`reme help name=python` 或 `reme help name=shell` 展开单个 Job 的方法、参数和示例，`reme version` 查看服务端版本。需要启动本地文件服务时，在另一个终端运行 `reme start config=file_system`。采集会话和管理提醒需要完整服务。
 
-普通输出方便阅读和使用管道。需要检查 `success`、`answer` 或 `metadata` 时，普通 Job 可传 `cli_json=true`。Shell 和 Python 还要查看 `metadata.reme_shell` 或 `metadata.reme_python` 中的 `exit_code`、`timed_out`、`truncated` 和 `changed_paths`。`rg` 退出码为 1 表示没有匹配。写入失败或部分完成时，先核对受影响的文件，再决定如何重试。
+普通输出方便阅读和使用管道。需要检查 `success`、`answer` 或 `metadata` 时，普通 Job 可传 `--json`。Shell 和 Python 还要查看 `metadata.reme_shell` 或 `metadata.reme_python` 中的 `exit_code`、`timed_out`、`truncated` 和 `changed_paths`。`rg` 退出码为 1 表示没有匹配。写入失败或部分完成时，先核对受影响的文件，再决定如何重试。
 
 ## 2. 用 list_context 找回上下文
 
@@ -78,9 +78,9 @@ reme search path=remefs://project/mailer 'tags=["retry"]' page=1
 | 常用标签 | `reme list_tags path=remefs://project/mailer order_by=file_count order=desc` |
 | 查找引用此文件的笔记 | `reme traverse path=remefs://project/mailer/plan.md direction=backward depth=1`（查出链用 `direction=forward`） |
 
-检索和上下文索引异步更新。结果为空时，可能是文件变化尚未进入索引。先直接读已知文件，或用 `rg` 查精确文本、正则、近期修改及未索引的文件。关键词查询传 `cli_json=true` 可查看 `metadata.counts.returned`。查不到标签时用 `list_frontmatter` 核对。等待索引刷新或重建就绪后再检索。
+检索和上下文索引异步更新。结果为空时，可能是文件变化尚未进入索引。先直接读已知文件，或用 `rg` 查精确文本、正则、近期修改及未索引的文件。关键词查询传 `--json` 可查看 `metadata.counts.returned`。查不到标签时用 `list_frontmatter` 核对。等待索引刷新或重建就绪后再检索。
 
-核对原话时，用 Shell 的 `sed -n` 按引用的 `ranges` 读取 `resource_path`，并将 `expected_generation` 设为引用的 `generation`。引用过期或无权读取时说明情况。
+按笔记中的 `resource_path` 和 `ranges` 用 Shell 的 `sed -n` 查阅当前文件。行号可能已变化。引用原话前请核实来源，无权访问或无法核实时说明情况。
 
 ## 4. 写入和管理笔记
 
@@ -177,7 +177,7 @@ SH
 
 ### Python 命令速查
 
-在 WASI 沙箱中使用预置的 `reme` 对象。每个方法执行一条同名 ReMe Shell 命令。Shell 和 Python 共用命令白名单，各自的步骤可进一步限制可用命令。用 `print(sorted(vars(reme)))` 查看当前脚本可用的方法。参数逐个传入字符串，包括选项和数字。用 `stdin=` 传文本或字节。管道和路径展开等语法交给 `reme shell`。用 `reme help job=python` 查看示例，给命令传 `--help` 查看选项。
+在 WASI 沙箱中使用预置的 `reme` 对象。每个方法执行一条同名 ReMe Shell 命令。Shell 和 Python 共用命令白名单，各自的步骤可进一步限制可用命令。用 `print(sorted(vars(reme)))` 查看当前脚本可用的方法。参数逐个传入字符串，包括选项和数字。用 `stdin=` 传文本或字节。管道和路径展开等语法交给 `reme shell`。用 `reme help name=python` 查看示例，给命令传 `--help` 查看选项。
 
 | 场景 | 命令 |
 | --- | --- |
@@ -213,9 +213,9 @@ PY
 
 ## 6. 获取和处理提醒
 
-以接收方身份运行 `reme manage_reminder action=list` 获取待处理提醒，紧急事项在前。查询不改变状态。
+以接收方身份运行 `reme reminder_inbox action=list` 获取待处理提醒，紧急事项在前。查询不改变状态。
 
-| 目标 | 在 `reme manage_reminder` 后追加 |
+| 目标 | 在 `reme reminder_inbox` 后追加 |
 | --- | --- |
 | 查看已处理或全部提醒 | `action=list status=read` 或 `action=list status=all` |
 | 查看回执 | `action=list notice_id=NOTICE_ID` |
@@ -225,18 +225,21 @@ PY
 
 ## 7. 管理 Context Agent
 
-用 `reme manage_agent action=list` 查看哪些 Agent 已启用、正在运行或有待处理输入。`paths` 填来源机器上的绝对工作目录。
+用 `reme manage_agent action=list` 查看哪些 Agent 已启用、正在运行或有待处理输入。
 
 | 目标 | 在 `reme manage_agent` 后追加 |
 | --- | --- |
 | 启用并继续处理积压输入 | `action=enable agent_name=auto-dream` |
 | 停用并取消当前运行 | `action=disable agent_name=auto-dream` |
-| 查看绑定（访问受限时仅此项可用） | `action=list_projects` |
-| 追加目录，首次绑定时创建项目 | `action=bind project_name=mailer 'paths=["/work/mailer"]'` |
-| 替换全部绑定 | `action=replace project_name=mailer 'paths=["/work/mailer","/work/review"]'` |
-| 解除指定绑定 | `action=unbind project_name=mailer 'paths=["/work/review"]'` |
 | 查看生效的任务及来源 | `action=get_task agent_name=auto-dream` |
 | 替换整个模板 | `action=update_task agent_name=auto-dream < task.md` |
 | 恢复内置任务 | `action=reset_task agent_name=auto-dream` |
 
-只管理某个已绑定项目时，在后三行用 `project_name=mailer` 替换 `agent_name=auto-dream`。修改前先读原模板。可选的 `TASK.md` 完整替换默认任务，可用 `{memory_dir}` 和 `{path}` 引用目录和摘要。
+绑定项目时，`paths` 填来源机器上的绝对工作目录。项目专属任务使用 `reme manage_project action=get_task project_name=mailer`。也可用 `update_task` 或 `reset_task`。修改前先读原模板。可选的 `TASK.md` 完整替换默认任务，可用 `{memory_dir}` 和 `{path}` 引用目录和摘要。
+
+| 目标 | 在 `reme manage_project` 后追加 |
+| --- | --- |
+| 查看绑定 | `action=list` |
+| 追加目录，首次绑定时创建项目 | `action=bind project_name=mailer 'paths=["/work/mailer"]'` |
+| 替换全部绑定 | `action=replace project_name=mailer 'paths=["/work/mailer","/work/review"]'` |
+| 解除指定绑定 | `action=unbind project_name=mailer 'paths=["/work/review"]'` |

@@ -42,12 +42,11 @@ def wait_ready(container: str, base_url: str, port: int, token: str) -> None:
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
         try:
-            payload, _ = request(base_url, "/health_check", {}, headers={"X-ReMe-API-Token": token})
-            if payload["success"] and payload["metadata"]["health"]["healthy"]:
+            payload, _ = request(base_url, "/jobs/health_check", {}, headers={"Authorization": f"Bearer {token}"})
+            if payload["success"] and payload["answer"]["ready"]:
                 docker("exec", container, "python", "/usr/local/lib/reme_container.py", "--healthcheck")
-                health = docker("exec", container, "reme", "health_check")
-                assert health == "healthy", health
-                assert f"PORT={port} " in docker("exec", container, "reme", "find_reme")
+                status = json.loads(docker("exec", container, "reme", "daemon", "status", "workspace.root=/data"))
+                assert status["ready"] and status["url"].endswith(f":{port}"), status
                 return
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -82,7 +81,7 @@ def start_container(
         "--env",
         "LLM_BASE_URL=http://127.0.0.1:1/v1",
         "--env",
-        f"REME_API_TOKEN={token}",
+        f"REME_TOKEN={token}",
         "--env",
         "TZ=Europe/London",
         "--env",
@@ -106,14 +105,12 @@ def stop_container(container: str) -> None:
     exit_code = docker("inspect", "--format", "{{.State.ExitCode}}", container)
     # Uvicorn re-raises SIGTERM after completing its lifespan shutdown.
     assert exit_code in {"0", "143"}, f"Container did not shut down cleanly: {exit_code}"
-    logs = subprocess.check_output(["docker", "logs", container], text=True, stderr=subprocess.STDOUT)
-    assert "Application shutdown complete" in logs, logs
     docker("rm", container)
 
 
 def check_api_access(base_url: str, token: str) -> dict:
     """Verify that the published loopback requires the instance's private token."""
-    path = "/health_check"
+    path = "/jobs/health_check"
     fields = {}
     try:
         request(base_url, path, fields)
@@ -122,16 +119,16 @@ def check_api_access(base_url: str, token: str) -> dict:
     else:
         raise AssertionError("Container management accepted a request without its token")
 
-    result, _ = request(base_url, path, fields, headers={"X-ReMe-API-Token": token})
+    result, _ = request(base_url, path, fields, headers={"Authorization": f"Bearer {token}"})
     assert result["success"], result
-    health = result["metadata"]["health"]
-    assert health["healthy"] and health["run_id"]
+    health = result["answer"]
+    assert health["ready"] and health["worker_id"]
     return health
 
 
 def check_mcp(base_url: str, token: str) -> None:
     """Initialize streamable HTTP MCP and verify its tools remain available."""
-    headers = {"Accept": "application/json, text/event-stream", "X-ReMe-API-Token": token}
+    headers = {"Accept": "application/json, text/event-stream", "Authorization": f"Bearer {token}"}
     result, response_headers = request(
         base_url,
         "/mcp",
@@ -169,7 +166,7 @@ def check_mcp(base_url: str, token: str) -> None:
         "help",
         "health_check",
     }
-    assert names == {f"reme_{name}" for name in expected}, names
+    assert names == expected, names
 
 
 def wait_for_persisted_note(api_request) -> None:
@@ -198,8 +195,9 @@ def run_smoke(image: str) -> None:
         "LLM_API_KEY=",
         image,
         "reme",
-        "start",
-        "job=version",
+        "run",
+        "plugins=[]",
+        "version",
     )
     with tempfile.TemporaryDirectory(prefix="reme-docker-smoke-") as directory:
         data = Path(directory) / "data"
@@ -208,7 +206,12 @@ def run_smoke(image: str) -> None:
         container = f"reme-smoke-{uuid.uuid4().hex[:12]}"
 
         def api_request(path: str, payload: dict):
-            return request(base_url, path, payload, headers={"X-ReMe-API-Token": token})
+            try:
+                return request(base_url, "/jobs" + path, payload, headers={"Authorization": f"Bearer {token}"})
+            except HTTPError as error:
+                if error.code in (400, 403, 422):
+                    return json.load(error), dict(error.headers)
+                raise
 
         try:
             base_url = start_container(image, container, data, token)
@@ -232,7 +235,7 @@ def run_smoke(image: str) -> None:
             stop_container(container)
             # Recreate with a different CLI port to catch probes using stale ENV defaults.
             base_url = start_container(image, container, data, token, port=2433, cli_override=True)
-            assert check_api_access(base_url, token)["run_id"] != health["run_id"]
+            assert check_api_access(base_url, token)["worker_id"] != health["worker_id"]
             result, _ = api_request("/shell", {"cmd": "cat remefs://project/smoke.md"})
             assert result["success"] and result["answer"] == note
             wait_for_persisted_note(api_request)

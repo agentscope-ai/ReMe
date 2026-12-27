@@ -6,12 +6,10 @@ from hashlib import sha256
 
 import pytest
 
-pytestmark = pytest.mark.asyncio
 
-
-@pytest.fixture(params=["local", "sqlite"])
-def components(request):
-    if request.param == "local":
+@pytest.fixture
+def components(storage):
+    if storage == "local":
         return {}
     return {"storage": {"db": {"backend": "sqlite"}}, "file_system": {"default": {"storage": "db"}}}
 
@@ -21,7 +19,7 @@ async def test_batch_dedup_beyond_content_prefix(make_app, components, monkeypat
     fs = components.setdefault("file_system", {}).setdefault("default", {})
     fs["limits"] = {"max_total_read_bytes": 1024}
     async with make_app("default", components=components) as app:
-        box = app.context.components["inbox"]["remy"]
+        box = app.component_group("inbox")["remy"]
         now = datetime.now(UTC) - timedelta(days=21)
         monkeypatch.setattr(box, "_now", lambda: now)
 
@@ -60,7 +58,7 @@ async def test_batch_dedup_beyond_content_prefix(make_app, components, monkeypat
 @pytest.mark.parametrize("remove", ["none", "inbox", "recent", "both"])
 async def test_recent_reads_survive_empty_inbox_removal(make_app, components, monkeypatch, remove):
     async with make_app("default", components=components) as app:
-        box = app.context.components["inbox"]["remy"]
+        box = app.component_group("inbox")["remy"]
         first = await box.manage("add", source="news", priority="P1", content="first")
         first = await box.manage("mark_read", notice_id=first["notice_id"])
         async with box.files() as files:
@@ -73,7 +71,7 @@ async def test_recent_reads_survive_empty_inbox_removal(make_app, components, mo
                 await files.unlink(box.recent_path, expected_token=recent.change_token)
 
     async with make_app("default", components=components) as app:
-        box = app.context.components["inbox"]["remy"]
+        box = app.component_group("inbox")["remy"]
         window = {"source": "news", "include_read_hours": 24}
         assert await box.manage(**window) == [first]
         second = await box.manage("add", source="news", priority="P1", content="second")
@@ -86,10 +84,10 @@ async def test_recent_reads_survive_empty_inbox_removal(make_app, components, mo
 
 
 async def test_failed_index_rebuild_never_publishes_empty_window(make_app, components, monkeypatch):
-    from reme.components.inbox import reminder_archive
+    from reme.plugins.context_agent import reminder_archive
 
     async with make_app("default", components=components) as app:
-        box = app.context.components["inbox"]["remy"]
+        box = app.component_group("inbox")["remy"]
         note = await box.manage("add", source="news", priority="P1", content="first")
         read = await box.manage("mark_read", notice_id=note["notice_id"])
         async with box.files() as files:

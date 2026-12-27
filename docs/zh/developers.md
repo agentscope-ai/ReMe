@@ -22,7 +22,7 @@
 
 ## 什么时候值得写插件？ {#extensions}
 
-插件是单独安装的 Python 包。根据输入和预期结果选一个例子。
+ReMe 包含内置插件。独立安装的 Python 包也可声明自己的 `reme.plugins` 入口。根据输入和预期结果选一个例子。
 
 ![接入新的会话日志，或从业务事件整理记忆](../figure/reme5/plugins.svg)
 
@@ -40,16 +40,16 @@
 [启动文件服务](./installation.md#start)，在终端二查参数，再执行一次返回 `hello` 的命令。
 
 ```bash
-reme help job=shell
+reme help name=shell
 reme shell cmd="echo hello"
 ```
 
 | 你想知道什么 | 在代码里找什么 |
 | --- | --- |
-| 终端里的命令发到哪儿了？ | [CLI 入口](../../reme/reme.py)识别命令，[客户端](../../reme/services/cli/remote.py)把请求发给正在运行的服务 |
-| 谁安排这件事？ | 在[内置配置](../../reme/builtin/config/file_system.yaml)里找 `jobs.shell`。一个 Job 就是一项任务，里面列出要按顺序执行的步骤 |
-| 哪一步处理 `cmd`？ | 找到 `fs_shell_step`，打开 [Shell 步骤](../../reme/steps/file_system/execution.py)，看它怎样检查权限并调用文件系统 |
-| 它用哪个文件系统？ | [文件步骤](../../reme/steps/file_system/_base.py)用 `Ref` 声明依赖。`shell` 省略实例名，[依赖解析](../../reme/core/dependencies.py)选用 `components.file_system.default` |
+| 终端里的命令发到哪儿了？ | [CLI 入口](../../reme/reme.py)识别命令，[客户端](../../app/services/cli/commands.py)把请求发给正在运行的服务 |
+| 谁安排这件事？ | 在[内置配置](../../reme/plugins/file_system/plugin.yaml)里找 `defaults.jobs.shell`。一个 Job 就是一项任务，里面列出要按顺序执行的步骤 |
+| 哪一步处理 `cmd`？ | 找到 `fs_shell_step`，打开 [Shell 步骤](../../reme/plugins/file_system/steps/execution.py)，看它怎样检查权限并调用文件系统 |
+| 它用哪个文件系统？ | [文件步骤](../../reme/plugins/file_system/steps/_base.py)用 `Ref` 声明依赖。`shell` 省略实例名，[依赖解析](../../app/core/dependencies.py)选用 `components.file_system.file-system.default` |
 
 切换到 SQLite 只需[改存储配置](./file_system.md)，客户端仍用 `shell`。
 
@@ -58,7 +58,7 @@ reme shell cmd="echo hello"
 使用 Python 3.11+，在 [ReMe 仓库](https://github.com/agentscope-ai/ReMe/tree/main/) 根目录运行以下命令。
 
 ```bash
-pip install -e ".[core,dev]"
+pip install -e ".[core,dev,python]"
 ```
 
 示例使用 Bash 或 Zsh。安装和校验会执行包内代码，请使用可信来源。

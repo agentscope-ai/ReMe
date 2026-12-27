@@ -10,7 +10,7 @@ In an empty directory, [install and start the file service](./installation.md) i
 reme health_check
 ```
 
-Once you see `healthy`, continue. Local, SQLite, SSH and SFTP all use the same `remefs://` paths.
+Once you see `ready=true`, continue. Local, SQLite, SSH and SFTP all use the same `remefs://` paths.
 
 ## 1. Write two project notes {#notes}
 

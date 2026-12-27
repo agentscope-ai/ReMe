@@ -17,9 +17,9 @@
 
 ## 一次写入如何变成可检索的内容？
 
-1. **记录路径。** 经 ReMe 保存 `project/mailer/tue.md` 后，[文件系统](../../../reme/components/file_system/service.py)通知有关的[索引](../../../reme/components/index/base.py)。每个索引只排队一次这个路径，跳过内部文件。
-2. **合并处理。** `index.changes` 唤醒 `refresh_indexes`。默认合并 0.25 秒内的通知。[维护任务](../../../reme/steps/index/maintenance.py)依次处理各索引，可共用文件清单和内容。排队和读文件另需时间。
-3. **按变化更新。** 同一批次、同一授权范围内，索引在内存限额内共用[读取和解析结果](../../../reme/components/index/source.py)。整份原文的摘要用于核对内容。仅修改标签时，全文索引可复用分词结果，链接图也可复用链接。各索引独立发布，可能短暂不同步。
+1. **记录路径。** 经 ReMe 保存 `project/mailer/tue.md` 后，[文件系统](../../../reme/plugins/file_system/service.py)通知有关的[索引](../../../reme/plugins/file_system/index/base.py)。每个索引只排队一次这个路径，跳过内部文件。
+2. **合并处理。** `index.changes` 唤醒 `refresh_indexes`。默认合并 0.25 秒内的通知。[维护任务](../../../reme/plugins/file_system/steps/maintenance.py)依次处理各索引，可共用文件清单和内容。排队和读文件另需时间。
+3. **按变化更新。** 同一批次、同一授权范围内，索引在内存限额内共用[读取和解析结果](../../../reme/plugins/file_system/index/source.py)。整份原文的摘要用于核对内容。仅修改标签时，全文索引可复用分词结果，链接图也可复用链接。各索引独立发布，可能短暂不同步。
 
 例如，`touch` 只修改时间。查询时如果文件大小没变、变更标识不同，ReMe 会核对文件内容。摘要相同的文件可以立即命中。重建时遇到读取冲突，会保留上一次发布的快照并安排重试。
 
@@ -37,16 +37,16 @@
 
 文件名含反斜杠、换行或编码后的 URI 超过 4096 字节时，扫描会记录并跳过该项。普通文件操作仍按原规则校验路径。单个文件超过 `max_file_bytes` 时，索引会跳过该文件。目录读取不完整或总读取预算耗尽时，索引会报告错误，保留原快照并等待重试。
 
-启动时优先恢复[索引快照](../../../reme/components/index/snapshot.py)及 [Rust 倒排数据](../../../reme/components/index/keyword/snapshot.py)。重建只读取源文件，无需模型。
+启动时优先恢复[索引快照](../../../reme/plugins/file_system/index/snapshot.py)及 [Rust 倒排数据](../../../reme/plugins/file_system/index/keyword/snapshot.py)。重建只读取源文件，无需模型。
 
-如果嵌入式应用关闭了定时调度，[查询步骤](../../../reme/steps/index/search.py)会在查询前核对所需索引。例如只按标签搜索时，仅核对标签索引。
+如果嵌入式应用关闭了定时调度，[查询步骤](../../../reme/plugins/file_system/steps/search.py)会在查询前核对所需索引。例如只按标签搜索时，仅核对标签索引。
 
-## 文件能读到，为什么查不到？
+## 文件能读到，为什么查不到？ {#missing}
 
 ```bash
-reme health_check cli_json=true
+reme health_check --json
 reme shell cmd="cat remefs://project/mailer/tue.md"
 reme search query=accepted path=remefs://project/mailer
 ```
 
-在 [`metadata.health.components`](../../../reme/steps/system/health_check.py) 中，`is_started` 表示组件已启动，`index_ready` 表示索引可查询。两者都为真时，最近的改动仍可能在排队。若持续查不到，按[搜索排查步骤](../troubleshooting.md#search-check)核对原文和范围。
+`answer.ready` 表示工作进程就绪。索引重建或有更新排队时，搜索可能暂时看不到已有的文件。先用 Shell 读取原文，再用相同关键词重新查询。

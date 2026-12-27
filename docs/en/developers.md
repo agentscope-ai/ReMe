@@ -22,7 +22,7 @@ For an existing agent, check the [integration options](#choose). To add a log fo
 
 ## When to build a plugin {#extensions}
 
-A plugin is a separately installed Python package. Choose by input and expected result.
+The ReMe package includes built-in plugins. Other Python packages can declare their own `reme.plugins` entries. Choose by input and expected result.
 
 ![Read a new chat log format or build memory from business events](../figure/reme5/plugins.svg)
 
@@ -40,16 +40,16 @@ For **conversation logs**, identify when a turn ends. For **business events**, i
 [Start the file service](./installation.md#start). In terminal two, inspect the parameters and run a command that prints `hello`.
 
 ```bash
-reme help job=shell
+reme help name=shell
 reme shell cmd="echo hello"
 ```
 
 | Question | Where to look |
 | --- | --- |
-| Where does the command go? | The [CLI entry point](../../reme/reme.py) dispatches it and the [client](../../reme/services/cli/remote.py) contacts the service |
-| What schedules the work? | Find `jobs.shell` in the [preset](../../reme/builtin/config/file_system.yaml). A Job lists the steps for one task |
-| Which step handles `cmd`? | Follow `fs_shell_step` to the [Shell step](../../reme/steps/file_system/execution.py) for access checks and execution |
-| Which file system does it use? | The [file step](../../reme/steps/file_system/_base.py) declares a `Ref`. Since `shell` omits the instance name, [dependency resolution](../../reme/core/dependencies.py) selects `components.file_system.default` |
+| Where does the command go? | The [CLI entry point](../../reme/reme.py) dispatches it and the [client](../../app/services/cli/commands.py) contacts the service |
+| What schedules the work? | Find `defaults.jobs.shell` in the [preset](../../reme/plugins/file_system/plugin.yaml). A Job lists the steps for one task |
+| Which step handles `cmd`? | Follow `fs_shell_step` to the [Shell step](../../reme/plugins/file_system/steps/execution.py) for access checks and execution |
+| Which file system does it use? | The [file step](../../reme/plugins/file_system/steps/_base.py) declares a `Ref`. Since `shell` omits the instance name, [dependency resolution](../../app/core/dependencies.py) selects `components.file_system.file-system.default` |
 
 To use SQLite, [change the storage configuration](./file_system.md). Clients still call `shell`.
 
@@ -58,7 +58,7 @@ To use SQLite, [change the storage configuration](./file_system.md). Clients sti
 Use Python 3.11+ and run this command at the [repository root](https://github.com/agentscope-ai/ReMe/tree/main/).
 
 ```bash
-pip install -e ".[core,dev]"
+pip install -e ".[core,dev,python]"
 ```
 
 Examples use Bash or Zsh. Installation and validation run package code, so use trusted sources.

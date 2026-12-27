@@ -44,7 +44,6 @@ def test_workload_sizes_and_limits():
         assert all(len(case.stdout.encode()) + case.stdout.count("project/") * 9 <= 65536 for case in cases)
 
 
-@pytest.mark.asyncio
 @pytest.mark.skipif(
     sys.platform == "win32" or not shutil.which("bash") or not shutil.which("rg"), reason="needs Bash and rg"
 )
@@ -126,7 +125,6 @@ def test_failed_sample():
     assert "FAIL" in text and "truncated" in text
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("backend", BACKENDS)
 async def test_storage_measurement(tmp_path, backend):
     row = await storage.measure(backend, tmp_path, 3, [256], 2)
@@ -154,7 +152,6 @@ def test_labelled_retrieval(tmp_path):
         assert result[strategy]["evidence_recall_at_5"] == 1
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["local", "sqlite"])
 async def test_concurrent_shell_measurement(backend):
     row = await scaling.run(SimpleNamespace(files=8, backend=backend, repeats=1))

@@ -19,8 +19,8 @@ These locations can be on different machines. Use the full path in the second ro
 Codex, Claude Code and the [opt-in OpenClaw and Hermes watchers](./connector.md#sqlite) all use the working directory to match a project. OpenClaw reads `cwd` from the session header. Hermes reads `sessions.cwd`. The log or database directory is only used for capture. If the session lacks a valid absolute working directory, `auto-project` skips that turn.
 
 ```bash
-reme manage_agent action=bind project_name=mailer paths='["/work/mailer"]'
-reme manage_agent action=list_projects project_name=mailer
+reme manage_project action=bind project_name=mailer paths='["/work/mailer"]'
+reme manage_project action=list project_name=mailer
 ```
 
 The second command lists one entry per directory. Once you see this entry, continue working in the repo. A binding assigns conversations to a project. It neither scans your repo nor grants access to its files.
@@ -40,9 +40,9 @@ A project name becomes one directory name. Pick a short, Windows-compatible name
 Run `bind` again to add a directory. Repeating a path keeps one copy. If the admin console has its own release schedule, give it a separate project.
 
 ```bash
-reme manage_agent action=bind project_name=mailer paths='["/work/mailer-ui"]'
-reme manage_agent action=bind project_name=admin paths='["/work/mailer/admin"]'
-reme manage_agent action=list_projects
+reme manage_project action=bind project_name=mailer paths='["/work/mailer-ui"]'
+reme manage_project action=bind project_name=admin paths='["/work/mailer/admin"]'
+reme manage_project action=list
 ```
 
 An exact directory can belong to only one project. **The closest matching directory wins** when both a parent and a child match.
@@ -75,21 +75,21 @@ Bind before the conversations you want to include. The agent skips unmatched inp
 List the current bindings and keep the result. Choose the operation you need below, then list the bindings again.
 
 ```bash
-reme manage_agent action=list_projects project_name=mailer
+reme manage_project action=list project_name=mailer
 ```
 
 **Move the backend and keep the frontend.** `replace` replaces **every** binding for this project. This example moves the backend to `/new/mailer`. Include every other directory you want to keep in `paths`.
 
 ```bash
-reme manage_agent action=replace project_name=mailer paths='["/new/mailer","/work/mailer-ui"]'
+reme manage_project action=replace project_name=mailer paths='["/new/mailer","/work/mailer-ui"]'
 ```
 
 **Detach just the frontend.** With `unbind`, list only the directories to remove.
 
 ```bash
-reme manage_agent action=unbind project_name=mailer paths='["/work/mailer-ui"]'
+reme manage_project action=unbind project_name=mailer paths='["/work/mailer-ui"]'
 ```
 
 A batch in progress keeps its original project. ReMe checks bindings before starting each subsequent batch. Moved or detached inputs wait for the next selection without being written to or acknowledged by the old project. Removing the last directory keeps project notes and [custom task instructions](./manage_agent.md#task). After detaching a child, check whether a parent binding now picks up its conversations.
 
-With restricted access, use `list_projects` to see visible bindings. Changes require full workspace access. See the [command schema](../../reme/steps/context_agent/manage.yaml) and [project agent](../../reme/components/context_agent/project.py).
+With restricted access, use `list` to see visible bindings. Changes require full workspace access. See the [command schema](../../reme/plugins/context_agent/steps/manage.py) and [project agent](../../reme/plugins/auto_project/agent.py).

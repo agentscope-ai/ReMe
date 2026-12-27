@@ -1,11 +1,11 @@
 """Query behavior shared by the local tag index and its extensions."""
 
 import pytest
+from native_cases import invoke, storage_components
 
-from reme.components.index.tag import LocalTagIndex
+from reme.plugins.file_system.index.tag import LocalTagIndex
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("match_all", [True, False])
 async def test_inherited_lookup_uses_custom_tag_aliases(match_all):
     batches = []
@@ -27,20 +27,18 @@ async def test_inherited_lookup_uses_custom_tag_aliases(match_all):
     assert await index.paths_for_tags(["inbox", "💡"], match_all=match_all) == ([] if match_all else both)
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_listed_tags_round_trip_across_casefold_boundary(make_app, storage):
-    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    components = storage_components(storage)
     fits, too_long = ("a" * n + "Straße" for n in (57, 58))
     ascii_tag = "b" * 64
     path = "remefs://project/note.md"
     tags = f'{fits}, {too_long}, {ascii_tag}, {ascii_tag}b, "  TWO   Words  "'
     async with make_app(components=components) as app:
         cmd = f"echo '---\nmemory_tags: [{tags}]\n---\nblueberry' > {path}"
-        assert (await app.run_job("shell", cmd=cmd)).success
-        assert (await app.run_job("reconcile_indexes")).success
-        app.context.schedule_cron = True
-        listed = await app.run_job("list_tags")
+        assert (await invoke(app, "shell", cmd=cmd)).success
+        assert (await invoke(app, "reconcile_indexes")).success
+        app.scheduler = True
+        listed = await invoke(app, "list_tags")
         assert listed.success
         keys = [key for key, count in listed.answer["items"]]
         assert keys == [fits.casefold(), ascii_tag, "two_words"]
@@ -52,25 +50,23 @@ async def test_listed_tags_round_trip_across_casefold_boundary(make_app, storage
                 ([ascii_tag, too_long], 0),
                 ([ascii_tag, too_long.casefold()], 0),
             ]:
-                result = await app.run_job("search", tags=terms, tag_match="all", **query)
+                result = await invoke(app, "search", tags=terms, tag_match="all", **query)
                 assert result.success, result.answer
                 count = len(result.metadata["results"]) if query else result.answer["total_files"]
                 assert count == expected, (query, terms)
-        invalid = await app.run_job("update_frontmatter", path=path, key="memory_tags", value=[too_long])
+        invalid = await invoke(app, "update_frontmatter", path=path, key="memory_tags", value=[too_long])
         assert not invalid.success and invalid.metadata["file_system"]["error"]["code"] == "invalid_tags"
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("options", [{"order_by": "TAG"}, {"order": "ASC"}])
 async def test_list_tags_order_matches_job_schema(make_app, options):
     async with make_app() as app:
-        assert not (await app.run_job("list_tags", **options)).success
-        index = app.context.components["tag_index"]["default"]
+        assert not (await invoke(app, "list_tags", **options)).success
+        index = app.component_group("tag_index")["default"]
         with pytest.raises(ValueError, match="order"):
             await index.list_tags(scope=index.source_scope, **options)
 
 
-@pytest.mark.asyncio
 async def test_tag_snapshot_rebuilds_when_normalization_changes(make_app, monkeypatch):
     # The file and its header hash stay identical across the restart.
     header = LocalTagIndex.header.fget
@@ -79,7 +75,7 @@ async def test_tag_snapshot_rebuilds_when_normalization_changes(make_app, monkey
         patch.setattr(LocalTagIndex, "normalize_tags", lambda self, value: ["stale"])
         async with make_app() as app:
             cmd = "echo '---\nmemory_tags: [fresh]\n---\ntext' > remefs://project/note.md"
-            assert (await app.run_job("shell", cmd=cmd)).success
-            assert (await app.run_job("list_tags")).answer["items"] == [("stale", 1)]
+            assert (await invoke(app, "shell", cmd=cmd)).success
+            assert (await invoke(app, "list_tags")).answer["items"] == [("stale", 1)]
     async with make_app() as app:
-        assert (await app.run_job("list_tags")).answer["items"] == [("fresh", 1)]
+        assert (await invoke(app, "list_tags")).answer["items"] == [("fresh", 1)]

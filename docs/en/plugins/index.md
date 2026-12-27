@@ -1,119 +1,60 @@
 # Run your first plugin
 
-Follow the bundled [Auto Finance plugin](./auto-finance.md) from installation to loading. Tests use fixtures and the demo disables chat capture and scheduled collection. Installing dependencies requires network access. The exercise needs no model key.
+Follow [Auto Finance](./auto-finance.md) from installation to a local test. The demo keeps collection and model calls off.
 
-<a id="run-an-example"></a>
+## Install {#install}
 
-To give an existing assistant access to notes, see [Connect your agent](../quick_start_agent.md).
-
-## 1. Install the plugin {#install}
-
-[Prepare the ReMe environment](../developers.md#next) and open two terminals at the repository root. Install the plugin in terminal one.
+At the repository root in an isolated Python 3.11+ environment, install the trusted package.
 
 ```bash
-reme plugins install --editable ./plugins/auto-finance
+python -m pip install -e ".[core,dev,python]" -e ./plugins/auto-finance
 ```
 
-This installs dependencies including `finance-mcp`. With `--editable`, restart after code edits and reinstall after entry-point changes.
-
-<a id="from-package-to-running-agent"></a>
-
-## 2. Check discovery in this environment {#verify}
-
-These commands run locally without a service.
+## Check discovery {#verify}
 
 ```bash
-reme plugins list
-reme plugins show auto-finance
-reme plugins validate auto-finance
+reme plugin list
+reme plugin list name=auto-finance
 ```
 
-| Command | Look for | What it tells you |
-| --- | --- | --- |
-| `list` | `auto-finance` under `PLUGIN` | This environment discovered the entry point |
-| `show` | `Entry point` is `reme_auto_finance` and `Default jobs` includes `run_auto_finance` | The package and its declared tasks are discoverable |
-| `validate` | `Valid ReMe plugin: auto-finance` | The declared classes import and pass validation with the default preset |
+The [manifest](./manifest.md) declares one direct dependency, `context-agent`. The CLI shows `selected` for plugins listed explicitly in the chosen configuration. A dependency can be active with `selected=false`. Use `reme config explain` on the same configuration to inspect the resolved plan.
 
-Use the entry-point name `auto-finance` in commands and configuration. See [the manifest](./manifest.md#entry) for distribution and import names.
+## Run the offline tests {#test}
 
-## 3. Exercise the plugin with test data {#test}
+Run the [offline test suite](./testing.md#tests) to verify corrections, retries and deduplication before connecting a source.
 
-Run the [plugin tests](../../../plugins/auto-finance/tests/test_auto_finance.py) to check feed isolation, duplicate delivery and revisions.
+## Load a plugin {#start}
 
-```bash
-python -m pytest plugins/auto-finance/tests -q
-```
-
-<a id="declare-and-override-settings"></a>
-
-## 4. Load the plugin in a service {#start}
-
-Create `finance-demo.yaml` in the repository root to load the plugin with collection and its scheduled job disabled.
+Save `finance-demo.yaml` alongside the repository README. This selection starts the file system, context, agent framework and finance plugin. The finance Job is off, so no feed is contacted. The demo excludes session capture and screenshots.
 
 ```yaml
-extends: default
-plugins: [auto-finance]
+plugins:
+  - auto-finance
 jobs:
-  watch_codex: {enabled: false}
-  watch_claude: {enabled: false}
-  run_auto_finance: {enabled: false}
+  auto-finance.run_auto_finance:
+    enabled: false
 ```
-
-In terminal one, check for `ENABLED=yes` on `auto-finance`. Use an empty workspace to avoid processing prior messages. [Change ports](../troubleshooting.md#connection) if needed.
 
 ```bash
-reme plugins list --config finance-demo.yaml
-reme start config=finance-demo.yaml workspace_dir=.reme-shell-demo/finance
+reme config check config=finance-demo.yaml
+reme config explain config=finance-demo.yaml
+reme start config=finance-demo.yaml workspace.root=.reme-shell-demo/finance
 ```
 
-Leave the service running. Check health, agent status and the task template in terminal two.
+In a second terminal, check which agents were loaded and inspect the default task.
 
 ```bash
 reme health_check
-reme manage_agent action=list agent_name=auto-finance
+reme manage_agent action=list
 reme manage_agent action=get_task agent_name=auto-finance
 ```
 
-Once the CLI finds the local service, its built-in HTTP and MCP clients can call the service without installing the agent plugin locally. This also applies to `reme list`, `reme upload` and `reme download`. A custom client backend still needs its own plugin in the CLI environment. Run `reme plugins list` to see plugins installed in that environment.
+`auto-finance` can be enabled even with its collection Job off. To see where each setting belongs, read the [manifest guide](./manifest.md).
 
-Expect `healthy` and the following agent state in a new workspace.
+## Stop and remove {#stop}
 
-```json
-[
-  {
-    "agent_name": "auto-finance",
-    "enabled": true,
-    "running": false,
-    "has_pending": false
-  }
-]
-```
-
-`ENABLED=yes` selects the plugin. `enabled=true` enables the agent. With `run_auto_finance.enabled=false`, no scheduled run starts, so the agent can stay idle.
-
-## 5. Stop after the exercise {#stop}
-
-For this exercise, press Ctrl+C in terminal one and wait for shutdown. Reuse the same configuration and workspace next time.
-
-| Goal | Action |
-| --- | --- |
-| Pause only this agent | Run `reme manage_agent action=disable agent_name=auto-finance` on the live service. This cancels an active run. Use `action=enable` to resume. It leaves the disabled Job unchanged. |
-| Start without the plugin | Remove its name from the plugin selection and startup arguments. Remove its `jobs.run_auto_finance` override too, then restart. |
-| Uninstall locally | Deselect it first, then run `reme plugins uninstall auto-finance`. Review the prompt for the distribution that provides the entry point. |
-
-Uninstalling leaves workspace memory in place.
+Stop with Ctrl+C. Start with `config=file_system` to leave the plugin unloaded. To remove the distribution from the current environment, run `python -m pip uninstall reme-auto-finance`. Workspace files stay in place.
 
 ## Troubleshooting {#troubleshooting}
 
-**Why does it say `not installed` after installation?** In the affected terminal, check that `python`, `pip` and `reme` use the same environment.
-
-```bash
-command -v python pip reme
-pip show reme-auto-finance
-```
-
-**Why does validation by directory work but validation by name fail?** `reme plugins validate ./plugins/auto-finance` can read a source tree without installing it. Name-based validation needs the installed entry point in this environment. See [validation code](../../../reme/plugin/validation.py).
-
-**Why does the file show `yes` but the server has no agent?** `list --config` reads the named file. Check the server’s configuration and port, and restart after edits. For a missing `manage_agent` command, check [permissions](../runtime.md). A storage-only plugin has no agent to list.
-
-Continue to [Plugin manifest and configuration](./manifest.md) to see how the switches work. Before connecting live feeds and a model, review [Auto Finance](./auto-finance.md) and the permitted session directories.
+Use `python -m pip show reme-auto-finance` to check the active installation. If the entry is missing, inspect the [wheel](./testing.md#wheel). If startup fails, follow the dependency chain in the error and inspect the [manifest](./manifest.md#errors).

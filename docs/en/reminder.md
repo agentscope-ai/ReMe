@@ -7,22 +7,22 @@ A release failed and you need to decide whether to retry. A background agent can
 [Start the context service](./quick_start_context.md#start), then check pending items in terminal two. Listing preserves their status and sorts by priority, oldest first within each priority.
 
 ```bash
-reme manage_reminder action=list
+reme reminder_inbox action=list
 ```
 
 `[]` means nothing is pending. Read `content` and note the `notice_id`. **Mark the item read after handling it.** Replace `NOTICE_ID` with its ID.
 
 ```bash
-reme manage_reminder action=mark_read notice_id=NOTICE_ID
-reme manage_reminder action=list notice_id=NOTICE_ID
+reme reminder_inbox action=mark_read notice_id=NOTICE_ID
+reme reminder_inbox action=list notice_id=NOTICE_ID
 ```
 
 The second command should show `status=read`. The item leaves the default list. After a timeout, check its ID before retrying. To browse history, filter by status.
 
 ```bash
-reme manage_reminder action=list status=read
-reme manage_reminder action=list status=cancelled
-reme manage_reminder action=list status=all
+reme reminder_inbox action=list status=read
+reme reminder_inbox action=list status=cancelled
+reme reminder_inbox action=list status=all
 ```
 
 ## Who can send reminders? {#roles}
@@ -39,7 +39,7 @@ In the [default preset](../../reme/builtin/config/default.yaml), only `auto-drea
 
 ## Check delivery
 
-`status=read` confirms that the receiving agent handled the item. Check the three [inbox receipts](../../reme/components/inbox/reme_inbox.py) separately.
+`status=read` confirms that the receiving agent handled the item. Check the three [inbox receipts](../../reme/plugins/context_agent/inbox.py) separately.
 
 | Receipt | Meaning | Recorded by |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ If `delivered_at` is empty, check the client integration and channel support for
 
 ## Check for duplicates and send a reminder
 
-These arguments are for the sender’s `reme_manage_reminder` tool.
+These arguments are for the sender’s `reminder_outbox` tool.
 
 | Scenario | Arguments |
 | --- | --- |
@@ -77,16 +77,16 @@ Suppose both a release and a retry failed on the same database timeout. The user
 
 ## Where reminders are stored
 
-Pending items default to `remefs://agents/remy/inbox.json`. Read and cancelled items move to the adjacent [`archive/`](../../reme/components/inbox/reminder_archive.py). ReMe can rebuild `recent.json` from the archive. Prefer a `notice_id` lookup to loading all history.
+Pending items default to `remefs://agents/remy/inbox.json`. Read and cancelled items move to the adjacent [`archive/`](../../reme/plugins/context_agent/reminder_archive.py). ReMe can rebuild `recent.json` from the archive. Prefer a `notice_id` lookup to loading all history.
 
 If the empty inbox is missing, adding a reminder still preserves recent reads from the archive. A retry in the same batch keeps its ID. Across batches, the same sender and text reuse a read reminder for 24 hours after processing, or a cancelled one for 24 hours after receipt, even across archive pages.
 
 ## When does a change merit a reminder?
 
-Keep repeated timeout logs in notes. If duplicate delivery jeopardizes a release and someone must decide whether to pause it, [send a reminder](https://reme.agentscope.io/en/prompts#tool/manage_reminder) with the impact and next step.
+Keep repeated timeout logs in notes. If duplicate delivery jeopardizes a release and someone must decide whether to pause it, [send a reminder](https://reme.agentscope.io/en/prompts#tool/reminder_outbox) with the impact and next step.
 
 ## Troubleshooting
 
 - **Summary without a reminder.** Check [which agent handled the input](./manage_agent.md#status). It may lack permission or see no reason to interrupt you.
-- **Action denied.** Check the [caller’s role](../../reme/steps/inbox/manage_reminder.py) and workspace permissions. Read and cancelled are terminal states.
+- **Action denied.** Check the [caller’s role](../../reme/plugins/context_agent/steps/reminder.py) and workspace permissions. Read and cancelled are terminal states.
 - **Interrupted archive.** Look up the ID and retry the same action. If space is tight, handle pending items first.

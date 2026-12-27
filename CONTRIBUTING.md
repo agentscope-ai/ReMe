@@ -16,7 +16,7 @@ Use the [developer guide](docs/en/developers.md#extensions) to choose a connecto
 Fork [ReMe](https://github.com/agentscope-ai/ReMe), clone your fork and branch from the latest `main`. From the repository root, use Python 3.11+ with Bash or Zsh.
 
 ```bash
-pip install -e ".[core,dev]"
+pip install -e ".[core,dev,python]"
 pip check
 ```
 
@@ -27,7 +27,7 @@ This installs the published `reme-engine` pinned in [pyproject.toml](pyproject.t
 Start a file service in the first terminal. Use a fresh workspace. The `file_system` preset leaves personal session collection off. A plain `reme start` selects `default` and can read local Codex and Claude logs.
 
 ```bash
-reme start config=file_system workspace_dir=.reme-shell-demo/contributing
+reme start config=file_system workspace.root=.reme-shell-demo/contributing
 ```
 
 Open terminal two in the same checkout.
@@ -39,18 +39,18 @@ reme shell cmd="set -C && echo hello > remefs://project/demo/note.md"
 reme shell cmd="cat remefs://project/demo/note.md"
 ```
 
-Expect `healthy` and `hello`. Stop the service with Ctrl+C in terminal one.
+Expect `ready=true` and `hello`. Stop the service with Ctrl+C in terminal one.
 
 ## Find the code and the closest test
 
-Trace the `cat` command above. The [file system preset](reme/builtin/config/file_system.yaml) maps `shell` to `fs_shell_step`. [ShellStep](reme/steps/file_system/execution.py) resolves access and [FileSystem](reme/components/file_system/service.py) reads the note through its storage backend. The [default preset](reme/builtin/config/default.yaml) inherits this command.
+Trace the `cat` command above. The [file system manifest](reme/plugins/file_system/plugin.yaml) maps `shell` to `fs_shell_step`. [ShellStep](reme/plugins/file_system/steps/execution.py) resolves access and [FileSystem](reme/plugins/file_system/service.py) reads the note through its storage backend. The [default preset](reme/builtin/config/default.yaml) inherits this command.
 
 | Change | Where to look | What to test |
 | --- | --- | --- |
-| CLI, HTTP, MCP or Jobs | `reme/services/`, `reme/jobs/` and `reme/core/` | Compare HTTP and MCP access in [test_file_system.py](tests/unit/test_file_system.py). Check error reporting and final events in [test_stream_response.py](tests/unit/test_stream_response.py). |
-| Storage and file operations | [Storage contract](reme/components/storage/base.py) and `reme/steps/file_system/` | Try a stale write and an unauthorized path. Check that the original file survives. |
+| CLI, HTTP, MCP or Jobs | `app/services/`, `app/jobs/` and `app/core/` | Compare HTTP and MCP access in [test_file_system.py](tests/unit/test_file_system.py). Check error reporting and final events in [test_stream_response.py](tests/unit/test_stream_response.py). |
+| Storage and file operations | [Storage contract](reme/plugins/file_system/storage/base.py) and `reme/plugins/file_system/steps/` | Try a stale write and an unauthorized path. Check that the original file survives. |
 | Shell and Python | [Shell](docs/en/shell.md) and [Python](docs/en/python.md) | Check early pipeline termination on Local and SQLite in [test_shell_batching.py](tests/unit/test_shell_batching.py). Verify nested Python calls retain the caller’s limits. Compare output, status and files in [Linux command tests](tests/unit/test_shell_linux.py). |
-| [Memory search](docs/en/memory_search.md) | `reme/components/index/` | Reproduce a missed match with two notes. Verify text and line numbers after restarting and rebuilding. Workspace files remain the source of truth. |
+| [Memory search](docs/en/memory_search.md) | `reme/plugins/file_system/index/` | Reproduce a missed match with two notes. Verify text and line numbers after restarting and rebuilding. Workspace files remain the source of truth. |
 | Benchmarks | [Shell cases](benchmark/performance/shell/cases.py) and [published measurements](benchmark/performance/README.md) | Compare output, exit status and changed files across Bash, Local and SQLite before reporting timings. Include environment, repetitions, median and P95. |
 
 Start with a focused test. This one writes a file over HTTP and reads it back through MCP.
@@ -86,15 +86,11 @@ Start with an existing note and one new event. For example, a team relies on a p
 
 The [Auto Finance manifest](plugins/auto-finance/src/reme_auto_finance/plugin.yaml) pairs an agent with a same-name inbox. The default `manage_agent` job discovers loaded agents automatically. Follow its [tests](plugins/auto-finance/tests/test_auto_finance.py) to check pending messages and retries.
 
-```bash
-pip install -e ./plugins/auto-finance
-reme plugins validate auto-finance
-python -m pytest plugins/auto-finance/tests -q --tb=short
-```
+Follow the [installation](docs/en/plugins/index.md#install) and [offline tests](docs/en/plugins/testing.md#tests) before running a live collector.
 
 ### Harness Connector
 
-Compare the [Codex](reme/components/connector/harness/codex.py) and [Claude Code](reme/components/connector/harness/claude_code.py) parsers. Reuse the restart case above, simulate a failed write and check recovery, redaction and permissions. Verify delivery to the inboxes selected by `agent_names`.
+Compare the [Codex](reme/plugins/connector_harness/codex.py) and [Claude Code](reme/plugins/connector_harness/claude_code.py) parsers. Reuse the restart case above, simulate a failed write and check recovery, redaction and permissions. Verify delivery to the inboxes selected by `settings.subscriptions`.
 
 ```bash
 python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inbox.py -q
@@ -111,25 +107,16 @@ Edit the source that owns the page. The site regenerates `github-pages/.generate
 | Auto Finance | `plugins/auto-finance/README.md` (Chinese) and `docs/en/plugins/auto-finance.md` (English) |
 | Shell benchmarks | `benchmark/performance/README.md` and `benchmark/performance/README_ZH.md` |
 | Agents and tools | Agent templates and tool definitions read by the [reference generator](github-pages/scripts/agent-reference.mjs) |
-| Job and Skill references | `reme/builtin/config/` and `reme/builtin/skills/` |
+| Job and Skill references | `app/builtin/`, `reme/plugins/` and `reme/builtin/skills/` |
 
-Use Node.js 22.13 or later. Run the [site checks](github-pages/README.md) in order. The tests and build share generated files.
-
-```bash
-cd github-pages
-npm ci
-npm test
-npm run build
-```
-
-Run `npm run preview` and open both translations from the sidebar. Follow an inline link and check the title, selected tab and destination section. Run example commands in a fresh workspace and compare the output. Stop the preview with Ctrl+C and return to the repository root with `cd ..`.
+Follow the [local site guide](github-pages/README.md#validate-and-publish) for installation, checks and preview. Run example commands in a fresh workspace and compare the output.
 
 ## Open a pull request
 
 From the repository root, run the checks relevant to your change. For Python changes run the full suite below. Plain `pytest` defaults to `tests/unit`. Plugin suites run separately. For a built Docker image, use `python tests/docker/smoke_image.py --image reme:smoke` with your image tag.
 
 ```bash
-python -m pytest tests/unit tests/integration tests/docker -q --tb=short
+python -m pytest tests/unit tests/integration tests/docker -q --tb=short --durations=20
 pre-commit run --all-files
 git diff --check
 ```

@@ -9,7 +9,7 @@ Test the connection in two sessions. Ask your agent to save a project convention
 If your service is running, [verify the CLI](#cli). For a first run, use Python 3.11+ in terminal 1 and leave the service running.
 
 ```bash
-pip install "reme-ai[core]>=0.5"
+pip install "reme-ai[core,python]>=0.5"
 reme start config=file_system
 ```
 
@@ -24,7 +24,7 @@ command -v reme
 reme health_check
 ```
 
-Note the absolute path to `reme`. If the health check does not return `healthy`, [check the connection](#troubleshooting).
+Note the absolute path to `reme`. If the health check does not return `ready=true`, [check the connection](#troubleshooting).
 
 ## 3. Install the `reme-cli` skill {#skill}
 
@@ -77,7 +77,7 @@ For Codex CLI and Claude Code, the scripts create only missing files. Once `cmp`
 
 Run `codex` and type `$` to select `reme-cli`, or run `claude` and type `/reme-cli`. In the QwenPaw console, select the agent where you installed the skill and start a new chat.
 
-Ask your agent to use `reme-cli` to run `reme health_check` in its terminal. Once it returns `healthy`, try writing and reading a note.
+Ask your agent to use `reme-cli` to run `reme health_check` in its terminal. Once it returns `ready=true`, try writing and reading a note.
 
 ### First conversation · Save a convention
 
@@ -115,8 +115,8 @@ To let ReMe maintain summaries of new conversations, continue with [Explore cont
 | --- | --- |
 | The client cannot find `reme-cli` | Check the `SKILL.md` path in your project. For QwenPaw, check that the current agent has the skill enabled. Start a fresh session. |
 | Your terminal finds `reme` but the assistant cannot | Ask it to run `command -v reme` and check which Python environment it inherited. |
-| The command runs but cannot connect | Check access to the service. For a custom port, tell the assistant to include the actual port on every call, for example `port=2444`. |
-| The service responds but the notes are missing | Verify the service launch directory, `workspace_dir` and permissions. Inside a container or remote terminal, `127.0.0.1` refers to that environment. |
+| The command runs but cannot connect | Check access to the service. For a custom port, tell the assistant to include the actual port on every call, for example `--url http://127.0.0.1:2444`. |
+| The service responds but the notes are missing | Verify the service launch directory, `workspace.root` and permissions. Inside a container or remote terminal, `127.0.0.1` refers to that environment. |
 
 ## Connecting a different client
 

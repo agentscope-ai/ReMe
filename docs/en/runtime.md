@@ -1,109 +1,81 @@
 # Services and permissions
 
-Before sharing notes, decide who can connect, which commands they can use and which directories each command can read or write. The read-only example below shows how these settings work together.
-
 ![A Shell request from client to file system](../figure/reme5/request.svg)
 
-## Who can connect? {#token}
+## Authentication {#token}
 
-For local use, keep the default `127.0.0.1:2333`. To change ports, use `service.port=2444` on the service and `port=2444` on the client. Inside a container, `127.0.0.1` refers to that container.
+Keep the listener on `127.0.0.1:2333`. For another port, set `service.port=2444` at startup. Clients use `--url http://127.0.0.1:2444` or `REME_URL`.
 
-For token authentication, set `REME_API_TOKEN` in the service environment before startup. Clients need the same value. The token controls access to the service. Sharing it does not create separate per-user file permissions.
+Set `REME_TOKEN` in the service and CLI environments to require a token. [HTTP](./http_api.md#token) and [MCP](./mcp.md) clients send `Authorization: Bearer …`. With a token configured, possession grants access to every exposed Job. Listening outside loopback requires a token. Without one, anyone who can reach the local service can call them. Keep private services on a trusted network. File access still depends on the configured workspace, storage and Step settings.
 
-| Client | Where to supply the token |
-| --- | --- |
-| CLI or local MCP bridge | `REME_API_TOKEN` in the client process environment |
-| HTTP or network MCP | `X-ReMe-API-Token` header, as in the [curl example](./http_api.md) |
+## Read-only project access {#reader}
 
-The [service](../../reme/services/base.py) reads the token at startup. A [startup check](../../reme/services/access.py) requires authentication for a non-loopback listener with a Python job enabled. Use a trusted network and encrypted connection between machines. Keep tokens out of URLs and source control.
-
-<a id="publish-only-the-jobs-you-need"></a>
-
-## Allow project reads and disable Python {#reader}
-
-Save the following as `reader.yaml`. This service exposes only the health check, help and Shell. Shell can read project files. It cannot write files or run Python.
+Save `reader.yaml`. This example removes write access across the file system, disables Python, and restricts Shell to reading project files. Other enabled Jobs keep their default visibility.
 
 ```yaml
 extends: file_system
 service:
   port: 2444
-  jobs: [health_check, help, shell]
 components:
   file_system:
-    default:
-      read_only: true
+    file-system.default:
+      settings:
+        read_only: true
+        commands: [cat, ls, rg]
 jobs:
-  refresh_indexes:
+  file-system.refresh_indexes:
     enabled: false
-  reconcile_indexes:
+  file-system.reconcile_indexes:
     enabled: false
-  python:
+  file-system.python:
     enabled: false
-  shell:
+  file-system.shell:
     steps:
       - backend: fs_shell_step
-        read_paths: [project_dir]
-        write_paths: []
+        settings:
+          read_paths: [project_dir]
+          write_paths: []
 ```
 
-The two job settings have different effects. `service.jobs` limits direct client calls. **Hiding the Python job alone still allows Python in Shell.** In this preset, `jobs.python.enabled: false` disables the standalone job and both [`python` and `python3` inside Shell](../../reme/steps/file_system/execution.py).
+Start with an existing project directory. [FileSystem](../../reme/plugins/file_system/service.py) honors `read_only` even when a Step requests a writable path. Restricting the command list also removes `python` and `python3` from Shell.
 
-The Shell commands in this example read files directly. The two index jobs inherited from `file_system` run in the background even when omitted from `service.jobs`. Disable both to prevent them from trying to save snapshots in the read-only workspace.
-
-The [file step](../../reme/steps/file_system/_base.py) resolves `project_dir` to the entire project root, including **every project** in it. To share a single project, use an isolated workspace containing only the approved files. If you later expose other jobs such as `search`, review their read permissions separately.
-
-Create the two empty directories in terminal one. [Read-only mode](../../reme/components/file_system/service.py) skips directory creation. Check that port 2444 is free before starting the service.
+Use `jobs.file-system.shell.allowed_paths: [project/team]` to limit every Step of this Job to a subtree without replacing the Step list. All file operations must also satisfy `app.allowed_paths`, the agent grants and the Step’s read and write permissions. An empty list denies access.
 
 ```bash
-mkdir -p .reme-demo-reader/project .reme-demo-reader/session
-reme start config=reader.yaml workspace_dir=.reme-demo-reader
+mkdir -p .reme-demo-reader/project
+reme start config=reader.yaml workspace.root=.reme-demo-reader
 ```
 
-<a id="limit-shell-to-project-files"></a>
+## Verify access {#verify}
 
-## Verify the permissions {#verify}
-
-In terminal two, check that help lists only `health_check`, `help` and `shell`. The second command can list projects. An empty directory may produce no output.
+In another terminal, check the Job list and read a directory. The last two commands should fail.
 
 ```bash
-reme help port=2444
-reme shell port=2444 cmd="ls remefs://project"
+export REME_URL=http://127.0.0.1:2444
+reme help
+reme shell cmd="ls remefs://project"
+reme shell cmd="ls remefs://session"
+reme shell cmd="echo test > remefs://project/check.md"
 ```
 
-Run the commands separately. **All three should fail.** Check session reads, project writes and Python execution. Use an unused `check.md` path and verify the write fails for lack of permission and creates no file. Even on the wrong service, `set -C` protects existing files.
+`enabled: false` disables execution, including scheduled runs. `expose: false` hides an enabled Job from the CLI, HTTP and MCP while retaining internal calls and schedules. For example, `read_inbox` is available only inside a processing batch. A Step can grant less file access than the service.
 
-```bash
-reme shell port=2444 cmd="ls remefs://session"
-reme shell port=2444 cmd="set -C && echo test > remefs://project/check.md"
-reme shell port=2444 cmd="python -c 'print(42)'"
+## Embedded applications
+
+```python
+import asyncio
+
+from reme import ReMe
+
+
+async def main():
+    async with ReMe(config="file_system", workspace={"root": ".reme-sdk"}) as app:
+        result = await app.call("version")
+        assert result.success, result.metadata
+        print(result.answer)
+
+
+asyncio.run(main())
 ```
 
-Check the exit status and error message. If you see `42` or a successful write, verify the port, the YAML loaded at startup and the indentation of `jobs`. Restart after changes and repeat the checks.
-
-## Why can help list a command the assistant cannot use?
-
-Check [job scope](../../reme/core/job_scope.py) in this order. Mentioning a command in help or a skill cannot grant access.
-
-| Check | Effect |
-| --- | --- |
-| Preset and `enabled` | The `file_system` preset provides `list_context`; `default` adds `manage_agent`. `enabled` defaults to `true`. Set it to `false` to stop execution and publication. |
-| `expose` | `false` keeps a Job internal. `true` allows HTTP, MCP and CLI calls. Ordinary and streaming Jobs default to `true`. Cron Jobs default to `false`. Background Jobs stay internal. MCP and agents skip streams. |
-| [`commands`](./configuration.md#commands) | Shell and Python share a file system allowlist. Each Step and the current task can only narrow it. |
-| `service.jobs` | Select enabled, publishable jobs by their raw names. An empty list publishes none. Nested calls can only narrow the scope. |
-| `service.injected_job_kwargs` | MCP applies fixed values to the tool's input rules. For example, fixing `list_context` to `type: project` lets the caller pass just `project_name`. HTTP and MCP reject overrides. |
-| Transport | Network MCP cannot select local paths on the client. For uploads and downloads, see [local transfers](./integration.md#file-transfers). |
-| Batch and paths | A [Context Agent](./context_agent.md) has a private `read_inbox` for the current batch. Shell and Python can write within the authorized target directory only after reading all required batch inputs. Editing a description never grants access. |
-
-Local CLI calls also check `expose`. With `jobs.version.expose=false`, `reme start job=version` fails, but the application can still call `app.run_job("version")`. `service.jobs` limits the Jobs published by the service.
-
-## Who owns resources in an embedded application?
-
-The service owns the application lifecycle. Embedded callers use `async with Application(**config)`. To host a service, select it with `create_service(app)`. Components declare dependencies with `bind()`, and steps resolve components with `Ref`. Dependencies start first and close in reverse order.
-
-After `replace_component()`, consumers use the new dependency even if you replaced it while stopped. If startup fails, rollback waits for the file engine workers to exit. ReMe closes model clients it creates. Callers close any models or HTTP clients they supply.
-
-When a valid cron schedule runs out of dates, the job waits for `wake_on` or shutdown. An event runs the scheduled steps without repeating `init_steps`.
-
-Only supervised workers load [`restart_service`](./http_api.md#restart). It is exposed by default. If you set `service.jobs`, include `restart_service` to allow remote restarts. Set `jobs.restart_service.expose=false` to close all external entry points for this Job. See [deployment](./deployment.md) for running the service and the [Job API](./reference/jobs.md) for parameters.
-
-If the replacement fails to start, the supervisor retries the last healthy configuration once. It keeps the resolved settings in memory, so editing the YAML cannot redirect recovery to another workspace. Check the new run ID before making further requests.
+The [application](../../app/core/application.py) closes components in reverse dependency order. Scheduling is off in this embedded example. A supervised service runs schedules and supports [worker replacement](./http_api.md#restart).

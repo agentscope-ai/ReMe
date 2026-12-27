@@ -58,11 +58,11 @@
 准备 Python 3.11+ 和两个终端。在**终端一**安装 ReMe 并保持文件服务运行，无需模型或 API 密钥。
 
 ```bash
-pip install "reme-ai[core]>=0.5"
+pip install "reme-ai[core,python]>=0.5"
 reme start config=file_system
 ```
 
-笔记保存在当前目录的 `.reme` 中。其他安装方式见[安装指南](https://reme.agentscope.io/zh/start/installation#install)。
+在**终端二**执行 `reme health_check`，确认 `ready=true`。笔记保存在当前目录的 `.reme` 中。其他安装方式见[安装指南](https://reme.agentscope.io/zh/start/installation#install)。
 
 ### 5 分钟 ReMe Demo
 
@@ -166,6 +166,8 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 2. **更新摘要。** [Context Agent](https://reme.agentscope.io/zh/principles/context_agent) 将“服务重启后去重失效”写入 `SUMMARY.md`，并在笔记中引用两次测试记录。
 3. **跨会话接手。** Claude Code 用 [`reme list_context`](https://reme.agentscope.io/zh/guide/context) 读取摘要，核对原文，接着排查原因。
 
+`reme start` 默认加载文件系统和三个整理助手，并通过依赖加载上下文、助手框架和会话采集。`reme plugin list` 列出已安装的插件，`reme config explain` 展示实际选择和对外开放的 Job。
+
 | 数据连接器 | 采集内容 | 启用方式 |
 | --- | --- | --- |
 | [Harness watcher（JSONL）](https://reme.agentscope.io/zh/guide/connector#start) | Codex 和 Claude Code 的会话 | `default` 预设默认开启 |
@@ -173,7 +175,7 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 | [屏幕采集](reme/builtin/config/connector.yaml) | 画面变化时保存 PNG 截图 | `connector` 预设默认关闭 |
 | [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) | 财经新闻和经济数据发布日历 | 可选插件 |
 
-获得录屏权限后，运行 `reme start config=connector jobs.capture_screen.enabled=true` 可每五分钟采集一次屏幕。画面发生变化时，ReMe 将截图保存到 `remefs://resource/screenshots/`。截图不会发送给 Context Agent，默认在最后一次采到该画面 3 天后清理。
+获得录屏权限后，运行 `reme start config=connector jobs.connector-screenshot.capture_screen.enabled=true` 可每五分钟采集一次屏幕。画面发生变化时，ReMe 将截图保存到 `remefs://resource/screenshots/`。截图不会发送给 Context Agent，默认在最后一次采到该画面 3 天后清理。
 
 | 内置 Context Agent | 记忆范围 | 值得留下什么 |
 | --- | --- | --- |

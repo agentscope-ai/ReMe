@@ -12,9 +12,9 @@ from tempfile import TemporaryDirectory
 import pytest
 
 from benchmark.performance.fixtures import BACKENDS, project
-from reme.components.file_system.shell.parser import Command, Parser, Pipeline
-from reme.components.file_system.shell.registry import SPECS
-from reme.components.storage import SQLiteStorage
+from reme.plugins.file_system.shell.parser import Command, Parser, Pipeline
+from reme.plugins.file_system.shell.registry import SPECS
+from reme.plugins.file_system.storage import SQLiteStorage
 from reme.schema.file_path import RemePath
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="needs Linux and GNU tools")
@@ -176,7 +176,6 @@ async def reme_result(backend, folder, script):
         return Outcome(result.exit_code, result.stdout.replace(str(ROOT), "@"), bool(result.stderr), changes(tree))
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("script", CASES)
 async def test_against_bash(tmp_path, script, subtests):
     expected = linux_result(script)
@@ -186,7 +185,6 @@ async def test_against_bash(tmp_path, script, subtests):
             assert actual == expected, f"{script!r} Linux={expected!r} {backend.__name__}={actual!r}"
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("script", DIFFERENCES)
 async def test_known_difference(tmp_path, script, subtests):
     expected = DIFFERENCES[script]

@@ -6,7 +6,11 @@
 
 - [`file_system`](../../reme/builtin/config/file_system.yaml) 支持读写文件、搜索和查询已有摘要，无需模型。
 - [`default`](../../reme/builtin/config/default.yaml) 增加会话采集、自动整理和提醒。启动前先[选模型后端](./model_config.md)，确认[允许读取的日志](#roots)。
-- [`connector`](../../reme/builtin/config/connector.yaml) 在 `file_system` 上增加可选的[屏幕采集](#screen-capture)，默认关闭。这个预设不启动会话采集和 Context Agent。
+- [`connector`](../../reme/builtin/config/connector.yaml) 通过 `context` 依赖 `file-system`，提供可选的[屏幕采集](#screen-capture)，默认关闭。这个预设不启动会话采集和 Context Agent。
+
+`reme start` 直接选中 `file-system`、`auto-memory`、`auto-dream` 和 `auto-project`，再加载 `context`、`context-agent` 和 `connector-harness`，共七个[内置插件](./architecture.md#layers)。`file_system` 是预设名，对应的插件名是 `file-system`。
+
+多份 YAML 的 `plugins` 按顺序合并，命令行显式传入的列表会替换选择。例如，单独安装并配置好 `auto-finance` 后，`reme start 'plugins=["auto-finance"]'` 只加载它和 `context-agent`、`context`、`file-system`，不会采集本地会话。若还要保留默认功能，在继承 `default` 的 YAML 中添加 `auto-finance`。详见[插件清单](./plugins/manifest.md#priority)。
 
 ## 写一份自己的配置
 
@@ -24,40 +28,41 @@ service:
 在终端一启动。演示用单独的工作区，避免碰到正在使用的笔记。
 
 ```bash
-reme start config=mailer.yaml workspace_dir=.reme-mailer
+reme start config=mailer.yaml workspace.root=.reme-mailer
 ```
 
-在终端二验证。第一条应该返回 `healthy`，第二条应该用中文解释 `shell`。命令名和参数名仍然用英文。
+在终端二验证。第一条应该返回 `ready=true`，第二条应该用中文解释 `shell`。命令名和参数名仍然用英文。
 
 ```bash
-reme health_check port=2444
-reme help job=shell port=2444
+reme health_check --url http://127.0.0.1:2444
+reme help name=shell --url http://127.0.0.1:2444
 ```
 
 ## 只想临时改一次怎么办？
 
-在终端一按 Ctrl+C 停掉刚才的服务，再运行下面的命令。这次用 2555 端口，文件里写的 2444 不会被改掉。终端二也要换成 `reme health_check port=2555`。
+在终端一按 Ctrl+C 停掉刚才的服务，再运行下面的命令。这次用 2555 端口，文件里写的 2444 不会被改掉。终端二也要换成 `reme health_check --url http://127.0.0.1:2555`。
 
 ```bash
-reme start config=mailer.yaml workspace_dir=.reme-mailer service.port=2555
+reme start config=mailer.yaml workspace.root=.reme-mailer service.port=2555
 ```
 
-- **启动服务**时用 `service.port`，表示在哪儿等请求。**调用服务**时用 `port`，表示去哪里找它。端口号范围是 1 到 65535。点号表示配置里的下一层，见[参数解析](../../reme/config/arguments.py)。
-- [配置合并](../../reme/config/loader.py)时，改 `service.port` 会保留 `service.host`。列表会整份替换。比如只写 `skills: [custom/team-review]`，原来的两项 Skill 就不在列表里了。更换组件的 `backend` 时要重新填写新后端需要的设置。
+启动服务时用 `service.port` 指定监听端口。客户端用 `--url` 或 `REME_URL` 选择服务。
 
-应用、内置组件、Job 和 Step 会校验配置字段。把 `commands` 拼成 `comands` 会导致启动失败。关闭 Codex 采集请设置 `jobs.watch_codex.enabled=false`。服务令牌使用环境变量 `REME_API_TOKEN`。
+[配置合并](../../app/config/loader.py)时，改 `service.port` 会保留 `service.host`。普通列表整份替换，只有 `plugins` 在多份 YAML 间合并。比如只写 `skills: [custom/team-review]`，原来的两项 Skill 就不在列表里了。更换组件的 `backend` 时要重新填写新后端需要的设置。
 
-ReMe 在工作区根目录用 `.reme.lock` 防止两个服务同时写入。配置工作区子目录或本地存储挂载点时，请避开这个顶层名称。
+应用、内置组件、Job 和 Step 会校验配置字段。把 `commands` 拼成 `comands` 会导致启动失败。
 
-在 Job 的 `defaults` 中设置调用默认值。例如，`jobs.search.defaults.limit=3` 让一次搜索默认返回最多 3 个文件，`reme help job=search` 和 MCP 工具说明也会显示 3。调用时传入的 `limit` 优先。命令行用 `null` 表示空值，`effort=none` 中的 `none` 是字符串。
+覆盖插件对象时写全名，例如用 `jobs.connector-harness.watch_codex.enabled=false` 关闭 Codex 采集。应用自己定义的对象用短名。
 
-要限制本地文件访问范围，可在启动时传入 `'jobs.shell.allowed_paths=["project/mailer"]'`。路径相对于工作区。最终可访问的范围是这个列表、Step 权限和调用方授权的交集。空列表 `[]` 禁止访问文件，`null` 表示该 Job 不额外限制路径。
+在 Job 的 `defaults` 中设置调用默认值。例如，`jobs.file-system.search.defaults.limit=3` 让一次搜索默认返回最多 3 个文件，`reme help name=search` 和 MCP 工具说明也会显示 3。调用时传入的 `limit` 优先。命令行用 `null` 表示空值，`effort=none` 中的 `none` 是字符串。
+
+要限定可访问路径，参见[只读示例](./runtime.md#reader)。
 
 ## 密钥、环境变量放在哪儿？
 
 在启动目录的 `.env` 里一行写一项，例如 `LLM_MODEL_NAME=your-model-name`。配置里用 `${LLM_MODEL_NAME}` 读取这个值，`${LLM_MODEL_NAME:-fallback}` 表示没有定义时用 `fallback`。变量名要和配置里引用的名字一致。
 
-[ReMe](../../reme/config/environment.py) 先看启动目录，再往上最多找五层，用找到的第一份 `.env`。终端里已经导出的同名变量优先。改完重新启动服务，别把密钥提交到仓库。
+CLI 先读取启动目录中的 `.env`，然后应用启动进程的环境变量，最后应用显式传入的 `--env-file`。同名变量以后者为准。[重启工作进程](./http_api.md#restart)时沿用已解析的环境变量，重新读取所选配置文件。修改 `.env` 后需停止服务再启动，令牌设置见[服务认证](./runtime.md#token)。
 
 ## 选择会话目录 {#roots}
 
@@ -66,8 +71,8 @@ ReMe 在工作区根目录用 `.reme.lock` 防止两个服务同时写入。配�
 ```yaml
 extends: default
 jobs:
-  watch_openclaw: {enabled: true}
-  watch_hermes: {enabled: true}
+  connector-harness.watch_openclaw: {enabled: true}
+  connector-harness.watch_hermes: {enabled: true}
 ```
 
 ```bash
@@ -78,23 +83,23 @@ reme start config=watchers.yaml
 
 ## 开启屏幕采集 {#screen-capture}
 
-安装 [`reme-ai[core]`](./installation.md#start) 并取得录屏权限后，运行以下命令。仅指定 `config=connector` 时不会截屏。
+安装 [`reme-ai[core,python]`](./installation.md#start) 并取得录屏权限后，运行以下命令。仅指定 `config=connector` 时不会截屏。
 
 ```bash
-reme start config=connector jobs.capture_screen.enabled=true
+reme start config=connector jobs.connector-screenshot.capture_screen.enabled=true
 ```
 
-服务每 5 分钟检查一次各个显示器。停止服务后，去掉 `jobs.capture_screen.enabled=true` 再启动即可关闭采集。已有截图仍按保留期限清理，详见[截图的保存和去重](./data_collection.md#screen-capture)。
+服务每 5 分钟检查一次各个显示器。停止服务后，去掉 `jobs.connector-screenshot.capture_screen.enabled=true` 再启动即可关闭采集。已有截图仍按保留期限清理，详见[截图的保存和去重](./data_collection.md#screen-capture)。
 
 ## 配置采集副本的保留时间 {#retention}
 
-`cleanup_resources` 在服务运行期间每天凌晨 3 点执行。下表列出各预设的默认值。启动时可以单独修改天数，例如 `reme start config=connector components.resource_store.screenshots.ttl_days=1`。保留天数必须为正整数，设为 `null` 可关闭对应的到期检查。
+`cleanup_resources` 在服务运行期间每天 UTC 03:00执行。下表列出各预设的默认值。启动时可以单独修改天数，例如 `reme start config=connector components.resource_store.connector-screenshot.screenshots.settings.ttl_days=1`。保留天数必须为正整数，设为 `null` 可关闭对应的到期检查。
 
 | 预设 | 配置项 | 默认天数 |
 | --- | --- | --- |
-| `default` | `components.resource_store.harness.session_ttl_days` | 90 |
-| `default` | `components.resource_store.harness.image_ttl_days` | 7 |
-| `connector` | `components.resource_store.screenshots.ttl_days` | 3 |
+| `default` | `components.resource_store.connector-harness.harness.settings.session_ttl_days` | 90 |
+| `default` | `components.resource_store.connector-harness.harness.settings.image_ttl_days` | 7 |
+| `connector` | `components.resource_store.connector-screenshot.screenshots.settings.ttl_days` | 3 |
 
 关闭会话图片的独立到期检查后，图片仍会[随会话原文一起清理](./connector.md#retention)。
 
@@ -112,8 +117,9 @@ reme start config=connector jobs.capture_screen.enabled=true
 extends: file_system
 components:
   file_system:
-    default:
-      commands: [cat, grep, rg, python]
+    file-system.default:
+      settings:
+        commands: [cat, grep, rg, python]
 ```
 
 省略 `commands` 会继承上层设置，`commands: []` 禁用命令，但独立的 `reme python` 仍能做计算。`python` 和 `python3` 共用一项权限。要完全关闭 Python，见[只读服务示例](./runtime.md#reader)。
@@ -122,12 +128,13 @@ components:
 
 ```yaml
 jobs:
-  python:
+  file-system.python:
     steps:
       - backend: fs_python_step
-        commands: [cat, rg]
-        read_paths: [project_dir]
-        write_paths: []
+        settings:
+          commands: [cat, rg]
+          read_paths: [project_dir]
+          write_paths: []
 ```
 
 在 `reme python` 中执行 `print(sorted(vars(reme)))`，会看到 `['cat', 'rg']`。Shell 的 `fs_shell_step` 也可以设置 `commands`。从 Shell 调用 Python 时，两边的限制同时生效。命令白名单只决定能运行哪些命令，[路径和写入权限](./runtime.md)另行检查。
@@ -136,7 +143,7 @@ jobs:
 
 ### 工具说明与语言
 
-`language` 控制 CLI 帮助、MCP 和 Agent 看到的说明，命令名和参数名保持不变。`zh-CN`、`ZH_cn` 都优先选 `description_zh`，缺少或为空时退回 `description`。单步 Job 可以沿用 [Step 的说明与参数](../../reme/steps/context_agent/manage.yaml)。要改写某个 Job 的说明，在配置中覆盖对应字段。
+`language` 支持 `en` 和 `zh`。中文优先使用 `description_zh`，缺失时读取 `description`。Job、参数与工具名保持不变。
 
 ### 如何读 Prompt 里的条件
 
@@ -144,7 +151,7 @@ jobs:
 
 | 模板 | 条件 | 含义 |
 | --- | --- | --- |
-| manage_reminder | `[sender]`、`[recipient]` | 发送方查询、新增、撤销，接收方查询、标记已读 |
+| reminder_inbox / reminder_outbox | — | 接收方查询和标记已读，发送方查询、添加和撤销 |
 | read_inbox | `[harness]` | 如何读完本批会话原文、查看配图和引用关键证据 |
 | read_inbox | `[message]` | 条目直接包含消息内容，字段由来源决定 |
 
@@ -152,7 +159,7 @@ jobs:
 
 ## 配置 Agent 的系统提示词和工具
 
-在 `components.agent_wrapper.<名称>` 中配置普通 Agent 的提示词和工具。省略 `base_system_prompt` 时，Wrapper 使用内置的多语言基础提示词。指定字符串会完整替换默认内容。下面的 Agent 只能调用 ReMe 的 `version` 工具。
+在 `components.agent_wrapper.<名称>.settings` 中配置普通 Agent 的提示词和工具。省略 `base_system_prompt` 时，Wrapper 使用内置的多语言基础提示词。指定字符串会完整替换默认内容。下面的 Agent 只能调用 ReMe 的 `version` 工具。
 
 ```yaml
 extends: default
@@ -160,15 +167,16 @@ components:
   agent_wrapper:
     reader:
       backend: codex
-      model: ${LLM_MODEL_NAME:-qwen4-35b-a3b}
-      base_system_prompt: 用一句话说明当前服务版本。
-      job_tools: [version]
-      native_tools: false
+      settings:
+        model: ${LLM_MODEL_NAME:-qwen4-35b-a3b}
+        base_system_prompt: 用一句话说明当前服务版本。
+        job_tools: [version]
+        native_tools: false
 ```
 
 用 `cwd` 指定原生工具的工作目录，默认为工作区根目录。相对路径从这里算起，绝对路径指向宿主机目录。
 
-[后台助手](./context_agent.md)每批开启独立会话，从 `components.context_agent.<名称>.job_tools` 选择工具，关闭原生工具。角色取自 [`system_prompt`](../../reme/components/context_agent/base.yaml)，与普通会话的 `base_system_prompt` 独立。[任务正文](./manage_agent.md#task)作为用户消息单独传入。
+[后台助手](./context_agent.md)每批开启独立会话，从 `components.context_agent.<名称>.settings.job_tools` 选择工具，关闭原生工具。角色取自 [`system_prompt`](../../reme/plugins/context_agent/base.yaml)，与普通会话的 `base_system_prompt` 独立。[任务正文](./manage_agent.md#task)作为用户消息单独传入。
 
 `reply`、`reply_stream` 和 `create_session` 不接受临时覆盖提示词和工具。Codex 续聊或复制会话时沿用原系统提示词，改配置后请新开会话验证。
 
@@ -192,8 +200,8 @@ AgentScope 达到迭代上限时，ReMe 在 `reply_end` 中报告一次失败。
 
 AgentScope 的 `usage` 事件用 `chunk` 记录单次模型调用的用量，`metadata.native` 保留原始事件。设置 `output_schema` 后，AgentScope 会在回复成功后额外调用一次模型，结果保存在 `reply["raw"]["structured_response"]` 中。如果这次调用被内容过滤，最终状态为 `failed`。两个阶段都返回用量时，`reply["usage"]` 包含两者的总和。
 
-AgentScope 在同一工作区共享会话。每个会话状态文件默认最多 256 MiB，可用 `components.agent_wrapper.default.session_max_bytes` 设置字节数。同一目录下的 AgentScope 实例应使用相同的值。保存超限时，本轮返回失败并保留回复内容，磁盘上一次成功保存的状态保持不变。
+AgentScope 在同一工作区共享会话。每个会话状态文件默认最多 256 MiB，可用 `components.agent_wrapper.context-agent.default.settings.session_max_bytes` 设置字节数。同一目录下的 AgentScope 实例应使用相同的值。保存超限时，本轮返回失败并保留回复内容，磁盘上一次成功保存的状态保持不变。
 
 ## 确认启动结果
 
-用 [`reme help`](../../reme/steps/system/help.py) 查看当前服务允许调用的命令。沿用临时端口时运行 `reme help port=2555`。如果缺少预期命令，先核对[服务权限](./runtime.md)。
+用 [`reme help`](../../app/steps/system/help.py) 查看当前服务允许调用的命令。沿用临时端口时运行 `reme help --url http://127.0.0.1:2555`。如果缺少预期命令，先核对[服务权限](./runtime.md)。

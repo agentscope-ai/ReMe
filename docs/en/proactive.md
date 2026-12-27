@@ -9,7 +9,7 @@ The optional [Auto Finance plugin](./plugins/auto-finance.md) illustrates this p
 1. The [connector](../../plugins/auto-finance/src/reme_auto_finance/connector.py) collects news and calendar events from configured sources and queues messages in the `auto-finance` inbox.
 2. [FinanceAgent](../../plugins/auto-finance/src/reme_auto_finance/agent.py) also invokes a [market sampler](../../plugins/auto-finance/src/reme_auto_finance/market.py) while preparing inputs. A quiet news cycle still allows sampling. Quotes and messages can enter the same run, with input limits determining individual batches.
 
-The [domain agent](../../reme/components/context_agent/plugin.py) can maintain summaries and topics under `plugin/auto-finance/`. The base service alone leaves this plugin inactive. See [Domain Context Agent](./plugins/domain_context_agent.md) for custom sources.
+The [domain agent](../../reme/plugins/context_agent/plugin.py) can maintain summaries and topics under `plugin/auto-finance/`. The base service alone leaves this plugin inactive. See [Domain Context Agent](./plugins/domain_context_agent.md) for custom sources.
 
 ## Which changes deserve attention?
 
@@ -28,7 +28,7 @@ Two inboxes participate. `auto-finance` receives evidence for analysis. `remy` r
 
 ## Who can submit, cancel and acknowledge?
 
-The [reminder tool](../../reme/steps/inbox/manage_reminder.py) checks caller identity. Senders need a bound recipient, tool access and all required batch reads before submitting or cancelling. The built-in `auto-dream` can also send reminders.
+The [reminder Jobs](../../reme/plugins/context_agent/steps/reminder.py) separate `reminder_outbox` for senders from `reminder_inbox` for recipients. A sender needs a bound recipient and tool access, and must finish reading the batch before adding or cancelling a reminder.
 
 | Action | Sender | Recipient |
 | --- | --- | --- |
@@ -37,18 +37,18 @@ The [reminder tool](../../reme/steps/inbox/manage_reminder.py) checks caller ide
 | `cancel` | Cancel its own pending reminder | — |
 | `mark_read` | — | Acknowledge processing |
 
-The [inbox](../../reme/components/inbox/reme_inbox.py) reuses a pending item from the same sender with identical text. The 24-hour [archive window](../../reme/components/inbox/reminder_archive.py) starts at handling for read items and receipt for cancelled items. The agent checks for reworded duplicates.
+The [inbox](../../reme/plugins/context_agent/inbox.py) reuses a pending item from the same sender with identical text. The 24-hour [archive window](../../reme/plugins/context_agent/reminder_archive.py) starts at handling for read items and receipt for cancelled items. The agent checks for reworded duplicates.
 
 For retries, ordered reference IDs identify the batch. Without references the tool uses the current run ID.
 
 ## Has the notification reached the user?
 
-A new entry starts as `pending`. The receiving agent can mark it `read` or the original sender can cancel it (`cancelled`). Either outcome [archives the item](../../reme/components/inbox/reminder_archive.py).
+A new entry starts as `pending`. The receiving agent can mark it `read` or the original sender can cancel it (`cancelled`). Either outcome [archives the item](../../reme/plugins/context_agent/reminder_archive.py).
 
 On a `default` service, inspect the full response with history to compare each status with its receipts.
 
 ```bash
-reme manage_reminder action=list status=all cli_json=true
+reme reminder_inbox action=list status=all --json
 ```
 
 Desktop and chat notifications require client integration. Check the channel’s [delivery and user-read receipts](./reminder.md#receipts) independently.

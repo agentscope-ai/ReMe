@@ -9,7 +9,8 @@ from zoneinfo import ZoneInfo
 from finance_mcp.components.news import cls, rolling
 from finance_mcp.components.news.catalog import SOURCES
 
-from reme.components.connector import BaseMessageConnector, Page
+from reme.app import register
+from reme.plugins.context.connector import BaseMessageConnector, Page
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -74,6 +75,7 @@ def changes(source, rows, prior, at):
     return items, state
 
 
+@register("finance_sources")
 class FinanceConnector(BaseMessageConnector):
     """One page and independent source checkpoints commit atomically in MessageInbox."""
 

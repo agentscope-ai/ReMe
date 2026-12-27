@@ -58,17 +58,17 @@ Today’s AI models are rarely short on intelligence—what’s missing in every
 Use Python 3.11+ and two terminals. In **terminal 1**, install ReMe and leave the file service running. No model or API key is required.
 
 ```bash
-pip install "reme-ai[core]>=0.5"
+pip install "reme-ai[core,python]>=0.5"
 reme start config=file_system
 ```
 
-The service stores notes in `.reme` under the current directory. See [installation options](https://reme.agentscope.io/en/start/installation#install) for other setups.
+In **terminal 2**, run `reme health_check` and wait for `ready=true`. Notes live in `.reme` under the current directory. See [installation options](https://reme.agentscope.io/en/start/installation#install) for other setups.
 
 ### 5-Minute ReMe Demo
 
 **A customer received the same email twice.** You and your agent spend two days investigating. When a new agent takes over on Wednesday, how will it know what's left to do?
 
-In **terminal 2**, run each block in full, including the closing `SH` or `PY`.
+In terminal 2, run each block in full, including the closing `SH` or `PY`.
 
 **1. Monday and Tuesday · Keep a daily task list**
 
@@ -166,6 +166,8 @@ On Tuesday, you test email retries with Codex. Retrying the same message ID deli
 2. **Update the summary.** A [Context Agent](https://reme.agentscope.io/en/principles/context_agent) records “Deduplication fails after a restart” in `SUMMARY.md` and cites both tests in the notes.
 3. **Resume in another session.** Claude Code reads the summary with [`reme list_context`](https://reme.agentscope.io/en/guide/context), checks the cited tests and investigates the cause.
 
+`reme start` selects the file system and three memory agents. Their dependencies add context, agent tools and session collection. Inspect installed plugins with `reme plugin list` and the resolved selection and exposed Jobs with `reme config explain`.
+
 | Data Connector | What it collects | Availability |
 | --- | --- | --- |
 | [Harness watcher (JSONL)](https://reme.agentscope.io/en/guide/connector#start) | Codex and Claude Code sessions | Enabled in `default` |
@@ -173,7 +175,7 @@ On Tuesday, you test email retries with Codex. Retrying the same message ID deli
 | [Screen capture](reme/builtin/config/connector.yaml) | PNG snapshots of changed screens | Off by default in `connector` |
 | [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) | Financial news and release calendars | Optional plugin |
 
-With screen recording permission, run `reme start config=connector jobs.capture_screen.enabled=true` to sample the screen every five minutes. ReMe saves changed screens in `remefs://resource/screenshots/`. This preset keeps screenshots out of Context Agent inboxes and expires them three days after the last observation by default.
+With screen recording permission, run `reme start config=connector jobs.connector-screenshot.capture_screen.enabled=true` to sample the screen every five minutes. ReMe saves changed screens in `remefs://resource/screenshots/`. This preset keeps screenshots out of Context Agent inboxes and expires them three days after the last observation by default.
 
 | Built-in Context Agent | Scope | Example of what to remember |
 | --- | --- | --- |

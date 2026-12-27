@@ -17,7 +17,7 @@ PY
 The server accepted mail 42 before the client timed out.
 ```
 
-[ReMe](../../reme/steps/file_system/execution.py) runs the code in an isolated Python environment called a sandbox. It supplies a `reme` object for permitted file operations. Use it for `remefs://` paths. Local packages, host paths and network access are unavailable.
+[ReMe](../../reme/plugins/file_system/steps/execution.py) runs the code in an isolated Python environment called a sandbox. It supplies a `reme` object for permitted file operations. Use it for `remefs://` paths. Local packages, host paths and network access are unavailable.
 
 With only `shell` exposed, use `python` or `python3` in Shell. Both provide the same sandbox and preloaded `reme` object. Skip `import reme`. Use `-c` to process piped data or `python3 - <<'PY'` for a [multiline script](./shell.md).
 
@@ -171,5 +171,5 @@ PY
 ## Recover from an error
 
 - **A variable is missing.** Each `reme python` starts fresh. Put related code in one script and save persistent results to a file.
-- **Too much output.** Print counts and a few sources. Put `cli_json=true` between `reme python` and `<<'PY'` to inspect `metadata.reme_python`.
+- **Too much output.** Print counts and a few sources. Put `--json` between `reme python` and `<<'PY'` to inspect `metadata.reme_python`.
 - **Memory or time limit reached.** Narrow the directory or file pattern and process smaller batches. The detailed report stores every source. Use counters if you need only totals. [Default limits](../../reme/schema/python_execution.py) include 256 MiB memory. Check for completed writes before retrying.

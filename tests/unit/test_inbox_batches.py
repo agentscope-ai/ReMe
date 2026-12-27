@@ -6,11 +6,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from native_cases import invoke, storage_components
 
-from reme.components.connector import Page
-from reme.core.job_scope import agent_tool_definition
+from reme.core.job_scope import tool_content
+from reme.plugins.context.connector import Page
+from reme.plugins.context_agent.tools import agent_tool_definition
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("review_plugin")]
+pytestmark = pytest.mark.usefixtures("review_plugin")
 
 
 def application(make_app, storage="local", **policy):
@@ -18,8 +20,7 @@ def application(make_app, storage="local", **policy):
         "default",
         plugins=["test-review"],
         components={
-            "storage": {storage: {"backend": storage}},
-            "file_system": {"default": {"storage": storage}},
+            **storage_components(storage),
             "inbox": {"review": {"backend": "message", **policy}},
             "context_agent": {
                 "review": {"backend": "review", "agent_wrapper": "default", "job_tools": ["read_inbox", "shell"]}
@@ -36,9 +37,9 @@ async def deliver(agent, items, cursor=1):
 
 async def test_oldest_entry_triggers_after_restart(make_app, monkeypatch):
     now = 1000
-    monkeypatch.setattr("reme.components.inbox.batch.time", lambda: now)
+    monkeypatch.setattr("reme.plugins.context.inbox.batch.time", lambda: now)
     async with application(make_app) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         await deliver(agent, [{"id": 1}])
         assert await agent.run() == "skipped"
         now += 3599
@@ -46,10 +47,10 @@ async def test_oldest_entry_triggers_after_restart(make_app, monkeypatch):
         assert await agent.run() == "skipped"
 
     async with application(make_app) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
 
         async def reply(query, *, injected_job_kwargs):
-            result = await app.run_job("read_inbox", **injected_job_kwargs)
+            result = await invoke(app, "read_inbox", **injected_job_kwargs)
             assert result.answer == {"items": [{"id": 1}, {"id": 2}]}
             return {"status": "completed"}
 
@@ -59,10 +60,9 @@ async def test_oldest_entry_triggers_after_restart(make_app, monkeypatch):
         assert not await agent.inbox.has_pending()
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_snapshot_excludes_arrivals_and_acknowledges_each_batch(make_app, storage):
     async with application(make_app, storage) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         messages = [{"id": i} for i in range(13)]
         await deliver(agent, messages[:12])
         seen = []
@@ -70,14 +70,14 @@ async def test_snapshot_excludes_arrivals_and_acknowledges_each_batch(make_app, 
 
         async def reply(query, *, injected_job_kwargs):
             if attempts:
-                assert not (await app.run_job("read_inbox", **attempts[-1])).success
+                assert not (await invoke(app, "read_inbox", **attempts[-1])).success
                 assert not agent.active.opened
             else:
                 await deliver(agent, messages[12:], 2)
                 assert await agent.run() == "skipped"
             attempts.append(injected_job_kwargs)
-            result = await app.run_job("read_inbox", **injected_job_kwargs)
-            assert result.answer == (await app.run_job("read_inbox", **injected_job_kwargs)).answer
+            result = await invoke(app, "read_inbox", **injected_job_kwargs)
+            assert result.answer == (await invoke(app, "read_inbox", **injected_job_kwargs)).answer
             ready = (await agent.inbox.state())["ready"]
             assert [r["item"] for r in ready] == messages[len(seen) :]
             seen.extend(result.answer["items"])
@@ -86,7 +86,7 @@ async def test_snapshot_excludes_arrivals_and_acknowledges_each_batch(make_app, 
         agent.agent_wrapper.reply = reply
         assert await agent.run() == "completed"
         assert len(attempts) == 3 and seen == messages[:12]
-        assert not (await app.run_job("read_inbox", **attempts[-1])).success
+        assert not (await invoke(app, "read_inbox", **attempts[-1])).success
         assert await agent.run() == "skipped"
         assert [r["item"] for r in (await agent.inbox.state())["ready"]] == messages[12:]
 
@@ -101,18 +101,18 @@ async def test_failed_tail_resumes_below_threshold(make_app):
     calls = []
 
     async def reply(query, *, injected_job_kwargs):
-        result = await app.run_job("read_inbox", **injected_job_kwargs)
+        result = await invoke(app, "read_inbox", **injected_job_kwargs)
         calls.append(result.answer["items"])
         return {"status": "failed" if 2 <= len(calls) <= 4 else "completed"}
 
     async with application(make_app) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         await deliver(agent, messages)
         agent.agent_wrapper.reply = reply
         assert await agent.run() == "failed"
         assert calls == [messages[:5], messages[5:], messages[5:], messages[5:]]
     async with application(make_app) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         agent.agent_wrapper.reply = reply
         assert await agent.run() == "completed"
         assert len(calls) == 5 and calls[-1] == messages[5:]
@@ -122,13 +122,13 @@ async def test_failed_tail_resumes_below_threshold(make_app):
 async def test_byte_limit_includes_utf8_and_json_escaping(make_app):
     messages = [{"text": '测试"\n' * 1000, "n": i} for i in range(10)]
     async with application(make_app) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         await deliver(agent, messages)
         batches = []
 
         async def reply(query, *, injected_job_kwargs):
-            result = await app.run_job("read_inbox", **injected_job_kwargs)
-            assert len(result.tool_content()[0].encode()) <= 32768
+            result = await invoke(app, "read_inbox", **injected_job_kwargs)
+            assert len(tool_content(result)[0].encode()) <= 32768
             batches.append(result.answer["items"])
             return {"status": "completed"}
 
@@ -138,20 +138,19 @@ async def test_byte_limit_includes_utf8_and_json_escaping(make_app):
         assert [item for batch in batches for item in batch] == messages
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_single_large_message_requires_all_read_only_parts(make_app, storage):
     messages = [{"text": "进展🍀" * 9000}]
     async with application(make_app, storage, min_items=1) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         await deliver(agent, messages)
         attempts = []
 
         async def reply(query, *, injected_job_kwargs):
             async def shell(cmd):
-                return await app.run_job("shell", cmd=cmd, **injected_job_kwargs)
+                return await invoke(app, "shell", cmd=cmd, **injected_job_kwargs)
 
-            result = await app.run_job("read_inbox", **injected_job_kwargs)
-            description, _ = agent_tool_definition(app.context.jobs["read_inbox"], {})
+            result = await invoke(app, "read_inbox", **injected_job_kwargs)
+            description, _ = agent_tool_definition(app.job_manager.jobs["read_inbox"], {})
             assert "parts" in description and "`shell`" in description
             cmds = [p["cmd"] for p in result.answer["parts"]]
             assert len(cmds) == 3
@@ -178,7 +177,7 @@ async def test_single_large_message_requires_all_read_only_parts(make_app, stora
         assert await agent.run() == "completed"
         assert len(attempts) == 2
         assert not await agent.inbox.has_pending()
-        assert not (await app.run_job("shell", cmd=attempts[-1][0])).success
+        assert not (await invoke(app, "shell", cmd=attempts[-1][0])).success
 
 
 @pytest.mark.parametrize(
@@ -192,13 +191,13 @@ async def test_invalid_batch_policy_is_rejected(make_app, options):
 async def test_disabled_during_second_batch_keeps_unfinished_work(make_app):
     messages = [{"id": i} for i in range(10)]
     async with application(make_app, batch_size=3) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         await deliver(agent, messages)
         seen = []
         started = asyncio.Event()
 
         async def reply(query, *, injected_job_kwargs):
-            result = await app.run_job("read_inbox", **injected_job_kwargs)
+            result = await invoke(app, "read_inbox", **injected_job_kwargs)
             seen.append(result.answer["items"])
             if len(seen) == 2:
                 started.set()
@@ -219,10 +218,10 @@ async def test_disabled_during_second_batch_keeps_unfinished_work(make_app):
 
 
 async def test_pending_status_waits_for_acknowledgement(make_app, monkeypatch):
-    from reme.components.file_system import records
+    from reme.plugins.file_system import records
 
     async with application(make_app) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         await deliver(agent, [{"id": 1}])
         inbox = agent.inbox
         refs = (await inbox.state())["ready"]
@@ -245,17 +244,16 @@ async def test_pending_status_waits_for_acknowledgement(make_app, monkeypatch):
             assert not await status
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 @pytest.mark.parametrize("when", ["before", "retry", "conflict"])
 async def test_correction_keeps_the_whole_batch_for_a_fresh_read(make_app, monkeypatch, storage, when):
-    from reme.components.file_system import records
+    from reme.plugins.file_system import records
 
     original = [{"status": "first"}, {"status": "preparing"}]
     corrected = [original[0], {"status": "cancelled"}]
     seen = []
 
     async def reply(query, *, injected_job_kwargs):
-        batch = await app.run_job("read_inbox", **injected_job_kwargs)
+        batch = await invoke(app, "read_inbox", **injected_job_kwargs)
         seen.append(batch.answer["items"])
         return {"status": "completed"}
 
@@ -263,7 +261,7 @@ async def test_correction_keeps_the_whole_batch_for_a_fresh_read(make_app, monke
         state["ready"][1]["item"]["status"] = "cancelled"
 
     async with application(make_app, storage, min_items=1) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         inbox = agent.inbox
         await deliver(agent, original)
         refs = (await inbox.state())["ready"]
@@ -300,7 +298,7 @@ async def test_correction_keeps_the_whole_batch_for_a_fresh_read(make_app, monke
         assert seen == [original]
 
     async with application(make_app, storage, min_items=1) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         state = await agent.inbox.state()
         assert state["cursors"] == {"test": {"id": 1}}
         assert [r["id"] for r in state["ready"]] == [r["id"] for r in refs]
@@ -310,10 +308,9 @@ async def test_correction_keeps_the_whole_batch_for_a_fresh_read(make_app, monke
         assert seen == [original, corrected] and not await agent.inbox.has_pending()
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_ack_ignores_queue_metadata_and_other_arrivals(make_app, storage):
     async with application(make_app, storage, min_items=1) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         inbox = agent.inbox
         message = {"status": "preparing", "details": {"quantity": 1}}
         await deliver(agent, [message])
@@ -335,7 +332,7 @@ async def test_ack_ignores_queue_metadata_and_other_arrivals(make_app, storage):
 @pytest.mark.parametrize("change", ["missing", "duplicate", "type"])
 async def test_ambiguous_or_changed_selection_cannot_record_partial_receipts(make_app, monkeypatch, change):
     async with application(make_app) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         inbox = agent.inbox
         await deliver(agent, [{"index": 0}, {"index": 1}])
         refs = (await inbox.state())["ready"]
@@ -357,13 +354,12 @@ async def test_ambiguous_or_changed_selection_cannot_record_partial_receipts(mak
         assert await inbox.state() == before
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, storage):
     from reme.schema.file_system import FileSystemError
 
     async with application(make_app, storage) as app:
-        box = app.context.components["inbox"]["review"]
-        await deliver(app.context.components["context_agent"]["review"], [{"n": n} for n in range(6)])
+        box = app.component_group("inbox")["review"]
+        await deliver(app.component_group("context_agent")["review"], [{"n": n} for n in range(6)])
         before = await box.state()
         size = len(json.dumps(before, separators=(",", ":")).encode())
         box.file_system.limits = box.file_system.limits.model_copy(update={"max_file_bytes": size})
@@ -377,7 +373,7 @@ async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, sto
         assert await box.collect(feed) == 1
 
     async with application(make_app, storage) as app:
-        box = app.context.components["inbox"]["review"]
+        box = app.component_group("inbox")["review"]
         assert not await box.snapshot(lambda item: "other")
         tail = (await box.snapshot(lambda item: "one"))["one"]
         assert [row["item"] for row in tail] == [{"n": 5}]
@@ -389,7 +385,7 @@ async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, sto
 
 async def test_enable_during_disable_preserves_the_consumer(make_app):
     async with application(make_app, min_items=1) as app, asyncio.timeout(10):
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         await deliver(agent, [{"n": 1}])
         control = agent.inbox.control
         started, stopping, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -403,7 +399,7 @@ async def test_enable_during_disable_preserves_the_consumer(make_app):
                 finally:
                     stopping.set()
                     await release.wait()
-            result = await app.run_job("read_inbox", **injected_job_kwargs)
+            result = await invoke(app, "read_inbox", **injected_job_kwargs)
             seen.extend(result.answer["items"])
             return {"status": "completed"}
 
@@ -427,7 +423,7 @@ async def test_enable_during_disable_preserves_the_consumer(make_app):
 
 async def test_caller_cancellation_still_propagates(make_app):
     async with application(make_app, min_items=1) as app, asyncio.timeout(10):
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         await deliver(agent, [{"n": 1}])
         started = asyncio.Event()
 
@@ -444,29 +440,24 @@ async def test_caller_cancellation_still_propagates(make_app):
         assert agent.inbox.control.running is None and await agent.inbox.has_pending()
 
 
-async def test_health_detects_a_dead_inbox_loop(make_app):
+async def test_drain_stops_inbox_schedules_and_readiness(make_app):
     async with make_app("default") as app:
-        job = app.context.jobs["run_auto_memory"]
-        job._launch()
-        assert (await app.run_job("health_check")).answer == "healthy"
-        job._task.cancel()
-        await asyncio.gather(job._task, return_exceptions=True)
-        result = await app.run_job("health_check")
-        assert result.answer == "unhealthy"
-        assert not result.metadata["health"]["healthy"]
+        assert (await invoke(app, "health_check")).answer["ready"]
+        app.schedules.drained = True
+        assert app.schedules.blocked("run_auto_memory")
+        assert not (await invoke(app, "health_check")).answer["ready"]
 
 
-@pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_deferred_entries_keep_admission_when_the_tail_finishes_first(make_app, storage):
     async with application(make_app, storage) as app:
-        agent = app.context.components["context_agent"]["review"]
+        agent = app.component_group("context_agent")["review"]
         await deliver(agent, [{"n": n} for n in range(5)])
         selected = (await agent.inbox.snapshot(lambda _: "one"))["one"]
         await deliver(agent, [{"n": 5}], 2)
         await agent.inbox.ack(selected[1:])
 
     async with application(make_app, storage) as app:
-        box = app.context.components["inbox"]["review"]
+        box = app.component_group("inbox")["review"]
         (pending,) = (await box.snapshot(lambda _: "one"))["one"]
         assert pending["item"] == {"n": 0}
         await box.ack([pending])

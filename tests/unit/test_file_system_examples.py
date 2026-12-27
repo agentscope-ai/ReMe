@@ -5,22 +5,16 @@ import re
 from pathlib import Path
 
 import pytest
+from native_cases import invoke, storage_components
 
 ROOT = Path(__file__).resolve().parents[2]
 SESSION = "remefs://session/demo/mail-42"
 PROJECT = "remefs://project/mailer"
-pytestmark = pytest.mark.asyncio
 
 
-@pytest.fixture(params=["local", "sqlite"])
-def demo(make_app, request):
-    backend = request.param
-    return make_app(
-        components={
-            "storage": {backend: {"backend": backend}},
-            "file_system": {"default": {"storage": backend}},
-        }
-    )
+@pytest.fixture
+def demo(make_app, storage):
+    return make_app(components=storage_components(storage))
 
 
 def blocks(page, language):
@@ -55,7 +49,7 @@ async def execute(app, script, *, writes=(), stdout="", fails=False):
         "reme python <<'PY'": ("python", "code", "reme_python"),
     }[wrapper]
     assert wrapper.endswith(f"'{end}'")
-    result = await app.run_job(name, **{key: "\n".join(lines) + "\n"})
+    result = await invoke(app, name, **{key: "\n".join(lines) + "\n"})
     data = result.metadata[meta]
     assert result.success is not fails, result.answer
     assert set(data["changed_paths"]) == set(writes)
@@ -65,10 +59,10 @@ async def execute(app, script, *, writes=(), stdout="", fails=False):
 
 
 async def context_items(app, kind):
-    refresh = await app.run_job("reconcile_indexes")
+    refresh = await invoke(app, "reconcile_indexes")
     assert refresh.success, refresh.answer
     filters = {} if kind == "session" else {"type": "project", "project_name": "mailer"}
-    result = await app.run_job("list_context", **filters)
+    result = await invoke(app, "list_context", **filters)
     assert result.success, result.answer
     return result.answer[kind]["items"]
 
@@ -96,21 +90,21 @@ async def test_demo_preserves_existing_files(demo, root):
     async with demo as app:
         for existing, missing in [("mon", "tue"), ("tue", "mon")]:
             setup = f"mkdir -p {root} && echo mine > {root}/{existing}.md && rm -f {root}/{missing}.md"
-            assert (await app.run_job("shell", cmd=setup)).success
+            assert (await invoke(app, "shell", cmd=setup)).success
             await execute(app, notes, writes=[f"{root}/{missing}.md"])
-            assert (await app.run_job("shell", cmd=f"cat {root}/{existing}.md")).answer == "mine\n"
-        assert (await app.run_job("shell", cmd=f"echo mine > {root}/SUMMARY.md")).success
+            assert (await invoke(app, "shell", cmd=f"cat {root}/{existing}.md")).answer == "mine\n"
+        assert (await invoke(app, "shell", cmd=f"echo mine > {root}/SUMMARY.md")).success
         await execute(app, summary)
-        assert (await app.run_job("shell", cmd=f"cat {root}/SUMMARY.md")).answer == "mine\n"
+        assert (await invoke(app, "shell", cmd=f"cat {root}/SUMMARY.md")).answer == "mine\n"
 
 
 async def test_incomplete_notes_never_publish_summary(demo):
     (notes, summary), _, _ = scripts(SESSION)
     async with demo as app:
         await execute(app, notes, writes=created(SESSION))
-        assert (await app.run_job("shell", cmd=f"rm {SESSION}/tue.md")).success
+        assert (await invoke(app, "shell", cmd=f"rm {SESSION}/tue.md")).success
         await execute(app, summary, fails=True)
-        assert not (await app.run_job("shell", cmd=f"test -e {SESSION}/SUMMARY.md")).success
+        assert not (await invoke(app, "shell", cmd=f"test -e {SESSION}/SUMMARY.md")).success
 
 
 async def test_patch_does_not_clobber_existing_targets(demo):
@@ -118,13 +112,13 @@ async def test_patch_does_not_clobber_existing_targets(demo):
     target = f"{PROJECT}/target.md"
     async with demo as app:
         setup = f"mkdir -p {PROJECT} && echo source > {source} && echo mine > {target}"
-        assert (await app.run_job("shell", cmd=setup)).success
+        assert (await invoke(app, "shell", cmd=setup)).success
         for operation in (
             f"*** Add File: {target}\n+replacement",
             f"*** Update File: {source}\n*** Move to: {target}\n@@\n-source\n+replacement",
         ):
             patch = f"*** Begin Patch\n{operation}\n*** End Patch"
-            response = await app.run_job("apply_patch", patch=patch)
+            response = await invoke(app, "apply_patch", patch=patch)
             assert not response.success
             assert response.metadata["file_system"]["error"]["code"] == "already_exists"
-            assert (await app.run_job("shell", cmd=f"cat {source} {target}")).answer == "source\nmine\n"
+            assert (await invoke(app, "shell", cmd=f"cat {source} {target}")).answer == "source\nmine\n"

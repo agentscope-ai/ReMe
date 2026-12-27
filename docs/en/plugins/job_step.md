@@ -7,10 +7,10 @@ Use the [development environment](../developers.md#next) and start in an empty d
 ## Start with a built-in command {#version}
 
 ```bash
-reme start config=file_system job=version
+reme run config=file_system version
 ```
 
-A **Job** names the task. A **Step** does the work. Find `version:` in the [preset](../../../reme/builtin/config/file_system.yaml). It takes no arguments and runs one step. [VersionStep](../../../reme/steps/system/version.py) puts the version into `response.answer` for the terminal to display.
+A **Job** names the task. A **Step** does the work. Find `version:` in the [preset](../../../app/builtin/config/default.yaml). It takes no arguments and runs one step. [VersionStep](../../../app/steps/system/version.py) puts the version into `response.answer` for the terminal to display.
 
 ## 1. Create a plugin {#package}
 
@@ -29,7 +29,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-mail-status"
 version = "0.1"
-dependencies = ["reme-ai[core]"]
+dependencies = ["reme-ai[core,python]"]
 
 [project.entry-points."reme.plugins"]
 mail-status = "mail_status"
@@ -46,107 +46,76 @@ mail_status = ["plugin.yaml"]
 Save as `mail_status/__init__.py`.
 
 ```python
-from reme.steps.base_step import BaseStep
+from pydantic import Field
+
+from reme import BaseStep, Request, register
 
 
+class Lookup(Request):
+    mail_id: int = Field(gt=0)
+
+
+@register("mail_status_step")
 class MailStatusStep(BaseStep):
-    async def execute(self):
-        mail_id = self.context["mail_id"]
-        response = self.context.response
-        status = {42: "accepted", 43: "delivered"}.get(mail_id)
-        if status is None:
-            response.success = False
-            response.answer = f"No record for mail {mail_id}"
-        else:
-            response.answer = {"mail_id": mail_id, "status": status}
-        return response
+    input_model = Lookup
+
+    async def execute(self, ctx):
+        mail_id = ctx.request.mail_id
+        status = {42: "accepted", 43: "delivered"}.get(mail_id, "unknown")
+        ctx.metadata["found"] = status != "unknown"
+        return {"mail_id": mail_id, "status": status}
 ```
 
-Each [invocation](../../../reme/jobs/base.py) builds a fresh step. Keep arguments and results in the current `context`. Storing a mail ID on the class would let concurrent calls interfere.
+The input model validates requests and generates CLI help and MCP parameters. Each call gets a new Step. The framework places the return value in `answer`.
 
-## 3. Name the command and define its input {#job}
+## Declare the Job {#job}
 
-Use the Job name `mail_status` in configuration and CLI calls. MCP adds the reserved `reme_` prefix when registering `reme_mail_status`.
-
-Save this as `mail_status/plugin.yaml`. Map `mail_status_step` to the class, then use it in the `mail_status` job.
+Save this as `mail_status/plugin.yaml`. Here the package itself directly defines the Step.
 
 ```yaml
 backends:
-  mail_status_step: mail_status:MailStatusStep
-application_defaults:
+  - mail_status
+defaults:
   jobs:
     mail_status:
-      backend: base
-      description: Look up one mail delivery status by numeric ID.
-      description_zh: 按邮件编号查询投递状态。
-      parameters:
-        type: object
-        additionalProperties: false
-        required: [mail_id]
-        properties:
-          mail_id: {type: integer, minimum: 1}
+      description: Look up a delivery by numeric ID.
+      description_zh: 按编号查询投递状态。
       steps:
         - backend: mail_status_step
 ```
 
-`required` makes the ID mandatory. `minimum` sets its lower bound. `additionalProperties: false` rejects unknown keys and activates the job's schema check here. A typo like `mailid` fails before lookup. A valid but unknown ID reaches the step.
-
-Create `status.yaml` beside `pyproject.toml`. Limit the demo service to health checks and the lookup.
+Save `status.yaml` alongside `pyproject.toml`.
 
 ```yaml
-extends: file_system
-plugins: [mail-status]
-service:
-  jobs: [health_check, mail_status]
+plugins:
+  - mail-status
 ```
 
-## 4. Try a local call and three service clients {#verify}
+## Test the plugin {#verify}
 
 ```bash
-reme plugins validate .
-pip install -e .
-reme start config=status.yaml workspace_dir=./demo job=mail_status mail_id=42
+python -m pip install -e .
+reme plugin list name=mail-status
+reme config check config=status.yaml
+reme run config=status.yaml workspace.root=./demo mail_status mail_id=42
+reme start config=status.yaml workspace.root=./demo
 ```
 
-The local call returns `accepted` and exits. Now start the service and leave it running.
+The local call returns `accepted`. In another terminal, check the running service.
 
 ```bash
-reme start config=status.yaml workspace_dir=./demo
-```
-
-In the same environment in terminal two, query through CLI, HTTP and MCP in order.
-
-```bash
+reme help name=mail_status
 reme mail_status mail_id=42
-curl -sS http://127.0.0.1:2333/mail_status \
+curl -sS http://127.0.0.1:2333/jobs/mail_status \
   -H 'Content-Type: application/json' -d '{"mail_id":43}'
-reme mail_status backend=mcp \
-  host=127.0.0.1 port=2333 mail_id=42
 ```
 
-Expect `accepted`, `delivered` and `accepted` in order. HTTP returns the result in `answer`. Run the next commands individually. The first two deliberately fail.
-
-```bash
-reme mail_status mail_id=0
-reme mail_status mail_id=99
-reme mail_status mail_id=43
-```
-
-`0` fails the minimum check. `99` passes validation but has no record. `43` still returns `delivered`. Stop the service with Ctrl+C.
+The HTTP result contains `delivered`. In an [MCP client](../mcp.md), call `mail_status` with `{"mail_id":42}`. Try `0` to check input rejection and `99` for a valid lookup with an unknown result.
 
 ## Who can call it? {#visibility}
 
-Change `expose` in `mail_status/plugin.yaml`. Adjust `service.jobs` in `status.yaml` as shown, then restart the service.
+Set `jobs.mail-status.mail_status.expose=false` to keep a Job internal. Set `enabled=false` to stop execution entirely. See [service permissions](../runtime.md).
 
-| `expose` | `service.jobs` | [HTTP](../../../reme/services/http/routes.py) and default CLI | [MCP](../../../reme/services/mcp/tools.py) |
-| --- | --- | --- | --- |
-| `false` | `[health_check]` | Hidden | Hidden |
-| `true` | `[health_check, mail_status]` | Available | Available |
+## Sharing state {#dependencies}
 
-Leaving `mail_status` in the list with `expose: false` causes [startup validation](../../../reme/core/job_scope.py) to fail. This table covers ordinary jobs. See [service permissions](../runtime.md) for other types. For a real mailbox, also check that the caller may read the requested message.
-
-## How do steps work together? {#dependencies}
-
-Steps run in order and share the current `context`. Pass data explicitly between them. Setting `success = False` leaves subsequent steps in the sequence. Raise an exception to abort. See [collection and processing](./domain_context_agent.md#schedule).
-
-The application starts and closes long-lived connections. Follow the [collection step](../../../reme/steps/connector/collection.py) to declare a [`Ref`](../../../reme/core/dependencies.py) and name its instance in YAML. [Check the wheel](./testing.md#wheel) for `mail_status/plugin.yaml`.
+Read inputs from `ctx.request`. Pass intermediate values through `ctx.values`. Use `ctx.metadata` for diagnostics and return the final result. A [Ref](../../../app/core/dependencies.py) on the Step resolves a component instance. See [collection and review](./domain_context_agent.md#schedule) and [packaging](./testing.md#wheel).

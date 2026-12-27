@@ -9,34 +9,38 @@ Read the implementation and public schemas before changing behavior. Preserve un
 HTTP / MCP / CLI → configured Job → Steps → Components
 ```
 
-| In `reme/` | Responsibility |
+| Location | Responsibility |
 | --- | --- |
-| `reme.py`, `services/` | Dispatch commands, serve HTTP and MCP, handle authentication, framing and CLI output. |
-| `builtin/`, `config/` | Ship presets and skills. Parse arguments, environment, inheritance and overrides. |
-| `jobs/` | Execute YAML workflows with `base`, `stream`, `background` or `cron`. |
-| `steps/` | Validate request arguments, use capabilities or application state and fill the response. |
-| `components/` | Own reusable resources, including outbound Clients. Keep each backend beside its contract. |
-| `core/` | Assemble the application, resolve dependencies, manage lifecycle, history and Job visibility. |
-| `daemon/` | Discover and supervise workers. Reserve restarts and hand off after the HTTP acknowledgement. |
-| `plugin/` | Discover, validate and activate installed extensions. Keep command parsing in `services/cli/`. |
-| `schema/`, `enumeration/`, `utils/` | Define shared data contracts, names and primitives. |
+| `app/`, packaged as `reme.app` | Application, plugin discovery, dependency graph, Jobs, schedules, Tasks, services and daemon. |
+| `reme/application.py` and `reme/reme.py` | ReMe-specific assembly, CLI entry point, file transfers and native protocol rendering. |
+| `reme/builtin/` | Select plugins in presets and ship the localized Skills. |
+| `reme/plugins/file_system/` | The independent File System layer owns storage, indexes, summary queries, file operations and transfers. |
+| `reme/plugins/context/` | The Context Layer shares Connector, Inbox, resource storage and collection Steps here. |
+| `reme/plugins/context_agent/`, `connector_*/` and `auto_*/` | Agent tools, source-specific collectors and individual assistants. Each plugin owns its implementation, resources and one `plugin.yaml`. |
+| `plugins/auto-finance/` | Separately distributed connector and message agent requiring only `context-agent`. |
+| `reme/core/`, `reme/schema/` and `reme/utils/` | Application-specific resources, batch scope, data contracts and helpers. |
 
-Find the Job in `builtin/config/`. Both `default.yaml` and `connector.yaml` extend `file_system.yaml`.
-Only supervised workers load `_managed.yaml`. Its Jobs follow the usual visibility rules. For example, `shell` selects
-`fs_shell_step`, whose `file_system: default` resolves to `components.file_system.default`. Keep business rules
-behind the Job. Register built-ins before `R.freeze()`. Plugins extend only their application's registry.
+Use local module paths in the manifest. Keep imports within the plugin or its dependencies. The
+File System can query saved summaries without importing any Context Layer implementations.
+Follow `shell` from `reme/plugins/file_system/plugin.yaml` to `fs_shell_step`. The Step declares a `Ref`
+to the single FileSystem, which uses the storage selected under `refs`. Keep business rules behind the Job.
+The `file_system` preset selects one plugin. `default` selects four and activates seven with dependencies.
 
 ## Runtime rules
 
-- The service owns the application lifespan. Embedded callers use `async with Application(**config)`.
-  Select HTTP, MCP or a plugin host with `create_service(app)`.
-  `reme start job=version` runs locally. `reme version` calls the running service. Keep plugin management local.
-- Use `bind()` for component dependencies and `Ref` for Step dependencies. Build fresh Steps per call.
-  Start dependencies first and close in reverse, including after failure. Publish replacements atomically.
-- `enabled` controls execution. `expose` allows external calls through supported interfaces, including the local CLI.
-  `service.jobs=[]` exposes nothing. Intersect nested scopes using raw Job names. MCP skips streams.
-  Background stays internal. Cron defaults to internal.
-- Use `StreamJob.stream()` for cancellation and a single DONE. HTTP handles SSE and heartbeats.
+- Use `async with ReMe(config="file_system") as app` and `await app.call("version")` for embedded use.
+  `reme run config=file_system version` runs locally. `reme version` calls a running service.
+  Use `reme plugin list` for installed entries and `reme config check` for the resolved application.
+- Register implementations with `@register` in the module that defines the class. Declare direct plugin
+  dependencies in `requires`, modules in `backends` and component, Job or schedule definitions in `defaults`.
+  Override another source's definition by full name. Put options in `settings` and references in `refs`.
+- Use `Ref` for components and Steps. Start dependencies first and close in reverse, including after failure.
+  Steps use `input_model` and `execute(self, ctx)`. Read `ctx.request`, share `ctx.values` between Steps,
+  write diagnostics to `ctx.metadata` and return the answer. Use `await ctx.emit(data)` for stream events.
+- `enabled` controls execution and `expose` controls external visibility. HTTP uses `POST /jobs/{name}`.
+  The service token protects all exposed Jobs. Scheduled work calls Jobs from `schedules`.
+  Keep agent and project management separate. Use `reminder_inbox` for recipients and `reminder_outbox`
+  for senders in active batches. Only acknowledge an inbox after all required reads and writes succeed.
 - Parse `remefs://` via `RemePath`. Intersect grants in file Steps and FileSystem, use Storage for I/O,
   and pass only authorized input to Rust. Preserve containment, limits, atomic writes and version checks.
   Each shell starts independently. Only explicitly authorized local tools can select machine paths.
@@ -49,12 +53,12 @@ Do not add compatibility aliases, fallback paths or migrations for versions befo
 Migrate callers, configuration, registration, tests and docs together. Remove obsolete paths. Keep secrets,
 runtime state and build output out of commits. Use isolated workspaces and mock external providers.
 
-- Use Python 3.11+ and `python -m pip install -e ".[core,dev]"`. Reuse the environment while dependencies match.
+- Use Python 3.11+ and `python -m pip install -e ".[core,dev,python]"`. Refresh the editable install when dependencies, package mappings or plugin entry points change.
 - Run focused tests as you work and parallelize independent checks.
   Before delivery, run `pre-commit run --all-files` and the full suite once with
   `python -m pytest tests/unit tests/integration tests/docker -q --tb=short --durations=20`.
 - For built images, run `python tests/docker/smoke_image.py --image reme:smoke`.
 - Check moved packages in an installed wheel outside the checkout. Verify resources, CLI, HTTP and MCP.
-  Test plugins pinned to historical versions in separate environments.
+  Exercise a stand-alone file workspace, the finance plugin and the default memory agents separately.
 - Use the published engine pinned in `pyproject.toml`. Build Rust only in the engine workflow.
-  Edit guides in `docs/` and run `npm test` and `npm run build` from `github-pages/`.
+  Keep English and Chinese guides in sync. Follow the [site checks](github-pages/README.md#validate-and-publish).
