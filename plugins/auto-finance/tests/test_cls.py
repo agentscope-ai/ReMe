@@ -54,16 +54,19 @@ async def test_invalid_or_stalled_pages_do_not_advance_the_cursor(monkeypatch, p
         await cls.read_changes(start=START, end=END)
 
 
-async def test_same_second_page_boundary_and_revision(monkeypatch):
-    get = AsyncMock(return_value=page(story(2), story(1)))
+@pytest.mark.parametrize("modified", [STAMP, STAMP - 1])
+async def test_same_second_page_boundary_and_revision(monkeypatch, modified):
+    get = AsyncMock(return_value=page(story(2), story(1, modified_time=modified)))
     monkeypatch.setattr(cls, "get", get)
-    first = await cls.read_changes(start=START, end=END, limit=1)
+    first = await cls.read_changes(start=START, end=START + timedelta(seconds=30), limit=1)
     cursor = first["next_cursor"]
     assert cursor["from"] == cursor["until"] == START.isoformat()
     assert list(cursor["seen"]) == ["1"]
+    resumed = await cls.read_changes(start=START, end=START + timedelta(minutes=1), cursor=cursor, limit=1)
+    assert [item["news_id"] for item in resumed["items"]] == ["2"]
     get.return_value = page(story(2), story(1, modified_time=STAMP + 1))
-    revised = await cls.read_changes(start=START, end=END, cursor=cursor)
-    assert [item["news_id"] for item in revised["items"]] == ["1", "2"]
+    revised = await cls.read_changes(start=START, end=END, cursor=resumed["next_cursor"])
+    assert [item["news_id"] for item in revised["items"]] == ["1"]
     assert cursor["seen"] == {"1": START.isoformat()}
     assert revised["next_cursor"] == {
         "from": (END - timedelta(minutes=2)).isoformat(),

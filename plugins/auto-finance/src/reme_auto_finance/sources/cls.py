@@ -122,7 +122,8 @@ async def read_changes(*, start: datetime, end: datetime, cursor: dict | None = 
         # Resume at the first unread story, including any stories in the same second.
         end = max(since, datetime.fromisoformat(changes[limit]["published_at"]))
     lower = max(lower, end - OVERLAP)
-    delivered = seen | {row["news_id"]: row["modified_at"] for row in batch}
-    # A feed can omit a story for one poll. Expire its revision by time, not by absence.
+    # Pre-publication edits belong to the first published revision.
+    delivered = seen | {row["news_id"]: max(row["published_at"], row["modified_at"]) for row in batch}
+    # Keep recent revisions even if the feed omits them for one poll.
     keep = {key: stamp for key, stamp in delivered.items() if datetime.fromisoformat(stamp) >= lower}
     return {"items": batch, "next_cursor": {"from": lower.isoformat(), "until": end.isoformat(), "seen": keep}}
