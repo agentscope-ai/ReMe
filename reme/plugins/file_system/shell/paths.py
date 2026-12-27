@@ -12,10 +12,12 @@ from reme.schema.file_system import FileSystemError
 from .words import literal_glob
 
 # These commands report ordinary path errors in operand order and continue.
-PER_OPERAND = frozenset({"cat", "stat", "mkdir", "rmdir", "touch", "rm", "tee"})
+PER_OPERAND = frozenset({"cat", "find", "ls", "mkdir", "rm", "rmdir", "stat", "tee", "touch"})
 
 
 async def checked_operands(command, files, errors):
+    if not command.operands and command.name in ("ls", "find"):
+        yield files.fs.default_root
     for path in command.operands:
         if path.endswith("/"):
             try:

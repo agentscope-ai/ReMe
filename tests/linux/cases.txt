@@ -14,7 +14,28 @@ echo hidden > @/.secret; ls -a @ | grep secret
 ls -1p @
 ls -- @/a
 ls @/missing
+ls @/missing @/a
+ls @/a @/missing
+ls @/missing @/none
+ls @/a/ @/b
+ls @/b @/a/
+ls @/b @/missing @/a
+touch @/d/z @/d-a; ls @/d/z @/missing @/d-a
+ls @/missing @/d
+ls @/a @
+ls @/d @
+ls -d @/missing @/d
+ls @/missing @/b @/a | head -n 1
 find @ | sort
+find @/missing @/a
+find @/a @/missing
+find @/missing @/none
+find @/a/ @/b
+find @/b @/a/
+find @/b @/missing @/a
+find @/missing @/d -maxdepth 0
+find @/missing @/a -type f -print0
+find @/missing @/a -type f | wc -l
 find @ -type f | sort
 find @ -type d | sort
 find @ -name a

@@ -45,7 +45,9 @@ remefs://project/mailer/tue.md:1:The server accepted mail 42 before the client t
 
 执行脚本前，ReMe 会先检查能确定的路径和所需权限。例如，`cp` 要求源文件可读、目标可写，`mv` 要求两端都可写。
 
-遇到文件缺失、把普通文件当目录等错误时，`cat`、`stat`、`rm` 和 `tee` 会报错，继续处理其他路径，最后返回 1。例如，执行 `cp MISSING NOTE DIR` 时，即使第一个文件不存在，`NOTE` 仍可能复制到已有目录。重试前先检查标准错误和 `changed_paths`。用 `xargs -n 1 cat` 逐个读文件时，缺少一个文件也会继续处理后续批次，最后返回 123。
+假设 `MISSING` 不存在，`NOTE` 是已有文件。执行 `ls MISSING NOTE` 或 `find MISSING NOTE` 时，两者都会输出 `NOTE` 的路径，并在标准错误中报告缺失的路径。此时 `ls` 返回 2，`find` 返回 1。把普通文件误写成以 `/` 结尾的目录时也一样。
+
+`cat`、`stat`、`rm` 和 `tee` 遇到这类错误也会继续处理其他路径，最后返回 1。例如，执行 `cp MISSING NOTE DIR` 时，即使第一个文件不存在，`NOTE` 仍可能复制到已有目录。重试前先检查标准错误和 `changed_paths`。用 `xargs -n 1 cat` 逐个读文件时，缺少一个文件也会继续处理后续批次，最后返回 123。
 
 对于 `cat MISSING > FILE`，ReMe 会保留原文件。Bash 可能在开始读取前就清空它。在 `cat MISSING FILE | head -n 1 > OUT` 中，`head` 提前结束也会保留上游已经报告的错误和原来的 `OUT`。参见[离线单测](../../tests/unit/test_shell_linux.py)和 [GNU/Linux 实时对照](../../tests/linux/test_shell.py)。
 

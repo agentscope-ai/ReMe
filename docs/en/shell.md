@@ -45,7 +45,9 @@ These common options work within the workspace grants. `-f` cannot bypass access
 
 ReMe checks static paths against the required read or write grants before starting a script. For example, `cp` needs read access to its source and write access to its destination. `mv` needs write access to both.
 
-A missing file or a file used as a directory can affect just one operand. Commands such as `cat`, `stat`, `rm` and `tee` report the error, continue with the other paths and return 1. For example, `cp MISSING NOTE DIR` can still copy `NOTE` to an existing directory. Check stderr and `changed_paths` before retrying. With `xargs -n 1 cat`, a missing file leaves later batches runnable and the final status is 123.
+If `MISSING` does not exist, both `ls MISSING NOTE` and `find MISSING NOTE` still print the path to the file `NOTE` and report the missing path on stderr. In this case `ls` returns 2 and `find` returns 1. Passing a regular file with a trailing `/` has the same effect.
+
+`cat`, `stat`, `rm` and `tee` also continue after these errors and return 1. For example, `cp MISSING NOTE DIR` can still copy `NOTE` to an existing directory. Check stderr and `changed_paths` before retrying. With `xargs -n 1 cat`, a missing file leaves later batches runnable and the final status is 123.
 
 For `cat MISSING > FILE`, ReMe preserves the original file. Bash can truncate it before reading starts. In `cat MISSING FILE | head -n 1 > OUT`, an early exit by `head` preserves the earlier error and leaves `OUT` unchanged. See the [offline tests](../../tests/unit/test_shell_linux.py) and the [live GNU/Linux comparison](../../tests/linux/test_shell.py).
 

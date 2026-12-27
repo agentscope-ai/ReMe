@@ -115,27 +115,51 @@ def _columns(info, opts):
         yield _timestamp(info.mtime_ns) if info.mtime_ns is not None else "-"
 
 
-async def list_entries(command, call, stdin, emit, plan):
-    files, opts = ScopedFileOps(call), command.options
-    roots = command.operands or (call.fs.default_root,)
-    entries = []
-    explicit = set()
-    for root in roots:
-        info = await files.stat(root, navigation="d" not in opts)
-        if info.kind == "directory" and "d" not in opts:
-            entries.extend([child async for child in files.iterdir(root, hidden="a" in opts)])
-        else:
-            entries.append(info)
-            explicit.add(info.path)
-    entries.sort(key=lambda item: item.path)
+def _ordered(entries, opts):
+    # In the C locale the slash participates in ordering, e.g. d-a precedes d/z.
+    entries.sort(key=lambda item: item.path.relative)
     if "t" in opts:
         entries.sort(key=lambda item: item.mtime_ns if item.mtime_ns is not None else float("-inf"), reverse=True)
-    mark_dirs = "p" in opts
-    for entry in entries:
-        name = str(entry.path) if entry.path in explicit else entry.path.name
-        if entry.kind == "directory" and mark_dirs and not name.endswith("/"):
-            name += "/"
-        await emit((" ".join([*_columns(entry, opts), name]) + "\n").encode())
+    return entries
+
+
+def _listing_line(entry, name, opts):
+    if entry.kind == "directory" and "p" in opts and not name.endswith("/"):
+        name += "/"
+    return (" ".join([*_columns(entry, opts), name]) + "\n").encode()
+
+
+async def list_entries(command, call, stdin, emit, plan):
+    files, opts = ScopedFileOps(call), command.options
+    explicit, directories = [], []
+    with OperandErrors(call, status=2) as errors:
+        async for root in checked_operands(command, files, errors):
+            try:
+                info = await files.stat(root, navigation="d" not in opts)
+            except FileSystemError as exc:
+                await errors.report(exc)
+                continue
+            if info.kind == "directory" and "d" not in opts:
+                directories.append(info)
+            else:
+                explicit.append(info)
+
+        for entry in _ordered(explicit, opts):
+            await emit(_listing_line(entry, str(entry.path), opts))
+
+        # GNU ls counts failed operands when deciding whether to show directory headers.
+        separator = "\n" if explicit else ""
+        for directory in _ordered(directories, opts):
+            try:
+                children = [item async for item in files.iterdir(directory.path, hidden="a" in opts)]
+            except FileSystemError as exc:
+                await errors.report(exc)
+                continue
+            if len(command.operands) > 1:
+                await emit(f"{separator}{directory.path}:\n".encode())
+                separator = "\n"
+            for entry in _ordered(children, opts):
+                await emit(_listing_line(entry, entry.path.name, opts))
     return 0
 
 
@@ -203,11 +227,22 @@ def _matches(info, key, value, now):
     return fnmatchcase(info.path.name, value)
 
 
+async def _find_entries(command, files, errors):
+    maxdepth = command.options.get("maxdepth")
+    async for root in checked_operands(command, files, errors):
+        try:
+            async with aclosing(files.walk(root, hidden=True, maxdepth=maxdepth)) as entries:
+                async for info in entries:
+                    yield info
+        except FileSystemError as exc:
+            await errors.report(exc)
+
+
 async def find(command, call, stdin, emit, plan):
     files, opts = ScopedFileOps(call), command.options
     now = time.time()
-    for root in command.operands or (call.fs.default_root,):
-        async with aclosing(files.walk(root, hidden=True, maxdepth=opts.get("maxdepth"))) as entries:
+    with OperandErrors(call) as errors:
+        async with aclosing(_find_entries(command, files, errors)) as entries:
             async for info in entries:
                 for group in opts["predicates"]:
                     for key, value, negate in group:
