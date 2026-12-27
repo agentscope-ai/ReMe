@@ -94,7 +94,7 @@ reme start config=watchers.yaml
 
 ## 开启屏幕采集 {#screen-capture}
 
-安装 [`reme-ai[core,python]`](./installation.md#start) 并取得录屏权限。先停止占用同一工作区或端口的服务，再运行以下命令。仅指定 `config=connector` 时不会截屏。
+安装 [`reme-ai[core]`](./installation.md#start) 并取得录屏权限。先停止占用同一工作区或端口的服务，再运行以下命令。仅指定 `config=connector` 时不会截屏。
 
 ```bash
 reme start config=connector jobs.connector-screenshot.capture_screen.enabled=true

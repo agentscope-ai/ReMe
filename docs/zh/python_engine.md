@@ -41,7 +41,7 @@ trace message 42
 
 `reme python` 通过服务的 [PythonStep](../../reme/plugins/file_system/steps/execution.py) 检查授权。[PythonRunner](../../reme/plugins/file_system/components/file_system/python/runner.py) 把代码和 SDK 交给[工作进程](../../reme/plugins/file_system/components/file_system/python/worker.py)，每次在新的 WASI 环境执行。WASI 是 WebAssembly 程序访问外部能力的接口。
 
-以上示例使用 `reme-ai[python]` 提供的 WASI 运行环境。缺少该依赖时，Python 默认关闭。只有在完全信任调用者和脚本时，才考虑显式设置 `app.allow_host_python=true`。在没有 WASI 的环境中，这会让脚本直接以服务账户的权限运行，能访问工作区外的文件。
+以上示例使用 `reme-ai[core]` 提供的 WASI 运行环境。缺少该依赖时，Python 默认关闭。只有在完全信任调用者和脚本时，才考虑显式设置 `app.allow_host_python=true`。在没有 WASI 的环境中，这会让脚本直接以服务账户的权限运行，能访问工作区外的文件。
 
 进程可以复用，变量不会保留。下次要用 `mon` 的结果，先写入获准访问的文件。
 

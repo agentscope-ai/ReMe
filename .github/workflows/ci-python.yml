@@ -91,7 +91,7 @@ jobs:
           cache: 'pip'
 
       - name: Install the checkout with the published engine
-        run: python -m pip install --only-binary=reme-engine -e ".[dev,core,python]"
+        run: python -m pip install --only-binary=reme-engine -e ".[core,dev]"
 
       - name: Ensure ripgrep is available for the Bash comparison
         if: runner.os == 'Linux'

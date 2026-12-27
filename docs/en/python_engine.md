@@ -41,7 +41,7 @@ trace message 42
 
 The service’s [PythonStep](../../reme/plugins/file_system/steps/execution.py) checks access for `reme python`. [PythonRunner](../../reme/plugins/file_system/components/file_system/python/runner.py) passes the code and SDK to a [worker](../../reme/plugins/file_system/components/file_system/python/worker.py) that runs each script in a fresh WASI environment. WASI is the interface a WebAssembly program uses to access external resources.
 
-The examples use the WASI runtime from `reme-ai[python]`. Python is disabled by default if this dependency is absent. Only consider `app.allow_host_python=true` for trusted callers and scripts. Without WASI, this runs scripts with the service account’s permissions, including access to files outside the workspace.
+The examples use the WASI runtime from `reme-ai[core]`. Python is disabled by default if this dependency is absent. Only consider `app.allow_host_python=true` for trusted callers and scripts. Without WASI, this runs scripts with the service account’s permissions, including access to files outside the workspace.
 
 Workers can be reused. Variables live for one call, so save `mon` to an authorized file if you need it later.
 

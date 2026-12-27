@@ -214,6 +214,7 @@ await cp(path.join(repoDir, "docs"), outputDir, {
 await cp(path.join(siteDir, "public", "CNAME"), path.join(outputDir, "public", "CNAME"));
 await cp(path.join(siteDir, "public", "favicon.svg"), path.join(outputDir, "public", "reme-icon.svg"));
 
+const project = await projectExamples(defaultLanguage);
 const sourceMap = {};
 for (const [destination, source] of externalDocuments) {
   const destinationPath = path.join(outputDir, destination);
@@ -223,6 +224,11 @@ for (const [destination, source] of externalDocuments) {
     const [lang] = destination.split("/");
     const { title, description } = messages[lang].overview;
     for (const [from, to] of overviewRewrites) content = content.replaceAll(from, to);
+    // The installation guide owns the site's quick start, including the mirrored overview.
+    content = content.replace(
+      /^```bash\npip install [^\n]+\nreme start config=file_system\n```$/m,
+      () => ["```bash", project.start, "```"].join("\n"),
+    );
     const header = `---\ntitle: ${title}\ndescription: ${description}\n---\n\n`;
     content = header + content.replaceAll(`(docs/${lang}/`, "(./");
   }
@@ -255,7 +261,6 @@ async function projectExamples(lang) {
   return { start, notes, examples };
 }
 
-const project = await projectExamples(defaultLanguage);
 for (const lang of languages) {
   if (lang === defaultLanguage) continue;
   if (project.examples.length !== 3 || JSON.stringify(project) !== JSON.stringify(await projectExamples(lang))) {

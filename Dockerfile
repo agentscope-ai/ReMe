@@ -8,7 +8,7 @@ COPY pyproject.toml README.md LICENSE ./
 COPY reme/ reme/
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --upgrade pip \
-    && python -m pip install --only-binary=reme-engine ".[core,python]" \
+    && python -m pip install --only-binary=reme-engine ".[core]" \
     && python -m pip check
 # Check installed resources away from the checkout, so source files cannot mask
 # incomplete wheels.

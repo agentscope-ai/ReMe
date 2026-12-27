@@ -78,7 +78,7 @@ from reme.plugins.file_system.schema import FileNode, FileStat, ShellRequest, Tr
 Use Python 3.11+ and run this command at the [repository root](https://github.com/agentscope-ai/ReMe/tree/main/).
 
 ```bash
-pip install -e ".[core,dev,python]"
+pip install -e ".[core,dev]"
 ```
 
 Examples use Bash or Zsh. Installation and validation run package code, so use trusted sources.

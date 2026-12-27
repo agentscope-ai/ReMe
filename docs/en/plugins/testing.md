@@ -64,7 +64,7 @@ Stay in the same terminal to keep `out`. The subshell moves to the temporary dir
   unset PYTHONPATH
   python -m venv check
   source check/bin/activate
-  python -m pip install "reme-ai[core,python]" ./reme_ai-*.whl ./reme_auto_finance-*.whl
+  python -m pip install "reme-ai[core]" ./reme_ai-*.whl ./reme_auto_finance-*.whl
   python -m pip check
   reme config check 'plugins=["auto-finance"]'
   reme plugin list name=auto-finance

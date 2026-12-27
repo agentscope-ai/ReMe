@@ -37,7 +37,7 @@ def python_runtime(allow_host_python):
         version("wasi-python")
     except PackageNotFoundError:
         return "host" if allow_host_python else "disabled"
-    raise ValueError("WASI Python installation is broken. Reinstall reme-ai[python].")
+    raise ValueError("WASI Python installation is broken. Reinstall reme-ai[core].")
 
 
 def _steps(job):
@@ -183,7 +183,7 @@ class ReMe(Application):
             runtime = python_runtime(app.get("allow_host_python") is True)
             if runtime == "disabled":
                 if python.get("enabled") is True:
-                    raise ValueError("Install reme-ai[python] on the ReMe server to enable Python.")
+                    raise ValueError("Install reme-ai[core] on the ReMe server to enable Python.")
                 python["enabled"] = False
         if "file-system.shell" in aliases:
             from reme.plugins.file_system.steps.execution import describe_execution

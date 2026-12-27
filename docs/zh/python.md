@@ -4,7 +4,7 @@
 
 ## 先读一行，看看脚本在哪儿运行
 
-以下示例使用服务端 `reme-ai[python]` 提供的 WASI 沙箱。未安装 WASI 时，Python 默认关闭。此时若管理员显式开启[宿主机执行](./python_engine.md)，脚本会以服务账号权限运行，能访问工作区以外的文件。通过 Shell 调用 Python 也一样。
+以下示例使用服务端 `reme-ai[core]` 提供的 WASI 沙箱。未安装 WASI 时，Python 默认关闭。此时若管理员显式开启[宿主机执行](./python_engine.md)，脚本会以服务账号权限运行，能访问工作区以外的文件。通过 Shell 调用 Python 也一样。
 
 准备好[快速开始的原始笔记](./quick_start.md#notes)。在终端二把下面整段交给 `reme python`。
 

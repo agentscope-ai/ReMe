@@ -7,7 +7,7 @@ Follow [Auto Finance](./auto-finance.md) from installation to a local test. The 
 At the repository root in an isolated Python 3.11+ environment, install the trusted package.
 
 ```bash
-python -m pip install -e ".[core,dev,python]" -e ./plugins/auto-finance
+python -m pip install -e ".[core,dev]" -e ./plugins/auto-finance
 ```
 
 ## Check discovery {#verify}

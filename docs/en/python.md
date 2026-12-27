@@ -4,7 +4,7 @@
 
 ## Read one line first
 
-These examples use the WASI sandbox in `reme-ai[python]` on the server. Without WASI, Python is disabled by default. If an administrator explicitly enables [host execution](./python_engine.md) on a server without WASI, scripts run with the service account’s permissions and can access files outside the workspace. This also applies to Python invoked through Shell.
+These examples use the WASI sandbox in `reme-ai[core]` on the server. Without WASI, Python is disabled by default. If an administrator explicitly enables [host execution](./python_engine.md) on a server without WASI, scripts run with the service account’s permissions and can access files outside the workspace. This also applies to Python invoked through Shell.
 
 Prepare the [original quick start notes](./quick_start.md#notes). Send this block to `reme python` in terminal two.
 

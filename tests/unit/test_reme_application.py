@@ -187,10 +187,10 @@ async def test_missing_python_sandbox_obeys_server_authorization(make_app, monke
 
 def test_unavailable_and_broken_python_fail_closed(make_app, monkeypatch):
     without_wasi(monkeypatch)
-    with pytest.raises(ValueError, match="reme-ai"):
+    with pytest.raises(ValueError, match=r"reme-ai\[core\]"):
         make_app(jobs={"python": {"enabled": True}})
     monkeypatch.setattr("reme.core.application.version", lambda _: "installed")
-    with pytest.raises(ValueError, match="broken"):
+    with pytest.raises(ValueError, match=r"broken.*reme-ai\[core\]"):
         make_app(allow_host_python=True)
     assert not make_app(jobs={"python": {"enabled": False}}, allow_host_python=True).host_python
     monkeypatch.setattr("reme.core.application.find_spec", lambda _: object())

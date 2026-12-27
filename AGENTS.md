@@ -59,7 +59,7 @@ Do not add compatibility aliases, fallback paths or migrations for versions befo
 Migrate callers, configuration, registration, tests and docs together. Remove obsolete paths. Keep secrets,
 runtime state and build output out of commits. Use isolated workspaces and mock external providers.
 
-- Use Python 3.11+ and `python -m pip install -e ".[core,dev,python]"`. Refresh the editable install when dependencies, package mappings or plugin entry points change.
+- Use Python 3.11+ and `python -m pip install -e ".[core,dev]"`. Refresh the editable install when dependencies, package mappings or plugin entry points change.
 - Run focused tests as you work and parallelize independent checks.
   Before delivery, run `pre-commit run --all-files` and the full suite once with
   `python -m pytest tests/unit tests/integration tests/docker -q --tb=short --durations=20`.

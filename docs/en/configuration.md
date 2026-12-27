@@ -94,7 +94,7 @@ Changing a directory leaves the capture settings unchanged. See [Capture session
 
 ## Enable screen capture {#screen-capture}
 
-Install [`reme-ai[core,python]`](./installation.md#start) and grant screen recording permission. Stop any ReMe service using the same workspace or port before running this command. Selecting `config=connector` alone leaves capture off.
+Install [`reme-ai[core]`](./installation.md#start) and grant screen recording permission. Stop any ReMe service using the same workspace or port before running this command. Selecting `config=connector` alone leaves capture off.
 
 ```bash
 reme start config=connector jobs.connector-screenshot.capture_screen.enabled=true

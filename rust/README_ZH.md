@@ -24,7 +24,7 @@ Rust 和 Python 都提供以下独立入口。
 在仓库根目录安装应用及开发依赖。[应用的依赖清单](../pyproject.toml)锁定了已发布的 `reme-engine` 版本。支持的平台由 pip 安装预编译 wheel，无需编译本目录。
 
 ```bash
-python -m pip install -e '.[core,dev,python]'
+python -m pip install -e '.[core,dev]'
 ```
 
 ### 单独使用引擎

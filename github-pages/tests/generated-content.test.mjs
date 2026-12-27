@@ -740,7 +740,7 @@ test("the home page and guides share one two-command quick start", async () => {
   const { start, notes } = JSON.parse(await readFile(path.join(generatedDir, ".vitepress/project-setup.json"), "utf8"));
   for (const day of ["mon", "tue"]) assert.ok(notes.includes(`> "$dir/${day}.md"`));
   assert.match(notes, /set -C/);
-  assert.equal(start, 'pip install "reme-ai[core,python]>=0.5"\nreme start config=file_system');
+  assert.equal(start, 'pip install "reme-ai[core]>=0.5"\nreme start config=file_system');
   for (const lang of ["en", "zh"]) {
     for (const guide of ["overview", "installation", "quick_start_agent"]) {
       const page = await readFile(path.join(generatedDir, lang, guide + ".md"), "utf8");

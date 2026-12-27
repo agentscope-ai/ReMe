@@ -16,7 +16,7 @@ Use the [developer guide](docs/en/developers.md#extensions) to choose a connecto
 Fork [ReMe](https://github.com/agentscope-ai/ReMe), clone your fork and branch from the latest `main`. From the repository root, use Python 3.11+ with Bash or Zsh.
 
 ```bash
-pip install -e ".[core,dev,python]"
+pip install -e ".[core,dev]"
 pip check
 ```
 

@@ -40,7 +40,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-python = ["wasi-python==0.1.8"]
 core = [
     "agentscope[model-ollama]==2.0.13",
     "anthropic>=0.40",
@@ -49,6 +48,7 @@ core = [
     "dashscope>=1.26.0",
     "mss>=10.2.0",
     "openai-codex==0.180.0",
+    "wasi-python==0.1.8",
     "zstandard>=0.23,<1",
 ]
 dev = [

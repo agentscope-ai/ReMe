@@ -9,7 +9,7 @@ Test the connection in two sessions. Ask your agent to save a project convention
 If your service is running, [verify the CLI](#cli). For a first run, use Python 3.11+ on Linux or macOS. Leave the service running in terminal 1.
 
 ```bash
-pip install "reme-ai[core,python]>=0.5"
+pip install "reme-ai[core]>=0.5"
 reme start config=file_system
 ```
 

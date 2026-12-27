@@ -79,6 +79,7 @@ jobs:
           "$py" -m pip check
           "$py" -I - <<'PY'
           import asyncssh
+          import wasi_python
           from reme import ReMe
           from reme.plugins.context_agent.components.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
           for name in ("default", "default_as", "default_cc"):

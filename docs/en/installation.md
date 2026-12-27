@@ -5,7 +5,7 @@
 On Linux or macOS, open two terminals using the same Python 3.11+ environment. Run these commands in an empty directory. The file service needs no model or API key. If it’s already running, [check the connection](#verify). On Windows, [connect to a running service or run a single job locally](./runtime.md).
 
 ```bash
-pip install "reme-ai[core,python]>=0.5"
+pip install "reme-ai[core]>=0.5"
 reme start config=file_system
 ```
 
@@ -32,8 +32,8 @@ reme python code="print(6 * 7)"
 
 The [PyPI package](https://pypi.org/project/reme-ai/) is called `reme-ai`. It provides the `reme` command.
 
-- For reading, writing and searching notes with Local or SQLite, install the base package with `pip install "reme-ai>=0.5"`. The Python example above also needs the `python` extra on the server.
-- To run from source, use a ReMe 0.5 checkout. If you [download the source ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip), extract it and check that the version in `reme/_version.py` matches this guide. Run `pip install -e ".[core,python]"` in the repository root. For engine changes, see the [Rust guide](../../rust/README.md).
+- If you only read, write and search notes with Local or SQLite, use `pip install "reme-ai>=0.5"`. This base package omits the Python sandbox.
+- To run from source, use a ReMe 0.5 checkout. If you [download the source ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip), extract it and check that the version in `reme/_version.py` matches this guide. Run `pip install -e ".[core]"` in the repository root. For engine changes, see the [Rust guide](../../rust/README.md).
 
 ## Other storage backends {#storage}
 

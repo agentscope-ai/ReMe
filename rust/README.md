@@ -24,7 +24,7 @@ The index, stream and image APIs operate on supplied text or bytes. Watchers and
 From the repository root, install the application and its development dependencies. The [application package](../pyproject.toml) pins a published `reme-engine` version. On supported platforms pip installs the wheel without compiling this directory.
 
 ```bash
-python -m pip install -e '.[core,dev,python]'
+python -m pip install -e '.[core,dev]'
 ```
 
 ### Use the engine on its own

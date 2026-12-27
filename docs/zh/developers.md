@@ -78,7 +78,7 @@ from reme.plugins.file_system.schema import FileNode, FileStat, ShellRequest, Tr
 使用 Python 3.11+，在 [ReMe 仓库](https://github.com/agentscope-ai/ReMe/tree/main/) 根目录运行以下命令。
 
 ```bash
-pip install -e ".[core,dev,python]"
+pip install -e ".[core,dev]"
 ```
 
 示例使用 Bash 或 Zsh。安装和校验会执行包内代码，请使用可信来源。

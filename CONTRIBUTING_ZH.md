@@ -16,7 +16,7 @@
 Fork [ReMe](https://github.com/agentscope-ai/ReMe)，克隆自己的仓库，从最新的 `main` 创建分支。在仓库根目录使用 Python 3.11+。示例适用于 Bash 和 Zsh。
 
 ```bash
-pip install -e ".[core,dev,python]"
+pip install -e ".[core,dev]"
 pip check
 ```
 

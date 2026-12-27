@@ -9,7 +9,7 @@
 在仓库根目录用 Python 3.11+ 安装并验证插件。安装需要联网，测试使用模拟时间和数据，无需模型密钥或行情账号。
 
 ```bash
-pip install -e ".[core,dev,python]" -e ./plugins/auto-finance
+pip install -e ".[core,dev]" -e ./plugins/auto-finance
 reme config check 'plugins=["auto-finance"]'
 python -m pytest plugins/auto-finance/tests -q \
   -k "schedule_times_and_rescheduled_events or same_source_revision"

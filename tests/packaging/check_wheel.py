@@ -6,6 +6,7 @@ from importlib.resources import files
 from importlib.util import find_spec
 
 import yaml
+from packaging.requirements import Requirement
 
 import reme
 from reme.app import Application
@@ -18,8 +19,11 @@ def read_yaml(module: str, resource: str):
 def check_wheel(version: str) -> None:
     package = metadata.distribution("reme-ai")
     assert package.version == version, (package.version, version)
-    assert set(package.metadata.get_all("Provides-Extra")) == {"core", "dev", "python"}
-    for name in ("agentscope", "asyncssh", "openai_codex", "claude_agent_sdk"):
+    assert set(package.metadata.get_all("Provides-Extra")) == {"core", "dev"}
+    (sandbox,) = (req for req in map(Requirement, package.requires) if req.name == "wasi-python")
+    assert sandbox.marker and sandbox.marker.evaluate({"extra": "core"})
+    assert not sandbox.marker.evaluate({"extra": "dev"})
+    for name in ("agentscope", "asyncssh", "openai_codex", "claude_agent_sdk", "wasi_python"):
         assert find_spec(name) is None, name
 
     assert reme.__version__ == version

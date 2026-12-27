@@ -7,7 +7,7 @@
 在独立的 Python 3.11+ 环境中，从仓库根目录安装你信任的包。
 
 ```bash
-python -m pip install -e ".[core,dev,python]" -e ./plugins/auto-finance
+python -m pip install -e ".[core,dev]" -e ./plugins/auto-finance
 ```
 
 ## 确认当前环境能找到插件 {#verify}
