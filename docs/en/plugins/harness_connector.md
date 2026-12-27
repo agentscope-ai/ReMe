@@ -5,9 +5,9 @@ A harness hosts conversations, as Codex and Claude Code do. Use four synthetic m
 Use the [development environment](../developers.md#next) and run this outside the repository. Stay in `mail-sample/` for the remaining steps.
 
 ```bash
-mkdir -p mail-sample/mail_plugin mail-sample/sessions
+mkdir -p mail-sample/mail_plugin/components mail-sample/sessions
 cd mail-sample
-touch mail_plugin/__init__.py
+touch mail_plugin/__init__.py mail_plugin/components/__init__.py
 ```
 
 For one JSONL file per session, extend [BaseJsonlWatcher](../../../reme/plugins/connector_harness/components/watcher/base_jsonl.py), set `pattern` and implement `parse`. For SQLite, extend [BaseSQLiteWatcher](../../../reme/plugins/connector_harness/components/watcher/base_sqlite.py). See [Hermes](../../../reme/plugins/connector_harness/components/watcher/hermes.py) for session and record queries, session identity and decoding. Both inherit store and inbox bindings from [BaseHarnessWatcher](../../../reme/plugins/connector_harness/components/watcher/base.py). Each source’s [Journal](../../../reme/plugins/connector_harness/sessions/journal.py) tracks its cursor and delivers references. The shared [HarnessStore](../../../reme/plugins/connector_harness/components/store.py) stores messages and images per session.
@@ -32,7 +32,7 @@ The first `sessionId` gives session `s1`. The [collector](../../../reme/plugins/
 | `id` | Which message? | `m1` / `m2` |
 | `cwd` | Which working directory? | `/work/mailer` |
 
-Implement [`parse`](../../../reme/plugins/connector_harness/components/watcher/base.py) in `mail_plugin/watcher.py`. Remember the user’s turn ID and match the final reply to it.
+Implement [`parse`](../../../reme/plugins/connector_harness/components/watcher/base.py) in `mail_plugin/components/watcher.py`. Remember the user’s turn ID and match the final reply to it.
 
 ```python
 from reme.plugins.connector_harness import BaseJsonlWatcher
@@ -64,7 +64,7 @@ Save `mail_plugin/plugin.yaml`. Read existing logs with `start_at: beginning`. T
 requires:
   - auto-memory
 backends:
-  - watcher
+  - components.watcher
 defaults:
   components:
     connector:
@@ -106,7 +106,7 @@ dependencies = ["reme-ai[core]>=0.5,<0.6"]
 mail-plugin = "mail_plugin"
 
 [tool.setuptools]
-packages = ["mail_plugin"]
+packages = ["mail_plugin", "mail_plugin.components"]
 
 [tool.setuptools.package-data]
 mail_plugin = ["plugin.yaml"]

@@ -15,12 +15,14 @@ auto-finance = "reme_auto_finance"
 
 ### Register implementations {#backends}
 
+Put registered implementations in `components/`, `steps/` or `tasks/`. Keep component base classes with their backends and private helpers beside the backend that uses them. List only modules that define registered classes in `backends`.
+
 ```yaml
 requires:
   - context-agent
 backends:
-  - agent
-  - connector
+  - components.agent
+  - components.connector
 ```
 
 The two names resolve relative to `reme_auto_finance`. List each module once and mark its implementations with `@register("name")`. A package can re-export classes with `import` and `__all__` in `__init__.py`. The registry collects each class from its defining module. See [a complete Step](./job_step.md#step).

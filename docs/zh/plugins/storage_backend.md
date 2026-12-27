@@ -34,11 +34,12 @@ reme start config=notes.yaml workspace.root=.reme-demo-sqlite
 在仓库外创建示例目录，提供一份只读的 `remefs://project/hello.md`。
 
 ```bash
-mkdir -p catalog-example/catalog_demo
+mkdir -p catalog-example/catalog_demo/components
 cd catalog-example
+touch catalog_demo/__init__.py catalog_demo/components/__init__.py
 ```
 
-把以下三个方法放进 `catalog_demo/__init__.py`。
+把以下三个方法放进 `catalog_demo/components/catalog.py`。
 
 | 用户想做什么 | 后端方法 | 应该返回什么 |
 | --- | --- | --- |
@@ -91,7 +92,7 @@ class CatalogStorage(BaseStorage):
 requires:
   - file-system
 backends:
-  - catalog_demo
+  - components.catalog
 ```
 
 在 `catalog-example/` 下创建 `pyproject.toml`。
@@ -110,7 +111,7 @@ dependencies = ["reme-ai>=0.5,<0.6"]
 catalog-demo = "catalog_demo"
 
 [tool.setuptools]
-packages = ["catalog_demo"]
+packages = ["catalog_demo", "catalog_demo.components"]
 
 [tool.setuptools.package-data]
 catalog_demo = ["plugin.yaml"]

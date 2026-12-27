@@ -34,11 +34,12 @@ In another terminal, [create the sample notes](../quick_start.md#notes) in this 
 Outside the repository, create a sample project that serves a read-only `remefs://project/hello.md`.
 
 ```bash
-mkdir -p catalog-example/catalog_demo
+mkdir -p catalog-example/catalog_demo/components
 cd catalog-example
+touch catalog_demo/__init__.py catalog_demo/components/__init__.py
 ```
 
-Implement these three methods in `catalog_demo/__init__.py`.
+Implement these three methods in `catalog_demo/components/catalog.py`.
 
 | User action | Method | Expected result |
 | --- | --- | --- |
@@ -91,7 +92,7 @@ Create `catalog_demo/plugin.yaml`. Registration is local to applications that en
 requires:
   - file-system
 backends:
-  - catalog_demo
+  - components.catalog
 ```
 
 Create `pyproject.toml` in `catalog-example/`.
@@ -110,7 +111,7 @@ dependencies = ["reme-ai>=0.5,<0.6"]
 catalog-demo = "catalog_demo"
 
 [tool.setuptools]
-packages = ["catalog_demo"]
+packages = ["catalog_demo", "catalog_demo.components"]
 
 [tool.setuptools.package-data]
 catalog_demo = ["plugin.yaml"]

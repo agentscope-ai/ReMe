@@ -5,9 +5,9 @@ Harness 是承载对话的工具，如 Codex 和 Claude Code。这里用四条�
 准备好[开发环境](../developers.md#next)，在仓库外运行以下命令。后续都在 `mail-sample/` 下操作。
 
 ```bash
-mkdir -p mail-sample/mail_plugin mail-sample/sessions
+mkdir -p mail-sample/mail_plugin/components mail-sample/sessions
 cd mail-sample
-touch mail_plugin/__init__.py
+touch mail_plugin/__init__.py mail_plugin/components/__init__.py
 ```
 
 按来源选择基类。每个文件一个会话时，继承 [BaseJsonlWatcher](../../../reme/plugins/connector_harness/components/watcher/base_jsonl.py)，设置 `pattern` 并实现 `parse`。消息存储在 SQLite 时，继承 [BaseSQLiteWatcher](../../../reme/plugins/connector_harness/components/watcher/base_sqlite.py)，参考 [Hermes](../../../reme/plugins/connector_harness/components/watcher/hermes.py) 定义会话查询、记录查询、会话编号和解码方法。两者通过 [BaseHarnessWatcher](../../../reme/plugins/connector_harness/components/watcher/base.py) 绑定存储和收件箱。各来源的 [Journal](../../../reme/plugins/connector_harness/sessions/journal.py) 维护自己的游标并投递引用，共用的 [HarnessStore](../../../reme/plugins/connector_harness/components/store.py) 按会话保存消息和图片。
@@ -32,7 +32,7 @@ touch mail_plugin/__init__.py
 | `id` | 具体是哪一条消息？ | `m1` / `m2` |
 | `cwd` | 当时在哪个项目目录？ | `/work/mailer` |
 
-在 `mail_plugin/watcher.py` 实现 [`parse`](../../../reme/plugins/connector_harness/components/watcher/base.py)。先保存用户消息的轮次编号，再匹配同一轮的最终回复。
+在 `mail_plugin/components/watcher.py` 实现 [`parse`](../../../reme/plugins/connector_harness/components/watcher/base.py)。先保存用户消息的轮次编号，再匹配同一轮的最终回复。
 
 ```python
 from reme.plugins.connector_harness import BaseJsonlWatcher
@@ -64,7 +64,7 @@ class MailWatcher(BaseJsonlWatcher):
 requires:
   - auto-memory
 backends:
-  - watcher
+  - components.watcher
 defaults:
   components:
     connector:
@@ -106,7 +106,7 @@ dependencies = ["reme-ai[core]>=0.5,<0.6"]
 mail-plugin = "mail_plugin"
 
 [tool.setuptools]
-packages = ["mail_plugin"]
+packages = ["mail_plugin", "mail_plugin.components"]
 
 [tool.setuptools.package-data]
 mail_plugin = ["plugin.yaml"]

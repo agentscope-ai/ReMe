@@ -15,8 +15,9 @@ A **Job** names the task. A **Step** does the work. Find `version:` in the [pres
 ## 1. Create a plugin {#package}
 
 ```bash
-mkdir -p status-demo/mail_status
+mkdir -p status-demo/mail_status/steps
 cd status-demo
+touch mail_status/__init__.py mail_status/steps/__init__.py
 ```
 
 Create `pyproject.toml` in `status-demo/`. Select the installed plugin by `mail-status` and import its Python package as `mail_status`.
@@ -35,7 +36,7 @@ dependencies = ["reme-ai>=0.5,<0.6", "pydantic>=2,<3"]
 mail-status = "mail_status"
 
 [tool.setuptools]
-packages = ["mail_status"]
+packages = ["mail_status", "mail_status.steps"]
 
 [tool.setuptools.package-data]
 mail_status = ["plugin.yaml"]
@@ -43,7 +44,7 @@ mail_status = ["plugin.yaml"]
 
 ## 2. Implement the lookup {#step}
 
-Save as `mail_status/__init__.py`.
+Save as `mail_status/steps/status.py`.
 
 ```python
 from pydantic import Field
@@ -70,11 +71,11 @@ The input model validates requests and generates CLI help and MCP parameters. Ea
 
 ## Declare the Job {#job}
 
-Save this as `mail_status/plugin.yaml`. Here the package itself directly defines the Step.
+Save this as `mail_status/plugin.yaml`. The manifest points to the module defining the Step.
 
 ```yaml
 backends:
-  - mail_status
+  - steps.status
 defaults:
   jobs:
     mail_status:

@@ -15,12 +15,14 @@ auto-finance = "reme_auto_finance"
 
 ### 注册实现 {#backends}
 
+按需建立 `components/`、`steps/` 和 `tasks/` 存放注册实现。组件基类与各后端放在一起，单个后端的私有代码跟随后端。`backends` 只列直接定义注册类的模块。
+
 ```yaml
 requires:
   - context-agent
 backends:
-  - agent
-  - connector
+  - components.agent
+  - components.connector
 ```
 
 这两个模块名相对 `reme_auto_finance` 解析。每个模块只列一次，模块里的实现类分别用 `@register("name")` 声明。包的 `__init__.py` 可以用 `import` 和 `__all__` 对外提供这些类。注册表只从定义类的模块收集实现。参见[完整 Step 示例](./job_step.md#step)。

@@ -15,8 +15,9 @@ reme run config=file_system version
 ## 1. 建一个小插件 {#package}
 
 ```bash
-mkdir -p status-demo/mail_status
+mkdir -p status-demo/mail_status/steps
 cd status-demo
+touch mail_status/__init__.py mail_status/steps/__init__.py
 ```
 
 在 `status-demo/` 创建 `pyproject.toml`。插件名 `mail-status` 用于安装后选择插件，包名 `mail_status` 用于导入 Python 代码。
@@ -35,7 +36,7 @@ dependencies = ["reme-ai>=0.5,<0.6", "pydantic>=2,<3"]
 mail-status = "mail_status"
 
 [tool.setuptools]
-packages = ["mail_status"]
+packages = ["mail_status", "mail_status.steps"]
 
 [tool.setuptools.package-data]
 mail_status = ["plugin.yaml"]
@@ -43,7 +44,7 @@ mail_status = ["plugin.yaml"]
 
 ## 2. 写查询逻辑 {#step}
 
-保存为 `mail_status/__init__.py`。
+保存为 `mail_status/steps/status.py`。
 
 ```python
 from pydantic import Field
@@ -70,11 +71,11 @@ class MailStatusStep(BaseStep):
 
 ## 声明 Job {#job}
 
-保存为 `mail_status/plugin.yaml`。这里直接在包入口中定义 Step。
+保存为 `mail_status/plugin.yaml`。清单指向定义 Step 的模块。
 
 ```yaml
 backends:
-  - mail_status
+  - steps.status
 defaults:
   jobs:
     mail_status:
