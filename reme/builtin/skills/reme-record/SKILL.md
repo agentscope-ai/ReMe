@@ -1,6 +1,6 @@
 ---
 name: reme-record
-description: Resolve open questions, condense SUMMARY.md and topics, merge and repair links before deletion. When reporting file operations, use backticked filenames. Quoted wiki links still create links.
+description: Resolve questions, merge and fix links before deletion. Link to topics instead of repeating citations. Report file operations with backticked filenames. Quoted wiki links still create links.
 ---
 
 # Leave useful memory for the next person
@@ -32,7 +32,7 @@ For example, replace a pending restart check with the test result. If another no
 ## Where conclusions and sources belong
 
 - `list_context` displays the Markdown body of `SUMMARY.md` directly. Omit frontmatter. Use a few sentences for the current state and constraints needed for handoff. Skip empty sections. If only details change, update just the topic.
-- Keep simple conclusions and essential sources in the summary. For a separate topic, summarize the conclusion and link to it. Keep configuration, test details and full citations in the topic. A single remaining conclusion and its source can move back into the summary.
+- Review each citation in the summary. If a topic already supports that conclusion, keep the conclusion and key exceptions, and replace the citation with a link to the topic. Keep essential sources for conclusions covered only in the summary.
 - Link only to notes confirmed readable in the current ReMeFS workspace. From this note, use `[[./topic.md]]` for a sibling and a verified full `remefs://` URI for another directory. When quoting a source or unsure of the target, replace `[[./report.md]]` with `report.md`, keeping the backticks.
 - Group essential sources at the end of the topic. Briefly label what each supports. Cite a source shared by several passages just once. Drop redundant proof of the same claim. Keep evidence for exceptions, conflicts and distinct results. Copy `resource_path`, `generation`, `turn_id` and `ranges` exactly for each cited conversation excerpt. For external events, give the source, time and link.
 
