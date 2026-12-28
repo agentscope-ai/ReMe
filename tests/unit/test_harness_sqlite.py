@@ -74,7 +74,19 @@ def openclaw(tmp_path, agent="main"):
     return closing(db)
 
 
-def event(db, seq, role=None, content=None, *, compressed=False, kind="message", side=False, uid=None, **attributes):
+def event(
+    db,
+    seq,
+    role=None,
+    content=None,
+    *,
+    compressed=False,
+    kind="message",
+    side=False,
+    uid=None,
+    session="s1",
+    **attributes,
+):
     item = dict(type=kind, id=uid or f"e{seq}", timestamp="2026-01-01T00:00:00Z")
     if side:
         item["appendMode"] = "side"
@@ -85,8 +97,8 @@ def event(db, seq, role=None, content=None, *, compressed=False, kind="message",
     raw = json.dumps(item)
     blob = zstandard.ZstdCompressor().compress(raw.encode()) if compressed else None
     db.execute(
-        "INSERT INTO transcript_events VALUES ('s1', ?, ?, ?, ?, ?, ?)",
-        (seq, seq, None if compressed else raw, blob, len(raw.encode()), role),
+        "INSERT INTO transcript_events VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (session, seq, seq, None if compressed else raw, blob, len(raw.encode()), role),
     )
 
 
@@ -934,28 +946,117 @@ async def test_ambiguous_sqlite_history_pauses_before_delivery(make_app, tmp_pat
             assert not await ready(app)
 
 
+@pytest.mark.parametrize(("name", "turns"), [("openclaw", 2), ("openclaw", 5), ("hermes", 5)])
 @pytest.mark.parametrize("remove", [False, True])
-async def test_skipped_sqlite_message_cannot_return_under_a_new_position(make_app, tmp_path, remove):
+async def test_skipped_sqlite_message_cannot_return_under_a_new_position(
+    make_app, tmp_path, storage, name, turns, remove
+):
+    is_hermes = name == "hermes"
+    session = "mail" if is_hermes else "s1"
+    with (hermes if is_hermes else openclaw)(tmp_path) as db:
+
+        def pair(seq, uid, text, target=session):
+            if is_hermes:
+                write(db, "user", text, target, message_uid=uid)
+                write(db, "assistant", "reply", target, message_uid=uid + "-answer", finish_reason="stop")
+            else:
+                event(db, seq, "user", text, session=target, uid=uid)
+                event(db, seq + 1, "assistant", "reply", session=target, uid=uid + "-answer", stopReason="stop")
+
+        # Five turns put the first pair outside the eight most recent rows.
+        next_seq = turns * 2 + 1
+        pair(1, "first", "excluded")
+        for seq in range(3, next_seq, 2):
+            pair(seq, f"e{seq}", "question")
+        db.commit()
+        async with application(make_app, name, start="end", storage=storage) as app:
+            await poll(app, name)
+            assert not await ready(app)
+            if remove:
+                db.execute(
+                    "DELETE FROM messages WHERE id<=2" if is_hermes else "DELETE FROM transcript_events WHERE seq<=2"
+                )
+            pair(next_seq, "live", "question")  # Same content, fresh IDs.
+            db.commit()
+            await poll(app, name)
+            (live,) = await ready(app)
+            assert live["turn_id"] == "live"
+
+        async with application(make_app, name, start="end", storage=storage) as app:
+            pair(next_seq + 2, "first", "excluded")
+            if not is_hermes:
+                db.execute("INSERT INTO session_windows VALUES ('other', 'agent:main:other', NULL)")
+            pair(1, "first", "independent", target="other")
+            db.commit()
+            result = await invoke(app, "watch_" + name)
+            other = "hermes/other" if is_hermes else "openclaw/main.other"
+            assert [(t["session_key"], t["turn_id"]) for t in await ready(app)] == [
+                (live["session_key"], "live"),
+                (other, "first"),
+            ]
+            assert result.metadata["collection"]["failed_files"] == 1
+            rows = await invoke(app, "shell", cmd=f"cat remefs://resource/{live['session_key']}/messages.jsonl")
+            assert rows.success
+            texts = [json.loads(line)["content"][0]["text"] for line in rows.answer.splitlines()]
+            assert texts == ["question", "reply"]
+
+
+async def test_openclaw_retry_keeps_the_original_history_boundary(make_app, tmp_path):
     with openclaw(tmp_path) as db:
-        for n in (1, 3):
-            event(db, n, "user", "old")
-            event(db, n + 1, "assistant", "past", stopReason="stop")
+        event(db, 1, "user", "old", compressed=True)
+        event(db, 2, "assistant", "past", stopReason="stop")
+        for seq in range(3, 11, 2):
+            event(db, seq, "user", "history")
+            event(db, seq + 1, "assistant", "answer", stopReason="stop")
+        size = db.execute("SELECT event_utf8_bytes FROM transcript_events WHERE seq=1").fetchone()[0]
+        db.execute("UPDATE transcript_events SET event_utf8_bytes=5000000 WHERE seq=1")
+        db.commit()
+        async with application(make_app, "openclaw", start="end") as app:
+            result = await invoke(app, "watch_openclaw")
+            assert result.metadata["collection"]["failed_files"] == 1
+            assert not await ready(app)
+
+        db.execute("UPDATE transcript_events SET event_utf8_bytes=? WHERE seq=1", (size,))
+        event(db, 11, "user", "live")
+        event(db, 12, "assistant", "reply", stopReason="stop")
         db.commit()
         async with application(make_app, "openclaw", start="end") as app:
             await poll(app, "openclaw")
-            if remove:
-                db.execute("DELETE FROM transcript_events WHERE seq<=2")
-            event(db, 5, "user", "live")
-            event(db, 6, "assistant", "reply", stopReason="stop")
-            db.commit()
+            assert [item["turn_id"] for item in await ready(app)] == ["e11"]
+
+
+async def test_openclaw_history_survives_multiple_levels_of_baseline_pages(make_app, tmp_path):
+    def start():
+        return make_app(
+            "default",
+            jobs={"watch_openclaw": {"enabled": True}},
+            components=storage_components("local", limits={"max_file_bytes": 4096}),
+        )
+
+    with openclaw(tmp_path) as db:
+        # Even the list of page digests exceeds one 4 KiB file.
+        for seq in range(1, 4001, 2):
+            event(db, seq, "user", "old", compressed=seq == 1)
+            event(db, seq + 1, "assistant", "answer", stopReason="stop")
+        db.execute("UPDATE transcript_events SET message_role=NULL WHERE seq<=2")
+        db.commit()
+        async with start() as app:
             await poll(app, "openclaw")
-        async with application(make_app, "openclaw", start="end") as app:
-            event(db, 7, "user", "old", uid="e1")
-            event(db, 8, "assistant", "past", uid="e2", stopReason="stop")
+            assert not await ready(app)
+
+        db.execute("DELETE FROM transcript_events WHERE seq<=3992")
+        event(db, 4001, "user", "live")
+        event(db, 4002, "assistant", "answer", stopReason="stop")
+        db.commit()
+        async with start() as app:
+            await poll(app, "openclaw")
+            assert [item["turn_id"] for item in await ready(app)] == ["e4001"]
+            event(db, 4003, "user", "old", uid="e1")
+            event(db, 4004, "assistant", "answer", uid="e2", stopReason="stop")
             db.commit()
             result = await invoke(app, "watch_openclaw")
             assert result.metadata["collection"]["failed_files"] == 1
-            assert [turn["turn_id"] for turn in await ready(app)] == ["e5"]
+            assert [item["turn_id"] for item in await ready(app)] == ["e4001"]
 
 
 async def test_openclaw_archiving_an_earlier_turn_preserves_the_cutoff(make_app, tmp_path):

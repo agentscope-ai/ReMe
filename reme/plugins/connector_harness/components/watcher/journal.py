@@ -74,9 +74,14 @@ class Journal:
             self.cursors[session.session_id] = record["cursor"]
         if baseline:
             checkpoint = json.loads(baseline.data)
-            if "pages" in checkpoint:
+            previous_count = 0
+            while "pages" in checkpoint:
+                digests = checkpoint["pages"]
+                if not isinstance(digests, list) or len(digests) <= previous_count:
+                    raise ValueError("Invalid baseline page index")
+                previous_count = len(digests)
                 data = bytearray()
-                for digest in checkpoint["pages"]:
+                for digest in digests:
                     path = self.folder.child(f"baseline-{digest}.bin")
                     async with self.fs.files(scope=scope) as files:
                         page = await files.read_blob(path)
@@ -98,20 +103,23 @@ class Journal:
         limits = self.fs.limits
         size = min(limits.max_file_bytes, limits.max_total_read_bytes, limits.max_total_write_bytes)
         pages = {}
-        if len(data) > size:
-            # Publish one consistent cutoff. A partial set of pages cannot replace it.
-            digests = []
-            for offset in range(0, len(data), size):
+        # Each index must fit fewer pages than the level it describes. Only
+        # publish the root once all referenced pages, including indexes, exist.
+        while len(data) > size:
+            offsets = range(0, len(data), size)
+            digests = [sha256(data[offset : offset + size]).hexdigest() for offset in offsets]
+            index = encode({"pages": digests})
+            if len(index) > (len(digests) - 1) * size:
+                raise ValueError("File limit too small for a baseline page index")
+            for offset, digest in zip(offsets, digests, strict=True):
                 chunk = data[offset : offset + size]
-                digest = sha256(chunk).hexdigest()
-                digests.append(digest)
                 path = self.folder.child(f"baseline-{digest}.bin")
                 async with self.fs.files(scope=scope) as files:
                     previous = await existing(files, path)
                     if previous and previous.data != chunk:
                         raise ValueError("Conflicting baseline page")
                     pages[path] = await save(files, path, chunk, previous)
-            data = encode({"pages": digests})
+            data = index
         async with self.fs.files(scope=scope) as files:
             token = self.baseline_token
             condition = WriteCondition.match(token) if token else WriteCondition("missing")

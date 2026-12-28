@@ -1,6 +1,7 @@
 """Read each OpenClaw agent's SQLite transcript events in session sequence order."""
 
 import re
+from contextlib import closing
 
 from reme.app import register
 
@@ -39,6 +40,18 @@ class OpenClawWatcher(BaseSQLiteWatcher):
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", agent):
             raise ValueError("Invalid OpenClaw agent directory")
         return f"{agent}.{native_id}"
+
+    def historical_ids(self, db, native_id, end):
+        # The role column can be NULL. Use the event itself, including compressed messages.
+        query = """SELECT event_json, event_zstd, event_utf8_bytes FROM transcript_events
+               WHERE session_id = ? AND seq <= ?"""
+        with closing(db.execute(query, (native_id, end))) as rows:
+            for row in rows:
+                record, _ = self._decode(row)
+                if isinstance(record, dict) and record.get("type") == "message":
+                    uid = record.get("id")
+                    if isinstance(uid, str) and uid:
+                        yield uid
 
     def decode(self, row):
         raw = row["event_json"]

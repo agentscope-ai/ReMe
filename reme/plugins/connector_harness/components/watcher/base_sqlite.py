@@ -1,7 +1,9 @@
 """Read committed SQLite rows from configured Harness directories, including live WAL data."""
 
 from abc import abstractmethod
+from bisect import bisect_left
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from hashlib import sha256
 from math import isfinite
 from pathlib import Path
@@ -48,12 +50,21 @@ def snapshot(root, relative):
         yield db, before.st_ino
 
 
+def _fingerprint(uid):
+    return sha256(uid.encode()).hexdigest()
+
+
+@dataclass(frozen=True, kw_only=True)
 class SQLiteBatch(SessionBatch):
+    excluded: list[str]
+
     def accept(self, progress, row, historical):
-        # A client may append a previously skipped message under a new row
-        # number. Check visible identities even after the source drops the old row.
-        if not historical and row["message_id"] in self.cursor.get("excluded_ids", ()):
-            raise ValueError("Reused historical SQLite message identity")
+        if not historical and self.excluded:
+            # A producer can append an old message under a new sequence number.
+            digest = _fingerprint(row["message_id"])
+            index = bisect_left(self.excluded, digest)
+            if index < len(self.excluded) and self.excluded[index] == digest:
+                raise ValueError("Reused historical SQLite message identity")
         return True
 
 
@@ -72,6 +83,10 @@ class BaseSQLiteWatcher(BaseHarnessWatcher):
 
     def session_id(self, path, native_id):
         return native_id
+
+    @abstractmethod
+    def historical_ids(self, db, native_id, end):
+        """Stream stable message IDs from the initial read transaction."""
 
     @abstractmethod
     def decode(self, row):
@@ -166,68 +181,61 @@ class BaseSQLiteWatcher(BaseHarnessWatcher):
                 return self._mark(db, sid, pos) == last
         return marks == self._marks(db, sid, pos)
 
+    def _index_history(self, db, sid, cutoff):
+        # A short tail detects rewrites, but even the oldest message may be appended again.
+        # Keep the full lookup in the paged baseline, not in each cursor and ownership record.
+        end = cutoff["position"]
+        marks = cutoff["marks"] if cutoff["marks"] is not None else self._marks(db, sid, end)
+        excluded = {_fingerprint(uid) for uid in self.historical_ids(db, sid, end)}
+        excluded.update(_fingerprint(uid) for _, (_, uid, _) in marks if uid)
+        return {**cutoff, "marks": marks, "excluded": sorted(excluded)}
+
     def _scan(self):
-        sources, errors = {}, {}
+        journal = self.journal
+        baseline = journal.baseline.copy()
+        pending, errors = {}, {}
         for path in sorted(self._root.glob(self.pattern)):
             relative = path.relative_to(self._root).as_posix()
+            saved = baseline.get(relative, {})
+            initial = journal.needs_baseline or saved is None
+            boundaries = {} if initial else saved.copy()
             try:
                 with snapshot(self._root, relative) as (db, identity):
-                    initial = self.journal.needs_baseline or self.journal.baseline.get(relative, {}) is None
                     sessions = {}
-                    # Only bounded numeric tail fields belong in the shared scan. A malformed
-                    # message ID or payload must fail inside its own session's read.
                     for sid, pos, stamp in db.execute(self.sessions_sql):
                         if not isinstance(sid, str) or not isinstance(pos, int):
                             errors[relative] = ValueError("Invalid SQLite session or position")
                             continue
-                        tail = {"file": identity, "position": pos, "stamp": _stamp(stamp)}
                         key = self.session_id(relative, sid)
-                        known = self.journal.cursors.get(key) or (self.journal.baseline.get(relative) or {}).get(key)
+                        tail = {"file": identity, "position": pos, "stamp": _stamp(stamp)}
+                        if initial:
+                            # Save the original position even if a payload needs repair.
+                            boundaries[key] = {**tail, "marks": None}
                         try:
-                            if initial:
-                                tail["marks"] = self._marks(db, sid, pos)
-                            elif known and self._unchanged(db, sid, tail, known):
-                                continue
+                            cutoff = boundaries.get(key)
+                            if cutoff and "excluded" not in cutoff:
+                                if cutoff["file"] != identity or pos < cutoff["position"]:
+                                    raise ValueError("Cannot verify the initial SQLite snapshot")
+                                boundaries[key] = cutoff = self._index_history(db, sid, cutoff)
+                                if initial:
+                                    continue
+                            known = journal.cursors.get(key) or cutoff
+                            if not known or not self._unchanged(db, sid, tail, known):
+                                sessions[key] = relative, sid, tail
                         except Exception as exc:
                             errors[relative] = exc
-                            if not initial:
-                                continue
-                            tail["marks"] = None
-                        sessions[key] = sid, tail
-                    sources[relative] = sessions
+                    pending.update(sessions)
+                    if boundaries or initial:
+                        baseline[relative] = boundaries
             except Exception as exc:
                 errors[relative] = exc
-        return sources, errors
+                if initial:
+                    baseline[relative] = None
+        return pending, errors, baseline
 
     async def _restore(self, scope):
         self._root = Path(self.journal.root)
         self._after = ""
-        for key, path in self.journal.paths.items():
-            self._discard_boundary(path, key)
-
-    def _discard_boundary(self, path, key):
-        sessions = self.journal.baseline.get(path)
-        if sessions:
-            sessions.pop(key, None)
-            if not sessions:
-                del self.journal.baseline[path]
-
-    async def _baseline(self, scope, sources, errors):
-        # A broken agent must neither postpone other agents' boundaries nor
-        # import its own history when it first becomes readable.
-        journal = self.journal
-        initial = journal.needs_baseline
-        pending = {path for path, sessions in journal.baseline.items() if sessions is None}
-        if not initial and not pending.intersection(sources):
-            return
-        baseline = dict.fromkeys(errors) if initial else journal.baseline.copy()
-        for path, sessions in sources.items():
-            if initial or path in pending:
-                if sessions:
-                    baseline[path] = {key: tail for key, (_, tail) in sessions.items()}
-                else:
-                    baseline.pop(path, None)
-        await journal.save_baseline(scope, baseline)
 
     def _read(self, key, path, native_id, tail, remaining, budget):
         previous = self.journal.cursors.get(key)
@@ -245,7 +253,7 @@ class BaseSQLiteWatcher(BaseHarnessWatcher):
                     anchor["position"],
                     anchor["stamp"],
                 )
-            boundary = baseline["position"] if baseline else -1
+            boundary = baseline["position"] if baseline and not previous else -1
             verified = -1
             if anchor and anchor["marks"] is not None:
                 check = self._boundary(db, native_id, anchor, tail)
@@ -275,10 +283,11 @@ class BaseSQLiteWatcher(BaseHarnessWatcher):
                     cursor["marks"] = self._marks(db, native_id, max(cursor["position"], verified))
         if not records:
             return None, 0
-        if baseline and baseline["marks"]:
-            cursor["excluded_ids"] = [uid for _, (_, uid, _) in baseline["marks"] if uid]
-        elif previous and "excluded_ids" in previous:
+        excluded = baseline["excluded"] if baseline else []
+        if previous and previous.get("excluded_ids"):
+            # Earlier cursors may be the only remaining evidence of an already removed history.
             cursor["excluded_ids"] = previous["excluded_ids"]
+            excluded = sorted([*excluded, *map(_fingerprint, previous["excluded_ids"])])
         # A writer may have committed more rows between discovery and this snapshot.
         page = SQLiteBatch(
             key,
@@ -289,21 +298,15 @@ class BaseSQLiteWatcher(BaseHarnessWatcher):
             max(cursor["position"], tail["position"]),
             boundary,
             reset=bool(previous and not valid),
+            excluded=excluded,
         )
         return page, size
 
     async def _poll(self, scope):
-        sources, errors = await complete_in_thread(self._scan)
-        await self._baseline(scope, sources, errors)
         journal = self.journal
-        pending = {
-            key: (path, native_id, tail)
-            for path, sessions in sources.items()
-            for key, (native_id, tail) in sessions.items()
-            if not (known := journal.cursors.get(key) or journal.baseline.get(path, {}).get(key))
-            or known.get("marks") is None
-            or known != tail
-        }
+        pending, errors, baseline = await complete_in_thread(self._scan)
+        if journal.needs_baseline or baseline != journal.baseline:
+            await journal.save_baseline(scope, baseline)
         # Give the first deferred session a fresh budget on the next pass.
         order = sorted(pending, key=lambda key: (key <= self._after, key))
         remaining, budget = self.max_records, self.max_bytes
@@ -336,9 +339,7 @@ class BaseSQLiteWatcher(BaseHarnessWatcher):
                         )
                         if prefix and prefix[0] and prefix[0].cursor["position"] < page.tail:
                             await journal.commit(scope, prefix[0])
-                            self._discard_boundary(path, key)
                     raise
-                self._discard_boundary(path, key)
                 files.add(path)
             except Exception as exc:
                 errors[path] = exc

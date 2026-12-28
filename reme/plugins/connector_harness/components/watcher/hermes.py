@@ -1,5 +1,6 @@
 """Hermes SessionDB. Only visible user and assistant content enters the transcript."""
 
+from contextlib import closing
 from datetime import datetime, timezone
 
 from reme.app import register
@@ -60,6 +61,15 @@ class HermesWatcher(BaseSQLiteWatcher):
         )
         ORDER BY position LIMIT ?3
     """
+
+    def historical_ids(self, db, native_id, end):
+        # No message content is needed, including for compacted or withdrawn rows.
+        query = """SELECT message_uid FROM messages
+               WHERE session_id = ? AND id <= ? AND role IN ('user', 'assistant') AND message_uid <> ''"""
+        with closing(db.execute(query, (native_id, end))) as rows:
+            for (uid,) in rows:
+                if isinstance(uid, str):
+                    yield uid
 
     def decode(self, row):
         if row["conflict"]:
