@@ -1128,6 +1128,34 @@ async def test_large_sqlite_baseline_survives_restart_with_a_small_file_limit(ma
         assert sorted(turn["turn_id"] for turn in await ready(app)) == ["new-0", "new-29"]
 
 
+@pytest.mark.parametrize("turns", [100, 150])
+async def test_sftp_baseline_leaves_room_for_verification_on_restart(storage_workspace, tmp_path, turns):
+    start, _ = storage_workspace
+
+    async def collect(app):
+        fs = await app.component("file_system", "default")
+        fs.limits = fs.limits.model_copy(update={"max_total_read_bytes": 16384})
+        await poll(app, "openclaw")
+        return [turn["turn_id"] for turn in await ready(app)]
+
+    with openclaw(tmp_path) as db:
+        # Without verification headroom, either the root or a data page is too large to reopen.
+        for seq in range(1, 2 * turns + 1, 2):
+            event(db, seq, "user", "old")
+            event(db, seq + 1, "assistant", "answer", stopReason="stop")
+        db.commit()
+        async with start("default", jobs={"watch_openclaw": {"enabled": True}}) as app:
+            assert await collect(app) == []
+
+        db.execute("INSERT INTO session_windows VALUES ('other', 'agent:main:other', NULL)")
+        event(db, 1, "user", "new", session="other", uid="live")
+        event(db, 2, "assistant", "reply", session="other", stopReason="stop")
+        db.commit()
+        async with start("default", jobs={"watch_openclaw": {"enabled": True}}) as app:
+            assert await collect(app) == ["live"]
+            assert await collect(app) == ["live"]
+
+
 async def test_interrupted_baseline_publication_leaves_the_prior_cutoff(make_app, tmp_path, monkeypatch):
     from reme.plugins.file_system.runtime.files import ScopedFileOps
 

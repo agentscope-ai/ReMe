@@ -8,7 +8,7 @@ from hashlib import sha256
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.connector_harness.sessions.identity import Session
 from reme.plugins.context.components.store import check_writes
-from reme.plugins.file_system.runtime.records import existing, save
+from reme.plugins.file_system.runtime.records import existing, record_capacity, save
 from reme.plugins.file_system.schema.storage import WriteCondition
 
 from ...sessions.transcript import decode_cursor, encode
@@ -100,8 +100,10 @@ class Journal:
     async def save_baseline(self, scope, sources, *, waiting_since_ns=None):
         # Even an empty first scan has a boundary. Save it before any delivery.
         data = encode({"root": self.root, "sources": sources, "waiting_since_ns": waiting_since_ns})
-        limits = self.fs.limits
-        size = min(limits.max_file_bytes, limits.max_total_read_bytes, limits.max_total_write_bytes)
+        # Each page and the root get a fresh budget, including any remote verification reads.
+        size = record_capacity(self.fs, shared_budget=False)
+        if not size:
+            raise FileSystemError("limit_exceeded", "max_total_read_bytes exceeded")
         pages = {}
         # Each index must fit fewer pages than the level it describes. Only
         # publish the root once all referenced pages, including indexes, exist.
