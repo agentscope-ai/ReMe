@@ -182,7 +182,14 @@ class JsonlBatch(SessionBatch):
 
         # Track every occurrence in order, including live messages whose
         # transcript may expire before a restored backup catches up.
-        recent.append([key, digest, _turn_key(row["turn_id"]), historical or bool(missing)])
+        turn = _turn_key(row["turn_id"])
+        recent.append([key, digest, turn, historical or bool(missing)])
+        if row["role"] == "assistant" and row.get("phase") == "final_answer":
+            # Codex can reopen the same turn ID. Only the unfinished part may
+            # recover its question on reset, never an earlier completed exchange.
+            for entry in recent:
+                if entry[2] == turn:
+                    entry[2] = None
         if len(recent) > _RECENT_MESSAGES:
             old_key, old_digest, _, protected = recent.pop(0)
             head = progress.setdefault("head", progress.get("prefix", {}).copy())
