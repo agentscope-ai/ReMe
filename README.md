@@ -55,14 +55,51 @@ Today’s AI models are rarely short on intelligence—what’s missing in every
 
 ## 🚀 Quick Start
 
-Use Python 3.11+ and two terminals. In **terminal 1**, install ReMe and leave the file service running. No model or API key is required.
+Use Python 3.11+ on Linux or macOS. Open two terminals in the same Python environment.
+
+### 1. Install ReMe
+
+Choose one method in **terminal 1**. You can switch modes without reinstalling.
+
+**From PyPI**
 
 ```bash
-pip install "reme-ai[core]>=0.5"
+pip install "reme-ai[core]"
+```
+
+**From source**
+
+```bash
+git clone https://github.com/agentscope-ai/ReMe.git
+cd ReMe
+pip install -e ".[core]"
+```
+
+### 2. Start ReMe
+
+In **terminal 1**, choose one mode and leave the service running.
+
+**File System** lets you read, write and search notes without a model or API key. Start here for the demo below.
+
+```bash
 reme start config=file_system
 ```
 
-In **terminal 2**, run `reme health_check` and wait for `ready=true`. Notes live in `.reme` under the current directory. See [installation options](https://reme.agentscope.io/en/start/installation#install) for other setups.
+**Context Agent (default)** loads `default.yaml` and includes the file service. By default, ReMe sends new Codex and Claude Code conversations to your model for summarization. [Configure the model](https://reme.agentscope.io/en/start/quick_start_context#model) first. You can also [limit collection to one client](https://reme.agentscope.io/en/start/quick_start_context#start).
+
+```bash
+reme start
+```
+
+### 3. Verify the service
+
+In **terminal 2**, run the following command from the directory where you started ReMe.
+
+```bash
+reme health_check
+```
+
+Once you see `"ready": true`, continue with the demo. ReMe stores your notes in `.reme` under the launch directory by default. See the [installation guide](https://reme.agentscope.io/en/start/installation) for more options.
 
 ### 5-Minute ReMe Demo
 

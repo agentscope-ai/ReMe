@@ -6,7 +6,7 @@
 
 ## 在本机启动 {#local}
 
-在终端一[安装并启动文件服务](./installation.md#start)。本地守护进程命令也在同一启动目录执行。
+在终端一[安装 ReMe](./installation.md#install) 并[启动文件服务](./installation.md#file-system)。本地守护进程命令也在同一启动目录执行。
 
 在终端二确认能找到服务、组件已启动、项目目录可读。新目录可以为空。
 

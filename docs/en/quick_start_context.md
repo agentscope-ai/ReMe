@@ -4,7 +4,7 @@ Once ReMe is running, keep working in a supported harness such as Codex or Claud
 
 ## 1. Terminal 1 · Configure the model {#model}
 
-[Install ReMe with the `core` extras](./installation.md#start). If the file service is running, stop it with Ctrl+C.
+[Install ReMe with the `core` extras](./installation.md#install). If the file service is running, stop it with Ctrl+C.
 
 Choose a [model backend](./model_config.md) that matches your provider’s API. The model must support tool calling. All three backends can process sessions from both Codex and Claude Code, so you can keep using your usual client.
 

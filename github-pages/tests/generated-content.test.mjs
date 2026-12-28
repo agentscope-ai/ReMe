@@ -736,18 +736,28 @@ test("tool parameter views preserve types, defaults, nested fields and action ru
   assert.match(field("list_context", "type").hints[0], /harness.*session_id.*group_by.*session/);
 });
 
-test("the home page and guides share one two-command quick start", async () => {
+test("the home demo uses the PyPI and File System options from both quick starts", async () => {
   const { start, notes } = JSON.parse(await readFile(path.join(generatedDir, ".vitepress/project-setup.json"), "utf8"));
   for (const day of ["mon", "tue"]) assert.ok(notes.includes(`> "$dir/${day}.md"`));
   assert.match(notes, /set -C/);
-  assert.equal(start, 'pip install "reme-ai[core]>=0.5"\nreme start config=file_system');
+  const pypi = 'pip install "reme-ai[core]"';
+  const source = 'git clone https://github.com/agentscope-ai/ReMe.git\ncd ReMe\npip install -e ".[core]"';
+  const fileSystem = "reme start config=file_system";
+  const commands = [pypi, source, fileSystem, "reme start", "reme health_check"];
+  assert.equal(start, [pypi, fileSystem].join("\n"));
   for (const lang of ["en", "zh"]) {
-    for (const guide of ["overview", "installation", "quick_start_agent"]) {
+    const bashBlocks = async (guide) => {
       const page = await readFile(path.join(generatedDir, lang, guide + ".md"), "utf8");
-      assert.equal(page.match(/^```bash\n([\s\S]*?)\n```$/m)?.[1], start, lang + "/" + guide);
+      return [...page.matchAll(/^```bash\n([\s\S]*?)\n```$/gm)].map(([, code]) => code);
+    };
+    for (const guide of ["overview", "installation"]) {
+      const blocks = await bashBlocks(guide);
+      assert.deepEqual(blocks.slice(0, commands.length), commands, lang + "/" + guide);
     }
+    assert.equal((await bashBlocks("quick_start_agent"))[0], start);
     const deployment = await readFile(path.join(generatedDir, lang, "deployment.md"), "utf8");
-    assert.ok(deployment.includes("(./installation.md#start)"));
+    assert.ok(deployment.includes("(./installation.md#install)"));
+    assert.ok(deployment.includes("(./installation.md#file-system)"));
     assert.ok(deployment.includes("docker compose") && deployment.includes("healthy"));
     for (const guide of ["quick_start", "file_system", "memory_fs"]) {
       const page = await readFile(path.join(generatedDir, lang, guide + ".md"), "utf8");

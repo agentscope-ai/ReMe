@@ -6,7 +6,7 @@ Use a terminal for a local session or Docker Compose to keep the service running
 
 ## Run locally {#local}
 
-[Install and start the file service](./installation.md#start) in terminal 1. Keep the launch directory open for local daemon commands.
+In terminal 1, [install ReMe](./installation.md#install) and [start the file service](./installation.md#file-system). Keep the launch directory open for local daemon commands.
 
 In terminal 2, check service discovery, component health and access to the project directory. It may be empty.
 

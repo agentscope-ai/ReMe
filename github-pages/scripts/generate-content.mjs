@@ -224,11 +224,6 @@ for (const [destination, source] of externalDocuments) {
     const [lang] = destination.split("/");
     const { title, description } = messages[lang].overview;
     for (const [from, to] of overviewRewrites) content = content.replaceAll(from, to);
-    // The installation guide owns the site's quick start, including the mirrored overview.
-    content = content.replace(
-      /^```bash\npip install [^\n]+\nreme start config=file_system\n```$/m,
-      () => ["```bash", project.start, "```"].join("\n"),
-    );
     const header = `---\ntitle: ${title}\ndescription: ${description}\n---\n\n`;
     content = header + content.replaceAll(`(docs/${lang}/`, "(./");
   }
@@ -246,10 +241,13 @@ const skillNames = (await readdir(skillsRoot, { withFileTypes: true }))
 async function projectExamples(lang) {
   const tutorial = await readFile(path.join(outputDir, lang, "quick_start.md"), "utf8");
   const installation = await readFile(path.join(outputDir, lang, "installation.md"), "utf8");
-  const command = (page, section) => page.split("{#" + section + "}")[1]?.match(/^```bash\n([\s\S]*?)\n```$/m)?.[1];
-  const start = command(installation, "start");
+  const command = (page, section) => page.split("{#" + section + "}")[1]
+    ?.split(/^#{2,} /m, 1)[0].match(/^```bash\n([\s\S]*?)\n```$/m)?.[1];
+  const install = command(installation, "pypi");
+  const service = command(installation, "file-system");
   const notes = command(tutorial, "notes");
-  if (!start || !notes) throw new Error(`Missing local demo setup in ${lang}`);
+  if (!install || !service || !notes) throw new Error(`Missing local demo setup in ${lang}`);
+  const start = [install, service].join("\n");
   // Only marked examples belong on the homepage. Other commands may also show their output.
   const examples = tutorial.split("<!-- home-demo -->").slice(1).map((section) => {
     const blocks = [...section.matchAll(/^```(bash|text)\n([\s\S]*?)\n```$/gm)];

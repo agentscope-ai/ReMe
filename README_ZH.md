@@ -55,14 +55,51 @@
 
 ## 🚀 快速开始
 
-准备 Python 3.11+ 和两个终端。在**终端一**安装 ReMe 并保持文件服务运行，无需模型或 API 密钥。
+在 Linux 或 macOS 上准备 Python 3.11+，打开两个使用同一 Python 环境的终端。
+
+### 1. 安装 ReMe
+
+在**终端一**任选一种方式安装。切换启动模式时无需重新安装。
+
+**从 PyPI 安装**
 
 ```bash
-pip install "reme-ai[core]>=0.5"
+pip install "reme-ai[core]"
+```
+
+**从源码安装**
+
+```bash
+git clone https://github.com/agentscope-ai/ReMe.git
+cd ReMe
+pip install -e ".[core]"
+```
+
+### 2. 启动 ReMe
+
+在**终端一**选择一种模式启动，保持服务运行。
+
+**File System（文件服务）** 支持读写和搜索笔记，无需模型或 API 密钥。想体验下面的 Demo，选这个模式即可。
+
+```bash
 reme start config=file_system
 ```
 
-在**终端二**执行 `reme health_check`，确认 `ready=true`。笔记保存在当前目录的 `.reme` 中。其他安装方式见[安装指南](https://reme.agentscope.io/zh/start/installation#install)。
+**Context Agent（默认模式）** 加载 `default.yaml`，包含文件服务。默认情况下，ReMe 会把 Codex 和 Claude Code 的新对话发送给模型生成摘要。启动前请先[配置模型](https://reme.agentscope.io/zh/start/quick_start_context#model)，也可以[只采集一个客户端的对话](https://reme.agentscope.io/zh/start/quick_start_context#start)。
+
+```bash
+reme start
+```
+
+### 3. 验证服务
+
+在**终端二**进入启动 ReMe 的目录，运行以下命令。
+
+```bash
+reme health_check
+```
+
+看到 `"ready": true` 后，就可以继续下面的 Demo。笔记默认保存在启动目录下的 `.reme` 中。更多选项见[安装指南](https://reme.agentscope.io/zh/start/installation)。
 
 ### 5 分钟 ReMe Demo
 

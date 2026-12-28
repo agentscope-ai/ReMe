@@ -1,23 +1,66 @@
 # 安装与启动
 
-## 终端一 · 安装并启动文件服务 {#start}
+在 Linux 或 macOS 上准备 Python 3.11+，打开两个使用同一 Python 环境的终端。已有服务时，直接[验证服务](#verify)。Windows 用户可以[连接已有服务或在本机运行单个命令](./runtime.md)。
 
-在 Linux 或 macOS 上准备 Python 3.11+，两个终端使用同一 Python 环境。进入空目录，运行以下命令。文件服务无需模型或 API 密钥。已有服务时，直接[验证连接](#verify)。Windows 用户可[连接已有服务或在本机运行单个命令](./runtime.md)。
+## 1. 安装 ReMe {#install}
+
+在**终端一**任选一种方式安装。两种方式都会安装 `reme` 命令和 `core` 依赖，同时支持 File System 和 Context Agent。切换模式无需重新安装。
+
+### 从 PyPI 安装 {#pypi}
+
+直接安装 [`reme-ai` 包](https://pypi.org/project/reme-ai/) 即可开始使用。
 
 ```bash
-pip install "reme-ai[core]>=0.5"
+pip install "reme-ai[core]"
+```
+
+### 从源码安装 {#source}
+
+如果要修改 ReMe 的代码，可以用可编辑模式安装。修改 Python 源码后，重启服务即可生效。
+
+```bash
+git clone https://github.com/agentscope-ai/ReMe.git
+cd ReMe
+pip install -e ".[core]"
+```
+
+如果已有本地仓库，或已[下载源码压缩包](https://github.com/agentscope-ai/ReMe/archive/main.zip)并解压，在包含 `pyproject.toml` 的仓库根目录执行最后一条命令即可。修改引擎时见 [Rust 开发指南](../../rust/README_ZH.md)。
+
+## 2. 启动 ReMe {#start}
+
+在**终端一**进入准备存放工作区的目录，选择下面**一种**模式启动，保持服务运行。切换模式前，先按 Ctrl+C 停止当前服务。
+
+### File System（文件服务） {#file-system}
+
+想先用 Shell 和 Python 读写、搜索笔记，启动文件服务即可，无需模型或 API 密钥。
+
+```bash
 reme start config=file_system
 ```
 
-保持终端一运行。即使只看到 ReMe 标志，也可以到终端二检查连接。服务默认监听 `127.0.0.1:2333`，笔记保存在启动目录的 `.reme` 中。启动时可用 `workspace.root` 指定其他工作区。
+### Context Agent（默认模式） {#context-agent}
 
-## 终端二 · 验证连接 {#verify}
+省略 `config` 时，ReMe 会加载 `default.yaml`。除了提供文件服务，ReMe 还会自动总结新对话。
+
+下面的命令使用 Codex 后端。请先在启动目录的 `.env` 文件中[配置支持工具调用的模型](./quick_start_context.md#model)。
+
+默认情况下，ReMe 会把 `~/.codex/sessions` 和 `~/.claude/projects` 中的新对话发送给该模型。如果只想采集一个客户端的对话，或要使用其他模型后端，请[选择对应的启动命令](./quick_start_context.md#start)。
+
+```bash
+reme start
+```
+
+## 3. 验证服务 {#verify}
+
+在**终端二**进入启动 ReMe 的目录，运行以下命令。即使终端一只显示 ReMe 标志，也可以开始检查。
 
 ```bash
 reme health_check
 ```
 
-看到 `"ready": true` 后，就可以[体验记忆](./quick_start.md)或[接入你的 Agent](./quick_start_agent.md)。首次启动可能需要几秒。若一直连不上，先[检查服务状态和端口](./troubleshooting.md#connection)。要自动整理新会话，先停止文件服务，再[配置模型和会话来源](./quick_start_context.md#model)。
+启动可能需要几秒。看到 `"ready": true` 后，就可以[体验记忆](./quick_start.md)或[接入你的 Agent](./quick_start_agent.md)。如果启动的是 Context Agent，还可以[查看会话摘要](./quick_start_context.md#chat)。
+
+服务默认监听 `127.0.0.1:2333`，笔记保存在启动目录下的 `.reme` 中。启动时可用 `workspace.root` 指定其他工作区。若一直连不上，先[检查服务状态和端口](./troubleshooting.md#connection)。
 
 ::: details 验证 Shell 和 Python
 下面两条命令应依次输出 `Hello from ReMe` 和 `42`。
@@ -27,13 +70,6 @@ reme shell cmd="echo Hello from ReMe"
 reme python code="print(6 * 7)"
 ```
 :::
-
-## 其他安装方式 {#install}
-
-[PyPI](https://pypi.org/project/reme-ai/) 上的包名是 `reme-ai`，安装后使用 `reme` 命令。
-
-- 只用 Local 或 SQLite 读写和搜索笔记时，可以安装不含 Python 沙箱的基础包 `pip install "reme-ai>=0.5"`。
-- 从源码运行时，请使用 ReMe 0.5 的代码。如果选择[下载源码压缩包](https://github.com/agentscope-ai/ReMe/archive/main.zip)，解压后先检查 `reme/_version.py` 中的版本是否与本指南一致。在仓库根目录运行 `pip install -e ".[core]"`。修改引擎时见 [Rust 开发指南](../../rust/README_ZH.md)。
 
 ## 其他存储后端 {#storage}
 

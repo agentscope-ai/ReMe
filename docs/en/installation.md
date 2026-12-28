@@ -1,23 +1,66 @@
 # Install and run ReMe
 
-## Terminal 1 · Install and start the file service {#start}
+Use Python 3.11+ on Linux or macOS. Open two terminals in the same Python environment. If ReMe is already running, [verify the service](#verify). On Windows, [connect to a running service or run a single job locally](./runtime.md).
 
-On Linux or macOS, open two terminals using the same Python 3.11+ environment. Run these commands in an empty directory. The file service needs no model or API key. If it’s already running, [check the connection](#verify). On Windows, [connect to a running service or run a single job locally](./runtime.md).
+## 1. Install ReMe {#install}
+
+In **terminal 1**, choose one method. Both install the `reme` command and the `core` extras for File System and Context Agent. You can switch modes without reinstalling.
+
+### From PyPI {#pypi}
+
+Install the [`reme-ai` package](https://pypi.org/project/reme-ai/) to get started.
 
 ```bash
-pip install "reme-ai[core]>=0.5"
+pip install "reme-ai[core]"
+```
+
+### From source {#source}
+
+Use an editable install to work on ReMe. Changes to Python source files take effect when you restart the service.
+
+```bash
+git clone https://github.com/agentscope-ai/ReMe.git
+cd ReMe
+pip install -e ".[core]"
+```
+
+If you already have a checkout or [downloaded the source ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip), run just the last command in the directory containing `pyproject.toml`. For engine changes, see the [Rust guide](../../rust/README.md).
+
+## 2. Start ReMe {#start}
+
+In **terminal 1**, open the directory where you want to keep your workspace. Choose **one** mode below and leave the service running. To switch modes, stop it with Ctrl+C first.
+
+### File System {#file-system}
+
+Start here to read, write and search notes with Shell and Python. The file service needs no model or API key.
+
+```bash
 reme start config=file_system
 ```
 
-Leave terminal 1 running. Even if you only see the ReMe logo, you can check the connection in terminal 2. The service listens on `127.0.0.1:2333` by default and stores notes in `.reme` under the launch directory. Set `workspace.root` at startup to choose another workspace.
+### Context Agent (default) {#context-agent}
 
-## Terminal 2 · Check the connection {#verify}
+With no `config` argument, ReMe loads `default.yaml`. It runs the file service and automatically summarizes new conversations.
+
+The command below uses the Codex backend. First, [configure a model that supports tool calling](./quick_start_context.md#model) in the `.env` file in your launch directory.
+
+By default, ReMe sends new conversations from `~/.codex/sessions` and `~/.claude/projects` to that model. To collect from just one client or use another backend, [choose the matching startup command](./quick_start_context.md#start).
+
+```bash
+reme start
+```
+
+## 3. Verify the service {#verify}
+
+In **terminal 2**, open the same directory and run the following command. You can do this even if terminal 1 only shows the ReMe logo.
 
 ```bash
 reme health_check
 ```
 
-Look for `"ready": true`, then [explore memory](./quick_start.md) or [connect your agent](./quick_start_agent.md). Startup can take a few seconds. If the connection keeps failing, [check the service and port](./troubleshooting.md#connection). To summarize new conversations, stop the file service and [choose a model and session sources](./quick_start_context.md#model).
+Startup can take a few seconds. Once you see `"ready": true`, [explore memory](./quick_start.md) or [connect your agent](./quick_start_agent.md). If you started Context Agent, you can also [check a session summary](./quick_start_context.md#chat).
+
+The service listens on `127.0.0.1:2333` by default. ReMe stores notes in `.reme` under the launch directory unless you set `workspace.root` at startup. If you can't connect, [check the service and port](./troubleshooting.md#connection).
 
 ::: details Check Shell and Python
 Expect `Hello from ReMe` followed by `42`.
@@ -27,13 +70,6 @@ reme shell cmd="echo Hello from ReMe"
 reme python code="print(6 * 7)"
 ```
 :::
-
-## Other installation options {#install}
-
-The [PyPI package](https://pypi.org/project/reme-ai/) is called `reme-ai`. It provides the `reme` command.
-
-- If you only read, write and search notes with Local or SQLite, use `pip install "reme-ai>=0.5"`. This base package omits the Python sandbox.
-- To run from source, use a ReMe 0.5 checkout. If you [download the source ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip), extract it and check that the version in `reme/_version.py` matches this guide. Run `pip install -e ".[core]"` in the repository root. For engine changes, see the [Rust guide](../../rust/README.md).
 
 ## Other storage backends {#storage}
 

@@ -9,7 +9,7 @@
 服务已在运行时，直接[验证 CLI](#cli)。首次启动请在 Linux 或 macOS 上使用 Python 3.11+。在终端一运行以下命令并保持服务运行。
 
 ```bash
-pip install "reme-ai[core]>=0.5"
+pip install "reme-ai[core]"
 reme start config=file_system
 ```
 

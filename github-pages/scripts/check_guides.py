@@ -98,7 +98,7 @@ def check(page, folder, app):
         example.write_text(yaml.safe_dump(settings), encoding="utf-8")
         ReMe.plan({"config": str(example)}, managed=True, launch=folder)
 
-    for command in re.findall(r"^reme start .*$", source.replace("\\\n", ""), flags=re.MULTILINE):
+    for command in re.findall(r"^reme start(?: .*)?$", source.replace("\\\n", ""), flags=re.MULTILINE):
         if ".yaml" not in command:
             ReMe.plan(parse(shlex.split(command)[2:], deployment=True), managed=True, launch=folder)
 
