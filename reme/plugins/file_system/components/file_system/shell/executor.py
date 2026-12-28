@@ -321,14 +321,13 @@ class Executor:
             source = body.expand(variables, call.limits.max_cmd_bytes)[0].encode()
         elif command.input is not None:
             source = await self.redirection(command.input, call, variables)
-        # Only propagate full consumption through filters known to drain stdin.
-        drains = (
-            plan is not None
-            and parsed.name in ("grep", "rg", "sort")
-            and not plan.paths
-            and not parsed.options.keys() & {"q", "l", "m", "files"}
-            and argv == raw
-        )
+        # wc -l counts every line. Only search commands can stop early on -l.
+        drains = False
+        if plan is not None and not plan.paths and argv == raw:
+            if parsed.name in ("grep", "rg"):
+                drains = not parsed.options.keys() & {"q", "l", "m", "files"}
+            else:
+                drains = parsed.name in ("sort", "wc")
         return Stage(argv, source, command.stderr, drains_stdin=drains, fail_on_nonzero=parsed.spec.fail_on_nonzero)
 
     async def pipeline(self, node: Pipeline, call, emit, variables):

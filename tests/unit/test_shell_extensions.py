@@ -70,8 +70,9 @@ async def test_python_pipeline_streams_output_and_closes_early(make_app):
         ]
         for cmd, expected in cases:
             result = await invoke(app, "shell", cmd=cmd, execution_timeout=10)
-            assert result.success, result.answer
-            assert result.metadata["reme_shell"]["stdout"] == expected
+            data = result.metadata["reme_shell"]
+            assert result.success, (cmd, data["error"])
+            assert data["stdout"] == expected, cmd
         result = await invoke(app, "python", code='print("x" * 80000)')
         assert result.success and result.metadata["reme_python"]["truncated"]
         assert len(result.metadata["reme_python"]["stdout"].encode()) <= 65536

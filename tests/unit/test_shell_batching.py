@@ -166,10 +166,15 @@ async def test_scan_batches_and_short_circuit(tmp_path, backend):
             ]
             assert [len(call.args[0]) for call in bulk.await_args_list] == [32, 32, 3]
             bulk.reset_mock()
+            result = await fs.shell(ShellRequest(cmd="rg line remefs://project | wc -l"), scope=scope)
+            assert result.exit_code == 0 and result.stdout == "67\n"
+            assert [len(call.args[0]) for call in bulk.await_args_list] == [32, 32, 3]
+            bulk.reset_mock()
             for cmd, count in [
                 ("rg line remefs://project | head -n 5", 5),
                 ("rg -q line remefs://project", 1),
                 ("cat remefs://project/*.md | head -n 1", 1),
+                ("cat remefs://project/*.md | grep -l line", 1),
                 ("cat remefs://project/*.md | grep line | head -n 1", 1),
             ]:
                 with patch.object(storage, "read_bytes", wraps=storage.read_bytes) as stream:
