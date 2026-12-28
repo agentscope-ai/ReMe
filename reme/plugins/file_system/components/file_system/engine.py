@@ -23,8 +23,9 @@ def consumes_all(emit):
 
 
 class Pipe:
-    def __init__(self, call, *, consume_all=False):
+    def __init__(self, call, *, consume_all=False, wait_for_status=False):
         self.consume_all = consume_all
+        self.wait_for_status = wait_for_status
         self.pending = bytearray()
         self.call = call
         self.chunk = None
@@ -35,9 +36,9 @@ class Pipe:
 
     async def __call__(self, data):
         for offset in range(0, len(data), 65536):
-            chunk = data[offset : offset + 65536]
             if self.closed:
-                raise EarlyClose()
+                break
+            chunk = data[offset : offset + 65536]
             self.call.consume("max_pipe_bytes", len(chunk))
             if self.consume_all and len(chunk) < 65536:
                 if len(self.pending) + len(chunk) > 65536:
@@ -46,6 +47,9 @@ class Pipe:
             else:
                 await self._flush()
                 await self._send(chunk)
+        # A later writer needs the producer's exit status even after head stops reading.
+        if self.closed and not self.wait_for_status:
+            raise EarlyClose()
 
     async def _flush(self):
         if self.pending:
@@ -56,18 +60,18 @@ class Pipe:
     async def _send(self, chunk):
         async with self.condition:
             if self.closed:
-                raise EarlyClose()
+                return
             self.chunk = chunk
             self.condition.notify_all()
             # Requesting the next chunk acknowledges processing this one.
             # A reader that stops within a native batch closes instead.
             await self.condition.wait_for(lambda: self.chunk is None or self.closed)
-            if self.closed:
-                raise EarlyClose()
 
     async def finish(self):
         await self._flush()
         async with self.condition:
+            if self.closed:
+                raise EarlyClose()
             self.eof = True
             self.condition.notify_all()
 

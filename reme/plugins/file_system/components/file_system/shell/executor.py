@@ -50,6 +50,7 @@ class Stage:
     source: str | bytes | None = None
     stderr: Stderr = None
     drains_stdin: bool = False
+    fail_on_nonzero: bool = False
 
 
 def _lookup_failure(exc):
@@ -328,7 +329,7 @@ class Executor:
             and not parsed.options.keys() & {"q", "l", "m", "files"}
             and argv == raw
         )
-        return Stage(argv, source, command.stderr, drains)
+        return Stage(argv, source, command.stderr, drains_stdin=drains, fail_on_nonzero=parsed.spec.fail_on_nonzero)
 
     async def pipeline(self, node: Pipeline, call, emit, variables):
         # Determine which substitutions must succeed before expanding any stage.
@@ -376,9 +377,9 @@ class Executor:
                     return await noclobber_error(exc)
         pipes = []
         consume_all = consumes_all(emit)
-        for stage in reversed(commands[1:]):
-            consume_all = consume_all and stage.drains_stdin
-            pipes.append(Pipe(call, consume_all=consume_all))
+        for index in range(len(commands) - 1, 0, -1):
+            consume_all = consume_all and commands[index].drains_stdin
+            pipes.append(Pipe(call, consume_all=consume_all, wait_for_status=index <= last_writer))
         pipes.reverse()
         statuses = [Status()] * len(commands)
         call.invocation.stages.extend(stages)
@@ -405,28 +406,16 @@ class Executor:
             original = pipes[index] if index < len(pipes) else emit
             writer = redirect_output if output is not None and index == len(pipes) else original
 
-            async def emit_until_closed(data):
-                # A downstream head can stop reading before awk reports its exit status.
-                if not stages[index]["early_closed"]:
-                    try:
-                        await writer(data)
-                    except EarlyClose:
-                        stages[index]["early_closed"] = True
-
             if stage.stderr in ("discard", "discard_after_output"):
                 call.redirect_stderr(None)
             elif stage.stderr:
                 call.redirect_stderr(writer if stage.stderr == "stdout" else original)
             try:
                 if isinstance(stage.command, list):
-                    is_awk = stage.command[0] == "awk"
-                    sink = emit_until_closed if is_awk and index < last_writer else writer
                     code = await self.run_argv(
-                        stage.command, call, stdin, sink, has_input=index > 0 or source is not None
+                        stage.command, call, stdin, writer, has_input=index > 0 or source is not None
                     )
-                    # awk is read-only, but an explicit exit can leave partial output.
-                    incomplete = bool(code) and (is_awk or stages[index]["op_kind"] == "composite")
-                    statuses[index] = Status(code, incomplete=incomplete)
+                    statuses[index] = Status(code, incomplete=stage.fail_on_nonzero and code != 0)
                 else:
                     # Only a pipe isolates assignments. A redirected block stays in the current scope.
                     scope = variables.copy() if pipes else variables

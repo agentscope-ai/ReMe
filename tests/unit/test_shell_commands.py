@@ -272,6 +272,31 @@ async def test_failed_python_never_publishes_incomplete_output(make_app, storage
         assert await shell(app, f"cat {NOTE}") == "0\n"
 
 
+async def test_head_cannot_hide_a_failure_from_a_writer(make_app, storage):
+    async with make_app(components=storage_components(storage)) as app:
+        table = f"{ROOT}/table.txt"
+        await shell(app, f"printf 'a 1\\nb\\nc 3\\n' > {table}")
+        await shell(app, f"echo original > {NOTE}")
+        for producer, code in [
+            (f"""python -c 'reme.cat("{ROOT}/missing")' 2>&1""", 1),
+            ("""python -c 'print("partial"); raise SystemExit(7)'""", 7),
+            (f"echo {table} | xargs awk 'NF != 2 {{exit 2}} {{print}}'", 123),
+            (f"cat {table} {ROOT}/missing", 1),
+            (f"if true; then echo partial; cat {ROOT}/missing; fi", 1),
+        ]:
+            for writer in (">", ">>", "| tee", "| tee -a"):
+                cmd = f"{producer} | head -n 1 {writer} {NOTE}"
+                result = await invoke(app, "shell", cmd=cmd)
+                data = result.metadata["reme_shell"]
+                assert not result.success and data["exit_code"] == code, (cmd, data)
+                assert not data["changed_paths"], cmd
+                assert await shell(app, f"cat {NOTE}") == "original\n"
+
+        # A count of zero is complete output even though grep exits with status 1.
+        await shell(app, f"grep -c absent {table} | head -n 1 > {NOTE}")
+        assert await shell(app, f"cat {NOTE}") == "0\n"
+
+
 async def test_static_validation_precedes_writes_and_keeps_binary_input(make_app):
     async with make_app(components={"file_system": {"default": {"python": {"max_code_bytes": 128}}}}) as app:
         for command in (
