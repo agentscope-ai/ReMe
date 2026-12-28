@@ -57,6 +57,17 @@ reme start jobs.connector-harness.watch_codex.enabled=false jobs.connector-harne
 
 `components.connector.connector-harness.local_hermes.settings.root` 指向一个包含 `state.db` 的 Hermes 配置目录。使用其他配置时，启动前设置 `REME_HERMES_HOME`。例如 `REME_HERMES_HOME=/data/hermes/profiles/work`。两个来源都只读已提交的记录，首次运行默认跳过已结束的历史轮次。需要历史时，把对应组件的 `start_at` 设为 `beginning`，参见[导入历史](#history)。
 
+## 使用 Skill 时会采集什么？ {#skill-input}
+
+ReMe 保留用户的请求和助手的回答。各来源按自己的日志格式区分用户输入和自动附带的说明。采集不会改写客户端日志或已保存的会话副本。
+
+| 来源 | 处理方式 |
+| --- | --- |
+| Codex | 排除明确标记为 `skills.selected_skill_instructions` 的内容块。用户自己输入的命令、粘贴的文字和同条消息里的补充要求都保留。来源标记缺失或与内容块数量不符时保留原文。 |
+| Claude Code | 保留能匹配到本轮请求编号的 `claude -p` 输入，在消息上标记 `turn_origin: "sdk"`。程序也可以发起这类请求。自动附带的 `isMeta` 说明和任务通知仍会跳过。 |
+| Hermes | 在应用长度限制前，识别完整的 Skill 调用格式，提取命令和用户参数。自动加载时保留后面的用户输入。无法可靠拆分时沿用原文。 |
+| OpenClaw | 跳过工具结果、内部系统消息和跨会话消息。作为普通用户文本保存的内容会保留。 |
+
 ## 完成一轮对话，分三步检查 {#check}
 
 等服务启动完成，再打开客户端聊一轮。例如，“42 号邮件已经送达，但客户端报了超时。帮我列出重试前需要核对的两件事。”等助手给出最终答复。默认每分钟检查一次新日志，整理和索引还需要时间。
@@ -126,7 +137,9 @@ JSONL 每条记录默认最多 **20 MiB（20,971,520 字节），包含换行符
 
 ## 会话副本保留多久？
 
-客户端的日志仍留在原处。每个会话在 `remefs://resource/<harness>/<session_id>/` 下独立保存。查看 `messages.jsonl` 可读到处理过的消息，`images/` 存放本会话的图片。默认每条消息最多保留 1,000 个文本字符，过长时留首尾。脱敏可能漏掉敏感信息，启动前仍要确认目录范围。
+客户端的日志仍留在原处。每个会话在 `remefs://resource/<harness>/<session_id>/` 下独立保存。查看 `messages.jsonl` 可读到处理过的消息，`images/` 存放本会话的图片。脱敏可能漏掉敏感信息，启动前仍要确认目录范围。
+
+默认每条用户消息最多保留 **2,000 个字符**，超长时保留开头和结尾各 1,000 个字符。助手的进度和最终回复每条最多保留 1,000 个字符，超长时保留首尾各 500 个。按脱敏后的文本计数，省略提示另计。为某个来源设置正整数 `max_message_chars` 时，该来源的所有角色共用这个上限。更改只影响新采集的消息。
 
 [默认配置](../../reme/builtin/config/default.yaml)每天凌晨 3 点运行[清理任务](../../reme/plugins/connector_harness/components/store/cleanup.py)。进行中的会话和收件箱里还有待处理输入的会话会暂缓清理。图片默认从最近一次被消息引用起保留 7 天。原文默认从最后修改起保留 90 天，到期时连同剩余图片一起清理。保留 `cursor.json` 和 `meta.json`，以便继续采集并识别失效的引用。已有摘要和笔记不受影响。清理中断后，ReMe 会保留旧副本的标识，直到所有收件箱都清除了对应的确认记录。下一次清理完成后，该会话可继续采集。
 

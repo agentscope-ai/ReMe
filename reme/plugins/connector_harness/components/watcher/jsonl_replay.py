@@ -36,6 +36,8 @@ def _digests(parts):
     for part in parts:
         if "record" in part:
             yield from part["digests"]
+        elif "hidden_digest" in part:
+            yield part["hidden_digest"]
         else:
             yield sha256(encode(part)).hexdigest()
 
@@ -268,4 +270,7 @@ class JsonlBatch(SessionBatch):
                 if list(_digests(restored)) != part["digests"]:
                     raise ValueError("Historical JSONL content changed")
                 parts.extend(restored)
-            row["content"] = parts
+            # Keep the original order and fingerprints through replay verification.
+            # Only visible blocks may reach the transcript or the Inbox.
+            row["content"] = [part for part in parts if "hidden_digest" not in part]
+        messages[:] = [row for row in messages if row["content"]]

@@ -57,6 +57,17 @@ Set `components.connector.connector-harness.local_openclaw.settings.root` to the
 
 Set `components.connector.connector-harness.local_hermes.settings.root` to one Hermes profile directory containing `state.db`. To select a different profile, set `REME_HERMES_HOME` before starting ReMe, for example `REME_HERMES_HOME=/data/hermes/profiles/work`. Both watchers read only committed rows. By default the first poll skips completed historical turns. To [import history](#history), set the corresponding component’s `start_at` to `beginning`.
 
+## What gets captured when I use a skill? {#skill-input}
+
+ReMe keeps the user's request and the assistant's reply. Each watcher uses its source format to identify automatically supplied instructions. Collection leaves client logs and previously saved messages in place.
+
+| Source | Handling |
+| --- | --- |
+| Codex | Excludes blocks marked `skills.selected_skill_instructions`. Keeps typed commands, pasted text and additional instructions in the same message. Keeps the original text if source labels are missing or their count differs from the block count. |
+| Claude Code | Keeps `claude -p` input that matches the turn's prompt ID and marks it with `turn_origin: "sdk"`. Programs can also submit these requests. Skips accompanying `isMeta` instructions and task notifications. |
+| Hermes | Extracts the command and user arguments from recognized skill invocations before applying length limits. Keeps user input following an automatically loaded skill. Retains the original text if the boundaries are unclear. |
+| OpenClaw | Skips tool results, internal system messages and messages from other sessions. Keeps content recorded as ordinary user text. |
+
 ## Finish a turn and check three stages {#check}
 
 Wait for startup, then chat in your client. For example, “Email 42 arrived, but the client timed out. What two things should we verify before retrying?” Wait for the final reply. The default service checks logs every minute. Processing and indexing take additional time.
@@ -126,7 +137,9 @@ If a write stops between saving a session copy and its metadata, the inbox keeps
 
 ## How long are copies kept?
 
-Client logs stay in place. Each session has its own folder at `remefs://resource/<harness>/<session_id>/`. It contains the processed messages in `messages.jsonl` and the session’s attachments in `images/`. By default, messages keep up to 1,000 text characters, preserving both ends of long messages. Redaction can miss sensitive details. Review the selected directories first.
+Client logs stay in place. Each session has its own folder at `remefs://resource/<harness>/<session_id>/`. It contains the processed messages in `messages.jsonl` and the session’s attachments in `images/`. Redaction can miss sensitive details. Review the selected directories first.
+
+By default, ReMe keeps up to **2,000 characters** per user message. For longer messages, it keeps the first and last 1,000 characters. Assistant progress updates and final replies each have a 1,000-character limit, keeping 500 at each end. ReMe counts text after redaction and adds the omission notice separately. Setting `max_message_chars` to a positive integer for a source applies that limit to all roles from that source. Changes affect only newly collected messages.
 
 The [default preset](../../reme/builtin/config/default.yaml) runs [cleanup](../../reme/plugins/connector_harness/components/store/cleanup.py) daily at 03:00. Active sessions and sessions with pending inbox entries are protected. Images expire seven days after the last message referencing them. Transcripts expire 90 days after their last modification, together with any remaining attachments. ReMe keeps `cursor.json` and `meta.json` to resume collection and detect expired citations. Summaries and notes remain available. If cleanup stops midway, ReMe retains the identity of the old copy until every inbox has removed its receipts. The next cleanup finishes that work before collection can resume for the session.
 

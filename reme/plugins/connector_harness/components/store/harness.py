@@ -35,6 +35,8 @@ IMAGE_TYPES = (
 
 def excerpt(row, limit):
     """Keep both ends of the redacted message across text blocks, leaving attachments in place."""
+    if limit is None:
+        limit = 2000 if row["role"] == "user" else 1000
     omitted = sum(len(part["text"]) for part in row["content"] if part["type"] == "text") - limit
     if omitted <= 0:
         return row

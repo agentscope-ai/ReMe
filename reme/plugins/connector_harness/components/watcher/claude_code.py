@@ -26,11 +26,32 @@ def generated_prompt(record):
     """Local commands and task notifications can be logged with the user role."""
     origin = record.get("origin")
     kind = origin.get("kind") if isinstance(origin, dict) else None
-    return kind != "human" and (
-        record.get("rowSource") == "local"
-        or record.get("turnOrigin") == "task_notification"
-        or kind == "task-notification"
+    if kind == "human":
+        return False
+    if record.get("turnOrigin") == "task_notification" or kind == "task-notification":
+        return True
+    if record.get("rowSource") != "local":
+        return False
+    # Claude -p marks the submitted prompt as local too. Only the request owns
+    # the turn's prompt ID. Companion Skill instructions stay hidden via isMeta.
+    prompt = record.get("promptId")
+    return not (
+        origin is None
+        and record.get("entrypoint") == "sdk-cli"
+        and record.get("turnOrigin") == "sdk"
+        and not record.get("turnCompanion")
+        and isinstance(prompt, str)
+        and prompt
+        and prompt == record.get("turnPromptId")
     )
+
+
+def user_message(turn, parts, record):
+    row = message(turn, "user", parts, record.get("timestamp"), identity=record["uuid"])
+    if record.get("turnOrigin") == "sdk":
+        # A CLI request may have been submitted by a program.
+        row["turn_origin"] = "sdk"
+    return row
 
 
 @register("claude_code")
@@ -77,7 +98,7 @@ class ClaudeCodeWatcher(BaseJsonlWatcher):
                     if uuid in turn["links"]:
                         return None
                     turn["links"][uuid] = True
-                    return message(turn, "user", parts, when, identity=uuid)
+                    return user_message(turn, parts, record)
                 if mixed:
                     return None
             state["active"] = True
@@ -89,7 +110,7 @@ class ClaudeCodeWatcher(BaseJsonlWatcher):
                 "links": {},
                 "blocks": {},
             }
-            return message(turn, "user", parts, when, identity=uuid)
+            return user_message(turn, parts, record)
 
         if not parent and kind != "assistant":
             return None

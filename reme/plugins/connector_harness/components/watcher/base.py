@@ -43,7 +43,12 @@ def decode_event(data):
 class WatcherSettings(Settings):
     root: Path
     start_at: Literal["beginning", "end"] = "end"
-    max_message_chars: int = Field(default=1000, gt=0, strict=True)
+    max_message_chars: int | None = Field(
+        default=None,
+        gt=0,
+        strict=True,
+        description="Override the per-message limits of 2,000 characters for users and 1,000 for assistants.",
+    )
 
     @field_validator("root")
     @classmethod

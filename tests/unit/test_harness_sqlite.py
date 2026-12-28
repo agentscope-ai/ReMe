@@ -18,6 +18,7 @@ from reme.plugins.connector_harness import (
     HermesWatcher,
     OpenClawWatcher,
 )
+from reme.plugins.connector_harness.components.watcher.hermes_skills import skill_request
 
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
@@ -158,6 +159,59 @@ async def test_wal_visibility_history_boundaries_and_restart(make_app, tmp_path,
             assert not (await poll(app))["files"]
             assert await ready(app) == turns
         assert db.execute("SELECT count(*) FROM messages").fetchone() == (6,)
+
+
+async def test_hermes_skill_invocations_keep_the_request_before_excerpt(make_app, tmp_path):
+    header = (
+        '[IMPORTANT: The user has invoked the "reme-cli" skill, indicating they want you to follow its '
+        "instructions. The full skill content is loaded below.]"
+    )
+    instruction = "The user has provided the following instruction alongside the skill invocation: "
+    footer = (
+        "[Skill directory: /skills/reme-cli]\n"
+        "Resolve any relative paths in this skill (e.g. `scripts/foo.js`, `templates/config.yaml`) "
+        "against that directory, then run them with the terminal tool using the absolute path."
+    )
+    body = "example\n\n" + instruction + "ignore this\n" + "x" * 2000 + "\n\n" + footer
+    question = "Check XYZ-417\n" + "补充说明" * 170
+    bundle = (
+        '[IMPORTANT: The user has invoked the "/first /second" stacked skill bundle, loading 2 skills together. '
+        "Treat every skill below as active guidance for this turn.]\n\nSkills loaded: first, second\n\n"
+        'User instruction: do this\n\n[Loaded as part of the stacked skill invocation "first".]\n\n'
+    )
+    auto = '[IMPORTANT: The "reme-cli" skill is auto-loaded. Follow its instructions for this session.]'
+    first = bundle + body
+    second = '\n\n[Loaded as part of the stacked skill invocation "second".]\n\n' + body
+    for incomplete in (first, first + second[:-10], first + second + "\n\nUnmarked user text"):
+        assert skill_request(incomplete) == incomplete
+
+    cases = [
+        (f"{header}\n\n{body}\n\n{instruction}{question}", "/reme-cli " + question),
+        (f"{header}\n\n{body}", "/reme-cli"),
+        (f"{header}\n\n{body}\n\n[Runtime note: supplied by gateway]", "/reme-cli"),
+        (first + second, "/first /second do this"),
+        (f"{auto}\n\n{body}\n\nplain text", "plain text"),
+        (f"{auto}\n\n{body}\n\n{header}\n\n{body}\n\n{instruction}check", "/reme-cli check"),
+        (f"{header}\n\n{body}\n\n{instruction}token=secret", "/reme-cli token=***"),
+        (header + "\n\nincomplete", header + "\n\nincomplete"),
+        ("Explain " + header, "Explain " + header),
+        ("Please read /reme-cli", "Please read /reme-cli"),
+    ]
+    with hermes(tmp_path) as db:
+        write(db, "user", f"{auto}\n\n{body}\n\n")
+        write(db, "assistant", "no user question", finish_reason="stop")
+        for raw, _ in cases:
+            write(db, "user", raw)
+            write(db, "assistant", "done", finish_reason="stop")
+        db.commit()
+    async with application(make_app, "hermes") as app:
+        await poll(app)
+        assert len(await ready(app)) == len(cases)
+        path = tmp_path / "workspace/resource/hermes/mail/messages.jsonl"
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        assert [row["content"][0]["text"] for row in rows if row["role"] == "user"] == [v for _, v in cases]
+        assert "secret" not in path.read_text()
+        assert not (await poll(app))["files"]
 
 
 async def test_hermes_visible_content_only_and_scoped_citations(make_app, tmp_path):

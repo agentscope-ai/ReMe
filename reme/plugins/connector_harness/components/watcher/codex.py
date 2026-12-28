@@ -18,17 +18,19 @@ def _user_parts(item):
     metadata = item.get("internal_chat_message_metadata_passthrough") or {}
     kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
     if not isinstance(kinds, list) or not isinstance(raw, list) or len(kinds) != len(raw):
-        return raw, {}
+        return raw, {}, set()
     visible = []
     paths = {}
+    skills = set()
     for i, (block, origin) in enumerate(zip(raw, kinds)):
-        if origin in _AUTOMATIC_CONTEXT or origin == "images.wrapper":
+        if not isinstance(block, dict) or origin in _AUTOMATIC_CONTEXT or origin == "images.wrapper":
             continue
+        if origin == "skills.selected_skill_instructions":
+            skills.add(len(visible))
         if (
             origin in ("user.image", "images.image")
             and 0 < i < len(raw) - 1
             and kinds[i - 1] == kinds[i + 1] == "images.wrapper"
-            and isinstance(block, dict)
             and block.get("type") == "input_image"
             and isinstance(raw[i - 1], dict)
             and isinstance(raw[i - 1].get("text"), str)
@@ -39,20 +41,25 @@ def _user_parts(item):
             if match:
                 paths[len(visible)] = match[1]
         visible.append(block)
-    return visible, paths
+    return visible, paths, skills
 
 
 def _project(item, role):
-    raw, paths = _user_parts(item) if role == "user" else (item.get("content", []), {})
     if role != "user":
-        parts = content(raw)
+        parts = content(item.get("content", []))
         return parts, parts
+    raw, paths, skills = _user_parts(item)
     # Match the inline image to the local-image event using the path only
     # inside the projection digest. Never open it or add it to the transcript.
     parts, projection = [], []
     for index, block in enumerate(blocks(raw)):
         group = content([block])
-        parts.extend(group)
+        if index in skills:
+            # A Skill is a native message even when it contributes no user text.
+            # Count it for fallback IDs and retain only its fingerprint for resets.
+            parts.extend({"hidden_digest": sha256(encode(part)).hexdigest()} for part in group)
+        else:
+            parts.extend(group)
         path = block.get("path") if block.get("type") == "local_image" else paths.get(index)
         if path and group:
             projection.append({"type": "local_image", "path": path})
