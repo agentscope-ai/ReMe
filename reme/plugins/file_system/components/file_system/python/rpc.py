@@ -1,5 +1,6 @@
 """Dispatch one literal command from the WASI guest under the parent's grants."""
 
+import json
 from dataclasses import replace
 
 from pydantic import ConfigDict, Field, ValidationError
@@ -42,6 +43,8 @@ class RemeBridge:
                     if exc.code in ("limit_exceeded", "timeout", "cancelled"):
                         raise
                     result = invocation.failure(exc)
-            return result.model_dump_json(
-                include={"stdout": True, "stderr": True, "exit_code": True, "error": {"code"}}
-            ).encode()
+            # Keep the streams out of JSON. Escaping control bytes can expand them sixfold.
+            stderr = result.stderr.encode()
+            error = result.error and result.error["code"]
+            header = {"exit_code": result.exit_code, "error": error, "stderr_bytes": len(stderr)}
+            return b"".join((json.dumps(header).encode(), b"\n", stderr, result.stdout.encode()))

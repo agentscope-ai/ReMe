@@ -319,7 +319,7 @@ class ScopedFileOps:
         path = RemePath.parse(path)
         paths = (path, args[0]) if method == "rename" else (path,)
         async with self.fs.mutation_guard(self.call, *paths):
-            self.call.check()
+            self.call.check_write()
             return await self.call.mutate(
                 self._mutation(path, method, *args, **kwargs), MUTATION_KINDS[method], subtree=subtree
             )

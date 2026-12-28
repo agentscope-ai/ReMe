@@ -57,7 +57,7 @@ async def test_literal_argv_and_shell_results_match(make_app, storage):
         ["head", "-n", "1", FILE],
         ["sort", "-u", FILE],
         ["sort", "-u", FILE, ROOT + "/missing"],
-        ["cat", FILE, ROOT + "/missing"],
+        ["cat", FILE, ROOT + "/缺失"],
         ["xargs", "false"],
         ["wc", "-l", FILE],
     ]
@@ -172,9 +172,9 @@ for name in ["cat", "grep", "python", "rm"]:
     else:
         raise AssertionError(name)
     raw = call(json.dumps({{"argv": [name, {FILE!r}]}}).encode())
-    assert json.loads(raw)["error"]["code"] == "permission_denied"
+    assert json.loads(raw.split(b"\\n", 1)[0])["error"] == "permission_denied"
 for raw in [b'{{"argv":[]}}', b'{{"argv":["rg"],"stdin":"##"}}', b'{{"argv":["rg",3]}}']:
-    assert json.loads(call(raw))["error"]["code"] == "invalid_request"
+    assert json.loads(call(raw).split(b"\\n", 1)[0])["error"] == "invalid_request"
 """
         direct = await fs.python({"code": code}, scope=scope)
         assert direct.exit_code == 0, direct.stderr
@@ -224,6 +224,17 @@ print(tasks, end="")
                 assert data["stdout"] == (expected[:65536] if protocol == "mcp" else expected)
 
 
+async def test_full_size_text_round_trip_in_the_sandbox(make_app):
+    # Escaping the whole stream as JSON multiplies the memory needed to decode it.
+    code = r"""
+text = "\x01" * (8 * 1024 * 1024 - 4) + "\U0001f600"
+assert reme.tee("remefs://project/输出", stdin=text) == text
+"""
+    async with make_app() as app:
+        result = await invoke(app, "python", code=code)
+        assert result.success, result.metadata["reme_python"]["stderr"]
+
+
 async def test_shell_substitutions_and_cli_use_execution_limits(make_app):
     components = storage_components("local", limits={"display_bytes": 8, "max_pipe_bytes": 128})
     async with make_app(components=components) as app:
@@ -232,6 +243,9 @@ async def test_shell_substitutions_and_cli_use_execution_limits(make_app):
         # Two separate writes form a single UTF-8 character.
         split = await invoke(app, "shell", cmd="echo 5A== | base64 -d; echo uK0= | base64 -d")
         assert split.success and split.answer == "中"
+        args = {"cmd": "echo -n " + "x" * 126 + "; echo ww== | base64 -d; echo qQ== | base64 -d"}
+        split = await app.job_manager.call("shell", args, Caller(protocol="cli"))
+        assert split.success and split.answer == "x" * 126 + "é"
         for size in (128, 129):
             args = {"cmd": "echo -n " + "x" * size}
             result = await app.job_manager.call("shell", args, Caller(protocol="http"))
@@ -252,12 +266,29 @@ async def test_capture_limit_stops_the_script_before_a_later_write(make_app):
             "echo " + "x" * 110 + f"; cat {FILE}.missing || true",
             "echo " + "/" * 60 + " | base64 -d",  # 45 invalid bytes expand to 135 bytes of UTF-8.
             "echo -n " + "x" * 128 + "; echo 5A== | base64 -d",
+            "echo -n " + "x" * 126 + "; echo 5A== | base64 -d",
         ]:
             args = {"cmd": f"{cmd} && echo overwritten > {FILE}"}
             result = await app.job_manager.call("shell", args, Caller(protocol="cli"))
             data = result.metadata["reme_shell"]
             assert not result.success and data["error"]["code"] == "limit_exceeded"
             assert not data["stdout"] and not data["changed_paths"]
+            assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "original\n"
+
+
+async def test_pending_utf8_is_checked_before_python_writes(make_app, storage):
+    components = storage_components(storage, limits={"max_pipe_bytes": 128})
+    async with make_app(components=components) as app:
+        assert (await invoke(app, "shell", cmd=f"echo original > {FILE}")).success
+        for code in [
+            f"reme.tee('{FILE}', stdin=b'x'*127 + b'\\xe4')",
+            f"reme.tee('{FILE}', stdin=b'x'*124 + b'\\xed\\xa0')",
+            f"import sys\nsys.stderr.buffer.write(b'x'*127 + b'\\xe4')\nreme.tee('{FILE}', stdin='bad')",
+        ]:
+            result = await app.job_manager.call("python", {"code": code}, Caller(protocol="cli"))
+            data = result.metadata["reme_python"]
+            assert not result.success and data["error"]["code"] == "limit_exceeded"
+            assert not data["changed_paths"]
             assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "original\n"
 
 

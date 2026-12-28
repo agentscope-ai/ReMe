@@ -80,7 +80,6 @@ class PythonRunner:
             self._active -= 1
 
     async def _execute(self, code, call, stdin, emit):
-        display_limit = call.limits.display_bytes
         output_limit = call.limits.max_pipe_bytes
         input_data = bytearray()
         if emit is None:
@@ -91,8 +90,8 @@ class PythonRunner:
                     raise FileSystemError("limit_exceeded", "Python stdin exceeds max_pipe_bytes")
                 input_data.extend(chunk)
         bridge = RemeBridge(call)
-        # JSON escaping can use six bytes per source byte, plus the method's envelope.
-        message_bytes = 6 * max(call.limits.max_file_bytes, output_limit, display_limit) + 65536
+        # The largest request has JSON-escaped argv and base64 stdin. Replies carry raw UTF-8.
+        message_bytes = 6 * call.limits.max_cmd_bytes + 4 * ((output_limit + 2) // 3) + 65536
         config = dict(
             code=code,
             commands=sorted(bridge.scope.commands),

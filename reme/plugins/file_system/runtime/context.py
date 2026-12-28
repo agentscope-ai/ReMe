@@ -142,11 +142,16 @@ class OutputCollector:
         self.truncated = False
 
     def _check(self, size=0):
-        pending = len(self.out_decoder.getstate()[0]) + len(self.err_decoder.getstate()[0])
-        if len(self.stdout) + len(self.stderr) + pending + size > self.limit:
+        if len(self.stdout) + len(self.stderr) + size > self.limit:
             if self.complete:
                 raise FileSystemError("limit_exceeded", "command output exceeds max_pipe_bytes")
             self.truncated = True
+
+    def check_write(self):
+        # Measure both tails as at EOF without consuming bytes the next chunk may complete.
+        if self.complete:
+            tails = (decoder.getstate()[0] for decoder in (self.out_decoder, self.err_decoder))
+            self._check(sum(len(tail.decode(errors="replace").encode()) for tail in tails))
 
     async def __call__(self, data):
         # Count UTF-8 replacement characters before the next command can write.
@@ -212,6 +217,7 @@ class ExecutionContext:
     def __init__(self, fs, scope, timeout):
         self.fs, self.limits = fs, fs.limits
         root = Invocation(scope, self.limits)
+        self._root_output = root.output
         self._invocation = ContextVar("reme_file_invocation", default=root)
         self.deadline = root.started + timeout
         self.stopped = False
@@ -262,6 +268,14 @@ class ExecutionContext:
             raise asyncio.CancelledError
         if time.monotonic() >= self.deadline:
             raise FileSystemError("timeout", "file-system call timed out")
+
+    def check_write(self):
+        """A guest command can write while the enclosing script still has pending output."""
+        self.check()
+        self._root_output.check_write()
+        output = self.invocation.output
+        if output is not self._root_output:
+            output.check_write()
 
     def consume(self, key, amount=1, *, maximum=None):
         self.check()

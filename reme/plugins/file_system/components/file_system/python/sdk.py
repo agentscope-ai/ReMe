@@ -31,15 +31,19 @@ class Shell:
         if stdin is not None:
             stdin = base64.b64encode(stdin).decode("ascii")
         argv = [name, *args]
-        request = json.dumps({"argv": argv, "stdin": stdin}, ensure_ascii=False).encode()
-        result = json.loads(call(request))
+        request = json.dumps({"argv": argv, "stdin": stdin}).encode()
+        header, streams = call(request).split(b"\n", 1)
+        result = json.loads(header)
+        offset = result["stderr_bytes"]
+        stderr = streams[:offset].decode()
+        stdout = streams[offset:].decode()
         self.exit_code = result["exit_code"]
         # The executor distinguishes command errors from ordinary negative results.
         if result["error"]:
-            raise _CommandError(self.exit_code, argv, output=result["stdout"], stderr=result["stderr"])
-        if result["stderr"]:
-            sys.stderr.write(result["stderr"])
-        return result["stdout"]
+            raise _CommandError(self.exit_code, argv, output=stdout, stderr=stderr)
+        if stderr:
+            sys.stderr.write(stderr)
+        return stdout
 
 
 if __name__ == "__main__":
