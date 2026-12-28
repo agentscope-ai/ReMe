@@ -2,7 +2,7 @@
 
 from reme.app import register
 
-from .base import blocks, content, message
+from .base import InvalidRecord, blocks, content, message
 from .base_jsonl import BaseJsonlWatcher
 from .jsonl_replay import defer_parts
 
@@ -44,13 +44,24 @@ class ClaudeCodeWatcher(BaseJsonlWatcher):
     def parse(self, record, state):
         if record.get("isSidechain"):
             return None
+        session_id = record.get("sessionId", state["session_id"])
+        if not isinstance(session_id, str) or not session_id:
+            return InvalidRecord("invalid Claude session ID")
+        if session_id != state["session_id"]:
+            raise ValueError("Claude session changed inside one log")
         data = record.get("message") or {}
+        if not isinstance(data, dict):
+            if record.get("type") in ("user", "assistant"):
+                return InvalidRecord("invalid Claude message")
+            data = {}
         raw = data.get("content", [])
         turns = state.setdefault("open_turns", {})
         uuid = record.get("uuid")
         parent = record.get("parentUuid")
         kind = record.get("type")
         reply_id = data.get("id")
+        if any(key is not None and not isinstance(key, str) for key in (uuid, parent, reply_id)):
+            return InvalidRecord("invalid Claude message ID")
         hidden = record.get("isMeta") or kind == "user" and generated_prompt(record)
         parts = defer_parts(record, content(raw)) if not hidden and kind in ("user", "assistant") else []
         when = record.get("timestamp")
@@ -69,7 +80,7 @@ class ClaudeCodeWatcher(BaseJsonlWatcher):
                     return message(turn, "user", parts, when, identity=uuid)
                 if mixed:
                     return None
-            state.update(session_id=record.get("sessionId", state["session_id"]), active=True)
+            state["active"] = True
             turn = turns[uuid] = {
                 "session_id": state["session_id"],
                 "turn_id": uuid,

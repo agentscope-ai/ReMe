@@ -8,14 +8,15 @@ from io import BytesIO
 from pathlib import Path
 
 from ...sessions.transcript import encode
+from .base import InvalidRecord, decode_event, decode_json
 from .journal import SessionBatch
 
 
 class _HistoryRecord(dict):
     """Only the reader can attach a checkpoint. Log keys cannot supply one."""
 
-    def __init__(self, data, chunk, end):
-        super().__init__(json.loads(data))
+    def __init__(self, record, data, chunk, end):
+        super().__init__(record)
         self.raw = data
         self.chunk = chunk
         self.end = end
@@ -25,7 +26,10 @@ def records(data, chunk, defer):
     position = chunk.start
     for line in BytesIO(data):
         position += len(line)
-        yield position, _HistoryRecord(line, chunk, position) if defer else json.loads(line)
+        record = {} if line.isspace() else decode_event(line)
+        if defer and isinstance(record, dict):
+            record = _HistoryRecord(record, line, chunk, position)
+        yield position, record
 
 
 def _digests(parts):
@@ -214,8 +218,8 @@ class JsonlBatch(SessionBatch):
                     raise ValueError("Expected one JSONL history source")
                 chunk = batch.chunks[0]
                 for _, record in records(chunk.data, chunk, False):
-                    row = watcher.parse(record, state)
-                    if not row:
+                    row = watcher.parse_record(record, state)
+                    if not row or isinstance(row, InvalidRecord):
                         continue
                     key, digest = _identity(row), _fingerprint(row)
                     if presence is not None:
@@ -260,7 +264,7 @@ class JsonlBatch(SessionBatch):
                 raw = await watcher._read_native(lambda: watcher._reader.previous_record(Path(self.path), cursor))
                 if not raw or sha256(raw).hexdigest() != part["sha256"]:
                     raise ValueError("Historical JSONL record changed")
-                restored = watcher.record_content(json.loads(raw), row["role"])
+                restored = watcher.record_content(decode_json(raw), row["role"])
                 if list(_digests(restored)) != part["digests"]:
                     raise ValueError("Historical JSONL content changed")
                 parts.extend(restored)

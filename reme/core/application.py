@@ -1,6 +1,7 @@
 """ReMe application and its plugin-specific assembly rules."""
 
 from collections import defaultdict
+from contextlib import ExitStack
 from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
 
@@ -14,6 +15,7 @@ from .schema.file_path import portable_filename_key
 from .services import cli, http, mcp
 from .services.banner import LOGO
 from .settings import WorkspaceDirectories
+from .workspace import lock_workspace
 
 
 class ReMeSettings(WorkspaceDirectories):
@@ -158,6 +160,7 @@ class ReMe(Application):
 
     def __init__(self, **kwargs):
         self.metadata = {}
+        self._workspace = ExitStack()
         super().__init__(**kwargs)
 
     @classmethod
@@ -197,10 +200,16 @@ class ReMe(Application):
             if jobs.get(aliases.get(name), {}).get("defaults"):
                 raise ValueError(f"Transfer Job {name} does not accept defaults")
 
-    async def start(self):
-        if not self.started and self.host_python:
+    async def _start(self):
+        # Claim the workspace before any component can publish files or recover a journal.
+        self._workspace.enter_context(lock_workspace(self.paths.workspace))
+        if self.host_python:
             self.logger.warning(HOST_WARNING)
-        await super().start()
+        await super()._start()
+
+    async def _close(self):
+        with self._workspace:
+            await super()._close()
 
     @property
     def host_python(self):

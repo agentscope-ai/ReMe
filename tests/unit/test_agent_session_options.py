@@ -374,17 +374,17 @@ async def test_claude_session_locks_survive_wrapper_replacement(make_app):
         wrapper as claude,
     )
 
-    with patch.object(claude, "CcSessions", wraps=claude.CcSessions) as store:
-        app = make_app("default_cc")
-        first = await app.component("agent_wrapper")
-        peer = bind_component(app, CcAgentWrapper(cwd="other"))
-        session_id = str(uuid4())
-        lock = first._sessions.lease(session_id)
-        async with lock:
-            replacement = bind_component(app, CcAgentWrapper())
-            assert peer._sessions.lease(session_id) is lock
-            assert replacement._sessions.lease(session_id) is lock
-        store.assert_called_once()
+    async with make_app("default_cc") as app:
+        with patch.object(claude, "CcSessions", wraps=claude.CcSessions) as store:
+            first = await app.component("agent_wrapper")
+            peer = bind_component(app, CcAgentWrapper(cwd="other"))
+            session_id = str(uuid4())
+            lock = first._sessions.lease(session_id)
+            async with lock:
+                replacement = bind_component(app, CcAgentWrapper())
+                assert peer._sessions.lease(session_id) is lock
+                assert replacement._sessions.lease(session_id) is lock
+            store.assert_called_once()
 
 
 async def test_claude_session_conflicts_leave_the_original_intact(make_app, monkeypatch):

@@ -7,12 +7,19 @@ import threading
 import pytest
 
 from reme import ReMe
-from reme.app import RuntimePlan, TaskContext
+from reme.app import FlowError, RuntimePlan, TaskContext
 from reme.plugins.file_system.runtime.records import writable
 
 
 async def test_task_owns_file_resources_without_an_application(tmp_path):
-    plan = ReMe.plan({"config": "file_system", "workspace": {"root": str(tmp_path)}}, task_only=True)
+    plan = ReMe.plan(
+        {
+            "config": "file_system",
+            "workspace": {"root": str(tmp_path)},
+            "components": {"storage": {"second": {"backend": "file-system.local"}}},
+        },
+        task_only=True,
+    )
     plan = RuntimePlan.restore(ReMe, plan.payload)
     ctx = TaskContext(
         task_id="id",
@@ -26,6 +33,9 @@ async def test_task_owns_file_resources_without_an_application(tmp_path):
         check_cancelled=lambda: None,
     )
     try:
+        async with ReMe(config="file_system", workspace={"root": str(tmp_path)}):
+            with pytest.raises(FlowError, match="Workspace already in use"):
+                await ctx.component("file_system")
         fs = await ctx.component("file_system")
         index = await ctx.component("tag_index")
         await index.refresh()
@@ -37,6 +47,12 @@ async def test_task_owns_file_resources_without_an_application(tmp_path):
         assert (ctx.paths.resource / "sample.txt").read_bytes() == b"ok"
         await index.refresh()
         assert index.n_files == 1
+        second = await ctx.component("storage", "second")
+        assert second.resource_lock is fs.storage.resource_lock
+        await second.close()
+        with pytest.raises(FlowError, match="Workspace already in use"):
+            async with ReMe(config="file_system", workspace={"root": str(tmp_path)}):
+                pytest.fail("The task still owns its first Local mount")
     finally:
         await ctx.graph.close()
     assert not fs.is_started and not fs.storage.is_started
@@ -54,6 +70,32 @@ async def test_components_are_rebuilt_for_each_application(make_app, backend):
         assert new.storage is await second.component("storage", "local")
         assert new.storage.backend == "file-system." + backend
         assert (await second.call("shell", cmd="echo ready")).answer == "ready\n"
+
+
+async def test_shutdown_waits_for_lazy_storage_start(make_app, monkeypatch):
+    from reme.plugins.file_system.components.storage import LocalStorage
+
+    entered, resume = asyncio.Event(), asyncio.Event()
+    start = LocalStorage._start
+
+    async def pause(storage):
+        entered.set()
+        await resume.wait()
+        await start(storage)
+
+    monkeypatch.setattr(LocalStorage, "_start", pause)
+    app = make_app(lazy_components=True)
+    await app.start()
+    async with asyncio.timeout(5):
+        access = asyncio.create_task(app.component("file_system"))
+        await entered.wait()
+        closing = asyncio.create_task(app.close())
+        await asyncio.sleep(0)
+        resume.set()
+        await closing
+        with pytest.raises(FlowError, match="not_started"):
+            await access
+    assert not any(component.is_started for component in app.graph.items.values())
 
 
 @pytest.mark.parametrize("cancels,close_error", [(0, False), (1, False), (3, True)])

@@ -1,11 +1,10 @@
 """Hermes SessionDB. Only visible user and assistant content enters the transcript."""
 
-import json
 from datetime import datetime, timezone
 
 from reme.app import register
 
-from .base import blocks, content, message
+from .base import InvalidRecord, blocks, content, decode_json, message
 from .base_sqlite import BaseSQLiteWatcher
 
 
@@ -13,7 +12,8 @@ from .base_sqlite import BaseSQLiteWatcher
 class HermesWatcher(BaseSQLiteWatcher):
     pattern = "state.db"
     sessions_sql = """
-        SELECT s.id, m.id, m.timestamp, m.message_uid FROM sessions s
+        SELECT s.id, m.id, CASE WHEN typeof(m.timestamp) IN ('real', 'integer') THEN m.timestamp END
+        FROM sessions s
         JOIN messages m ON m.id = (SELECT MAX(id) FROM messages WHERE session_id = s.id)
         WHERE NOT s.hidden AND s.source NOT IN ('cron', 'subagent')
             AND CASE WHEN json_valid(s.model_config) THEN json_extract(s.model_config, '$._delegate_from') END IS NULL
@@ -64,6 +64,9 @@ class HermesWatcher(BaseSQLiteWatcher):
     def decode(self, row):
         if row["conflict"]:
             raise ValueError("Conflicting message identity")
+        for value in row:
+            if isinstance(value, bytes):
+                return InvalidRecord("unexpected Hermes blob"), len(value)
         raw = row["content"]
         return row, len(raw.encode()) if isinstance(raw, str) else 0
 
@@ -74,15 +77,21 @@ class HermesWatcher(BaseSQLiteWatcher):
         return {key: record[key] for key in record.keys() if key not in ("cwd", "withdrawn")}
 
     def parse(self, record, state):
+        if record["withdrawn"]:
+            state["active"] = False
+            return None
         role = record["visible_role"]
         if role not in ("user", "assistant"):
             return None
         raw = record["content"]
         prefix = "\0json:"
-        if isinstance(raw, str) and raw.startswith(prefix):
-            raw = json.loads(raw[len(prefix) :])
+        try:
+            if isinstance(raw, str) and raw.startswith(prefix):
+                raw = decode_json(raw[len(prefix) :])
+            when = datetime.fromtimestamp(record["stamp"], timezone.utc).isoformat()
+        except (ValueError, TypeError, OverflowError, OSError, RecursionError):
+            return InvalidRecord("invalid message content or timestamp")
         identity = record["message_uid"] or str(record["position"])
-        when = datetime.fromtimestamp(record["stamp"], timezone.utc).isoformat()
         if role == "user":
             if not state.get("active"):
                 state.update(turn_id=identity, cwd=record["cwd"], sequence=0)

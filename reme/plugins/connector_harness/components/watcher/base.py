@@ -1,10 +1,12 @@
 """Lifecycle, dependencies and visible messages shared by all Harness sources."""
 
 from abc import abstractmethod
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, JsonValue, TypeAdapter, field_validator
+from pydantic_core import from_json
 
 from reme.app import Ref, Settings
 from reme.plugins.context.components.connector import BaseConnector
@@ -12,6 +14,30 @@ from reme.plugins.context.components.connector import BaseConnector
 from ..inbox import HarnessInbox
 from ..store.harness import HarnessStore
 from .redaction import redact_text
+
+
+@dataclass(frozen=True)
+class InvalidRecord:
+    """A bounded source record that cannot be interpreted as an event."""
+
+    reason: str
+
+
+_SOURCE_JSON = TypeAdapter(JsonValue, config=ConfigDict(allow_inf_nan=False, hide_input_in_errors=True))
+
+
+def decode_json(data):
+    # Validate Unicode and finite numbers before touching parser state. A decimal
+    # exponent can overflow even when the source contains no NaN or Infinity.
+    return _SOURCE_JSON.validate_python(from_json(data, cache_strings=False))
+
+
+def decode_event(data):
+    try:
+        value = decode_json(data)
+    except (ValueError, RecursionError):
+        return InvalidRecord("invalid JSON")
+    return value if isinstance(value, dict) else InvalidRecord("expected a JSON object")
 
 
 class WatcherSettings(Settings):
@@ -91,9 +117,22 @@ class BaseHarnessWatcher(BaseConnector):
     async def _poll(self, scope):
         """Read one bounded batch and acknowledge only committed sessions."""
 
+    def parse_record(self, record, state):
+        """Never let an answer bridge a gap in the source conversation."""
+        row = record if isinstance(record, InvalidRecord) else self.parse(record, state)
+        if not isinstance(row, InvalidRecord):
+            return row
+        # Drop open questions and response fragments but retain session metadata.
+        self.interrupt_turn(state)
+        return row
+
+    def interrupt_turn(self, state):
+        for key in state.keys() - {"session_id", "cwd", "ignore"}:
+            del state[key]
+
     @abstractmethod
     def parse(self, record, state):
-        """Normalize a native event into one visible message or None."""
+        """Return a visible message, None for an ignored event, or InvalidRecord."""
 
 
 def blocks(raw):

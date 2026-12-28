@@ -12,6 +12,7 @@ class ComponentGraph:
         self.items = {}
         self.edges = {}
         self.started = {}
+        self._starting = set()
         for kind, instances in borrowed.items():
             for name, obj in instances.items():
                 if not obj.is_started:
@@ -88,19 +89,36 @@ class ComponentGraph:
             raise FlowError("not_started", f"borrowed {kind}.{name} is closed")
         for dependency in self.edges[key]:
             await self.get(*dependency)
-        # BaseComponent serializes its own startup. Other jobs may start unrelated dependencies.
-        await component.start()
-        self.started[key] = component
-        return component
+        # A lazy start can still be acquiring resources when shutdown begins.
+        # Record completion order so nested dependencies close last.
+        done = asyncio.get_running_loop().create_future()
+        self._starting.add(done)
+        try:
+            await component.start()
+            self.started[key] = component
+            return component
+        finally:
+            self._starting.remove(done)
+            done.set_result(None)
 
     async def close(self):
         errors = []
-        while self.started:
+        cancellation = None
+        while self._starting or self.started:
             try:
+                if self._starting:
+                    await asyncio.wait(self._starting)
+                    continue
                 _, component = self.started.popitem()
                 await component.close()
+            except asyncio.CancelledError as exc:
+                cancellation = exc
             except Exception as e:
                 errors.append(e)
+        if cancellation:
+            for error in errors:
+                cancellation.add_note(f"Component shutdown failed: {error!r}")
+            raise cancellation
         if errors:
             raise ExceptionGroup("component close", errors)
 

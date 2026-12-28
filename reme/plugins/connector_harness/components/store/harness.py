@@ -10,6 +10,7 @@ from uuid import uuid4
 from pydantic import Field, field_validator
 
 from reme.app import Ref, Settings, register
+from reme.core.schema.file_system_error import FileSystemError
 from reme.core.schema.file_path import validate_portable_filename
 from reme.plugins.connector_harness.sessions.identity import Session
 from reme.plugins.context.components.store import (
@@ -151,14 +152,14 @@ class HarnessStore(BaseResourceStore):
                 return
             folders = [entry.path async for entry in files.iterdir(root, maintenance=True) if entry.kind == "directory"]
         for folder in folders:
-            async with self.file_system.files(scope=scope) as files:
-                blob = await existing(files, folder.child("cursor.json"))
-            if not blob and not include_uncommitted:
-                continue
             try:
                 session = Session(harness, folder.name)
+                async with self.file_system.files(scope=scope) as files:
+                    blob = await existing(files, folder.child("cursor.json"))
+                if not blob and not include_uncommitted:
+                    continue
                 progress = decode_cursor(blob, session) if blob else None
-            except (ValueError, KeyError, TypeError):
+            except (FileSystemError, ValueError, KeyError, TypeError, RecursionError):
                 # A subsequent commit checks the cursor again and cannot overwrite a damaged record.
                 self.logger.warning(f"Skipping invalid session cursor in {folder}")
                 continue

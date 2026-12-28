@@ -6,7 +6,7 @@ from hashlib import sha256
 from reme.app import register
 
 from ...sessions.transcript import encode
-from .base import blocks, content, message
+from .base import InvalidRecord, blocks, content, message
 from .base_jsonl import BaseJsonlWatcher
 from .jsonl_replay import defer_parts
 
@@ -31,6 +31,7 @@ def _user_parts(item):
             and isinstance(block, dict)
             and block.get("type") == "input_image"
             and isinstance(raw[i - 1], dict)
+            and isinstance(raw[i - 1].get("text"), str)
             and isinstance(raw[i + 1], dict)
             and raw[i + 1].get("text") == "</image>"
         ):
@@ -122,6 +123,12 @@ class CodexWatcher(BaseJsonlWatcher):
             return first["payload"]["id"]
         return fallback
 
+    def interrupt_turn(self, state):
+        interrupted = state.get("turn_id") if state.get("active") else state.get("interrupted")
+        super().interrupt_turn(state)
+        if interrupted:
+            state["interrupted"] = interrupted
+
     @staticmethod
     def record_content(record, role):
         return _project(_event_item(record["payload"]), role)[0]
@@ -129,7 +136,11 @@ class CodexWatcher(BaseJsonlWatcher):
     def parse(self, record, state):
         kind = record.get("type")
         data = record.get("payload", {})
+        if not isinstance(data, dict):
+            return InvalidRecord("invalid Codex payload")
         if kind == "session_meta":
+            if not isinstance(data.get("id"), str) or not data["id"]:
+                return InvalidRecord("invalid Codex session ID")
             source = data.get("source")
             state.update(
                 session_id=data["id"], cwd=data.get("cwd"), ignore=isinstance(source, dict) and "subagent" in source
@@ -138,7 +149,19 @@ class CodexWatcher(BaseJsonlWatcher):
             return None
         event = data.get("type")
         turn = data.get("turn_id")
+        if event == "item_completed" and (
+            not isinstance(data.get("item"), dict) or not isinstance(data["item"].get("type"), str)
+        ):
+            return InvalidRecord("invalid Codex item")
+        if event == "user_message" and any(
+            data.get(key) is not None and not isinstance(data[key], list) for key in ("images", "local_images")
+        ):
+            return InvalidRecord("invalid Codex image list")
+        if turn is not None and not isinstance(turn, str):
+            return InvalidRecord("invalid Codex turn ID")
         if turn:
+            if turn == state.get("interrupted"):
+                return None
             changed = state.get("turn_id") != turn
             user_item = event == "item_completed" and data["item"].get("type") == "UserMessage"
             starts = event in ("task_started", "user_message") or user_item
@@ -181,6 +204,8 @@ class CodexWatcher(BaseJsonlWatcher):
         if not parts or not state.get("turn_id"):
             return None
         identity = item.get("id") or item.get("message_id")
+        if identity is not None and not isinstance(identity, str):
+            return InvalidRecord("invalid Codex message ID")
         if duplicate(state, event, identity, role, phase, projection):
             return None
         return message(state, role, defer_parts(record, parts), when, phase=phase, identity=identity)

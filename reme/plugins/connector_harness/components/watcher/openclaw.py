@@ -1,11 +1,10 @@
 """Read each OpenClaw agent's SQLite transcript events in session sequence order."""
 
-import json
 import re
 
 from reme.app import register
 
-from .base import blocks, content, message
+from .base import InvalidRecord, blocks, content, decode_event, message
 from .base_sqlite import BaseSQLiteWatcher
 
 
@@ -15,7 +14,7 @@ class OpenClawWatcher(BaseSQLiteWatcher):
     # The ID lives inside a possibly compressed or oversized payload. Decode
     # it only inside the per-session error boundary.
     sessions_sql = """
-        SELECT s.session_id, e.seq, e.created_at, NULL AS message_uid
+        SELECT s.session_id, e.seq, CASE WHEN typeof(e.created_at) IN ('real', 'integer') THEN e.created_at END
         FROM session_windows s
         JOIN transcript_events e ON e.session_id = s.session_id
             AND e.seq = (SELECT MAX(seq) FROM transcript_events WHERE session_id = s.session_id)
@@ -51,15 +50,24 @@ class OpenClawWatcher(BaseSQLiteWatcher):
             import zstandard
 
             size = row["event_utf8_bytes"]
-            if not size or not 0 < size <= 4 << 20 or not data or len(data) > 4 << 20:
+            if not isinstance(data, bytes):
+                return InvalidRecord("invalid compressed payload"), 0
+            if len(data) > 4 << 20 or isinstance(size, int) and size > 4 << 20:
                 raise ValueError("Invalid compressed event size")
-            with zstandard.ZstdDecompressor(max_window_size=4096).stream_reader(data) as stream:
-                raw = stream.read(size + 1)
+            if not isinstance(size, int) or size <= 0 or not data:
+                return InvalidRecord("invalid compressed event"), len(data)
+            try:
+                with zstandard.ZstdDecompressor(max_window_size=4096).stream_reader(data) as stream:
+                    raw = stream.read(size + 1)
+            except zstandard.ZstdError:
+                return InvalidRecord("invalid compressed event"), size
             if len(raw) != size:
-                raise ValueError("Mismatched event length")
-        else:
+                return InvalidRecord("mismatched event length"), size
+        elif isinstance(raw, str):
             size = len(raw.encode())
-        return json.loads(raw), size
+        else:
+            return InvalidRecord("invalid event text"), 0
+        return decode_event(raw), size
 
     def parse(self, record, state):
         if record is None:
@@ -74,7 +82,9 @@ class OpenClawWatcher(BaseSQLiteWatcher):
             state["active"] = False
         if kind != "message":
             return None
-        data = record["message"]
+        data = record.get("message")
+        if not isinstance(data, dict) or not isinstance(record.get("id"), str):
+            return InvalidRecord("invalid OpenClaw message")
         role = data.get("role")
         if role not in ("user", "assistant"):
             return None

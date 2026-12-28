@@ -12,6 +12,8 @@ reme start config=file_system
 
 The workspace defaults to `.reme` under the launch directory. Set `workspace.root` at startup to choose another directory.
 
+Only one running ReMe application can own a workspace. The service, embedded Python applications, `reme run` and independent Tasks opening Local storage all take the same lock. While the service is running, use `reme shell` or connect over HTTP or MCP. To run an independent instance, choose another `workspace.root`. Leave `.reme.lock` in place. The operating system releases the lock when the owner exits.
+
 In terminal 2, check the service and list projects. A new workspace may have none.
 
 ```bash

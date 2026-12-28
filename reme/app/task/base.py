@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from logging import Logger
 
@@ -32,6 +32,7 @@ class TaskContext:
     task_name: str
     schedule_name: str | None = None
     request: object = None
+    metadata: dict = field(default_factory=dict, init=False)
 
     @cached_property
     def task_dir(self):

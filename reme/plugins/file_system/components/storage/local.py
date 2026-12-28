@@ -14,7 +14,7 @@ from hashlib import sha256
 from pathlib import Path
 from weakref import WeakValueDictionary
 
-from reme.app import register
+from reme.app import TaskContext, register
 from reme.core.schema.file_path import (
     BackendPath,
     PathGrant,
@@ -22,6 +22,7 @@ from reme.core.schema.file_path import (
     validate_portable_filename,
 )
 from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
+from reme.core.workspace import lock_workspace
 from reme.plugins.file_system.schema.storage import (
     BackendMutationReceipt,
     FileStat,
@@ -72,6 +73,31 @@ def _committed(*paths):
         raise error from exc
 
 
+class _LocalWorkspace:
+    """All Local mounts of one host share publication and recovery locks."""
+
+    def __init__(self):
+        self.publish = asyncio.Lock()
+        self.resources = asyncio.Lock()
+        self.updates = WeakValueDictionary()
+        self.staging = set()
+        self.owner = ExitStack()
+        self.mounts = 0
+
+    @contextmanager
+    def claim(self, root):
+        # Independent tasks have no running ReMe application to hold the lock.
+        if not self.mounts:
+            self.owner.enter_context(lock_workspace(root))
+        self.mounts += 1
+        try:
+            yield
+        finally:
+            self.mounts -= 1
+            if not self.mounts:
+                self.owner.close()
+
+
 @register("local")
 class LocalStorage(BaseStorage):
     settings_model = LocalStorageConfig
@@ -81,7 +107,8 @@ class LocalStorage(BaseStorage):
         super().__init__(backend=backend, **kwargs)
         self.root = BackendPath(() if self.config.path == "." else tuple(self.config.path.split("/")))
         self._root_fd = None
-        self._locks = WeakValueDictionary()
+        self._workspace = ExitStack()
+        self._publish_lock = asyncio.Lock()
 
     def _private(self, parts, *, ancestors=False):
         if parts and parts[-1].casefold() in self._staging:
@@ -115,8 +142,15 @@ class LocalStorage(BaseStorage):
 
     async def _start(self):
         self._root_fd = None
+        if self.app is not None:
+            state = self.app.metadata.setdefault("local.workspace", _LocalWorkspace())
+            if isinstance(self.app, TaskContext):
+                self._workspace.enter_context(state.claim(self.paths.workspace))
+            self._publish_lock = state.publish
+            self._staging = state.staging
+            self.resource_lock = state.resources
+            self.update_locks = state.updates
         self._locks = WeakValueDictionary()
-        self._publish_lock = asyncio.Lock()
         self._os = os
         if os.name == "nt":
             self._os = WindowsIO()
@@ -140,9 +174,10 @@ class LocalStorage(BaseStorage):
             raise
 
     async def _close(self):
-        if self._root_fd is not None:
-            self._os.close(self._root_fd)
-            self._root_fd = None
+        with self._workspace:
+            if self._root_fd is not None:
+                self._os.close(self._root_fd)
+                self._root_fd = None
 
     @asynccontextmanager
     async def _locked(self, *paths):
@@ -411,14 +446,19 @@ class LocalStorage(BaseStorage):
                 raise OSError("write made no progress")
             view = view[count:]
 
+    async def _mutate(self, operation, *paths, expected_token=None):
+        # A path lock alone cannot exclude a rename of an ancestor directory.
+        async with self._locked(*paths), self._publish_lock:
+            self._reserve_verification(expected_token)
+            return await self._io(operation)
+
     async def mkdir(self, path):
         def create():
             with self._parent(path) as (parent, name):
                 self._os.mkdir(name, dir_fd=parent)
             return BackendMutationReceipt((path,), atomic=True)
 
-        async with self._locked(path):
-            return await self._io(create)
+        return await self._mutate(create, path)
 
     async def rename(self, src, dst, *, overwrite=False):
         if any(self._private(path.parts, ancestors=True) for path in (src, dst)):
@@ -452,21 +492,18 @@ class LocalStorage(BaseStorage):
                 with _committed(src, dst):
                     return BackendMutationReceipt((src, dst), self._stat_sync(dst).change_token, True)
 
-        async with self._locked(src, dst), self._publish_lock:
-            return await self._io(rename)
+        return await self._mutate(rename, src, dst)
 
     async def unlink(self, path, *, expected_token=None):
         def unlink():
-            info = self._stat_sync(path)
-            if expected_token is not None and expected_token != self._guard_token(info, expected_token):
-                raise FileSystemError("file_conflict", f"file changed: {path}")
             with self._parent(path) as (parent, name):
+                info = self._info(path, self._os.stat(name, dir_fd=parent, follow_symlinks=False))
+                if expected_token is not None and expected_token != self._guard_token(info, expected_token):
+                    raise FileSystemError("file_conflict", f"file changed: {path}")
                 self._os.unlink(name, dir_fd=parent)
             return BackendMutationReceipt((path,), atomic=True)
 
-        async with self._locked(path):
-            self._reserve_verification(expected_token)
-            return await self._io(unlink)
+        return await self._mutate(unlink, path, expected_token=expected_token)
 
     async def rmdir(self, path):
         if self._private(path.parts, ancestors=True):
@@ -477,8 +514,7 @@ class LocalStorage(BaseStorage):
                 self._os.rmdir(name, dir_fd=parent)
             return BackendMutationReceipt((path,), atomic=True)
 
-        async with self._locked(path):
-            return await self._io(remove)
+        return await self._mutate(remove, path)
 
     async def set_times(self, path, *, atime_ns=None, mtime_ns=None, expected_token=None):
         def update():
@@ -497,11 +533,10 @@ class LocalStorage(BaseStorage):
                     follow_symlinks=False,
                 )
                 with _committed(path):
-                    return BackendMutationReceipt((path,), self._stat_sync(path).change_token, True)
+                    after = self._os.stat(name, dir_fd=parent, follow_symlinks=False)
+                    return BackendMutationReceipt((path,), self._info(path, after).change_token, True)
 
-        async with self._locked(path):
-            self._reserve_verification(expected_token)
-            return await self._io(update)
+        return await self._mutate(update, path, expected_token=expected_token)
 
     async def map_workspace_paths(self, allowed):
         if allowed is None:

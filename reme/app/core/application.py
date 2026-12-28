@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+from contextlib import AsyncExitStack
 from types import ModuleType
 from typing import ClassVar
 
@@ -137,9 +138,7 @@ class Application:
             if self.started:
                 return
             try:
-                await self.graph.start()
-                if self.scheduler:
-                    await self.job_manager.start()
+                await self._start()
                 self.started = True
             except BaseException as original:
                 try:
@@ -148,11 +147,19 @@ class Application:
                     original.add_note(f"Application shutdown failed during startup rollback: {error!r}")
                 raise
 
+    async def _start(self):
+        await self.graph.start()
+        if self.scheduler:
+            await self.job_manager.start()
+
     async def _close(self):
         self.started = False
-        await self.job_manager.close()
-        await self.events.close()
-        await self.graph.close()
+        # Keep shutdown in the caller's task. A component can own resources
+        # bound to that task, including an open file session.
+        async with AsyncExitStack() as stack:
+            stack.push_async_callback(self.graph.close)
+            stack.push_async_callback(self.events.close)
+            await self.job_manager.close()
 
     async def close(self):
         async with self._lock:
@@ -169,7 +176,12 @@ class Application:
         return self.graph.names(kind)
 
     async def component(self, kind: str, name: str = "default"):
-        return await self.graph.get(kind, name)
+        if not self.started:
+            raise FlowError("not_started")
+        component = await self.graph.get(kind, name)
+        if not self.started:
+            raise FlowError("not_started")
+        return component
 
     def _caller(self) -> Caller:
         if not self.started:

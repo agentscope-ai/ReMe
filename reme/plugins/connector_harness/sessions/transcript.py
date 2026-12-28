@@ -142,7 +142,7 @@ async def _active_metadata(files, meta_path):
         raise ExpiredSession("Missing session metadata")
     try:
         meta = json.loads(info.data)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:
         raise ExpiredSession("Invalid session metadata") from exc
     if not isinstance(meta, dict) or not meta.get("generation") or not meta.get("change_token"):
         raise ExpiredSession("Invalid or retired session metadata")

@@ -10,13 +10,25 @@ The [default preset](../../reme/builtin/config/default.yaml) checks approved log
 
 The [JSONL watcher](../../reme/plugins/connector_harness/components/watcher/base_jsonl.py) passes the configured local directory to Rust. The [scanner](../../rust/src/watcher/scanner.rs) detects changes and the [JSONL reader](../../rust/src/watcher/jsonl.rs) returns complete records. A partially written line waits for the remaining bytes.
 
+If a log changes during the first scan, ReMe checks the saved cutoff before accepting new messages. A shortened or reformatted file that no longer matches pauses that file alone. Restore the original log at the same path and keep the saved cursor so the next scan can resume.
+
 The [SQLite watcher](../../reme/plugins/connector_harness/components/watcher/base_sqlite.py) reads committed rows per session using OpenClaw’s `transcript_events.seq` or Hermes’s `messages.id`. Starting at the end saves the initial boundary for each session. If a user asks a question before startup and the assistant answers later, the inbox receives both messages.
 
 After a database replacement or truncation, ReMe checks the identities of the last eight user and assistant messages. A new message can reuse a sequence number and timestamp. Its ID distinguishes it from the skipped turn. If a shorter copy temporarily hides the end of the same history, ReMe keeps the original cutoff. Large initial checkpoints are stored in pages and published together. If ReMe cannot verify where the shared history ends, it pauses that session to keep older turns out of the inbox.
 
+Deleting a complete turn leaves later unchanged turns behind the same cutoff. If a reply disappears while its question remains, ReMe pauses the session to avoid pairing that question with a new answer. It also pauses when a rewrite mixes old and new messages or a visible message reuses an ID from the saved initial tail.
+
 Changing a Hermes session's working directory affects new turns. Messages already collected keep their identity. If you retract an unanswered question in Hermes, the next reply cannot be attributed to that question.
 
 When Hermes compacts a session and carries a message forward with the same UID, role, timestamp and content, the watcher reads it at its original position. Completed history stays excluded, and an open question can still receive a later answer.
+
+### What happens when a record is damaged?
+
+Once ReMe knows which session owns a log, it checks each event for malformed JSON, invalid Unicode, non-finite numbers and invalid database field types. A damaged event breaks the current turn. When more data follows, the watcher skips the damaged record and clears open questions and partial replies. The next full question and answer can enter the inbox. The original log stays intact. A warning reports the session, the number of skipped records in that batch and the first affected position. For JSONL this is the byte offset just after the line. For SQLite it is the row sequence or ID.
+
+When the last event is malformed, the watcher saves progress up to that event and retries it on the next poll. Repairing the event in place lets the watcher retry the original turn. Once the cursor has advanced past a gap, a restart does not backfill that turn. A partial JSONL line still waits for a newline. An unreadable session header, an [oversized record](./connector.md#recovery), conflicting history or a failed write pauses collection from the affected source. Other sessions can continue even if the collection Job reports a failure.
+
+An unreadable session cursor stays in place. If a queued transcript, its metadata or the attachment directory becomes unreadable, the inbox keeps that session pending while agents read other sessions. Restore the original files and let the watcher verify the transcript before retrying.
 
 ## A log line and a completed turn
 

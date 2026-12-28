@@ -387,7 +387,9 @@ async def test_over_budget_session_keeps_order_and_allows_other_sessions(make_ap
         assert [r["item"]["turn_id"] for r in pending] == ["long", "later"]
 
 
-@pytest.mark.parametrize("damage", ["edit", "delete", "missing_meta", "invalid_meta", "generation", "turn"])
+@pytest.mark.parametrize(
+    "damage", ["edit", "delete", "missing_meta", "invalid_meta", "large_int", "generation", "turn"]
+)
 async def test_stale_turn_does_not_block_next_session(make_app, tmp_path, damage, subtests):
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
@@ -407,6 +409,8 @@ async def test_stale_turn_does_not_block_next_session(make_app, tmp_path, damage
             (root / "first/meta.json").unlink()
         elif damage == "invalid_meta":
             (root / "first/meta.json").write_text("{")
+        elif damage == "large_int":
+            (root / "first/meta.json").write_text("9" * 5000)
         elif damage == "generation":
             meta = root / "first/meta.json"
             meta.write_text(json.dumps({**json.loads(meta.read_text()), "generation": "new"}))
@@ -435,6 +439,49 @@ async def check_next_session(app, agent, damage):
     agent.agent_wrapper.reply.assert_awaited_once()
     assert not await inbox.has_pending()
     assert (await inbox.state())["acked"] == {inbox._key(second["item"]): second["item"]["ranges"]}
+
+
+@pytest.mark.parametrize("name", ["meta.json", "messages.jsonl", "images"])
+async def test_unreadable_session_stays_queued_without_blocking_others(make_app, tmp_path, name):
+    write_session(tmp_path, "first", images=IMAGES[:1])
+    async with make_app("default", components=immediate_inboxes()) as app:
+        assert (await invoke(app, "watch_codex")).success
+        agent = await app.component("context_agent", "auto_memory")
+        (first,) = (await agent.inbox.state())["ready"]
+        write_session(tmp_path, "healthy")
+        assert (await invoke(app, "watch_codex")).success
+        path = tmp_path / "workspace/resource/codex/first" / name
+        original = path.rename(path.with_suffix(".saved"))
+        if name == "images":
+            path.write_bytes(b"blocked")
+        else:
+            path.mkdir()
+        seen = []
+
+        async def reply(query, *, injected_job_kwargs):
+            batch = await invoke(app, "read_inbox", **injected_job_kwargs)
+            items = batch.answer["items"]
+            await read_sources(app, injected_job_kwargs, items)
+            seen.extend(item["turn_id"] for item in items)
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = reply
+        assert await agent.run() == "completed"
+        assert seen == ["healthy"]
+        assert (await agent.inbox.state())["ready"] == [first]
+        with pytest.raises(FileSystemError):
+            await agent.inbox.read([first])
+        if name == "images":
+            path.unlink()
+        else:
+            path.rmdir()
+        original.rename(path)
+        # A rename changes the storage token. Let the watcher verify the original prefix.
+        append_turn(tmp_path, "first", "later")
+        assert (await invoke(app, "watch_codex")).success
+        assert await agent.run() == "completed"
+        assert seen == ["healthy", "first", "later"]
+        assert not await agent.inbox.has_pending()
 
 
 async def test_transient_read_retries_and_all_expired_skip(make_app, tmp_path, monkeypatch):
@@ -787,7 +834,8 @@ async def test_watcher_cannot_write_outside_its_store_sources(make_app, tmp_path
         assert not (tmp_path / "workspace/resource/codex").exists()
 
 
-async def test_damaged_cursor_blocks_only_its_own_session(make_app, tmp_path):
+@pytest.mark.parametrize("damage", ["json", "directory", "oversize"])
+async def test_damaged_cursor_blocks_only_its_own_session(make_app, tmp_path, damage):
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
         assert (await invoke(app, "watch_codex")).success
@@ -795,14 +843,22 @@ async def test_damaged_cursor_blocks_only_its_own_session(make_app, tmp_path):
     folder = tmp_path / "workspace/resource/codex/first"
     cursor = folder / "cursor.json"
     saved = cursor.read_bytes()
-    cursor.write_bytes(b"{")
+    if damage == "directory":
+        cursor.unlink()
+        cursor.mkdir()
+    else:
+        cursor.write_bytes(b"{" if damage == "json" else b" " * (9 << 20))
     write_session(tmp_path, "healthy")
     async with make_app("default", components=immediate_inboxes()) as app:
         result = await invoke(app, "watch_codex")
         assert not result.success and result.metadata["collection"]["failed_files"] == 1
         await acknowledge_turn(app, "healthy")
         assert (await invoke(app, "cleanup_resources")).success
-        assert cursor.read_bytes() == b"{" and (folder / "messages.jsonl").exists()
+        assert (folder / "messages.jsonl").exists()
+    if damage == "directory":
+        cursor.rmdir()
+    else:
+        assert cursor.read_bytes() == (b"{" if damage == "json" else b" " * (9 << 20))
     cursor.write_bytes(saved)
     async with make_app("default", components=immediate_inboxes()) as app:
         assert (await invoke(app, "watch_codex")).answer["files"] == 0

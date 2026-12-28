@@ -4,14 +4,17 @@ import asyncio
 import json
 import os
 import stat
+from dataclasses import replace
 from fnmatch import fnmatchcase
+from io import BytesIO
 from pathlib import Path
 from time import time_ns
 
 from pydantic import Field
 
 from ...sessions.transcript import encode
-from .base import BaseHarnessWatcher, WatcherSettings
+from .base import BaseHarnessWatcher, WatcherSettings, decode_json
+from .journal import InvalidTail
 from .jsonl_replay import HistoryCache, JsonlBatch, records
 
 
@@ -242,24 +245,15 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
             if initial["identity"] != stamp["identity"] or stamp["size"] < boundary:
                 raise ValueError("Source changed before its initial boundary could be verified")
             return boundary
-        if chunk.start:
-            # The first page already verified this boundary. Resume its parser state.
-            return boundary
-        try:
-            if boundary <= chunk.end:
-                if json.loads(chunk.cursor_at(boundary))["signature"] == initial["signature"]:
-                    return boundary
-            elif chunk.stamp.size >= boundary:
-                # Check the original offset and signature against the file being read.
-                # A copy or a timestamp change alone does not make history new input.
-                candidate = encode({**initial, "stamp": stamp})
-                await self._read_native(lambda: self._reader.previous_record(chunk.path, candidate))
-                return boundary
-        except ValueError as exc:
-            # Only a stale cursor invalidates history. A read limit must pause this file.
-            if str(exc) not in {"file no longer matches the cursor", "offset must end at a complete JSONL record"}:
-                raise
-        return -1
+        # Never reinterpret the unscanned suffix as new messages. Check the
+        # cutoff on reset and again when we reach it, even after an append.
+        if boundary <= chunk.end:
+            if json.loads(chunk.cursor_at(boundary))["signature"] != initial["signature"]:
+                raise ValueError("JSONL history changed at the initial boundary")
+        elif not chunk.start:
+            candidate = encode({**initial, "stamp": stamp})
+            await self._read_native(lambda: self._reader.previous_record(chunk.path, candidate))
+        return boundary
 
     def _paused(self, path, reason):
         if "JSONL record exceeds the byte limit" in reason:
@@ -308,38 +302,15 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
             try:
                 key = self.sessions.get(path)
                 if key is None or chunk.reset:
-                    first = json.loads(data[: data.index(b"\n")])
-                    key = self.session_id(first, key or chunk.path.stem)
-                previous = self.journal.cursors.get(key)
-                if not chunk.reset and chunk.start != (previous or {}).get("offset", 0):
-                    raise ValueError("Unexpected JSONL offset")
-                cursor = json.loads(chunk.cursor_at(chunk.end))
-                initial = previous.get("history") if previous else None
-                if not previous and path in self.journal.baseline:
-                    initial = await self._initial_boundary(scope, chunk, cursor["stamp"])
-                boundary = await self._boundary(chunk, initial, cursor["stamp"])
-                if boundary > chunk.end:
-                    # A restart or file reset during a multi-page replay must retain
-                    # the original boundary, even after the first page commits.
-                    cursor["history"] = initial
-                page = JsonlBatch(
-                    key,
-                    path,
-                    previous,
-                    cursor,
-                    records(data, chunk, boundary > chunk.end),
-                    boundary=boundary,
-                    reset=chunk.reset,
-                )
-                try:
-                    await self.journal.commit(scope, page)
-                finally:
-                    # The journal publishes this cursor only after its durable write.
-                    # A later metadata cleanup error must not rewind the native reader.
-                    if self.journal.cursors.get(key) is page.cursor:
-                        offsets[chunk.path] = chunk.end
-                        self.sessions[path] = key
-                        self.journal.baseline.pop(path, None)
+                    # Only a readable header can establish ownership and subagent policy.
+                    header = next((line for line in BytesIO(data) if not line.isspace()), None)
+                    if header is None:
+                        continue
+                    session = self.session_id(decode_json(header), key or chunk.path.stem)
+                    if key is not None and session != key:
+                        raise ValueError("JSONL session changed at an existing path")
+                    key = session
+                await self._commit_chunk(scope, chunk, data, key, offsets)
                 report["files"] += 1
             except _RootChanged:
                 raise
@@ -349,3 +320,46 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
         self.check_source()
         self._reader.ack(batch, offsets)
         report.update(has_more=batch.has_more, source_ready=True)
+
+    async def _commit_chunk(self, scope, chunk, data, key, offsets):
+        path = chunk.path.as_posix()
+        previous = self.journal.cursors.get(key)
+        if not chunk.reset and chunk.start != (previous or {}).get("offset", 0):
+            raise ValueError("Unexpected JSONL offset")
+        cursor = json.loads(chunk.cursor_at(chunk.end))
+        initial = previous.get("history") if previous else None
+        if not previous and path in self.journal.baseline:
+            initial = await self._initial_boundary(scope, chunk, cursor["stamp"])
+        boundary = await self._boundary(chunk, initial, cursor["stamp"])
+        if boundary > chunk.end:
+            cursor["history"] = initial
+        page = JsonlBatch(
+            key,
+            path,
+            previous,
+            cursor,
+            records(data, chunk, boundary > chunk.end),
+            tail=cursor["stamp"]["size"],
+            boundary=boundary,
+            reset=chunk.reset,
+        )
+        try:
+            await self.journal.commit(scope, page)
+        except InvalidTail:
+            # A producer may end every poll with a bad record. Publish the verified
+            # prefix and keep the last line pending, including across a restart.
+            length = data.rfind(b"\n", 0, -1) + 1
+            if length:
+                end = chunk.start + length
+                cursor = json.loads(chunk.cursor_at(end))
+                if boundary > end:
+                    cursor["history"] = initial
+                page = replace(page, cursor=cursor, records=records(data[:length], chunk, boundary > end))
+                await self.journal.commit(scope, page)
+            raise
+        finally:
+            # A metadata cleanup error after publication must not rewind the reader.
+            if self.journal.cursors.get(key) is page.cursor:
+                offsets[chunk.path] = page.cursor["offset"]
+                self.sessions[path] = key
+                self.journal.baseline.pop(path, None)

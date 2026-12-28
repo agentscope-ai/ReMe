@@ -131,52 +131,57 @@ class HarnessInbox(BatchInbox):
                 key = turn["session_key"]
                 if blocked and key in blocked:
                     continue
-                if key not in records:
-                    session = sources[key]
-                    if index and call is None and not await self._fits(files, session):
-                        return result, index
-                    try:
-                        records[key] = await transcript(files, self.resource, session, tokens=tokens)
-                    except PendingAppend:
-                        # Keep the reference queued. Only journal replay may accept the tail.
-                        if expired is None:
-                            raise
-                        records[key] = None
-                    except ExpiredSession as exc:
-                        if expired is None:
-                            raise
-                        errors[key] = str(exc)
-                        records[key] = None
-                    except FileSystemError as exc:
-                        # Growth between stat and read may exhaust this group. Retry that
-                        # source first on the next call, never split a single source.
-                        if call is not None or exc.code != "limit_exceeded":
-                            raise
-                        if index:
+                try:
+                    if key not in records:
+                        session = sources[key]
+                        if index and call is None and not await self._fits(files, session):
                             return result, index
-                        if blocked is None:
-                            raise
-                        self.logger.warning(f"Deferring {key} during source read: {exc}")
-                        blocked.add(key)
-                        return result, 1
-                if key in errors:
-                    expired[ref["id"]] = errors[key]
-                    continue
-                source = records[key]
-                if source is None:
-                    continue
-                if source.turns_by_start.get(turn["ranges"][0][0]) != turn:
+                        records[key] = await transcript(files, self.resource, session, tokens=tokens)
+                    if key in errors:
+                        expired[ref["id"]] = errors[key]
+                        continue
+                    source = records[key]
+                    if source is None:
+                        continue
+                    if source.turns_by_start.get(turn["ranges"][0][0]) != turn:
+                        if expired is None:
+                            raise PermissionError("Source turn changed")
+                        expired[ref["id"]] = "Source turn changed"
+                        continue
+                    items, long_lines = [], {}
+                    for ranges, line in source.read_ranges(turn, max_bytes):
+                        item = await source.hint(files, turn, ranges, image_digests)
+                        items.append(item)
+                        if line and len(line) > self.file_system.limits.display_bytes:
+                            long_lines[item["reme_shell"]["cmd"]] = line
+                    result.append(Delivery(ref, items, long_lines=long_lines))
+                except PendingAppend:
+                    # Keep the reference queued. Only journal replay may accept the tail.
                     if expired is None:
-                        raise PermissionError("Source turn changed")
-                    expired[ref["id"]] = "Source turn changed"
-                    continue
-                items, long_lines = [], {}
-                for ranges, line in source.read_ranges(turn, max_bytes):
-                    item = await source.hint(files, turn, ranges, image_digests)
-                    items.append(item)
-                    if line and len(line) > self.file_system.limits.display_bytes:
-                        long_lines[item["reme_shell"]["cmd"]] = line
-                result.append(Delivery(ref, items, long_lines=long_lines))
+                        raise
+                    records[key] = None
+                except ExpiredSession as exc:
+                    if expired is None:
+                        raise
+                    errors[key] = expired[ref["id"]] = str(exc)
+                    records[key] = None
+                except FileSystemError as exc:
+                    # A damaged transcript or attachment blocks only its session.
+                    # Direct reads of the selected evidence must still fail.
+                    if blocked is None or exc.code not in {
+                        "limit_exceeded",
+                        "is_directory",
+                        "not_directory",
+                        "invalid_path",
+                        "permission_denied",
+                    }:
+                        raise
+                    if index and exc.code == "limit_exceeded":
+                        return result, index
+                    self.logger.warning(f"Deferring {key} during source read: {exc}")
+                    blocked.add(key)
+                    if exc.code == "limit_exceeded":
+                        return result, 1
             return result, len(refs)
 
     async def _fits(self, files, session):

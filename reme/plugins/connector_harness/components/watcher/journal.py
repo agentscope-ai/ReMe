@@ -12,6 +12,11 @@ from reme.plugins.file_system.runtime.records import existing, save
 from reme.plugins.file_system.schema.storage import WriteCondition
 
 from ...sessions.transcript import decode_cursor, encode
+from .base import InvalidRecord
+
+
+class InvalidTail(ValueError):
+    """Only the final record failed to parse. No writes have taken place."""
 
 
 @dataclass(frozen=True)
@@ -22,7 +27,8 @@ class SessionBatch:
     path: str
     previous: dict | None
     cursor: dict
-    records: Iterable[tuple[int, dict]]
+    records: Iterable[tuple[int, dict | InvalidRecord | None]]
+    tail: int
     boundary: int = -1
     reset: bool = False
 
@@ -132,8 +138,18 @@ class Journal:
         messages = progress.pop("pending", [])
         boundary = progress.pop("boundary", batch.boundary)
         position = None
+        skipped = 0
+        first_error = None
         for position, record in batch.records:
-            row = self.watcher.parse(record, state)
+            row = self.watcher.parse_record(record, state)
+            if isinstance(row, InvalidRecord):
+                # Give the producer a chance to repair the last event in place.
+                if position == batch.tail:
+                    raise InvalidTail(f"{row.reason} at position {position}")
+                if not skipped:
+                    first_error = f"{position} ({row.reason})"
+                skipped += 1
+                row = None
             if state["session_id"] != batch.session_id:
                 raise ValueError("Session changed inside one batch")
             if row and batch.accept(progress, row, position <= boundary):
@@ -151,8 +167,8 @@ class Journal:
             raise ValueError("Expected a nonempty session batch")
         if position < boundary:
             progress.update(pending=messages, boundary=boundary)
-            return []
-        return messages
+            messages = []
+        return messages, skipped, first_error
 
     async def _deliver(self, source, messages):
         completed = {r["turn_id"] for r in messages if r.get("phase") == "final_answer"}
@@ -187,7 +203,7 @@ class Journal:
             if batch.reset and progress.get("pending"):
                 # Check any open questions against the replacement before discarding their references.
                 await batch.prepare(self.watcher, progress["pending"])
-            messages = self._parse(batch, progress)
+            messages, skipped, first_error = self._parse(batch, progress)
             await batch.prepare(self.watcher, messages, progress=progress)
             self.watcher.check_source()
             await files.mkdir(cursor_path.parent, parents=True)
@@ -219,6 +235,10 @@ class Journal:
                     raise
             self.paths[session.session_id] = batch.path
             self.cursors[session.session_id] = batch.cursor
+            if skipped:
+                self.watcher.logger.warning(
+                    f"Skipped {skipped} invalid record(s) in {session.key} starting at {first_error}"
+                )
             if not previous:
                 meta.pop("pending_first")
                 meta.pop("creation", None)

@@ -19,6 +19,7 @@ import yaml
 from fastmcp import Client
 from native_cases import invoke, storage_components
 
+from reme.app.schema import FlowError
 from reme.app.services import HttpService
 from reme.core.schema.file_path import BackendPath
 from reme.core.schema.file_system_error import FileSystemError
@@ -544,6 +545,119 @@ async def test_local_write_rejects_moved_parent(make_app, tmp_path, monkeypatch,
         assert (project / f"published{child}/note.md").read_bytes() == b"final\n"
         assert not (project / f"drafts{child}/note.md").exists()
         assert not list(project.rglob(".reme-*"))
+
+
+async def test_single_workspace_owner(make_app, tmp_path):
+    first, second = make_app(), make_app("default", lazy_components=True)
+    async with first:
+        await first.start()
+        with pytest.raises(FlowError, match="not_started"):
+            await second.component("file_system")
+        with pytest.raises(FlowError, match="Workspace already in use"):
+            await second.start()
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "reme",
+                "run",
+                "config=file_system",
+                f"workspace.root={first.paths.workspace}",
+                "shell",
+                "cmd=echo lost > remefs://project/note.md",
+            ],
+            capture_output=True,
+            timeout=60,
+        )
+        assert result.returncode and b"Workspace already in use" in result.stderr
+        assert not (tmp_path / "workspace/project/note.md").exists()
+        assert (await invoke(first, "shell", cmd="echo kept > remefs://project/note.md")).success
+    async with second:
+        assert (await invoke(second, "shell", cmd="cat remefs://project/note.md")).success
+        assert (tmp_path / "workspace/project/note.md").read_bytes() == b"kept\n"
+
+
+async def test_local_mounts_share_concurrent_appends(make_app, tmp_path):
+    from reme.core.schema.file_path import RemePath
+    from reme.plugins.file_system.runtime.records import writable
+    from reme.plugins.file_system.schema.shell import ShellRequest
+
+    components = {
+        "storage": {"other": {"backend": "local"}},
+        "file_system": {"other": {"backend": "base", "storage": "other"}},
+    }
+    async with make_app(components=components) as app:
+        first = await app.component("file_system")
+        second = await app.component("file_system", "other")
+        path = RemePath.parse("remefs://project/note.md")
+        results = await asyncio.gather(
+            first.shell(ShellRequest(cmd=f"echo A >> {path}"), scope=writable(path)),
+            second.shell(ShellRequest(cmd=f"echo B >> {path}"), scope=writable(path)),
+        )
+        assert all(result.exit_code == 0 for result in results)
+        assert sorted((tmp_path / "workspace/project/note.md").read_bytes().splitlines()) == [b"A", b"B"]
+
+
+@pytest.mark.parametrize("stage", ["events", "component"])
+async def test_workspace_lock_covers_shutdown(make_app, monkeypatch, stage):
+    app = make_app()
+    await app.start()
+    storage = await app.component("storage", "local")
+    entered = asyncio.Event()
+
+    async def block():
+        entered.set()
+        await asyncio.Future()
+
+    owner = app.events if stage == "events" else next(reversed(app.graph.started.values()))
+    monkeypatch.setattr(owner, "close", block)
+    closing = asyncio.create_task(app.close())
+    await asyncio.wait_for(entered.wait(), timeout=5)
+    with pytest.raises(FlowError, match="Workspace already in use"):
+        await make_app().start()
+    closing.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await closing
+    assert not storage.is_started
+    async with make_app() as other:
+        assert other.started
+
+
+async def test_workspace_closes_inside_file_session(make_app):
+    async with asyncio.timeout(5), make_app() as app:
+        fs = await app.component("file_system")
+        async with fs.files(scope=CallScope()):
+            await app.close()
+        assert not fs.is_started
+
+
+@pytest.mark.parametrize("command", ["rm", "touch"])
+async def test_local_mutation_serializes_parent_rename(make_app, tmp_path, monkeypatch, command):
+    async with make_app() as app:
+        live = "remefs://project/live"
+        assert (await invoke(app, "shell", cmd=f"mkdir {live}; echo old > {live}/note.md")).success
+        storage = await app.component("storage", "local")
+        guard = storage._guard_token
+        project = tmp_path / "workspace/project"
+
+        def verify(info, expected):
+            token = guard(info, expected)
+            assert storage._publish_lock.locked()
+            if os.name != "nt":
+                # A local editor can still rename a directory outside ReMe.
+                (project / "live").rename(project / "old")
+                (project / "live").mkdir()
+                (project / "live/note.md").write_bytes(b"new")
+            return token
+
+        monkeypatch.setattr(storage, "_guard_token", verify)
+        result = await invoke(app, "shell", cmd=f"{command} {live}/note.md")
+        assert result.success
+        original = project / "live/note.md"
+        if os.name != "nt":
+            assert original.read_bytes() == b"new"
+            original = project / "old/note.md"
+        assert original.exists() == (command == "touch")
 
 
 @pytest.mark.parametrize(

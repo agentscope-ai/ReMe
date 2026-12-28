@@ -12,6 +12,8 @@ reme start config=file_system
 
 默认工作区是启动目录下的 `.reme`。可以在启动时用 `workspace.root` 选择其他目录。
 
+同一个工作区同时只能由一个实例使用。服务、嵌入 Python 的应用、`reme run` 和打开 Local 存储的独立 Task 都会申请同一把锁。服务运行时，可直接用 `reme shell`，也可以通过 HTTP 或 MCP 连接。需要独立运行另一个实例时，请指定不同的 `workspace.root`。请保留 `.reme.lock` 文件，实例退出后操作系统会自动释放锁。
+
 在终端二检查服务并列出项目。新工作区的项目目录可能为空。
 
 ```bash

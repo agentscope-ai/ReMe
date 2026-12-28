@@ -307,6 +307,52 @@ async def test_jsonl_history_boundary_survives_small_batches_and_restart(make_ap
     assert [json.loads(row)["content"][0]["text"] for row in path.read_text().splitlines()] == ["in flight", "new"]
 
 
+@pytest.mark.parametrize("change", ["shorter", "reformat", "in_place", "session"])
+async def test_unverified_jsonl_cutoff_pauses_until_original_returns(make_app, tmp_path, monkeypatch, change):
+    from reme_engine import RemeJsonlWatcher
+
+    from reme.plugins.connector_harness import BaseJsonlWatcher
+
+    def small_reader(self):
+        return RemeJsonlWatcher(
+            self.root, pattern=self.pattern, limits={"max_scan_bytes": 1024, "max_record_bytes": 1024}
+        )
+
+    monkeypatch.setattr(BaseJsonlWatcher, "open_reader", small_reader)
+    root = tmp_path / "codex"
+    path = root / "2026/01/02/rollout-abc.jsonl"
+    append(path, {"type": "session_meta", "payload": {"id": "abc"}}, {"type": "progress", "data": "x" * 800})
+    codex_turn(root, "abc", "old")
+    short = path.read_bytes()
+    append(path, {"type": "progress"})
+    original = path.read_bytes()
+    async with make_app("default") as app:
+        assert (await invoke(app, "watch_codex")).answer["has_more"]
+    checkpoint = tmp_path / "workspace/resource/codex/abc/cursor.json"
+    saved = checkpoint.read_bytes()
+    if change == "session":
+        path.write_bytes(original.replace(b'"abc"', b'"different"'))
+    elif change == "in_place":
+        path.write_bytes(original.replace(b'"old"', b'"longer"'))
+    else:
+        replacement = path.with_suffix(".tmp")
+        replacement.write_bytes(short if change == "shorter" else original.replace(b'": ', b'":'))
+        replacement.replace(path)
+    async with make_app("default") as app:
+        result = await invoke(app, "watch_codex")
+        assert not result.success and result.metadata["collection"]["failed_files"] == 1
+        assert checkpoint.read_bytes() == saved
+        assert not await (await app.component("inbox", "auto_memory")).has_pending()
+    path.write_bytes(original)
+    codex_turn(root, "abc", "new")
+    async with make_app("default") as app:
+        for _ in range(3):
+            turns = await watch(app, "watch_codex")
+            if turns:
+                break
+        assert turns == [("new", [[1, 2]])]
+
+
 async def test_codex_unrelated_events_do_not_steal_the_answer(make_app, tmp_path):
     path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
     options = {"connector": {"local_codex": {"start_at": "beginning"}}}
@@ -1170,3 +1216,168 @@ async def test_retirement_after_shorter_backup(make_app, tmp_path, monkeypatch, 
             rows = await files.collect(folder.child("messages.jsonl"))
             assert [json.loads(row)["turn_id"] for row in rows.splitlines()] == [expected, expected]
             assert not await files.exists(folder.child("images"))
+
+
+@pytest.mark.parametrize("job", ["codex", "claude"])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b"{broken\n",
+        b"\xff\n",
+        b"null\n",
+        b'{"type":"event_msg","payload":null,"uuid":[]}\n',
+        b'{"text":"\\ud800"}\n',
+        b'{"timestamp":NaN}\n',
+        b'{"timestamp":1e400}\n',
+    ],
+)
+async def test_jsonl_gap_isolates_incomplete_turn_and_resumes_after_restart(make_app, tmp_path, job, bad, caplog):
+    if job == "codex":
+        path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+        append(path, {"type": "session_meta", "payload": {"id": "abc"}})
+        question = codex_event("user_message", message="unfinished")
+        orphan = codex_event("task_complete", last_agent_message="unrelated")
+        folder = "codex"
+    else:
+        path = tmp_path / "claude/project/abc.jsonl"
+        question = claude("user", "turn", None, "unfinished")
+        orphan = claude("assistant", "orphan", "turn", "unrelated", reason="end_turn")
+        folder = "claude_code"
+
+    def pair(key):
+        if job == "codex":
+            codex_turn(tmp_path / "codex", "abc", key)
+        else:
+            append(path, claude("user", key, None, "go"), claude("assistant", "a" + key, key, "ok", reason="end_turn"))
+
+    pair("old")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_" + job) == []
+        pair("before")
+        append(path, question)
+        with path.open("ab") as stream:
+            stream.write(bad)
+        assert (await invoke(app, "watch_" + job)).metadata["collection"]["failed_files"] == 1
+        state = await (await app.component("inbox", "auto_memory")).state()
+        assert [row["item"]["turn_id"] for row in state["ready"]] == ["before"]
+
+    if job == "codex":
+        append(path, codex_event("user_message", message="same interrupted turn"))
+    append(path, orphan)
+    pair("after")
+    original = path.read_bytes()
+    async with make_app("default") as app:
+        for _ in range(2):
+            turns = await watch(app, "watch_" + job)
+            assert [key for key, _ in turns] == ["before", "after"]
+        assert f"invalid record(s) in {folder}/abc starting at " in caplog.text
+        assert path.read_bytes() == original
+    pair("later")
+    async with make_app("default") as app:
+        assert [key for key, _ in await watch(app, "watch_" + job)] == ["before", "after", "later"]
+        transcript = tmp_path / f"workspace/resource/{folder}/abc/messages.jsonl"
+        assert b"unrelated" not in transcript.read_bytes()
+
+
+async def test_codex_malformed_metadata_and_image_wrapper_do_not_block_next_turn(make_app, tmp_path):
+    root = tmp_path / "codex"
+    codex_turn(root, "abc", "old")
+    path = next(root.rglob("*.jsonl"))
+    row = codex_user("image")
+    row["payload"].update(
+        content=[
+            dict(type="input_text", text=None),
+            dict(type="input_image", image_url="missing"),
+            dict(type="input_text", text="</image>"),
+        ],
+        internal_chat_message_metadata_passthrough={
+            "content_item_kinds": ["images.wrapper", "user.image", "images.wrapper"]
+        },
+    )
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+        append(
+            path,
+            {"type": "session_meta", "payload": None},
+            {"type": "session_meta", "payload": {}},
+            codex_event("task_started"),
+            row,
+        )
+        codex_turn(root, "abc", "later")
+        assert [key for key, _ in await watch(app, "watch_codex")] == ["later"]
+
+
+async def test_claude_skips_invalid_session_id_but_rejects_different_owner(make_app, tmp_path):
+    path = tmp_path / "claude/project/abc.jsonl"
+    options = {"connector": {"local_claude": {"start_at": "beginning"}}}
+    append(
+        path,
+        claude("user", "lost", None, "unfinished"),
+        {**claude("user", "broken", None, "bad"), "sessionId": []},
+        claude("assistant", "orphan", "lost", "unrelated", reason="end_turn"),
+        claude("user", "later", None, "go"),
+        claude("assistant", "ok", "later", "ok", reason="end_turn"),
+    )
+    async with make_app("default", components=options) as app:
+        assert [key for key, _ in await watch(app, "watch_claude")] == ["later"]
+        append(path, {**claude("user", "foreign", None, "wrong"), "sessionId": "other"})
+        assert (await invoke(app, "watch_claude")).metadata["collection"]["failed_files"] == 1
+
+
+async def test_gap_in_codex_history_replays_without_releasing_old_turns(make_app, tmp_path, monkeypatch, caplog):
+    from reme_engine import RemeJsonlWatcher
+
+    from reme.plugins.connector_harness import BaseJsonlWatcher
+
+    def small_reader(self):
+        return RemeJsonlWatcher(
+            self.root, pattern=self.pattern, limits={"max_scan_bytes": 8192, "max_record_bytes": 8192}
+        )
+
+    monkeypatch.setattr(BaseJsonlWatcher, "open_reader", small_reader)
+    root = tmp_path / "codex"
+    path = root / "2026/01/02/rollout-abc.jsonl"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"\n")
+    append(path, {"type": "session_meta", "payload": {"id": "abc"}}, codex_event("user_message", message="bad"))
+    with path.open("ab") as stream:
+        stream.write(b"{broken\n" * 10)
+    append(path, codex_event("task_complete", last_agent_message="orphan"))
+    for index in range(60):
+        codex_turn(root, "abc", f"old-{index}")
+    async with make_app("default") as app:
+        first = await invoke(app, "watch_codex")
+        assert first.success and first.answer["has_more"]
+        assert caplog.text.count("Skipped 10 invalid record(s) in codex/abc") == 1
+    codex_turn(root, "abc", "live")
+    async with make_app("default") as app:
+        for _ in range(3):
+            assert await watch(app, "watch_codex") == [("live", [[1, 2]])]
+    replay = path.with_suffix(".copy")
+    replay.write_bytes(path.read_bytes())
+    replay.replace(path)
+    codex_turn(root, "abc", "new")
+    async with make_app("default") as app:
+        for _ in range(3):
+            turns = await watch(app, "watch_codex")
+        assert [key for key, _ in turns] == ["live", "new"]
+
+
+async def test_bad_tail_on_every_poll_cannot_starve_completed_turns(make_app, tmp_path):
+    root = tmp_path / "codex"
+    path = root / "2026/01/02/rollout-abc.jsonl"
+    codex_turn(root, "abc", "old")
+    async with make_app("default") as app:
+        assert await watch(app, "watch_codex") == []
+        for key in ("a", "b", "c"):
+            codex_turn(root, "abc", key)
+            size = path.stat().st_size
+            with path.open("ab") as stream:
+                stream.write(b"{bad}\n")
+            assert (await invoke(app, "watch_codex")).metadata["collection"]["failed_files"] == 1
+            checkpoint = tmp_path / "workspace/resource/codex/abc/cursor.json"
+            assert json.loads(checkpoint.read_bytes())["cursor"]["offset"] == size
+
+    async with make_app("default") as app:
+        codex_turn(root, "abc", "d")
+        assert [key for key, _ in await watch(app, "watch_codex")] == list("abcd")
