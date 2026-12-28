@@ -1,6 +1,6 @@
 # ReMe 文件系统与后台记忆修复方案
 
-**11 项观察中，8 项已有改动，1 项待讨论，1 项继续观察，1 项暂缓。** 第 4 项仍有误报，第 6 项尚未限制整轮进度总量。表格列出已采用的改动和未解决的问题。
+**11 项观察中，9 项已有改动，1 项继续观察，1 项暂缓。** 第 4 项仍有误报，第 6 项尚未限制整轮进度总量。表格列出已采用的改动和未解决的问题。
 
 以下为 2026-12-28 的定向实验记录。模型回放使用 ReMe 的 Codex Agent、`qwen4-35b-a3b` 和 `xhigh`。实验结果仅代表所测样本。未标明已实施的代码和提示词均为提案。原始日志、密钥和本地回放文件不随文档分发。
 
@@ -15,7 +15,7 @@
 | 7 | 已改 | P1 会话和项目各有一处断链 | 现有解析器核对，未新增断链，旧笔记不批量清理 | 中英文 reme-record 简介和正文区分转述与笔记链接 |
 | 8 | 已改 | P1 SQLite 套用本机路径限制时全部拒绝，图查询报内部错误 | 各存储共用 ReMeFS URI 授权，越权图查询返回 forbidden | 沿用现有工具提示 |
 | 9 | 已改 | P2 小模型在数组参数和改名上反复试错 | 标签与多路径查询共用一次解析，Shell 支持防覆盖改名 | 纯改名用 `mv --update=none-fail`，同时编辑时用带修改块的 `Move to` |
-| 10 | 待讨论 | P2 记忆冗长，财经分批产生反复改写 | 统计实际开销，区分本批和整次采集 | 一处保留详细出处，其他地方只写接手需要的信息 |
+| 10 | 已改 | P2 记忆冗长，财经分批产生反复改写 | 财经插件优先整组投递行情，超限时按品种分组 | reme-record 采用 C 版，本批未提供的行情保留上次结论和时间 |
 | 11 | 暂缓 | P2 两次人为禁写，摘要都为空，恢复后均跳过 | 保留异常测试，观察实际发生率 | 保持现状 |
 
 ## 一、收件箱确认条件（第 11 项，暂缓）
@@ -215,21 +215,37 @@ def added_targets(path: str, before: str, after: str) -> set[str]:
 
 原始问答正文为 917 字符。后两行有重叠，出处行也包含结论。下一轮实际读到的内容受查询范围和预算影响。优先减少重复证据和重复读写，保留能解释结论的来源、条件、例外和未决事项。不要按字符数硬截断。
 
-**第 10 项，先看同一目录内的重复。** 核对原始定向样本，按四个出处字段完全相同计数。项目摘要的 5 条出处里，4 条在 `测试进度.md` 也有。会话 orchid-a 的摘要也有 4/5 条出处与同目录主题重复。例如第 7 轮的 T9 复测通过和 T12 仍失败，项目摘要和主题都抄了完整来源。相同来源可能支持不同结论，不能按出处直接删行。现有 [reme-record](../../reme/builtin/skills/reme-record_zh/SKILL.md) 已区分摘要和主题。建议先对照测试改写原句的效果，检查摘要能否独立说清例外和下一步，且每个结论仍有可追溯的证据。此处仅记录基线，财经分批单独讨论。
+**第 10 项，先看同一目录内的重复。** 核对原始定向样本，按四个出处字段完全相同计数。项目摘要的 5 条出处里，4 条在 `测试进度.md` 也有。会话 orchid-a 的摘要也有 4/5 条出处与同目录主题重复。例如第 7 轮的 T9 复测通过和 T12 仍失败，项目摘要和主题都抄了完整来源。相同来源可能支持不同结论，不能按出处直接删行。
+
+### 第 10 项，摘要和主题如何分配出处
+
+用第 4 轮后的会话笔记重放第 5 轮，用第 9 轮后的项目笔记重放第 10 轮。各版本独立恢复相同的原文和旧笔记，只替换隔离工作区的来源编号。每组只处理一轮新消息。原提示也重新运行，不能把早先的 9,326 字符当作本次对照。下表每格先列摘要字符数，再列与同目录主题重合的出处数。
+
+| 中文提示改动 | 会话第 5 轮 | 项目第 10 轮 | 核对结果 |
+| --- | ---: | ---: | --- |
+| A 原提示 | 1,246 / 4 | 895 / 1 | 共 5 条出处重合 |
+| B 只改 `read_inbox` | 1,219 / 4 | 1,220 / 3 | 仍照抄旧出处 |
+| C 只改 `reme-record` 简介和正文 | 918 / 2 | 929 / 1 | 保留关键例外、本轮不加监控的限制和仅在摘要中出现的结论出处 |
+| D 改各自的任务说明 | 894 / 2 | 642 / 0 | 项目摘要把监控写成待决定，只有主题保留了本轮明确限制 |
+| E 在项目任务中强调下一步限制 | 未测 | 1,451 / 4 | 限制写对了，重复出处变多 |
+
+**采用 C。** 两份摘要合计从 2,141 降至 1,847 字符，减少 13.7%。会话少了 328 字符，项目多了 34 字符。连同主题从 6,798 变为 6,813 字符，不能据此推断存储量或模型用量下降。C 的 20 次工具调用均成功。仍有 3 条出处重合，其中第 4 轮原话分别支持表格偏好和设备测试两个结论。按结论核对，保留必要的不同用途。同一份旧笔记里把 T9 日志缺失写成超时原因的歧义仍在，项目摘要还把再次确认 7/7 写成再次复测。出处可追溯不保证转述准确。
+
+9 组最终都读完输入、确认收件，复扫均跳过。引用的四个字段均能定位到原文，未发现断链。A 的一次 Shell 语法错误和 D 的一次越权读取被拒后均恢复。D 的两组首次都触发了实验脚本的 300 秒超时，表格采用框架重试完成后的结果。每格只有一个最终样本，英文做了对应修改和本地验证。21 个相关测试通过，财经分批单独讨论。
 
 ### Prompt 改法
 
-第 7 项的链接规则已合入中英文 Skill，下方为规则要点。精简依据留到第 10 项讨论。保留清理前读回、检查入链、确认后单独删除的顺序。
+第 7 项的链接规则和第 10 项的出处规则已融入[中文](../../reme/builtin/skills/reme-record_zh/SKILL.md)和[英文](../../reme/builtin/skills/reme-record/SKILL.md) Skill。未改公共角色、工具说明或用户自定义任务。保留清理前读回、检查入链、确认后单独删除的顺序。
 
 ```text
 只链接当前 ReMeFS 工作区中已确认可读的笔记。同目录用 [[./主题.md]]，跨目录用已核实的完整 remefs:// 路径。
 转述文件操作时只写反引号包住的文件名。引号内的双链也会建链。目标未核实时，把 [[./报告.md]] 写成 `报告.md`。
-同一层里，一个结论只在一处保留完整依据。已有主题时，摘要只写现状、关键例外和主题入口。
+逐条核对摘要里的出处。主题已支持同一结论时，用主题链接替换摘要中的出处，保留结论和关键例外。
 没有主题时，摘要保留必要出处。结论未变就沿用原证据，不刷新日期。
 
 Link only to notes confirmed readable in the current ReMeFS workspace. Use [[./topic.md]] for a sibling and a verified full remefs:// URI for another directory.
 Quoted wiki links still create links. For a quoted or unverified file, replace [[./report.md]] with `report.md`, keeping the backticks.
-Keep full evidence in one place per memory layer. When a topic exists, summarize the state and key exceptions and link to it.
+Review summary citations. If a topic supports the same conclusion, keep the conclusion and key exceptions and replace the citation with a link.
 Otherwise keep essential sources in the summary. Preserve existing evidence and dates when nothing changed.
 ```
 
@@ -288,32 +304,32 @@ mv --update=none-fail remefs://project/Orchid/stats.md remefs://project/Orchid/a
 
 10 轮真实数据采集拆成 17 个模型批次。按收到的条目计算，共有 26 条新闻输入和 40 条行情。一条新闻 ID 对应两次不同正文，属于正常修订。第 2 轮前一批把当日日 K 写成缺失，后一批拿到数据又改回。第 8 至 10 轮没有新新闻，笔记和提醒均未变化，合计耗时约 164 秒，SDK 上报 219,398 tokens。
 
-### 代码改法
+### 已改，优先整组投递行情
 
-**第一步保留每轮采样和模型可见范围。** [FinanceAgent.deliveries](../../plugins/auto-finance/src/reme_auto_finance/components/agent.py) 先交新闻，再交行情。[BatchInbox.batches](../../reme/plugins/context/components/inbox/batch.py) 同时受条数和字节数限制。用 2 条新闻、3 条历史或分钟行情、1 条当日行情复现 5+1 拆批。先改下方提示，记录每次采集的批次数、各批输入类型、摘要变更、提醒回执和耗时。若仍误判，由财经插件在交付前按本次采样结果附加当日行情可用性，保持源记录和 `ref` 不变，不要求通用 Inbox 理解行情。
+[FinanceAgent.deliveries](../../plugins/auto-finance/src/reme_auto_finance/components/agent.py) 每轮采样一次，新闻和日程仍逐条带原回执投递。行情能放进一批时共用一个 `Delivery(None, quotes)`。超过配置的条数或编码字节限制时，先按品种分组，单个品种仍超限才按报价交给 [BatchInbox.batches](../../reme/plugins/context/components/inbox/batch.py) 处理。组内保持采样顺序，不依赖某一种报价在最后。通用 Inbox、采集游标、提醒阈值和自定义任务均未修改。
 
-**第二步单独评估是否跳过模型。** [现有测试](../../plugins/auto-finance/tests/test_auto_finance.py)明确覆盖无新闻、未越阈值的行情也交给 Agent。任务还可通过 `TASK.md` 自定义。暂不改变默认投递，也不把发提醒的权力移给采集器。先在回放中算出“如果跳过，会漏掉什么”。
+[中英文输入说明](../../plugins/auto-finance/src/reme_auto_finance/components/agent.yaml) 已融合分批规则。每批只更新收到的行情，未提供的保留原结论和采样时间。仅用 `kind=btc` 更新 BTC 当日涨跌。其他周期和新闻报价不能替代它。
+
+| 同一批历史输入 | 之前 | 修改后 |
+| --- | --- | --- |
+| 10 轮共 66 条输入 | 17 批，5 轮拆散行情 | 17 批，0 轮拆散行情 |
+| 第 2 轮 2 条新闻、4 条行情 | 5 + 1，先写日 K 缺失又改回 | 2 + 4，新闻批保留行情，报价批更新一次 |
+
+**验证范围。** 10 轮只重放真实输入的分批逻辑，逐项比对无丢失或重复。第 2 轮额外还原上轮摘要和原采样时间，以录制的新闻和报价替代外部请求，经过真实 Job 调用 Codex Agent 和 `qwen4-35b-a3b`。第一批只增加一条新闻，既有行情不变。第二批更新 BTC 的采样时间和数值，未发提醒，新闻回执已确认。13 次工具调用中，Python 和 `sed` 两次直接修改摘要被权限规则拦截，模型改用 `apply_patch` 成功。独立插件 61 个测试通过，覆盖同批投递、金银行情、字节上限和空行情。
+
+### 后续可选优化
+
+**单独评估是否跳过模型。** [现有测试](../../plugins/auto-finance/tests/test_auto_finance.py)明确覆盖无新闻、未越阈值的行情也交给 Agent。任务还可通过 `TASK.md` 自定义。暂不改变默认投递，也不把发提醒的权力移给采集器。先在回放中算出“如果跳过，会漏掉什么”。
 
 若将来明确启用节流，只在默认财经任务下试验。继续调用 [MarketSampler.sample](../../plugins/auto-finance/src/reme_auto_finance/sources/market.py)，保持采样、游标和来源修订。出现新消息、日程变更、当日首次越界、到期跟进、上次未完成或状态不明，都要交给模型。无法可靠判断待跟进事项时照常运行。用户改过任务就关闭这项优化。不能仅凭没有新闻或行情变动小而跳过。
 
-### Prompt 改法
-
-在 [auto-finance 的输入说明](../../plugins/auto-finance/src/reme_auto_finance/components/agent.yaml) 中替换对缺少当日日 K 的处理。提醒阈值、消息时效和同日去重规则保留在任务模板内，避免和用户自定义任务冲突。
-
-```yaml
-input_description_zh: |-
-  一次采集可能分成多批。本批没有 kind=btc 时，保留之前的日内结论和采样时间，不推断整次采集失败。
-  只有收到 kind=btc 才用该条的开盘价和最新价判断当日涨跌。其他周期和新闻报价不能代替它。
-input_description: |-
-  One collection may span several batches. If this batch lacks kind=btc, preserve the last intraday conclusion and its sample time. Leave collection status open.
-  Only use the open and latest price from kind=btc for the daily change. Other intervals and news quotes cannot substitute for it.
-```
-
-默认 `task_zh` 增加一句“仅采样时间或微小价格变化、没有影响判断时，保留原记录和时间，避免把旧结论标成最新结果。”英文对应 “Keep the prior observation and timestamp when a new sample does not change the conclusion.” 这条主要减少反复写入，模型已经启动，不能据此承诺节省整个调用。
+仅采样时间或微小价格变化时是否省略写入，仍由任务判断。本次没有跳过模型调用，也没有限制用户自定义的跟进任务。
 
 ## 六、按什么顺序实施和验收
 
-**验证节奏。** 逐项讨论，修改后只跑相关测试，需要验证模型行为时定向回放对应案例。全部修改完成后统一运行一次全量回归。
+**本轮统一回归。** 2026-12-28 已完成第 1 至 4 项和第 6 至 10 项的改动，第 5 项继续观察，第 11 项暂缓。主仓库 `tests/unit`、`tests/integration` 和 `tests/docker` 合并运行一次，1,499 项测试及 32 项子测试通过。独立财经插件 61 项通过。另对 100 组报价与容量组合检查条数、字节上限、品种分组和条目完整性，均通过。全仓 `pre-commit`、46 个站点测试、144 个构建产物检查通过。中英文 Context Agent 页面在 1,366 和 390 像素宽度下均通过搜索、侧栏、页面宽度及 Markdown 复制核对。
+
+真实模型的观察以各节标注的回放范围为准。统一自动化回归没有重新调用模型跑完整的 10 轮，也没有验证人为禁写后的自动恢复。
 
 下表按问题拆分验收目标。每组固定其余变量，便于追溯失败原因。写入异常暂缓，用户意图的定向复测结果见第二节。
 
@@ -322,7 +338,7 @@ input_description: |-
 | 1. 处理完成后才确认 | [Context 工具](../../tests/unit/test_context_tools.py)、[收件箱批次](../../tests/unit/test_inbox_batches.py)、[提醒恢复](../../tests/unit/test_reminder_recovery.py) | 下表所有状态正确。恢复后内容存在，只消费一次，无重复提醒 |
 | 2. 角色、范围和精简 | [Codex 收件箱](../../tests/integration/test_codex_inbox.py)、[Context Layer](../../tests/unit/test_context_layer.py)及固定 10 轮回放 | 不新增授权或下一步，无新增断链。保留 T9、T12、重试例外和必要出处。重扫不产生新调用 |
 | 3. 文件工具 | [文件系统](../../tests/unit/test_file_system.py)、[工具说明](../../tests/unit/test_tool_descriptions.py) | 两种存储各 10 轮结果保持正确。只读轮无修改，拒绝越权，目标已存在时不覆盖。单列首次参数正确率 |
-| 4. 财经 | [插件用例](../../plugins/auto-finance/tests/test_auto_finance.py)和 5+1 拆批 | 首批不误报日 K 缺失。满 3,600 秒的重大确认消息提醒，3,601 秒跳过。恰好 5% 不提醒，5.01% 提醒一次，同日反向不重发。10 轮定向输入只有第 4、8 轮各新增一条 P1 |
+| 4. 财经 | [插件用例](../../plugins/auto-finance/tests/test_auto_finance.py)和原 5+1 案例 | 分为 2+4，首批不误报日 K 缺失。满 3,600 秒的重大确认消息提醒，3,601 秒跳过。恰好 5% 不提醒，5.01% 提醒一次，同日反向不重发。10 轮定向输入只有第 4、8 轮各新增一条 P1 |
 
 ### 写入异常的回归场景（暂缓）
 
