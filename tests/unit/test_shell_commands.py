@@ -335,6 +335,25 @@ async def test_stderr_redirection_order_and_nested_rpc(make_app):
             await shell(app, "echo bad " + bad, 2)
 
 
+async def test_python_merged_output_keeps_descriptor_write_order(make_app, storage):
+    code = r"""
+import os, sys
+for _ in range(32):
+    os.write(2, b"first\n")
+    print("second", flush=True)
+    print("third", file=sys.stderr, flush=True)
+    os.write(1, b"last\n")
+"""
+    cmd = shlex.join(["python", "-c", code])
+    expected = "first\nsecond\nthird\nlast\n" * 32
+    async with make_app(components=storage_components(storage)) as app:
+        assert await shell(app, f"{cmd} 2>&1 | cat") == expected
+        assert await shell(app, f"{cmd} 2>&1 | head -n 1 > {NOTE}; cat {NOTE}") == "first\n"
+        assert await shell(app, f"if true; then {cmd}; fi > {NOTE} 2>&1; cat {NOTE}") == expected
+        assert await shell(app, f"{cmd} 2>&1 > {NOTE}") == "first\nthird\n" * 32
+        assert await shell(app, f"cat {NOTE}") == "second\nlast\n" * 32
+
+
 async def test_od_bytes_and_duplicate_rows(make_app, storage):
     async with make_app(components=storage_components(storage)) as app:
         assert await shell(app, "od -c") == "0000000\n"

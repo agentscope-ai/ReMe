@@ -95,6 +95,7 @@ class PythonRunner:
         config = dict(
             code=code,
             commands=sorted(bridge.scope.commands),
+            merge_stderr=call.stderr_is(emit),
             message_bytes=message_bytes,
             memory_bytes=self.fs.python_config.max_memory_bytes,
             output_bytes=output_limit,

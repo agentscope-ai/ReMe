@@ -237,6 +237,10 @@ class ExecutionContext:
         """Each stage runs in its own task. Its children inherit the selected sink."""
         self._stderr.set(writer)
 
+    def stderr_is(self, writer):
+        """Compare destinations after applying redirections in shell order."""
+        return self._stderr.get() is writer
+
     async def write_stderr(self, data):
         writer = self._stderr.get()
         if writer is not None:

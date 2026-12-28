@@ -125,11 +125,21 @@ def run_host():
     _send(Message.EXIT, str(status).encode("ascii"))
 
 
+def _merged_capture(wasi, stdout, _stderr):
+    # Two pipes lose cross-stream write order. Bind both WASI descriptors to one
+    # synchronous stream so even os.write(2, ...) shares stdout's order and limit.
+    from wasi_python._outputs import _CallbackCapture
+
+    capture = _CallbackCapture(stdout, stdout)
+    capture.open(wasi)
+    return capture
+
+
 def main():
     if sys.argv[1:] == ["--host"]:
         return run_host()
 
-    from wasi_python import run
+    from wasi_python import _outputs, run
 
     sdk = Path(__file__).with_name("sdk.py").read_text(encoding="utf-8")
     while header := sys.stdin.buffer.read(HEADER.size):
@@ -140,7 +150,16 @@ def main():
                 raise RuntimeError("WASI initialization failed")
             _send(Message.PREPARE, b"")
         elif kind == Message.START:
-            execute(run, sdk, json.loads(_read(size)))
+            config = json.loads(_read(size))
+            # wasi-python 0.1.8 has no public 2>&1 option. This isolated worker
+            # runs one guest at a time and can be reused for separate streams.
+            capture = _outputs._capture
+            try:
+                if config["merge_stderr"]:
+                    _outputs._capture = _merged_capture
+                execute(run, sdk, config)
+            finally:
+                _outputs._capture = capture
         else:
             raise ValueError("Unexpected sandbox command")
 

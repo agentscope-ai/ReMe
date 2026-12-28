@@ -169,7 +169,7 @@ reme shell cmd="grep -c '^TODO ' remefs://project/mailer/missing.md" --json
 
 第一条找到一行，打印 `1`，退出码为 `0`。第二条没匹配到，打印 `0`，退出码为 `1`。第三条加了 `--json`，Job 失败时 CLI 退出码是 `1`。查看响应可见 `metadata.reme_shell.exit_code` 为 `2`，`metadata.reme_shell.error.code` 为 `not_found`。去掉 `--json` 就能直接拿到 Shell 的退出码 `2`。
 
-在脚本里用 `$?` 取上一条命令的退出码。`2>&1` 将标准错误并入标准输出，`2>/dev/null` 丢弃标准错误。要按结果分别处理，见 [Python 示例](./python.md#counts)。
+在脚本里用 `$?` 取上一条命令的退出码。`2>&1` 把标准错误送到标准输出当前指向的位置。使用 `> "$file" 2>&1` 时，两路输出按写入顺序进入文件，WASI Python 也遵循这条规则。使用 `2>&1 > "$file"` 时，只有标准输出写入文件。`2>/dev/null` 丢弃标准错误。见 [Python 示例](./python.md#counts)。
 
 `od -c` 逐字节显示字符、换行和不可打印字节，左侧是八进制偏移量。连续重复的完整行会折叠成 `*`，加 `-v` 可以展开。检查行尾时可直接读取原始文件。
 

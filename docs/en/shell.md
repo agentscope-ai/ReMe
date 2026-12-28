@@ -169,7 +169,7 @@ reme shell cmd="grep -c '^TODO ' remefs://project/mailer/missing.md" --json
 
 The first command prints `1` and exits with `0`. The second prints `0` and exits with `1` because nothing matched. The third uses `--json`. The CLI exits with `1` for the failed Job. In the response, `metadata.reme_shell.exit_code` is `2` and `metadata.reme_shell.error.code` is `not_found`. Omit `--json` to get the Shell status `2` directly.
 
-In a script, use `$?` for the previous exit status. `2>&1` sends stderr to the current stdout destination. `2>/dev/null` discards stderr. See the [Python example](./python.md#counts) for handling each case.
+In a script, use `$?` for the previous exit status. `2>&1` sends stderr to the current stdout destination. With `> "$file" 2>&1`, both streams reach the file in write order, including writes from WASI Python. With `2>&1 > "$file"`, only stdout goes to the file. `2>/dev/null` discards stderr. See the [Python example](./python.md#counts).
 
 `od -c` shows characters, line endings and nonprinting bytes with octal offsets. It collapses repeated full rows into `*` unless you add `-v`. Read the file directly to inspect its original bytes.
 

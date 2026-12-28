@@ -88,6 +88,10 @@ async def test_python_pipeline_keeps_output_bounded(make_app):
         result = await invoke(app, "shell", cmd=f"python -c 'print(\"x\" * 5000)' > {path}")
         assert not result.success and result.metadata["reme_shell"]["error"]["code"] == "limit_exceeded"
         assert not result.metadata["reme_shell"]["changed_paths"]
+        merged = """python -c 'import os; os.write(1, b"a"*2048); os.write(2, b"b"*2049)'"""
+        result = await invoke(app, "shell", cmd=f"{merged} > {path} 2>&1")
+        assert not result.success and result.metadata["reme_shell"]["error"]["code"] == "limit_exceeded"
+        assert not result.metadata["reme_shell"]["changed_paths"]
         preview = """python -c 'print("first", flush=True); print("x" * 5000)' | head -n 1"""
         result = await invoke(app, "shell", cmd=preview)
         assert result.success and result.answer == "first\n"
