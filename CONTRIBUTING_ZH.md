@@ -70,6 +70,12 @@ python -m pytest tests/unit/test_file_system.py::test_http_and_mcp_share_workspa
 
 先确认测试能在修复前重现问题。修好后，先跑这个用例，再跑同一组。需要能直接执行的日志样本，可以用[新 Harness 示例](docs/zh/plugins/harness_connector.md#resume)。
 
+## 控制测试耗时
+
+- 在负责该行为的最小单元覆盖输入组合。例如，交给解码器测试各种损坏的 JSON，每种采集器保留有代表性的恢复场景。只有存储后端会影响结果时，才跨后端重复同一场景。
+- 如果只有持久化数据发生变化，关闭应用后，用 [native_cases.py](tests/unit/native_cases.py) 提供的 `async with restart(app) as app` 从同一份配置创建全新组件。涉及配置、环境变量或插件发现的变化时，重新加载配置。进程重启测试仍使用独立进程，每个测试使用独立工作区。
+- 改动前后都带上 `--durations=20` 跑受影响的测试组，同时比较单条用例和整组耗时。在 PR 中说明明显增长的原因，避免把依赖机器速度的耗时写进断言。[wheel 验证](.github/workflows/ci-python.yml)聚焦安装包资源和公共入口。
+
 ## 贡献插件
 
 按[插件开发指南](docs/zh/plugins/index.md)注册和配置插件，只安装和校验可信代码。在独立工作区用模拟数据测试。改过入口、清单或任务模板后，在仓库外[安装并验证 wheel](docs/zh/plugins/testing.md)，检查包里是否包含所需的 YAML。

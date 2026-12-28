@@ -7,6 +7,7 @@ from reme.app import register
 
 from .base import InvalidRecord, blocks, content, decode_json, message
 from .base_sqlite import BaseSQLiteWatcher
+from .hermes_skills import user_content
 
 
 @register("hermes")
@@ -105,7 +106,7 @@ class HermesWatcher(BaseSQLiteWatcher):
         if role == "user":
             if not state.get("active"):
                 state.update(turn_id=identity, cwd=record["cwd"], sequence=0)
-            return message(state, role, content(raw), when, identity=identity)
+            return message(state, role, user_content(raw), when, identity=identity)
 
         reason = record["finish_reason"]
         if reason not in (None, "stop", "end_turn", "completed", "tool_calls", "tool_use"):

@@ -61,21 +61,24 @@ class Transcript:
         for n, row in enumerate(self.rows, 1):
             if row["session_id"] != self.session.session_id:
                 raise ValueError("Session identity mismatch")
-            lines[row["turn_id"]].append((n, n))
+            turn_id = row["turn_id"]
+            # A hidden notification can trigger assistant progress before the first visible request.
+            if turn_id not in lines and row["role"] != "user":
+                continue
+            lines[turn_id].append((n, n))
             if row.get("phase") == "final_answer" and row["role"] == "assistant":
-                selected = lines.pop(row["turn_id"])
+                selected = lines.pop(turn_id)
                 ranges = intervals(selected)
                 first = self.rows[ranges[0][0] - 1]
-                if first["role"] == "user":
-                    yield {
-                        "session_key": self.session.key,
-                        "generation": self.meta["generation"],
-                        "turn_id": row["turn_id"],
-                        "ranges": ranges,
-                        "digest": sha256(encode([self.rows[i - 1] for i, _ in selected])).hexdigest(),
-                        "working_directory": first["working_directory"],
-                        "completed_at": row.get("timestamp"),
-                    }
+                yield {
+                    "session_key": self.session.key,
+                    "generation": self.meta["generation"],
+                    "turn_id": turn_id,
+                    "ranges": ranges,
+                    "digest": sha256(encode([self.rows[i - 1] for i, _ in selected])).hexdigest(),
+                    "working_directory": first["working_directory"],
+                    "completed_at": row.get("timestamp"),
+                }
 
     def read_ranges(self, turn, max_bytes):
         """Keep ordinary ranges intact and isolate rows that need a chunked read."""

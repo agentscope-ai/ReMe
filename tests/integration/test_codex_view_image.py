@@ -20,7 +20,7 @@ async def test_codex_sends_dynamic_tool_image_to_model(tmp_path, codex):
         wrapper = await app.component("agent_wrapper")
         result = await wrapper.reply(
             "View the preview.",
-            injected_job_kwargs={"_allowed_paths": ["resource/preview.png"]},
+            injected_job_kwargs={"_allowed_paths": ["remefs://resource/preview.png"]},
         )
         assert result["status"] == "completed", result["error"]
     (output,) = (item["output"] for item in requests[1]["input"] if item["type"] == "function_call_output")

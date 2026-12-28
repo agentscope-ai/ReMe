@@ -2,6 +2,8 @@
 
 from contextvars import ContextVar
 
+from pydantic_core import from_json
+
 tool_limits = ContextVar("reme_tool_limits", default={})
 
 
@@ -18,6 +20,16 @@ def current_run(ctx):
         raise PermissionError("Inactive context task")
     run.validate()
     return run
+
+
+def decode_agent_array(value):
+    """Unwrap one JSON array from a model and leave validation to the receiving field."""
+    if not isinstance(value, str) or not value.lstrip().startswith("[") or not tool_limits.get().get("_agent_tool"):
+        return value
+    try:
+        return from_json(value, allow_inf_nan=False)
+    except ValueError:
+        return value
 
 
 def tool_content(response, result_kind="auto"):

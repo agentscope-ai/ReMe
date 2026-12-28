@@ -113,9 +113,6 @@ class BaseStorage(BaseComponent):
         finally:
             self._verification_budget.reset(token)
 
-    async def map_workspace_paths(self, allowed):
-        return None if allowed is None else ()
-
     async def _io(self, function, *args):
         async with self._io_slots:
             work = (

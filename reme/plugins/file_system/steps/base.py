@@ -53,7 +53,7 @@ class FileSystemStep(ScopedStep):
 
     async def restrict(self, scope, allowed_paths):
         fs = self.file_system
-        scope = scope.restrict(await fs.map_workspace_paths(allowed_paths))
+        scope = scope.restrict(await fs.resolve_allowed_paths(allowed_paths))
         if fs.read_only:
             scope = replace(scope, write_paths=())
         if self.operation in ("shell", "python"):

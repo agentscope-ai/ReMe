@@ -129,4 +129,6 @@ Images are optional. For each requested attachment, `view_image` checks the byte
 
 **Event messages (`message`).** Each item contains the data directly. Fields depend on the source. For example, `auto-finance` reads a news headline and its publication time from `item["title"]` and `item["published_at"]`.
 
+Auto Finance keeps a market snapshot in one batch when it fits. Larger snapshots are grouped by symbol within the item and byte limits. If a quote is absent from a batch, keep the previous conclusion and observation time.
+
 When evidence calls for user action, see [Proactive monitoring and reminders](./proactive.md).

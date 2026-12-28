@@ -73,10 +73,10 @@ async def test_snapshot_scope_and_cleanup_protect_unknown_and_modified_files(mak
     monkeypatch.setattr(ScreenCaptureConnector, "capture", capture)
     monkeypatch.setattr(snapshot, "cutoff_time", lambda days: float("inf"))
     async with make_app("connector", jobs={"capture_screen": {"enabled": True}}) as app:
-        denied = await invoke(app, "capture_screen", _allowed_paths=["resource/other"])
+        denied = await invoke(app, "capture_screen", _allowed_paths=["remefs://resource/other"])
         assert not denied.success
         capture.assert_not_called()
-        assert (await invoke(app, "capture_screen", _allowed_paths=["resource/screenshots"])).success
+        assert (await invoke(app, "capture_screen", _allowed_paths=["remefs://resource/screenshots"])).success
         folder = tmp_path / "workspace/resource/screenshots"
         (image,) = folder.glob("*.png")
         image.write_bytes(b"edited")

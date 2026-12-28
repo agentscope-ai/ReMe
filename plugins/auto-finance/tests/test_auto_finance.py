@@ -11,6 +11,7 @@ from reme_auto_finance.sources.time import SHANGHAI
 
 from reme import ReMe
 from reme.app.core import Caller
+from reme.plugins.context.components.inbox.batch import encoded_items
 from reme.plugins.context_agent.components.codex_app_server.tool_config import (
     bind_dynamic_tools,
 )
@@ -203,6 +204,41 @@ async def test_all_quotes_and_news_reach_agent_without_automatic_alerts(tmp_path
         assert all(len(b) == 1 for b in batches[1:])
         assert btc.await_count == len(batches) == len(observations)
         assert not await call(app, "reminder_inbox", action="list")
+
+
+async def test_news_does_not_split_the_market_snapshot(tmp_path, feeds, monkeypatch):
+    news, _ = feeds
+    news.return_value = [article(1), article(2)]
+    quotes = [
+        {"kind": "market", "symbol": "BTCUSDT", "dataset": "binance_1min"},
+        {"kind": "market", "symbol": "BTCUSDT", "dataset": "binance_daily"},
+        {"kind": "market", "symbol": "WTI", "dataset": "wti_daily"},
+        {"kind": "btc", "symbol": "BTCUSDT", "dataset": "binance_daily"},
+    ]
+    sample = AsyncMock(return_value=quotes)
+    monkeypatch.setattr(agent.MarketSampler, "sample", sample)
+    async with application(tmp_path) as app:
+        batches = reviewer(app)
+        await call(app, "run_auto_finance")
+        messages, market = batches
+        assert [row["news_id"] for row in messages] == ["1", "2"]
+        assert market == quotes
+        sample.assert_awaited_once_with(pending=True)
+        inbox = await app.component("inbox", "auto-finance")
+        assert not await inbox.has_pending()
+
+        # Individually valid quotes must stay readable even when one symbol spans several batches.
+        news.return_value = []
+        inbox.batch_max_bytes = max(len(encoded_items([quote])) for quote in quotes)
+        batches.clear()
+        await call(app, "run_auto_finance")
+        assert len(batches) == len(quotes)
+        assert all([quote] in batches for quote in quotes)
+
+        batches.clear()
+        sample.return_value = []
+        assert (await call(app, "run_auto_finance"))["status"] == "skipped"
+        assert not batches
 
 
 async def test_backlog_same_second_retries_fresh_quote_and_restart(tmp_path, clock, feeds):
@@ -419,7 +455,7 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
     async with application(tmp_path, sqlite=sqlite) as app:
         batch = reviewer(app)
         await call(app, "run_auto_finance")
-        assert list(map(len, batch)) == [5, 5, 5, 2]
+        assert list(map(len, batch)) == [5, 4, 4, 4]
         first = [row for group in batch for row in group]
         events = [i for i in first if i["kind"] in ("news", "schedule")]
         assert {i["source"] for i in events} == set((await app.component("connector", "finance_sources")).feeds)
@@ -434,7 +470,9 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
         for symbol in ("XAU", "XAG"):
             assert quotes["metals_daily", symbol]["day"] == "2026-05-31"
             assert quotes["metals_spot", symbol]["price"] == "241"
-        assert first[-1]["kind"] == "btc"
+        for symbol in ("BTCUSDT", "WTI", "XAU", "XAG"):
+            assert sum(any(item.get("symbol") == symbol for item in group) for group in batch) == 1
+        assert sum(item["kind"] == "btc" for item in first) == 1
         inbox = await app.component("inbox", "auto-finance")
         state = await inbox.state()
         assert len(state["gold_requests"]) == 2
@@ -449,7 +487,7 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
     async with application(tmp_path, sqlite=sqlite) as app:
         resumed = reviewer(app)
         await call(app, "run_auto_finance")
-        assert resumed[-1][-1]["change_pct"] == "7"
+        assert [row["change_pct"] for group in resumed for row in group if row["kind"] == "btc"] == ["7"]
         polls.assert_awaited_once_with("nbs")
         assert minute_counts == [1441, 10]
         assert history.await_count == 3

@@ -59,7 +59,7 @@ async def test_shell_prompt_example(make_app, tmp_path, language, read_only):
         assert "COMMAND --help" not in description
         for hint in ("python -c", "python3 - <<'PY'", "stat -c", "od -c", "2>&1", "$?"):
             assert hint in description
-        for hint in (">>", "sed -i", "set -C"):
+        for hint in (">>", "sed -i", "set -C", "mv --update=none-fail"):
             assert (hint in description) is not read_only
         script = description.split("```sh\n")[1].split("\n```")[0]
         result = await invoke(app, "shell", cmd=script)
@@ -125,7 +125,8 @@ async def test_patch_prompt_example(make_app, tmp_path, language):
     async with make_app(language=language) as app:
         description = app.job_manager.jobs["apply_patch"].description
         assert "SUMMARY.md" not in description and "update_frontmatter" not in description
-        assert ("覆盖" if language == "zh" else "overwrite") in description
+        assert "mv --update=none-fail" in description
+        assert ("拒绝覆盖" if language == "zh" else "refuses to overwrite") in description
         patch, move, delete = re.findall(r"```text\n(.*?)\n```", description, re.S)
         result = await invoke(app, "apply_patch", patch=patch)
         assert result.success, result.answer

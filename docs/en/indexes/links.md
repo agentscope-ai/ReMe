@@ -81,7 +81,7 @@ Breadth-first traversal processes nearby notes first. Nodes are deduplicated by 
 
 ## Start from multiple notes {#multiple}
 
-Use both endpoints as seeds.
+Pass multiple starting paths as an array in `path`. If a ReMe agent sends the array as a JSON string, the tool decodes it once and checks each path and its permissions. Direct API calls still require an array for multiple paths.
 
 ```bash
 reme traverse 'path=["remefs://project/mailer/review.md","remefs://project/mailer/tue.md"]' direction=both depth=1 --json

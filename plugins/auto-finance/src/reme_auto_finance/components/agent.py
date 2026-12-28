@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from reme.app import register
+from reme.plugins.context.components.inbox.batch import encoded_items
 from reme.plugins.context.schema.inbox import Delivery
 from reme.plugins.context_agent.components.agent.base import ContextAgentSettings
 from reme.plugins.context_agent.components.agent.plugin import PluginContextAgent
@@ -39,5 +40,25 @@ class FinanceAgent(PluginContextAgent):
                 age = int((sampler.at - stamp).total_seconds()) if stamp.utcoffset() is not None else None
                 item = {**item, "age_seconds": age}
             yield Delivery(ref, [item])
+        for group in self._quote_groups(quotes):
+            yield Delivery(None, group)
+
+    def _quote_groups(self, quotes):
+        """Keep a snapshot together when it fits, otherwise group observations by symbol."""
+
+        def fits(items):
+            return len(items) <= self.inbox.batch_size and len(encoded_items(items)) <= self.inbox.batch_max_bytes
+
+        if quotes and fits(quotes):
+            yield quotes
+            return
+
+        by_symbol = {}
         for quote in quotes:
-            yield Delivery(None, [quote])
+            by_symbol.setdefault(quote["symbol"], []).append(quote)
+        for group in by_symbol.values():
+            if fits(group):
+                yield group
+            else:
+                for quote in group:
+                    yield [quote]

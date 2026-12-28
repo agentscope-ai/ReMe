@@ -41,7 +41,7 @@ Python accepts the same fields, for example `ReMe(config="default", workspace={"
 | Notes and resources | Under `workspace`, `session_dir`, `project_dir`, `global_dir`, `plugin_dir` and `resource_dir` default to `session`, `project`, `global`, `plugin` and `resource` respectively |
 | Runtime data | `workspace.agent_dir` defaults to `reme_agents`, `workspace.storage_dir` to `storage` and `workspace.index_dir` to `indexes` |
 | Language and time | `language` defaults to `en` and also accepts `zh`. `timezone` defaults to `Asia/Shanghai`. Use `null` for the host zone. Each schedule has its own `timezone`, default UTC |
-| Permissions and agent environment | `allowed_paths` defaults to `null`. An empty list denies access. `allow_host_python` defaults to `false`. Review [execution permissions](./python_engine.md) first. `environment` defaults to `{}` and provides shared agent variables. `timezone` sets `TZ` |
+| Permissions and agent environment | `allowed_paths` accepts only ReMeFS URIs, e.g. `["remefs://project/team"]`. The default `null` adds no restriction. An empty list denies access. `allow_host_python` defaults to `false`. Review [execution permissions](./python_engine.md) first. `environment` defaults to `{}` and provides shared agent variables. `timezone` sets `TZ` |
 
 To use a default path, omit the corresponding `workspace.root` or `workspace.state_root` field or set it to `null`. Empty strings fail validation. Run `reme daemon status config=notes.yaml` and `reme daemon stop config=notes.yaml` to manage that instance. Repeat any startup overrides for `root`, `state_root` and `instance`.
 

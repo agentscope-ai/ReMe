@@ -10,7 +10,7 @@ USAGE = {
     "rmdir": ("DIR ...", "rmdir remefs://project/empty"),
     "touch": ("PATH ...", "touch remefs://project/new.md"),
     "cp": ("SOURCE ... DEST", "cp remefs://project/note.md remefs://project/copy.md"),
-    "mv": ("SOURCE ... DEST", "mv remefs://project/draft.md remefs://project/final.md"),
+    "mv": ("SOURCE ... DEST", "mv --update=none-fail remefs://project/draft.md remefs://project/final.md"),
     "rm": ("PATH ...", "rm remefs://project/example.tmp"),
     "du": ("[PATH ...]", "du -sh remefs://project"),
     "cat": ("[FILE ...]", "cat -n remefs://project/note.md"),
@@ -58,7 +58,11 @@ _DEST = (
 )
 _NOTES = {
     "cp": "-r copies directories. Existing files must be writable. " + _DEST,
-    "mv": _DEST,
+    "mv": (
+        "--update=none-fail reports existing targets and exits with 1. "
+        "--update=none (-n, --no-clobber) skips them silently. --update=all is the default. "
+        "The last of -f and -n wins. " + _DEST
+    ),
     "stat": "Use -c FORMAT for %s (bytes), %Y (mtime in seconds), %F (type), %n (path) and %%.",
     "find": "Use -type f or -type d. Predicates are combined with AND. Use ! to negate and -o for OR.",
     "cat": "Use -A to show tabs, line endings and nonprinting bytes.",

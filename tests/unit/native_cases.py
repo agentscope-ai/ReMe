@@ -1,6 +1,13 @@
 """Trusted SDK calls used to exercise grants and active batches without a model."""
 
+from reme import ReMe
 from reme.core.job_scope import tool_limits
+
+
+def restart(app):
+    """Reopen the same workspace with fresh components and unchanged configuration."""
+    assert not app.started
+    return ReMe(runtime_plan=app.runtime_plan)
 
 
 def storage_components(storage, **settings):

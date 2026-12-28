@@ -45,7 +45,9 @@ jobs:
 
 Start with an existing project directory. [FileSystem](../../reme/plugins/file_system/components/file_system/service.py) honors `read_only` even when a Step requests a writable path. Restricting the command list also removes `python` and `python3` from Shell.
 
-Use `jobs.file-system.shell.allowed_paths: [project/team]` to limit every Step of this Job to a subtree without replacing the Step list. All file operations must also satisfy `allowed_paths`, the agent grants and the Step’s read and write permissions. An empty list denies access.
+Set `jobs.file-system.shell.allowed_paths` to `["remefs://project/team"]` to limit the whole Job to one subtree. For different limits per Step, set `steps[].settings.allowed_paths` on each Step. Choose one form per Job. Configuring both prevents startup.
+
+Local, SQLite and SFTP all use ReMeFS URIs. Each operation must satisfy the global `allowed_paths`, the Job or Step `allowed_paths`, the agent’s injected `_allowed_paths` and the Step’s read and write permissions. An omitted limit adds no restriction. An empty list denies access. An existing file grants access only to that file for the duration of the call. A directory or a path that does not yet exist covers its subtree.
 
 ```bash
 mkdir -p .reme-demo-reader/project

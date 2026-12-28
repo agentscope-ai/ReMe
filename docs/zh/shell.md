@@ -30,7 +30,7 @@ remefs://project/mailer/tue.md:1:The server accepted mail 42 before the client t
 
 这条规则也适用于读取、删除和写入。`rm note.md/` 不会删除普通文件，`touch`、`tee`、`>` 和 `>>` 也不会把带有末尾 `/` 的路径当作普通文件来创建或修改。
 
-`cp -r` 复制目录时保留目标中独有的文件。同一条 `cp` 或 `mv` 命令中，如果两个源文件要写到同一路径，第二次写入会报错，第一次写入仍然有效。用 `reme shell cmd="mv --help"` 查看支持的选项。
+`cp -r` 复制目录时保留目标中独有的文件。一次操作中，两个源文件指向同一目标时，默认的 `cp` 和 `mv` 保留第一次写入，第二次报错。`mv -n` 和 `mv --update=none` 跳过重名项，`mv --update=none-fail` 报告冲突。三种防覆盖写法都会继续处理其余文件。用 `reme shell cmd="mv --help"` 查看支持的选项。
 
 常用选项的行为见下表。`-f` 不能绕过工作区授权，也不能让 `cp` 覆盖只读文件。
 
@@ -42,6 +42,8 @@ remefs://project/mailer/tue.md:1:The server accepted mail 42 before the client t
 | `head -n -1 FILE`、`tail -c +2 FILE` | 前者去掉最后一行，后者从第 2 个字节开始 |
 | `diff A B`、`diff -u A B` | 分别使用普通和统一格式。内容相同返回 0，有差异返回 1 |
 | `cp -f A B`、`mv -f A B` | 在授权范围内覆盖普通文件，仍然检查源和目标是否为同一文件 |
+| `mv --update=none-fail A B` | 改名时不覆盖。目标已存在则报错并返回 1，后续 `&&` 命令不会执行 |
+| `mv --update=none A B`、`mv -n A B` | 目标已存在则静默跳过，仍返回成功。`--no-clobber` 等同于 `-n`。`-f` 和 `-n` 同时出现时以最后一个为准 |
 
 执行脚本前，ReMe 会先检查能确定的路径和所需权限。例如，`cp` 要求源文件可读、目标可写，`mv` 要求两端都可写。
 

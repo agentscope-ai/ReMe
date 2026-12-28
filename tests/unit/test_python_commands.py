@@ -426,7 +426,7 @@ async def test_empty_component_allowlist_disables_commands_but_not_computation(m
 
 
 async def test_python_job_paths_also_restrict_nested_calls(make_app):
-    jobs = {"python": {"allowed_paths": ["global"]}}
+    jobs = {"python": {"allowed_paths": ["remefs://global"]}}
     async with make_app(jobs=jobs) as app:
         assert (await invoke(app, "shell", cmd=f"echo private > {FILE}")).success
         assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "private\n"

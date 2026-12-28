@@ -51,6 +51,17 @@ The `file_system` preset selects one plugin. `default` selects four and activate
   and pass only authorized input to Rust. Preserve containment, limits, atomic writes and version checks.
   Each shell starts independently. Only explicitly authorized local tools can select machine paths.
 
+## Test cost
+
+- Cover input variants at the smallest layer that owns the behavior. Use real Jobs for wiring,
+  permissions, persistence and recovery. Multiply cases across backends only when the backend matters.
+- Within one test, use `restart(app)` from `tests/unit/native_cases.py` after closing an app with unchanged
+  configuration. Rebuild from source when testing configuration, discovery or a real process restart.
+  Keep live components and writable workspaces isolated between tests.
+- Compare affected tests before and after with `--durations=20`. Check total time across parameter cases
+  and explain material increases in the PR. Keep timing observations out of correctness assertions.
+  Limit installed-wheel checks to packaging and public entry points.
+
 ## Delivery
 
 The ReMe 0.5 release defines the public contract. Implement only the current design.

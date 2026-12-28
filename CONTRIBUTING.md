@@ -70,6 +70,12 @@ Suppose a user sees the same reply twice after a restart. Replace their chat wit
 
 Verify the test reproduces the issue before changing the code. After fixing it, rerun the case and then the group. The [harness example](docs/en/plugins/harness_connector.md#resume) provides runnable sample logs.
 
+## Keep tests fast
+
+- Exercise input combinations where the behavior lives. For example, test malformed JSON in the decoder and keep representative recovery cases for each watcher. Repeat a scenario across storage backends only when storage affects the result.
+- When only persisted state changes, close the app and use `async with restart(app) as app` from [native_cases.py](tests/unit/native_cases.py). This creates fresh components from the same plan. Use a fresh configuration for changes to settings, environment or plugin discovery. Keep process restart tests in separate processes and isolate each test’s workspace.
+- Run the affected group before and after with `--durations=20`. Compare the group total as well as individual cases. Explain significant increases in the PR and avoid timing assertions that depend on runner speed. Keep [wheel checks](.github/workflows/ci-python.yml) focused on installed resources and public entry points.
+
 ## Contribute a plugin
 
 Follow the [plugin guide](docs/en/plugins/index.md) to register and configure a trusted plugin. Use an isolated workspace and mock external providers. After changing an entry point, manifest or task template, [test the wheel](docs/en/plugins/testing.md) outside the repository and check that the YAML files ship with it.
