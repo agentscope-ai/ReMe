@@ -1,11 +1,12 @@
 """Build a bounded, frontend-ready graph from indexed Markdown wikilinks."""
 
 from collections import deque
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 
-from reme.app import Ref, Request, register
+from reme.app import FlowError, Ref, Request, register
+from reme.core.job_scope import decode_agent_array
 from reme.core.schema.file_path import RemePath, RemeUri
 from reme.plugins.file_system.schema import (
     FileNode,
@@ -90,7 +91,7 @@ def _render_answer(graph: TraverseGraph) -> str:
 
 
 class TraverseRequest(Request):
-    path: RemeUri | list[RemeUri] = Field(
+    path: Annotated[RemeUri | list[RemeUri], BeforeValidator(decode_agent_array)] = Field(
         description=(
             "Full remefs:// file URI or array of URIs, without anchors. All "
             "starts must be within the readable index scope. Up to 1000 distinct starts."
@@ -130,21 +131,16 @@ class TraverseStep(IndexQueryStep):
     async def execute(self, ctx):
         self.ctx = ctx
         index = self.file_graph
-        await require_indexes(file_graph=index)
         raw = ctx.request.path
-        paths = raw if isinstance(raw, list) else [raw]
-        if not isinstance(paths, list) or not paths:
-            raise ValueError("path requires one or more file paths")
-        roots = dict.fromkeys(RemePath.parse(path) for path in paths)
+        roots = dict.fromkeys(raw if isinstance(raw, list) else [raw])
+        if not 1 <= len(roots) <= 1000:
+            raise FlowError("invalid_request", "Expected 1 to 1000 distinct traversal paths")
+        await require_indexes(file_graph=index)
         scope = await self.query_scope(index)
         if any(not scope.allows(root) for root in roots):
-            raise ValueError("Seed is outside the readable scope")
+            raise FlowError("forbidden", "Traversal start is outside the readable scope")
         depth, direction = ctx.request.depth, ctx.request.direction
-        if type(depth) is not int or depth < 0 or direction not in {"both", "forward", "backward"}:
-            raise ValueError("Invalid traversal depth or direction")
         seeds = [root.relative for root in roots]
-        if len(seeds) > 1000:
-            raise ValueError("Too many seed paths")
         depths = dict.fromkeys(seeds, 0)
         edges = {}
         queue = deque(seeds)

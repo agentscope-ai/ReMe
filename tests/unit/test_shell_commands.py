@@ -33,7 +33,7 @@ async def test_stat_text_and_formats(make_app, storage):
         assert (await shell(app, f"stat --format=%Y {NOTE}")).strip().isdecimal()
         assert await shell(app, f"stat -c %F {NOTE} {ROOT}") == "regular file\ndirectory\n"
         for flag in ("", "-c %s"):
-            await shell(app, f"stat {flag} {NOTE}", 2, _allowed_paths=["global"])
+            await shell(app, f"stat {flag} {NOTE}", 2, _allowed_paths=["remefs://global"])
 
 
 @pytest.mark.parametrize("absent", [True, False])
@@ -56,7 +56,7 @@ async def test_only_shell_is_published(tmp_path, absent):
             if not absent:
                 assert await shell(app, f"{name} -c 'print(sorted(vars(reme)))'") == "['cat']\n"
             cmd = f"{name} - <<'PY'\nreme.cat('{NOTE}')\nPY"
-            assert await shell(app, cmd, 2, _allowed_paths=["global"]) == ""
+            assert await shell(app, cmd, 2, _allowed_paths=["remefs://global"]) == ""
 
 
 @pytest.mark.parametrize(
@@ -139,7 +139,7 @@ done""",
             "test ! -e remefs://global/private",
             "od -c remefs://global/private",
         ]:
-            await shell(app, f"echo bad > {NOTE}; {cmd}", 2, _allowed_paths=["project"])
+            await shell(app, f"echo bad > {NOTE}; {cmd}", 2, _allowed_paths=["remefs://project"])
         await shell(app, f"test -e {NOTE}", 1)
 
 
@@ -227,7 +227,7 @@ async def test_block_output_preflight_and_limits(make_app):
             (f"if true; then echo x; fi > {NOTE} >> {NOTE}", "shell_syntax"),
             ("for n in a; do echo x; done >", "shell_syntax"),
         ]:
-            result = await invoke(app, "shell", cmd=cmd, _allowed_paths=["project"])
+            result = await invoke(app, "shell", cmd=cmd, _allowed_paths=["remefs://project"])
             data = result.metadata["reme_shell"]
             assert data["error"]["code"] == error and not data["changed_paths"], (cmd, data)
 

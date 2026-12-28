@@ -102,7 +102,7 @@ class SearchRequest(BaseModel):
 
 class IndexQueryStep(ScopedStep):
     async def query_scope(self, index, path=None):
-        restrictions = await index.file_system.map_workspace_paths(self.allowed_paths)
+        restrictions = await index.file_system.resolve_allowed_paths(self.allowed_paths)
         scope = index.source_scope.restrict(restrictions)
         if path is not None:
             scope = scope.restrict([RemePath.parse(path)])

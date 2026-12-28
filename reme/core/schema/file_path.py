@@ -183,7 +183,7 @@ RemeUri = Annotated[
 
 @dataclass(frozen=True)
 class PathRestrictions:
-    """Independent workspace limits. Only the selected storage can resolve their paths."""
+    """Independent ReMeFS limits that must all hold for an operation."""
 
     sources: tuple
 

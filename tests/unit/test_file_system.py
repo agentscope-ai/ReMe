@@ -106,12 +106,12 @@ async def test_list_frontmatter_reads_visible_markdown_without_an_index(make_app
             {"filename": "broken.md", "path": f"{root}/broken.md", "frontmatter": {}},
             {"filename": "readme.MD", "path": f"{root}/readme.MD", "frontmatter": {}},
         ]
-        limited = await invoke(app, "list_frontmatter", path=root, _allowed_paths=["resource/mailer/a b.md"])
+        limited = await invoke(app, "list_frontmatter", path=root, _allowed_paths=["remefs://resource/mailer/a%20b.md"])
         assert limited.answer == {"items": [first]}
         assert (await invoke(app, "list_frontmatter", path="remefs://resource")).answer == {"items": []}
         assert (await invoke(app, "list_frontmatter", path=first["path"])).answer == {"items": [first]}
         for path in (root, first["path"]):
-            assert not (await invoke(app, "list_frontmatter", path=path, _allowed_paths=["project"])).success
+            assert not (await invoke(app, "list_frontmatter", path=path, _allowed_paths=["remefs://project"])).success
         for name in ("skip.txt", "missing.md"):
             assert not (await invoke(app, "list_frontmatter", path=f"{root}/{name}")).success
 
@@ -812,9 +812,10 @@ async def test_resource_transfer_and_preview_follow_configured_roots(make_app, p
             output = BytesIO()
             assert (await run_transfer(partial(app.call, "download"), {"data": output}, remefs_path=path)).success
             assert output.getvalue() == png
-        assert not (await invoke(app, "shell", cmd="cat remefs://assets/image.png", _allowed_paths=["project"])).success
+        denied = await invoke(app, "shell", cmd="cat remefs://assets/image.png", _allowed_paths=["remefs://project"])
+        assert not denied.success
         code = "reme.touch('remefs://assets/x')"
-        denied = await invoke(app, "python", code=code, _allowed_paths=["project"])
+        denied = await invoke(app, "python", code=code, _allowed_paths=["remefs://project"])
         assert not denied.success and "not authorized" in denied.metadata["reme_python"]["stderr"]
 
 
@@ -951,7 +952,7 @@ async def test_search_tag_limits_and_read_scope(make_app, tmp_path):
         note.parent.mkdir(parents=True)
         note.write_text("---\nmemory_tags: [mail, retry, later]\n---\nquasar\n")
     visible = ["remefs://project/team/mail.md"]
-    scope = {"_allowed_paths": ["project/team"]}
+    scope = {"_allowed_paths": ["remefs://project/team"]}
     cases = [
         ("all", ["mail", "retry"], visible),
         ("all", ["mail", "retryx"], []),
@@ -997,11 +998,42 @@ async def test_http_and_mcp_share_workspace(make_app):
             }
 
 
+def test_allowed_paths_require_remefs_uris(make_app):
+    for path in ("project/team", "/tmp/project/team", "remefs://project/%2e%2e"):
+        with pytest.raises(ValueError, match="allowed_paths"):
+            make_app(allowed_paths=[path])
+    with pytest.raises(ValueError, match="allowed_paths"):
+        make_app(jobs={"shell": {"allowed_paths": ["project/team"]}})
+
+
+@pytest.mark.parametrize("storage_workspace", ["local", "sqlite", "sftp"], indirect=True)
+async def test_allowed_paths_share_scope_across_stores(storage_workspace):
+    start, _ = storage_workspace
+    note = "remefs://project/team/note.md"
+    other = "remefs://project/team2/note.md"
+    async with start(
+        allowed_paths=["remefs://project"],
+        jobs={"shell": {"allowed_paths": ["remefs://project/team"]}},
+    ) as app:
+        assert (await invoke(app, "shell", cmd=f"mkdir -p remefs://project/team && echo ok > {note}")).success
+        assert (await invoke(app, "shell", cmd=f"cat {note}", _allowed_paths=[note])).answer == "ok\n"
+        # Replacing a file with a directory must not expand this call's grant.
+        blocked = await invoke(app, "shell", cmd=f"rm {note}; mkdir {note}; touch {note}/new", _allowed_paths=[note])
+        assert not blocked.success and not blocked.metadata["reme_shell"]["changed_paths"]
+        assert (await invoke(app, "shell", cmd=f"cat {note}")).answer == "ok\n"
+        for paths in ([], [other]):
+            assert not (await invoke(app, "shell", cmd=f"cat {note}", _allowed_paths=paths)).success
+        assert not (await invoke(app, "shell", cmd="mkdir remefs://project/team2")).success
+        assert (await invoke(app, "traverse", path=note, _allowed_paths=[note])).success
+        denied = await invoke(app, "traverse", path=[note, other], _allowed_paths=[note])
+        assert not denied.success and denied.metadata["error"]["code"] == "forbidden"
+
+
 async def test_service_and_job_permissions_intersect(make_app, tmp_path):
     (tmp_path / "workspace/project/team/shared").mkdir(parents=True)
     async with make_app(
-        jobs={"apply_patch": {"allowed_paths": ["project/team"]}},
-        allowed_paths=["project/team/shared", "project/other"],
+        jobs={"apply_patch": {"allowed_paths": ["remefs://project/team"]}},
+        allowed_paths=["remefs://project/team/shared", "remefs://project/other"],
     ) as app:
         service = http_service(app)
         async with httpx.AsyncClient(

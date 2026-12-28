@@ -69,6 +69,8 @@ reme update_frontmatter path=remefs://project/mail-practice/draft.md \
 | Edit just the attempt count | Resubmit the whole `review` object. `review.attempts` is a literal key |
 | Store booleans or text | `value=true` is boolean, `'value="true"'` is text. `value=null` retains the field |
 
+When a ReMe agent updates the indexed tag field, the tool decodes a JSON array sent as a string once, then applies the usual tag checks. Direct API calls still require an array. Strings in other fields stay unchanged.
+
 ## 4. Inspect the directory at a glance {#list-frontmatter}
 
 ```bash

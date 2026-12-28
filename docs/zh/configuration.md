@@ -41,7 +41,7 @@ Python 也接受相同的字段，例如 `ReMe(config="default", workspace={"roo
 | 笔记和资源 | `workspace` 下的 `session_dir`、`project_dir`、`global_dir`、`plugin_dir`、`resource_dir` 默认依次为 `session`、`project`、`global`、`plugin`、`resource` |
 | 运行数据 | `workspace.agent_dir` 默认 `reme_agents`，`workspace.storage_dir` 默认 `storage`，`workspace.index_dir` 默认 `indexes` |
 | 语言和时间 | `language` 默认 `en`，可选 `zh`。`timezone` 默认 `Asia/Shanghai`，设为 `null` 跟随系统。各计划的 `timezone` 独立设置，默认 UTC |
-| 授权和 Agent 环境 | `allowed_paths` 默认 `null`，`[]` 禁止访问。`allow_host_python` 默认 `false`，请先了解[执行权限](./python_engine.md)。`environment` 默认为 `{}`，提供 Agent 共用的环境变量，`TZ` 由 `timezone` 决定 |
+| 授权和 Agent 环境 | `allowed_paths` 只接受 ReMeFS URI，例如 `["remefs://project/team"]`。默认 `null` 不额外限制，`[]` 禁止访问。`allow_host_python` 默认 `false`，请先了解[执行权限](./python_engine.md)。`environment` 默认为 `{}`，提供 Agent 共用的环境变量，`TZ` 由 `timezone` 决定 |
 
 要使用默认位置，省略 `workspace.root` 或 `workspace.state_root`，也可以填 `null`。空字符串会报错。用 `reme daemon status config=notes.yaml` 和 `reme daemon stop config=notes.yaml` 管理同一实例。如果启动时额外指定了 `root`、`state_root` 或 `instance`，查询和停止时也要带上这些覆盖值。
 

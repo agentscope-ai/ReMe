@@ -58,7 +58,7 @@ class ManageProjectStep(ScopedStep):
         request = ctx.request
         if request.action == "list":
             root = agent.workspace_dirs.workspace_path("project_dir")
-            allowed = await agent.file_system.map_workspace_paths(self.allowed_paths)
+            allowed = await agent.file_system.resolve_allowed_paths(self.allowed_paths)
             scope = self.request_grant(agent.file_system, CallScope([root]).restrict(allowed))
             return [
                 {"project_name": name, "path": path}

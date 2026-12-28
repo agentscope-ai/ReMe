@@ -818,7 +818,7 @@ async def test_resource_grant_alone_cannot_write_inboxes(make_app, tmp_path):
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
         for job in ("watch_codex", "cleanup_resources"):
-            assert not (await invoke(app, job, _allowed_paths=["resource"])).success
+            assert not (await invoke(app, job, _allowed_paths=["remefs://resource"])).success
         assert not (tmp_path / "workspace/resource/codex/first").exists()
         assert (await invoke(app, "watch_codex")).success
         assert len((await (await app.component("inbox", "auto_memory")).state())["ready"]) == 1

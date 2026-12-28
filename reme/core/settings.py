@@ -7,7 +7,7 @@ from pydantic import Field, field_validator, model_validator
 
 from ..app.schema.config import RuntimeConfig, Workspace
 from .constants import INBOX_DIR, LOCATION_DIR, SKILLS_DIR
-from .schema.file_path import RemePath, portable_filename_key, workspace_relative
+from .schema.file_path import RemePath, RemeUri, portable_filename_key, workspace_relative
 
 _FILE_DIRS = ("project_dir", "resource_dir", "session_dir", "global_dir", "plugin_dir")
 
@@ -66,7 +66,7 @@ class ReMeConfig(RuntimeConfig):
 
     workspace: WorkspaceDirectories = Field(default_factory=WorkspaceDirectories)
     timezone: str | None = "Asia/Shanghai"
-    allowed_paths: list[str] | None = None
+    allowed_paths: list[RemeUri] | None = None
     allow_host_python: bool = Field(default=False, strict=True)
     environment: dict[str, str] = Field(default_factory=dict)
 

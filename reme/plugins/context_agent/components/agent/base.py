@@ -141,7 +141,7 @@ class ContextAgent(BaseComponent):
         """Resolve the memory target before a snapshot is taken."""
 
     async def _batch_scope(self, path, items, allowed):
-        limits = await self.file_system.map_workspace_paths(allowed)
+        limits = await self.file_system.resolve_allowed_paths(allowed)
         scope = writable(path).restrict(limits)
         scope.require(path, write=True)
         if limits is not None and self.uses_harness:
@@ -177,7 +177,7 @@ class ContextAgent(BaseComponent):
             allowed,
         )
         roots = CallScope([PathGrant(path) for path in options.get("skill_roots", ())])
-        scope = roots.restrict(await self.file_system.map_workspace_paths(limits))
+        scope = roots.restrict(await self.file_system.resolve_allowed_paths(limits))
         for path in self.skills:
             scope.require(path)
         return await self.skill_catalog.select(self.skills)

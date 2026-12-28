@@ -139,14 +139,12 @@ async def test_four_summary_roots_and_isolated_filters(make_app, storage, preset
             {"type": "plugin", "harness": "codex"},
         ]:
             assert not (await invoke(app, "list_context", **args)).success
-        # Native workspace path grants are only meaningful for local storage.
-        allowed = ["project/mailer", "global"]
+        allowed = ["remefs://project/mailer", "remefs://global"]
         results = (await invoke(app, "list_context", _allowed_paths=allowed)).answer
-        visible = 1 if storage == "local" else 0
         assert {k: v["total"] for k, v in results.items()} == {
-            "global": visible,
+            "global": 1,
             "session": 0,
-            "project": visible,
+            "project": 1,
             "plugin": 0,
         }
         hits = await invoke(app, "search", query="guideline", _allowed_paths=allowed)
@@ -155,7 +153,7 @@ async def test_four_summary_roots_and_isolated_filters(make_app, storage, preset
             "remefs://project/mailer/SUMMARY.md",
             "remefs://project/mailer/detail.md",
         }
-        assert {hit["path"] for hit in hits.metadata["results"]} == (expected if visible else set())
+        assert {hit["path"] for hit in hits.metadata["results"]} == expected
         index = await app.component("context_index")
         assert len(index.sources) == 8
         await index.rebuild()
@@ -207,7 +205,7 @@ async def test_agent_project_bindings_and_tasks(make_app, tmp_path):
             "enabled": True,
             "projects": {"mailer": ["/work/mail"], "admin": [r"C:\Admin"]},
         }
-        allowed = ["project/mailer"]
+        allowed = ["remefs://project/mailer"]
         scoped = await invoke(app, "manage_project", action="list", _allowed_paths=allowed)
         assert scoped.answer == [{"project_name": "mailer", "path": "/work/mail"}]
         assert not (await project("bind", paths=["/new"], _allowed_paths=allowed)).success
@@ -344,7 +342,7 @@ async def test_session_summaries_survive_source_cleanup_and_page_by_mtime(make_a
         ]
         assert (await sessions(session_id="a"))["total"] == 2
         assert (await sessions(harness="codex", session_id="a"))["total"] == 1
-        grouped = await sessions(group_by="harness", _allowed_paths=["session/codex"])
+        grouped = await sessions(group_by="harness", _allowed_paths=["remefs://session/codex"])
         assert grouped["items"] == [{"harness": "codex", "session_count": 2}]
         (root / "codex/b/SUMMARY.md").unlink()
         (root / "codex/a/SUMMARY.md").write_text("  ")
@@ -430,7 +428,7 @@ async def test_external_session_edits_invalidate_citations_and_pending_inbox(mak
         path = item["resource_path"]
         citation = item["reme_shell"]
         assert (await invoke(app, "shell", **citation)).success
-        assert not (await invoke(app, "shell", **citation, _allowed_paths=["project"])).success
+        assert not (await invoke(app, "shell", **citation, _allowed_paths=["remefs://project"])).success
         assert (await invoke(app, "shell", cmd=f"sed -i 's/original/revised/' {path}")).success
         assert "revised" in (await invoke(app, "python", code=f"print(reme.cat('{path}'))")).answer
         expired = await invoke(app, "shell", **citation)
@@ -462,7 +460,7 @@ async def test_reminder_deduplication_and_ownership(make_app):
         assert not (await invoke(app, "reminder_inbox", include_read_hours=24)).success
         assert not (await invoke(app, "reminder_outbox", action="add", **add)).success
         assert not (await invoke(app, "reminder_inbox", action="cancel", notice_id=notice["notice_id"])).success
-        assert not (await invoke(app, "reminder_inbox", _allowed_paths=["global"])).success
+        assert not (await invoke(app, "reminder_inbox", _allowed_paths=["remefs://global"])).success
 
 
 @pytest.mark.parametrize("sqlite", [False, True])
