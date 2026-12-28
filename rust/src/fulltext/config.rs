@@ -1,3 +1,4 @@
+use super::{MAX_STOPWORD_BYTES, MAX_STOPWORD_LIST_BYTES, MAX_STOPWORDS};
 use crate::api::{RemeError, RemeResult};
 use encoding_rs::Encoding;
 use serde::{Deserialize, Serialize};
@@ -49,9 +50,12 @@ impl RemeIndexConfig {
                 "BM25 requires finite k1 > 0 and 0 <= b <= 1",
             ));
         }
-        if self.stopwords.len() > 32768
-            || self.stopwords.iter().any(|word| word.len() > 4096)
-            || self.stopwords.iter().map(String::len).sum::<usize>() > 1024 * 1024
+        if self.stopwords.len() > MAX_STOPWORDS
+            || self
+                .stopwords
+                .iter()
+                .any(|word| word.len() > MAX_STOPWORD_BYTES)
+            || self.stopwords.iter().map(String::len).sum::<usize>() > MAX_STOPWORD_LIST_BYTES
         {
             return Err(RemeError::limit("stopwords"));
         }
@@ -70,8 +74,11 @@ impl RemeIndexConfig {
             .collect();
         self.stopwords.sort_unstable();
         self.stopwords.dedup();
-        if self.stopwords.iter().any(|word| word.len() > 4096)
-            || self.stopwords.iter().map(String::len).sum::<usize>() > 1024 * 1024
+        if self
+            .stopwords
+            .iter()
+            .any(|word| word.len() > MAX_STOPWORD_BYTES)
+            || self.stopwords.iter().map(String::len).sum::<usize>() > MAX_STOPWORD_LIST_BYTES
         {
             return Err(RemeError::limit("normalized stopwords"));
         }

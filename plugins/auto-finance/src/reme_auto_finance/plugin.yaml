@@ -1,0 +1,66 @@
+requires:
+  - context-agent
+backends:
+  - components.agent
+  - components.connector
+defaults:
+  components:
+    connector:
+      finance_sources:
+        backend: finance_sources
+        settings:
+          feeds:
+            - cls
+            - nbs
+            - fed
+            - ecb
+            - hkma
+            - chinanews
+            - coindesk
+            - nbs_calendar
+            - fomc_calendar
+        refs:
+          store: auto-finance
+    inbox:
+      auto-finance:
+        backend: message
+        settings:
+          min_items: 1
+    context_agent:
+      auto-finance:
+        backend: auto-finance
+        settings:
+          metals: ${FINANCE_METALS_ENABLED:-0}
+          job_tools:
+            - read_inbox
+            - shell
+            - view_image
+            - python
+            - apply_patch
+            - list_frontmatter
+            - list_tags
+            - update_frontmatter
+            - search
+            - traverse
+            - reminder_outbox
+          skills:
+            - reme-fs-mcp
+            - reme-record
+        refs:
+          inbox: auto-finance
+          personal: remy
+  jobs:
+    run_auto_finance:
+      description: Review news, release schedules and market observations in bounded batches.
+      steps:
+        - backend: collect_connector_step
+          refs:
+            connector: finance_sources
+        - backend: run_context_agent_step
+          refs:
+            context_agent: auto-finance
+      expose: false
+  schedules:
+    record:
+      job: run_auto_finance
+      cron: '*/5 * * * *'

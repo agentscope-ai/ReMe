@@ -1,0 +1,5 @@
+plugins:
+  - file-system
+  - auto-memory
+  - auto-dream
+  - auto-project

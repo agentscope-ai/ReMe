@@ -47,7 +47,11 @@ pub(crate) fn lex(
             }
             continue;
         }
-        let token = if byte == b'"' {
+        let quoted_field = !allow_patterns && byte == b'.' && input.get(i + 1) == Some(&b'"');
+        let token = if byte == b'"' || quoted_field {
+            if quoted_field {
+                i += 1;
+            }
             let start = i;
             i += 1;
             while i < input.len() {
@@ -64,10 +68,13 @@ pub(crate) fn lex(
             let text = source
                 .get(start..i)
                 .ok_or_else(|| RemeError::config("incomplete language string"))?;
-            Token::String(
-                serde_json::from_str(text)
-                    .map_err(|e| RemeError::config(format!("invalid program string: {e}")))?,
-            )
+            let text = serde_json::from_str(text)
+                .map_err(|e| RemeError::config(format!("invalid program string: {e}")))?;
+            if quoted_field {
+                Token::Field(text)
+            } else {
+                Token::String(text)
+            }
         } else if byte.is_ascii_digit() {
             let start = i;
             i += 1;

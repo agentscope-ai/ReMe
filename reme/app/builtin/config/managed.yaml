@@ -1,0 +1,21 @@
+# Only daemon-managed services receive this client.
+components:
+  daemon_client:
+    default:
+      backend: local
+
+jobs:
+  manage_task:
+    expose: false
+    description: Inspect and manage independent Python tasks.
+    steps:
+      - backend: manage_task_step
+        refs:
+          daemon_client: default
+  manage_service:
+    expose: false
+    description: Inspect and manage the supervised worker.
+    steps:
+      - backend: manage_service_step
+        refs:
+          daemon_client: default

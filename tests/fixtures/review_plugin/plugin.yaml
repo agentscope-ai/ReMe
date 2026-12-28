@@ -1,0 +1,4 @@
+requires:
+  - context-agent
+backends:
+  - components.review

@@ -129,52 +129,54 @@ pub(crate) fn model<T: serde::de::DeserializeOwned>(
         .map_err(|e| exception(py, RemeError::config(e.to_string())))
 }
 
-/// Concrete sequence iteration bypasses Python subclass __iter__ / __len__ overrides.
-pub(crate) fn strings(
-    py: Python<'_>,
-    value: Option<&Bound<'_, PyAny>>,
-    count: usize,
-    bytes: usize,
-) -> PyResult<Vec<String>> {
-    let Some(value) = value else {
-        return Ok(Vec::new());
-    };
-    if let Ok(values) = value.cast::<PyList>() {
-        collect_strings(py, values.iter(), values.len(), count, bytes)
-    } else if let Ok(values) = value.cast::<PyTuple>() {
-        collect_strings(py, values.iter(), values.len(), count, bytes)
-    } else {
-        Err(exception(
-            py,
-            RemeError::config("expected a list or tuple of strings"),
-        ))
-    }
+/// Limit sequence allocation before copying Python strings into the engine.
+#[derive(Clone, Copy)]
+pub(super) struct StringLimits {
+    pub count: usize,
+    pub item_bytes: usize,
+    pub total_bytes: usize,
 }
-fn collect_strings<'py>(
-    py: Python<'py>,
-    values: impl Iterator<Item = Bound<'py, PyAny>>,
-    length: usize,
-    count: usize,
-    bytes: usize,
-) -> PyResult<Vec<String>> {
-    if length > count {
-        return Err(exception(py, RemeError::limit("string count")));
-    }
-    let mut result = Vec::new();
-    let mut total = 0usize;
-    for item in values {
-        let item = item
-            .cast::<PyString>()
-            .map_err(|_| exception(py, RemeError::config("expected a string")))?;
-        let text = item.to_str()?;
-        total = total
-            .checked_add(text.len())
-            .filter(|length| *length <= bytes)
-            .ok_or_else(|| exception(py, RemeError::limit("string bytes")))?;
-        if text.len() > 4096 {
-            return Err(exception(py, RemeError::limit("string bytes")));
+
+impl StringLimits {
+    /// Concrete iteration bypasses Python subclass __iter__ and __len__ overrides.
+    pub fn extract(self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+        if let Ok(values) = value.cast::<PyList>() {
+            self.collect(py, values.iter(), values.len())
+        } else if let Ok(values) = value.cast::<PyTuple>() {
+            self.collect(py, values.iter(), values.len())
+        } else {
+            Err(exception(
+                py,
+                RemeError::config("expected a list or tuple of strings"),
+            ))
         }
-        result.push(text.to_owned());
     }
-    Ok(result)
+
+    fn collect<'py>(
+        self,
+        py: Python<'py>,
+        values: impl Iterator<Item = Bound<'py, PyAny>>,
+        length: usize,
+    ) -> PyResult<Vec<String>> {
+        if length > self.count {
+            return Err(exception(py, RemeError::limit("string count")));
+        }
+        let mut result = Vec::new();
+        let mut total = 0usize;
+        for item in values {
+            let item = item
+                .cast::<PyString>()
+                .map_err(|_| exception(py, RemeError::config("expected a string")))?;
+            let text = item.to_str()?;
+            total = total
+                .checked_add(text.len())
+                .filter(|length| *length <= self.total_bytes)
+                .ok_or_else(|| exception(py, RemeError::limit("string bytes")))?;
+            if text.len() > self.item_bytes {
+                return Err(exception(py, RemeError::limit("string bytes")));
+            }
+            result.push(text.to_owned());
+        }
+        Ok(result)
+    }
 }

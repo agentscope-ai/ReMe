@@ -1,0 +1,114 @@
+"""Compile the guide's runtime examples without starting services or reading users' workspaces."""
+
+import ast
+import re
+import shlex
+import tomllib
+from importlib import import_module
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import yaml
+
+from reme import ReMe
+from reme.app.config import parse
+from reme.app.core import Caller
+from reme.app.services.cli.commands import split_call
+from reme.core.schema.file_transfer import TransferRequest
+
+SITE = Path(__file__).resolve().parents[1] / ".generated" / "site"
+
+
+def check_imports(page, source):
+    for snippet in re.findall(r"^```python\n(.*?)^```", source, flags=re.MULTILINE | re.DOTALL):
+        for node in ast.walk(ast.parse(snippet, filename=str(page))):
+            if isinstance(node, ast.ImportFrom) and node.module and node.module.partition(".")[0] == "reme":
+                module = import_module(node.module)
+                for name in node.names:
+                    assert hasattr(module, name.name), f"{page}: cannot import {name.name} from {node.module}"
+
+
+def check_plugin_packages(source):
+    """A flat package list must include the subpackages referenced by its manifest."""
+    for snippet in re.findall(r"^```toml\n(.*?)^```", source, flags=re.MULTILINE | re.DOTALL):
+        project = tomllib.loads(snippet)
+        packages = project.get("tool", {}).get("setuptools", {}).get("packages")
+        if not isinstance(packages, list):
+            continue
+        entries = project["project"]["entry-points"]["reme.plugins"]
+        for block in re.findall(r"^```yaml\n(.*?)^```", source, flags=re.MULTILINE | re.DOTALL):
+            for module in yaml.safe_load(block).get("backends", ()):
+                for root in entries.values():
+                    package = f"{root}.{module}".rpartition(".")[0]
+                    assert package in packages, f"Missing {package} in tool.setuptools.packages"
+
+
+def check_calls(source, app, *, tutorial=False):
+    """Validate documented requests without running shell code, file transfers or Jobs."""
+    for block in re.findall(r"^```bash\b[^\n]*\n(.*?)^```", source, flags=re.MULTILINE | re.DOTALL):
+        for line in re.findall(r"^reme (.+)$", block.replace("\\\n", ""), flags=re.MULTILINE):
+            name, *args = shlex.split(line)
+            if name in {"config", "daemon", "plugin", "start"}:
+                continue
+            target = app
+            if name == "run":
+                # The local CLI compiles its own plan before resolving the Job.
+                config, name, params = split_call([a for a in args if a not in {"--json", "--stream"}], "Job")
+                if tutorial and (
+                    config.get("config") in {"status.yaml", "mail.yaml"} or config.get("plugins") == ["auto-mail"]
+                ):
+                    # These Jobs depend on mail plugins built by the reader.
+                    continue
+                plan = ReMe.plan(config, launch=app.paths.launch)
+                target = ReMe(runtime_plan=plan, lazy_components=True)
+            else:
+                if tutorial and name == "mail_status":
+                    continue
+                params = parse([arg for arg in args if re.match(r"^[\w.-]+=", arg)])
+            job = target.job_manager.get_visible(name, Caller(protocol="cli"))
+            assert job is not None, f"Unavailable Job: {name}"
+            if any(arg.startswith("<") for arg in args):
+                field = target.stdin_field(name, params)
+                assert field, f"Unexpected stdin for {name}"
+                params[field] = "sample input"
+            if name in {"upload", "download"}:
+                TransferRequest.model_validate(params)
+            else:
+                job.parse(params)
+
+
+def check(page, folder, app):
+    source = page.read_text(encoding="utf-8")
+    check_imports(page, source)
+    tutorial = page.parent.name == "plugins"
+    check_calls(source, app, tutorial=tutorial)
+    if tutorial:
+        # The examples use plugins readers build locally, outside the site environment.
+        check_plugin_packages(source)
+        return
+    for snippet in re.findall(r"^```yaml\n(.*?)^```", source, flags=re.MULTILINE | re.DOTALL):
+        settings = yaml.safe_load(snippet)
+        if not isinstance(settings, dict):
+            continue
+        if not set(settings).intersection({"jobs", "components", "schedules", "extends", "service", "plugins"}):
+            continue
+        # A fragment in the command-limits guide extends the preceding file example.
+        settings.setdefault("extends", "file_system")
+        example = folder / page.with_suffix(".yaml").name
+        example.write_text(yaml.safe_dump(settings), encoding="utf-8")
+        ReMe.plan({"config": str(example)}, managed=True, launch=folder)
+
+    for command in re.findall(r"^reme start(?: .*)?$", source.replace("\\\n", ""), flags=re.MULTILINE):
+        if ".yaml" not in command:
+            ReMe.plan(parse(shlex.split(command)[2:], deployment=True), managed=True, launch=folder)
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as workspace:
+        app = ReMe(config="default", launch=workspace, workspace={"root": workspace})
+        for language in ("en", "zh"):
+            for guide in sorted((SITE / language).rglob("*.md")):
+                try:
+                    check(guide, Path(workspace), app)
+                except Exception as exc:
+                    raise RuntimeError(f"Invalid configuration in {guide.relative_to(SITE)}") from exc

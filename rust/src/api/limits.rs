@@ -99,9 +99,30 @@ impl RemeOperationLimits {
                 "max_vm_stack must be <=512 and max_value_depth <=128",
             ));
         }
-        let value = serde_json::to_value(self).map_err(|e| RemeError::config(e.to_string()))?;
-        for (name, value) in value.as_object().expect("limits serialize as an object") {
-            if !value.is_null() && value.as_u64().is_none_or(|n| n == 0) {
+        for (name, zero) in [
+            ("max_state_bytes", self.max_state_bytes == Some(0)),
+            ("max_output_bytes", self.max_output_bytes == 0),
+            ("max_record_bytes", self.max_record_bytes == 0),
+            ("max_sort_bytes", self.max_sort_bytes == 0),
+            ("max_sort_records", self.max_sort_records == 0),
+            ("max_pattern_bytes", self.max_pattern_bytes == 0),
+            ("max_diff_bytes", self.max_diff_bytes == 0),
+            ("max_diff_lines", self.max_diff_lines == 0),
+            ("max_multi_inputs", self.max_multi_inputs == 0),
+            ("max_program_bytes", self.max_program_bytes == 0),
+            (
+                "max_program_instructions",
+                self.max_program_instructions == 0,
+            ),
+            ("max_vm_steps", self.max_vm_steps == 0),
+            ("max_vm_stack", self.max_vm_stack == 0),
+            ("max_value_depth", self.max_value_depth == 0),
+            ("max_json_value_bytes", self.max_json_value_bytes == 0),
+            ("max_generated_records", self.max_generated_records == 0),
+            ("max_numeric_digits", self.max_numeric_digits == 0),
+            ("max_format_width", self.max_format_width == 0),
+        ] {
+            if zero {
                 return Err(RemeError::config(format!("{name} must be positive")));
             }
         }

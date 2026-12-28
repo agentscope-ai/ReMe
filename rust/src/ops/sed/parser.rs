@@ -2,6 +2,7 @@ use crate::{api::*, ops::search::Matcher, runtime::operation::OperationContext};
 use std::sync::Arc;
 pub(crate) enum Address {
     Line(u64),
+    Last,
     Pattern(Arc<Matcher>),
 }
 pub(crate) enum Replacement {
@@ -10,6 +11,8 @@ pub(crate) enum Replacement {
 }
 pub(crate) enum Command {
     Print,
+    LineNumber,
+    Group(usize),
     Delete,
     Quit,
     Substitute {
@@ -87,6 +90,10 @@ impl Parser<'_> {
                 self.context,
             )?))));
         }
+        if self.source.get(self.position) == Some(&b'$') {
+            self.position += 1;
+            return Ok(Some(Address::Last));
+        }
         let start = self.position;
         while self
             .source
@@ -128,6 +135,8 @@ impl Parser<'_> {
         self.position += 1;
         let command = match code {
             b'p' => Command::Print,
+            b'=' => Command::LineNumber,
+            b'{' => Command::Group(0),
             b'd' => Command::Delete,
             b'q' => Command::Quit,
             b's' => {
@@ -162,10 +171,11 @@ impl Parser<'_> {
             _ => return Err(RemeError::config("unsupported sed command")),
         };
         self.whitespace();
-        if self
-            .source
-            .get(self.position)
-            .is_some_and(|b| !matches!(b, b';' | b'\n' | b'\r'))
+        if !matches!(command, Command::Group(_))
+            && self
+                .source
+                .get(self.position)
+                .is_some_and(|b| !matches!(b, b';' | b'\n' | b'\r' | b'}'))
         {
             return Err(RemeError::config("unsupported sed command suffix"));
         }
@@ -234,7 +244,8 @@ pub(crate) fn compile(
     {
         return Err(RemeError::limit("sed program bytes"));
     }
-    let mut program = Vec::new();
+    let mut program: Vec<Instruction> = Vec::new();
+    let mut groups: Vec<usize> = Vec::new();
     for script in scripts {
         let mut parser = Parser {
             source: script.as_bytes(),
@@ -243,12 +254,28 @@ pub(crate) fn compile(
         };
         parser.separators();
         while parser.position < parser.source.len() {
+            if parser.source[parser.position] == b'}' {
+                let start = groups
+                    .pop()
+                    .ok_or_else(|| RemeError::config("unexpected sed group end"))?;
+                program[start].command = Command::Group(program.len());
+                parser.position += 1;
+                parser.separators();
+                continue;
+            }
             if program.len() >= context.limits.max_program_instructions {
                 return Err(RemeError::limit("sed instructions"));
             }
-            program.push(parser.instruction()?);
+            let instruction = parser.instruction()?;
+            if matches!(instruction.command, Command::Group(_)) {
+                groups.push(program.len());
+            }
+            program.push(instruction);
             parser.separators();
         }
+    }
+    if !groups.is_empty() {
+        return Err(RemeError::config("unterminated sed group"));
     }
     Ok(program)
 }

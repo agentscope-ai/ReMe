@@ -1,396 +1,243 @@
-"""Main application entry point."""
+"""ReMe application and its plugin-specific assembly rules."""
 
-import asyncio
-import heapq
-from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import aclosing
-from inspect import getattr_static
-from typing import Any, AsyncGenerator, TypeVar
+from collections import defaultdict
+from contextlib import ExitStack
+from importlib.metadata import PackageNotFoundError, version
+from importlib.util import find_spec
 
-from .context import ApplicationContext
 from .._version import __version__
-from ..components.base import BaseComponent
-from ..components.job import BackgroundJob, BaseJob, CronJob, StreamJob
-from ..components.service import BaseService
-from ..enumeration import ComponentEnum, ComponentType, component_type_name
-from ..plugin import resolve_plugin_runtime
-from ..schema import ComponentConfig, Response, StreamChunk
-from ..utils.async_utils import finish_cleanup
-from ..utils.streaming import execute_stream_task
-from .banner import print_logo
-from ..utils.logger_utils import get_logger
+from ..app import Application
+from ..app.schema import JobConfig
+from .constants import FILE_TRANSFER_JOBS
+from .schema.file_path import portable_filename_key
+from .services import cli, http, mcp
+from .services.banner import LOGO
+from .settings import ReMeConfig
+from .workspace import lock_workspace, runtime_directories
 
-T = TypeVar("T", bound=BaseComponent)
-_NodeKey = tuple[str, str]
-_UNSET = object()
+HOST_WARNING = (
+    "Python sandbox disabled. Code runs on the ReMe server with the service account's permissions "
+    "and can access files outside the ReMe workspace."
+)
 
 
-class Application(BaseComponent):
-    """Wires components from config and runs jobs against them."""
+def python_runtime(allow_host_python):
+    """A broken installation is an error, never authorization for a host fallback."""
+    if find_spec("wasi_python") is not None:
+        return "wasi"
+    try:
+        version("wasi-python")
+    except PackageNotFoundError:
+        return "host" if allow_host_python else "disabled"
+    raise ValueError("WASI Python installation is broken. Reinstall reme-ai[core].")
 
-    def __init__(self, **kwargs) -> None:
-        runtime = resolve_plugin_runtime(kwargs)
-        self.context = ApplicationContext(registry=runtime.registry, **runtime.config)
-        self._started_components: list[BaseComponent] = []
-        self._component_mutation_lock = asyncio.Lock()
 
-        self._setup_workspace_directories()
-        logger = get_logger(
-            log_to_console=self.config.log_to_console,
-            log_to_file=self.config.log_to_file,
-            force_init=True,
-        )
-        super().__init__()
-        self._init_service()
+def _steps(job):
+    # The framework validates the full configuration after application-specific fields are resolved.
+    return JobConfig.model_construct(steps=job.get("steps", [])).bindings()
 
-        if self.config.enable_logo:
-            print_logo(self.config, self.context.service)
-        logger.info(f"Initializing {self.config.app_name} Application v{__version__}")
-        self._init_components()
-        self._init_jobs()
+
+def _protect_inboxes(components, registry):
+    """Cleanup protects all harness inboxes on the store, regardless of delivery grants."""
+    if "connector-harness.harness" not in registry.aliases.get("components.resource_store", {}):
+        return
+    from ..plugins.connector_harness.components.inbox import HarnessInbox
+    from ..plugins.connector_harness.components.store.harness import HarnessStore
+
+    def file_system(binding):
+        owner = binding["backend"].rpartition(".")[0]
+        ref = binding.get("refs", {}).get("file_system", "default")
+        return registry.component_name("file_system", ref, owner)
+
+    for store in components.get("resource_store", {}).values():
+        if not issubclass(registry.get("resource_store", store["backend"]), HarnessStore):
+            continue
+        target = file_system(store)
+        store.setdefault("refs", {})["inboxes"] = [
+            name
+            for name, box in components.get("inbox", {}).items()
+            if issubclass(registry.get("inbox", box["backend"]), HarnessInbox) and file_system(box) == target
+        ]
+
+
+def _subscribe(merged, aliases):
+    """Intersect Inbox subscriptions with the active sources and their grants."""
+    components = merged.get("components", {})
+    connectors = components.get("connector", {})
+    sources = {
+        full: name
+        for full, name in aliases.get("components.connector", {}).items()
+        if name in connectors and connectors[name]["backend"].startswith("connector-harness.")
+    }
+    selected = defaultdict(list)
+    directories = {}
+    for name, box in components.get("inbox", {}).items():
+        # Adding another source must never rename or share an existing Inbox directory.
+        directory = portable_filename_key(name.rpartition(".")[2])
+        if directory in directories:
+            raise ValueError(f"Inbox directory conflict: {directories[directory]} and {name}")
+        directories[directory] = name
+        patterns = box.pop("subscriptions", [])
+        if not isinstance(patterns, list) or not all(isinstance(k, str) for k in patterns):
+            raise ValueError(f"inbox.{name}.subscriptions must be a list of connector names")
+        for pattern in patterns:
+            matches = [key for key in sources if pattern in (key, key.rpartition(".")[0] + ".*")]
+            if not matches:
+                raise ValueError(f"inbox.{name}: unknown subscription {pattern}")
+            for key in matches:
+                if name not in selected[key]:
+                    selected[key].append(name)
+
+    direct = "connector-harness" in merged["plugins"]
+    boxes = aliases.get("components.inbox", {})
+    for key, name in sources.items():
+        refs = connectors[name].setdefault("refs", {})
+        grants = refs.get("recipients")
+        recipients = selected[key]
+        if grants is not None:
+            if not isinstance(grants, list) or not all(isinstance(value, str) for value in grants):
+                raise ValueError(f"{key}.refs.recipients must be a list")
+            allowed = {boxes.get(value, value) for value in grants}
+            recipients = [box for box in recipients if box in allowed]
+        refs["recipients"] = []
+        for job in merged.get("jobs", {}).values():
+            if not any(step.get("refs", {}).get("connector") in (key, name) for step in _steps(job)):
+                continue
+            if not recipients and not direct:
+                job["enabled"] = False
+            if job.get("enabled", True):
+                refs["recipients"] = recipients
+
+
+def _configure_tools(merged, aliases):
+    """Agent tools are selected explicitly, independent of transport visibility."""
+    components = merged.get("components", {})
+    jobs = merged.get("jobs", {})
+    for kind in ("context_agent", "agent_wrapper"):
+        for name, binding in components.get(kind, {}).items():
+            settings = binding.get("settings", {})
+            if kind == "agent_wrapper" and "job_tools" not in settings:
+                continue
+            tools = settings.get("job_tools", [])
+            if not isinstance(tools, list) or not all(isinstance(key, str) for key in tools):
+                raise ValueError(f"{kind}.{name}.job_tools must be a list of job names")
+            resolved = [aliases.get("jobs", {}).get(key, key) for key in tools]
+            if unknown := set(resolved) - jobs.keys():
+                raise ValueError(f"{kind}.{name}.job_tools: unknown Jobs {sorted(unknown)}")
+            inbox = aliases.get("jobs", {}).get("context-agent.read_inbox")
+            if kind == "context_agent" and (inbox not in resolved or not jobs[inbox].get("enabled", True)):
+                raise ValueError(f"{kind}.{name}.job_tools must include the enabled read_inbox Job")
+            settings["job_tools"] = resolved
+
+
+class ReMe(Application):
+    app_name = "reme"
+    default_port = 2333
+    version = __version__
+    logo = LOGO
+    defaults = "reme:builtin/config/default.yaml"
+    config_model = ReMeConfig
+    cli_local_fields = {name: ("local_path",) for name in FILE_TRANSFER_JOBS}
+    launch_env = (
+        "LLM_API_KEY",
+        "CC_LLM_API_KEY",
+        "DASHSCOPE_API_KEY",
+        "LLM_BASE_URL",
+        "CC_LLM_BASE_URL",
+        "LLM_MODEL_NAME",
+        "REME_MODEL_EFFORT",
+    )
+
+    def __init__(self, **kwargs):
+        self.metadata = {}
+        self._workspace = ExitStack()
+        super().__init__(**kwargs)
+
+    @classmethod
+    def configure(cls, merged, registry):
+        _subscribe(merged, registry.aliases)
+        _protect_inboxes(merged.get("components", {}), registry)
+        jobs = merged.get("jobs", {})
+        for name, job in jobs.items():
+            if "allowed_paths" in job:
+                paths = job.pop("allowed_paths")
+                for step in _steps(job):
+                    settings = step.setdefault("settings", {})
+                    if "allowed_paths" in settings:
+                        raise ValueError(f"jobs.{name}: specify allowed_paths once on the Job")
+                    settings["allowed_paths"] = paths
+        aliases = registry.aliases.get("jobs", {})
+        python = jobs.get(aliases.get("file-system.python"))
+        runtime = "disabled"
+        if python and python.get("enabled", True):
+            runtime = python_runtime(merged.get("allow_host_python") is True)
+            if runtime == "disabled":
+                if python.get("enabled") is True:
+                    raise ValueError("Install reme-ai[core] on the ReMe server to enable Python.")
+                python["enabled"] = False
+        if "file-system.shell" in aliases:
+            from reme.plugins.file_system.steps.execution import describe_execution
+
+            describe_execution(merged, aliases, runtime, HOST_WARNING)
+
+        if jobs:
+            _configure_tools(merged, registry.aliases)
+
+        for name in FILE_TRANSFER_JOBS:
+            if jobs.get(aliases.get(name), {}).get("defaults"):
+                raise ValueError(f"Transfer Job {name} does not accept defaults")
+
+    async def _start(self):
+        # Claim the workspace before any component can publish files or recover a journal.
+        self._workspace.enter_context(lock_workspace(self.paths.workspace))
+        if self.host_python:
+            self.logger.warning(HOST_WARNING)
+        await super()._start()
+
+    async def _close(self):
+        with self._workspace:
+            await super()._close()
 
     @property
-    def config(self):
-        """Typed view onto the application config held by the context."""
-        return self.context.app_config
+    def host_python(self):
+        job = self.config.jobs.get(self.registry.aliases.get("jobs", {}).get("file-system.python"))
+        return bool(job and job.enabled and self.config.allow_host_python and python_runtime(True) == "host")
 
-    # ----- Wiring (called once during __init__) --------------------------
-
-    def _setup_workspace_directories(self) -> None:
-        """Ensure the workspace root and configured subdirectories exist on disk."""
-        for path in self.config.workspace_directories:
-            path.mkdir(parents=True, exist_ok=True)
-
-    def _init_service(self) -> None:
-        """Instantiate the single service backend declared in config.service."""
-        self.context.service = self._instantiate(
-            ComponentEnum.SERVICE,
-            self.config.service,
-            label="Service",
-            expected_type=BaseService,
-        )
-
-    def _init_components(self) -> None:
-        """Instantiate every component declared under config.components."""
-        for ctype, group in self.config.components.items():
-            self.context.components[ctype] = {}
-            for name, cfg in group.items():
-                self.context.components[ctype][name] = self._instantiate(
-                    ctype,
-                    cfg,
-                    label=f"Component '{name}'",
-                    expected_type=BaseComponent,
-                    name=name,
-                )
-
-    def _init_jobs(self) -> None:
-        """Instantiate every job declared under config.jobs."""
-        for name, cfg in self.config.jobs.items():
-            self.context.jobs[name] = self._instantiate(
-                ComponentEnum.JOB,
-                cfg,
-                label=f"Job '{name}'",
-                expected_type=BaseJob,
-                name=name,
-            )
-
-    def _instantiate(
-        self,
-        ctype: ComponentType,
-        cfg: ComponentConfig,
-        *,
-        label: str,
-        expected_type: type[T],
-        name: str | None = None,
-    ) -> T:
-        """Resolve cfg.backend through the registry and construct the instance.
-
-        `label` is the human-readable identifier used only in error messages.
-        `expected_type` narrows the return type and guards against a backend
-        registered under the wrong component type.
-        `name` is forwarded to the constructor for named components/jobs;
-        leave it None for the service, which is keyed solely by type.
-        """
-        if not cfg.backend:
-            raise ValueError(f"{label} is missing the required 'backend' field")
-        backend_cls = self.context.registry.get(ctype, cfg.backend)
-        if backend_cls is None:
-            raise ValueError(f"Unregistered backend '{cfg.backend}' for {label}")
-
-        params = cfg.model_dump()
-        params["app_context"] = self.context
-        if name is not None:
-            params.setdefault("name", name)
-        instance = backend_cls(**params)
-        if not isinstance(instance, expected_type):
-            got, want = type(instance).__name__, expected_type.__name__
-            raise TypeError(f"{label} backend '{cfg.backend}' produced {got}, expected {want} subclass")
-        return instance
-
-    # ----- Dependency ordering ------------------------------------------
-
-    def _topological_order(
-        self,
-        replacement: tuple[_NodeKey, BaseComponent] | None = None,
-    ) -> list[BaseComponent]:
-        """Return components in dependency order via Kahn's algorithm; raise on missing dep or cycle."""
-        nodes: dict[_NodeKey, BaseComponent] = {
-            (ctype, name): comp for ctype, group in self.context.components.items() for name, comp in group.items()
+    @classmethod
+    def validate_config(cls, config, paths):
+        config.workspace.check_directories(runtime_directories(paths))
+        wrappers = {
+            name: binding.settings
+            for name, binding in config.components.get("agent_wrapper", {}).items()
+            if binding.backend == "context-agent.agentscope"
         }
-        if replacement is not None:
-            nodes[replacement[0]] = replacement[1]
-        in_degree, dependents = self._build_dependency_graph(nodes)
-
-        ready = [k for k, d in in_degree.items() if d == 0]
-        heapq.heapify(ready)
-        ordered: list[BaseComponent] = []
-        while ready:
-            key = heapq.heappop(ready)
-            ordered.append(nodes[key])
-            for downstream in dependents[key]:
-                in_degree[downstream] -= 1
-                if in_degree[downstream] == 0:
-                    heapq.heappush(ready, downstream)
-
-        if len(ordered) != len(nodes):
-            unresolved = [f"{k[0]}:{k[1]}" for k, d in in_degree.items() if d > 0]
-            raise ValueError(f"Circular dependency detected among: {unresolved}")
-        return ordered
-
-    @staticmethod
-    def _build_dependency_graph(
-        nodes: dict[_NodeKey, BaseComponent],
-    ) -> tuple[dict[_NodeKey, int], dict[_NodeKey, list[_NodeKey]]]:
-        """Compute in-degree and adjacency lists; raise if a required dep is missing."""
-        in_degree: dict[_NodeKey, int] = dict.fromkeys(nodes, 0)
-        dependents: dict[_NodeKey, list[_NodeKey]] = {k: [] for k in nodes}
-        for key, comp in nodes.items():
-            for dep in comp.dependencies:
-                dep_key = (dep.ctype, dep.name)
-                if dep_key in nodes:
-                    dependents[dep_key].append(key)
-                    in_degree[key] += 1
-                elif not dep.optional:
-                    raise ValueError(
-                        f"Component {key[0]}:{key[1]} depends on unregistered {dep.ctype}:{dep.name}",
-                    )
-        return in_degree, dependents
-
-    # ----- Lifecycle -----------------------------------------------------
-
-    async def _start(self) -> None:
-        """Start components, then jobs as base > stream > background > cron."""
-        async with self._component_mutation_lock:
-            pool_size = self.config.thread_pool_max_workers
-            if pool_size > 0:
-                self.context.thread_pool = ThreadPoolExecutor(max_workers=pool_size)
-                self.logger.info(f"Thread pool created with max_workers={pool_size}")
-            components = self._topological_order()
-            jobs = list(self.context.jobs.values())
-            base_jobs = [j for j in jobs if not isinstance(j, (StreamJob, BackgroundJob))]
-            stream_jobs = [j for j in jobs if isinstance(j, StreamJob)]
-            background_jobs = [j for j in jobs if isinstance(j, BackgroundJob) and not isinstance(j, CronJob)]
-            cron_jobs = [j for j in jobs if isinstance(j, CronJob)]
-            for c in components + base_jobs + stream_jobs + background_jobs + cron_jobs:
-                await self._start_one(c)
-
-    async def _start_one(self, c: BaseComponent) -> None:
-        """Start one component and record it for ordered shutdown."""
-        if isinstance(c, BaseJob) and not c.enabled:
-            self.logger.info(f"Skipping disabled job: {c.name}")
-            return
-        try:
-            if isinstance(c, BackgroundJob):
-                self.logger.info(f"Starting background job: {c.name}")
-            await c.start()
-            self._started_components.append(c)
-        except Exception as e:
-            self.logger.exception(f"Failed to start {component_type_name(c.component_type)}:{c.name}: {e}")
-            raise
-
-    async def _close(self) -> None:
-        """Close in reverse start order so every peer outlives its dependents."""
-        await finish_cleanup(self._close_started_components())
-
-    async def _close_started_components(self) -> None:
-        async with self._component_mutation_lock:
-            first_error = None
-            while self._started_components:
-                component = self._started_components.pop()
-                try:
-                    await component.close()
-                except (Exception, asyncio.CancelledError) as exc:
-                    self.logger.exception(
-                        f"Failed to close {component_type_name(component.component_type)}:{component.name}",
-                    )
-                    if first_error is None:
-                        first_error = exc
-            if self.context.thread_pool is not None:
-                await asyncio.to_thread(self.context.thread_pool.shutdown, wait=True)
-                self.context.thread_pool = None
-            if first_error is not None:
-                raise first_error
-
-    async def update_component(self, component_enum: ComponentType, name: str, /, **kwargs) -> BaseComponent:
-        """Update an existing component by type/name; never creates missing components."""
-        async with self._component_mutation_lock:
-            component_type = component_type_name(component_enum)
-            group = self.context.components.get(component_type)
-            if not group or name not in group:
-                raise KeyError(f"Component '{name}' not found in {component_type}")
-
-            component = group[name]
-            # Validate fields without evaluating lazy properties before injection.
-            for key in kwargs:
-                if getattr_static(component, key, _UNSET) is _UNSET and not hasattr(component, key):
-                    raise AttributeError(f"Component {component_type}:{name} has no attribute '{key}'")
-            for key, value in kwargs.items():
-                setattr(component, key, value)
-            return component
-
-    def _replacement_shutdown_order(
-        self,
-        old_component: BaseComponent,
-        replacement: BaseComponent,
-        replacement_order: list[BaseComponent],
-    ) -> list[BaseComponent]:
-        """Precompute shutdown tracking using identity, not component hashing."""
-        started_ids = {id(component) for component in self._started_components}
-        started_ids.discard(id(old_component))
-        started_ids.add(id(replacement))
-        component_ids = {
-            id(component) for components in self.context.components.values() for component in components.values()
-        }
-        non_components = [
-            component
-            for component in self._started_components
-            if component is not old_component and id(component) not in component_ids
-        ]
-        return [component for component in replacement_order if id(component) in started_ids] + non_components
-
-    async def replace_component(
-        self,
-        component_enum: ComponentType,
-        name: str,
-        /,
-        *,
-        config: ComponentConfig | Mapping[str, Any],
-        runtime_updates: Mapping[str, Any] | None = None,
-    ) -> BaseComponent:
-        """Replace an existing component and synchronously commit its references.
-
-        ``config`` is the complete declarative configuration for the new
-        component. ``runtime_updates`` injects non-serializable live objects,
-        such as an already verified model, before the replacement is started.
-
-        The old component is dumped before the replacement starts so compatible
-        ``start()`` / ``load()`` implementations see its latest state. The
-        context, dependent bindings, in-memory application config, and shutdown
-        order are then switched without an await boundary. A dump or start
-        failure leaves the old generation authoritative. Hosts must quiesce
-        calls that may retain component references across this operation and
-        migrate state explicitly when changing between incompatible backends.
-        """
-        async with self._component_mutation_lock:
-            component_type = component_type_name(component_enum)
-            group = self.context.components.get(component_type)
-            config_group = self.config.components.get(component_type)
-            if not group or name not in group or config_group is None:
-                raise KeyError(f"Component '{name}' not found in {component_type}")
-
-            old_component = group[name]
-            replacement_config = (
-                config.model_copy(deep=True)
-                if isinstance(config, ComponentConfig)
-                else ComponentConfig.model_validate(dict(config))
+        if len(wrappers) > 1:
+            from ..plugins.context_agent.components.agent_wrapper.agentscope.session_store import (
+                DEFAULT_SESSION_MAX_BYTES,
             )
-            replacement = self._instantiate(
-                component_type,
-                replacement_config,
-                label=f"Component '{name}'",
-                expected_type=BaseComponent,
-                name=name,
-            )
-            # Validate fields without evaluating lazy properties before injection.
-            for key, value in (runtime_updates or {}).items():
-                if getattr_static(replacement, key, _UNSET) is _UNSET and not hasattr(replacement, key):
-                    raise AttributeError(
-                        f"Replacement {component_type}:{name} has no attribute '{key}'",
-                    )
-                setattr(replacement, key, value)
 
-            node_key = (component_type, name)
-            replacement_order = Application._topological_order(self, replacement=(node_key, replacement))
-            was_started = old_component.is_started
+            budgets = [options.get("session_max_bytes", DEFAULT_SESSION_MAX_BYTES) for options in wrappers.values()]
+            if any(budget != budgets[0] for budget in budgets[1:]):
+                raise ValueError("components.agent_wrapper: shared sessions must use the same session_max_bytes")
 
-            consumers: list[tuple[BaseComponent, str]] = []
-            candidates: list[BaseComponent] = [
-                component for components in self.context.components.values() for component in components.values()
-            ]
-            candidates.extend(self.context.jobs.values())
-            if self.context.service is not None:
-                candidates.append(self.context.service)
-            for consumer in candidates:
-                if consumer is old_component:
-                    continue
-                for attr, dependency in consumer.dependency_bindings.items():
-                    if (
-                        dependency.ctype == component_type
-                        and dependency.name == name
-                        and consumer.__dict__.get(attr) is old_component
-                    ):
-                        consumers.append((consumer, attr))
+    @classmethod
+    def stdin_field(cls, job, params):
+        return cli.stdin_field(job, params)
 
-            replacement_started_components = (
-                self._replacement_shutdown_order(old_component, replacement, replacement_order) if was_started else None
-            )
-            if was_started:
-                await old_component.dump()
-                await replacement.start()
+    @classmethod
+    async def cli_transfer(cls, job, params, *, client=None, app=None):
+        return await cli.transfer(job, params, client=client, app=app)
 
-            # Commit the new generation synchronously so observers cannot see
-            # a context with only some dependency references updated.
-            group[name] = replacement
-            config_group[name] = replacement_config
-            for consumer, attr in consumers:
-                consumer.__dict__[attr] = replacement
-            if replacement_started_components is not None:
-                self._started_components = replacement_started_components
+    @classmethod
+    def cli_render(cls, job, result, options):
+        return cli.render(result, options)
 
-            if was_started:
-                try:
-                    await old_component.close()
-                except Exception as exc:  # The committed replacement remains authoritative.
-                    self.logger.exception(
-                        f"Failed to close replaced component {component_type}:{name}: {exc}",
-                    )
-            return replacement
+    @classmethod
+    def mcp_enabled(cls, full_name: str) -> bool:
+        return mcp.enabled(full_name)
 
-    # ----- Job execution -------------------------------------------------
+    def mcp_result(self, job, response):
+        return mcp.result(job, response)
 
-    def _get_enabled_job(self, name: str) -> BaseJob:
-        """Resolve a job and reject execution when disabled."""
-        if name not in self.context.jobs:
-            raise KeyError(f"Job '{name}' not found")
-        job = self.context.jobs[name]
-        job.check_enabled()
-        return job
-
-    async def run_job(self, name: str, /, **kwargs) -> Response:
-        """Execute a registered job by name and return its final Response."""
-        return await self._get_enabled_job(name)(**kwargs)
-
-    async def run_stream_job(self, name: str, /, **kwargs) -> AsyncGenerator[StreamChunk, None]:
-        """Execute a streaming job, yielding chunks as they are produced."""
-        job = self._get_enabled_job(name)
-        stream_queue: asyncio.Queue = asyncio.Queue()
-        task = asyncio.create_task(job(stream_queue=stream_queue, **kwargs))
-        async with aclosing(execute_stream_task(stream_queue, task, name)) as chunks:
-            async for chunk in chunks:
-                yield chunk
-
-    def run_app(self):
-        """Serve the application through the configured service backend."""
-        assert isinstance(self.context.service, BaseService)
-        self.context.service.run_app(app=self)
+    async def http_response(self, job, request, caller):
+        return await http.response(self, job, request, caller)

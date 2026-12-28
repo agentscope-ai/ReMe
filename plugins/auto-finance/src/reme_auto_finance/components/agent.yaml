@@ -1,0 +1,44 @@
+task_zh: |-
+  你负责维护「{agent_name}」插件的长期记忆。请把金融和 AI 领域值得跟进的变化用中文整理到下面的目录里。
+
+  ```text
+  {memory_dir}/
+  ├── SUMMARY.md    近期最重要的变化、已确认的影响和还要观察的问题
+  └── xxx.md        同一件事的进展、关键时间、数据和消息来源
+  ```
+
+  同一件事的后续消息合在一起，分清预告和正式结果。清理过期的预测，别每天抄一遍行情。值得持续跟进的事情再单独建文件，xxx 换成具体的主题名。
+
+  过去一小时内（age_seconds 从 0 到 3600），有已经确认、会广泛影响市场或改变整个 AI 行业的大事才提醒我。传闻、预告和普通产品更新不用提醒。
+
+  比特币按北京时间算，和当天开盘价比，涨跌超过 5% 才提醒，刚好 5% 不算。每天最多提醒一次，反向也不再发。新闻和行情提醒都用 P1，带上时间和来源，不给买卖建议。除非我明确要求，别撤掉旧提醒。
+
+task: |-
+  You maintain long-term memory for the {agent_name} plugin. Use this directory to track important developments in finance and AI. Write the notes in Chinese.
+
+  ```text
+  {memory_dir}/
+  ├── SUMMARY.md    Major developments, confirmed effects and questions to watch
+  └── xxx.md        Updates, dates, data and sources for one subject
+  ```
+
+  Combine updates on the same event. Distinguish announcements from outcomes, remove outdated predictions and skip routine price logs. Give subjects that need ongoing coverage a separate file, replacing xxx with the subject name.
+
+  Only alert me to confirmed events from the past hour (age_seconds from 0 to 3600) that broadly affect markets or change the AI industry. Skip rumors, previews and routine product updates.
+
+  For Bitcoin, alert me when the absolute change from the day's opening price exceeds 5% in Beijing time. Exactly 5% does not qualify. Send at most one price alert per day, even if the direction reverses. Use P1 for both news and price alerts. Include time and source, give no trading advice, and cancel old alerts only at my explicit request.
+
+input_description_zh: |-
+  本批可能同时包含新闻、日程和行情，也可能缺少任意一类。只使用确实提供的材料。时间按北京时间理解，百分数字段已经换算为百分数。
+
+  - `kind=news` 为新闻。`published_at` 是发布时间，`age_seconds` 是距首次发布的秒数，修改时间不改变时效。只有日期、时间不明或时效为空的条目只作背景。相同事件换标题、补数字或更换媒体仍是同一件事。优先引用发布机构原文。
+  - `kind=schedule` 为预告，`scheduled_at` 为计划时间。更正改期，区分预告与已发布的结果。
+  - `kind=btc` 为币安 BTCUSDT 北京时间当日未收盘日 K。`day` 是日期，`sampled_at` 是采样时间，`open` 为当日开盘价，`close` 为采样时最新价，`change_pct` 为两者之间的涨跌百分比。涉及日内涨跌的提醒请带上这些数值和来源。缺少当日日 K 时不能用其他周期或新闻报价推算。
+  - `kind=market` 为其他行情。已收盘日线以 `day` 为准，币安已收盘日涨跌比较两个收盘价。分钟数据以 `as_of` 为准，5 分钟和 24 小时是滚动变化。金银和原油注明实际报价日期、时间和单位，快照看 `quoted_at`。
+
+input_description: |-
+  Timestamps use Beijing time. Percentage fields are already percentages. Any source may be absent.
+  - news: published_at is the original publication time. age_seconds is its age at sampling. Missing ages and date-only items are background. Syndication or edits do not reset the clock.
+  - schedule: scheduled_at is planned. Check the published result separately.
+  - btc: BTCUSDT on Binance. day is the trading date, sampled_at the observation time, open the opening price and close the latest price. change_pct is the percentage change from open. Never substitute a rolling return for a missing daily reading.
+  - market: use day for closed daily bars, as_of for rolling minute returns and quoted_at for snapshots. Keep prices with their units and actual dates.

@@ -1,0 +1,105 @@
+requires:
+  - context
+backends:
+  - components.watcher.claude_code
+  - components.watcher.codex
+  - components.watcher.hermes
+  - components.watcher.openclaw
+  - components.store.harness
+  - components.inbox
+defaults:
+  components:
+    resource_store:
+      harness:
+        backend: harness
+        settings:
+          sources:
+            - codex
+            - claude_code
+            - openclaw
+            - hermes
+          image_ttl_days: 7
+          session_ttl_days: 90
+    connector:
+      local_codex:
+        backend: codex
+        settings:
+          root: ${REME_CODEX_SESSIONS:-~/.codex/sessions}
+        refs:
+          store: harness
+      local_claude:
+        backend: claude_code
+        settings:
+          root: ${REME_CLAUDE_PROJECTS:-~/.claude/projects}
+        refs:
+          store: harness
+      local_openclaw:
+        backend: openclaw
+        settings:
+          root: ${REME_OPENCLAW_AGENTS:-~/.openclaw/agents}
+        refs:
+          store: harness
+      local_hermes:
+        backend: hermes
+        settings:
+          root: ${REME_HERMES_HOME:-~/.hermes}
+        refs:
+          store: harness
+  jobs:
+    watch_codex:
+      description: Collect Codex session messages.
+      steps:
+        - backend: collect_connector_step
+          refs:
+            connector: local_codex
+      expose: false
+    watch_claude:
+      description: Collect Claude Code session messages.
+      steps:
+        - backend: collect_connector_step
+          refs:
+            connector: local_claude
+      expose: false
+    watch_openclaw:
+      description: Collect OpenClaw session messages from SQLite.
+      enabled: false
+      steps:
+        - backend: collect_connector_step
+          refs:
+            connector: local_openclaw
+      expose: false
+    watch_hermes:
+      description: Collect Hermes session messages from SQLite.
+      enabled: false
+      steps:
+        - backend: collect_connector_step
+          refs:
+            connector: local_hermes
+      expose: false
+    cleanup_resources:
+      description: Clean expired copies of session transcripts and images.
+      steps:
+        - backend: cleanup_resource_step
+          refs:
+            store: harness
+      expose: false
+  schedules:
+    watch_codex:
+      job: watch_codex
+      cron: '* * * * *'
+      on_start: true
+    watch_claude:
+      job: watch_claude
+      cron: '* * * * *'
+      on_start: true
+    watch_openclaw:
+      job: watch_openclaw
+      cron: '* * * * *'
+      on_start: true
+    watch_hermes:
+      job: watch_hermes
+      cron: '* * * * *'
+      on_start: true
+    cleanup_resources:
+      job: cleanup_resources
+      cron: 0 3 * * *

@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 1224 415" width="1224" height="415" role="img" aria-labelledby="title">
+  <title id="title">ReMe</title>
+  <style>
+    @keyframes sweep {
+      0% { transform: translateX(-540px); }
+      60%, 100% { transform: translateX(1420px); }
+    }
+    #reflection { transform: translateX(-540px); }
+    @media (prefers-reduced-motion: no-preference) {
+      #reflection { animation: sweep 7s cubic-bezier(.36, 0, .64, 1) infinite; }
+    }
+  </style>
+  <defs>
+    <linearGradient id="brand" gradientUnits="userSpaceOnUse" x1="24" y1="80" x2="1200" y2="335">
+      <stop stop-color="#19d6bc"/>
+      <stop offset=".36" stop-color="#0ea7c9"/>
+      <stop offset=".68" stop-color="#2166d6"/>
+      <stop offset="1" stop-color="#493ed0"/>
+    </linearGradient>
+    <linearGradient id="light">
+      <stop stop-color="#ccffff" stop-opacity="0"/>
+      <stop offset=".29" stop-color="#dfffff" stop-opacity=".14"/>
+      <stop offset=".42" stop-color="white" stop-opacity=".46"/>
+      <stop offset=".46" stop-color="white" stop-opacity=".19"/>
+      <stop offset=".63" stop-color="#aefaff" stop-opacity=".04"/>
+      <stop offset=".78" stop-color="#102f87" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#102f87" stop-opacity="0"/>
+    </linearGradient>
+    <path id="e" clip-rule="evenodd" d="
+      M52 139 C57 182 84 207 125 207
+      C149 207 169 200 189 186 Q195 182 200 187
+      L218 209 Q223 215 217 220
+      C192 240 160 249 124 249
+      C49 249 0 199 0 125 C0 53 48 0 116 0
+      C184 0 225 50 225 119 Q225 139 207 139 Z
+      M53 102 H175 C171 64 149 41 115 41 C83 41 59 64 53 102 Z"/>
+    <clipPath id="letters">
+      <path d="M24 355 V71 Q24 31 64 31 H154
+        C229 31 275 75 275 142 C275 197 244 236 189 249
+        Q205 263 220 283 L284 363 Q294 376 277 376 H248
+        Q229 376 217 361 L154 283 C140 266 129 259 114 250
+        Q100 242 100 224 V214 Q100 206 108 206 H154
+        C198 206 221 183 221 143 C221 103 196 81 153 81 H78 V355
+        Q78 376 57 376 H45 Q24 376 24 355 Z"/>
+      <use xlink:href="#e" x="290" y="131"/>
+      <path clip-rule="evenodd" d="M546 355 V98
+        C546 58 574 31 613 31 Q656 31 680 75
+        L750 205 L820 75 Q844 31 887 31
+        C926 31 954 58 954 98 V355 Q954 376 933 376 H922
+        Q901 376 901 355 V99 C901 79 880 76 870 94
+        L783 251 C806 271 821 294 821 320
+        C821 360 790 390 750 390 C710 390 679 360 679 320
+        C679 294 694 271 717 251 L630 94
+        C620 76 599 79 599 99 V355 Q599 376 578 376 H567
+        Q546 376 546 355 Z
+        M750 286 C735 297 726 308 726 320
+        C726 334 736 345 750 345 C764 345 774 334 774 320
+        C774 308 765 297 750 286 Z"/>
+      <use xlink:href="#e" x="975" y="131"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#letters)">
+    <rect width="1224" height="415" fill="url(#brand)"/>
+    <g id="reflection">
+      <g transform="skewX(-22)" fill="url(#light)">
+        <rect width="520" height="415" opacity=".68"/>
+        <path d="M0 0 H520 V152 Q245 140 0 312 Z"/>
+      </g>
+    </g>
+  </g>
+</svg>

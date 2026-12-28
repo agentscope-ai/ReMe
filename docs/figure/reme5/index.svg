@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 403" role="img" aria-labelledby="title desc">
+<title id="title">Three note indexes and a context index</title>
+<desc id="desc">Keyword search uses the Rust index. Tags and links are derived from notes. Both presets support context lookup from Markdown summaries.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<text x="25" y="37" class="cap teal" style="text-anchor:start">NOTES   /   BOTH PRESETS</text>
+<text x="662" y="37" class="cap blue" style="text-anchor:start">CONTEXT   /   BOTH PRESETS</text>
+<path d="M643 19V380" class="rule"/>
+<g class="teal" transform="translate(107 116) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M10 10l10 10M14-3a16 16 0 1 1-32 0 16 16 0 1 1 32 0M-9-3h14"/></g><text x="107" y="191" class=" ink" style="text-anchor:middle">Full text</text><text x="107" y="221" class="sub teal" style="text-anchor:middle">Rust · BM25</text>
+<g class="teal" transform="translate(321 116) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-19-19h19l20 20-19 19-20-20zM-6-10a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/></g><text x="321" y="191" class=" ink" style="text-anchor:middle">Tags</text><text x="321" y="221" class="mono teal" style="text-anchor:middle">memory_tags</text>
+<g class="teal" transform="translate(532 116) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-9-3 8-13M-9 3 8 13M-8 0a6 6 0 1 1-12 0 6 6 0 1 1 12 0M20-14a6 6 0 1 1-12 0 6 6 0 1 1 12 0M20 14a6 6 0 1 1-12 0 6 6 0 1 1 12 0"/></g><text x="532" y="191" class=" ink" style="text-anchor:middle">Links</text><text x="532" y="221" class="sub teal" style="text-anchor:middle">Backlinks</text>
+<path class="wire" d="M107 245v20q0 14 14 14H254q14 0 14 14v9"/><path class="signal teal" pathLength="100" d="M107 245v20q0 14 14 14H254q14 0 14 14v9"/>
+<path class="wire" d="M321 245V302"/><path class="signal teal" pathLength="100" d="M321 245V302"/>
+<path class="wire" d="M532 245v20q0 14-14 14H388q-14 0-14 14v9"/><path class="signal teal" pathLength="100" d="M532 245v20q0 14-14 14H388q-14 0-14 14v9"/>
+<g class="blue" transform="translate(797 116) scale(1)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-19-12q0-6 6-6h26q6 0 6 6v18q0 6-6 6H-3l-11 8v-8q-5 0-5-6zM-10-7h20M-10 1H3"/></g><text x="797" y="191" class=" ink" style="text-anchor:middle">Context</text><text x="797" y="221" class="mono blue" style="text-anchor:middle">list_context</text>
+<path class="wire" d="M797 245V302"/><path class="signal blue" pathLength="100" d="M797 245V302"/>
+<text x="321" y="340" class=" ink" style="text-anchor:middle">Markdown notes</text>
+<text x="321" y="372" class="sub ink" style="text-anchor:middle">Body · frontmatter · references</text>
+<text x="797" y="340" class=" ink" style="text-anchor:middle">Overviews</text>
+<text x="797" y="372" class="sub ink" style="text-anchor:middle">SUMMARY.md</text>
+</svg>

@@ -8,7 +8,7 @@ pub(crate) mod format;
 mod jq;
 mod lines;
 mod merge;
-mod records;
+mod record_stream;
 mod search;
 mod sed;
 mod sequence;

@@ -1,0 +1,39 @@
+requires:
+  - context
+backends:
+  - components.snapshot
+defaults:
+  components:
+    resource_store:
+      screenshots:
+        backend: snapshot
+        settings:
+          ttl_days: 3
+    connector:
+      screenshots:
+        backend: screen_capture
+        refs:
+          store: screenshots
+  jobs:
+    capture_screen:
+      description: Save changed screens in the local workspace.
+      enabled: false
+      steps:
+        - backend: collect_connector_step
+          refs:
+            connector: screenshots
+      expose: false
+    cleanup_screenshots:
+      description: Delete expired screen captures.
+      steps:
+        - backend: cleanup_resource_step
+          refs:
+            store: screenshots
+      expose: false
+  schedules:
+    capture_screen:
+      job: capture_screen
+      cron: '*/5 * * * *'
+    cleanup_screenshots:
+      job: cleanup_screenshots
+      cron: 0 3 * * *

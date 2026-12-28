@@ -1,24 +1,23 @@
+import { mapMarkdownTargets } from "./markdown-links.mjs";
+import { sections as tabs, tabRoute, publicPath } from "./routes.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type DefaultTheme } from "vitepress";
-import { legacyRoutes } from "./legacy-routes.mjs";
+import { defaultLanguage, languages, messages } from "./i18n/index.mjs";
 
 const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = path.resolve(sourceRoot, "../../..");
 const repository = "https://github.com/agentscope-ai/ReMe";
 const base = process.env.DOCS_BASE || "/";
+// A manual Pages deployment can precede the merge to main. Its temporary branch is removed afterwards.
+const sourceRef = process.env.GITHUB_REF === "refs/heads/gh-pages" && process.env.GITHUB_SHA || "main";
+const sourceBase = `${repository}/blob/${sourceRef}/`;
 
-function readSourceMap(): Record<string, string> {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(sourceRoot, ".source-map.json"), "utf8"));
-  } catch {
-    return {};
-  }
-}
+const siteOrigin = "https://reme.agentscope.io";
 
-const sourceMap = readSourceMap();
+const sourceMap: Record<string, string> = JSON.parse(fs.readFileSync(path.join(sourceRoot, ".source-map.json"), "utf8"));
 const mirroredPaths = Object.fromEntries(
   Object.entries(sourceMap)
     .filter(([destination, source]) => source.endsWith(".md") && destination.endsWith(".md"))
@@ -36,19 +35,68 @@ function collectMarkdown(directory: string, root = directory): string[] {
   return files.sort();
 }
 
+const pages = collectMarkdown(sourceRoot).filter((page) => page !== "index.md");
+
+const rewrites = Object.fromEntries(pages.filter(file => publicPath(file) !== file).map(file => [file, publicPath(file)]));
+const sources = new Map(pages.map(file => [publicPath(file), file]));
+
+function pageRoute(file: string) {
+  return file.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
+}
+
+function guideRoute(relativePath: string) {
+  return pageRoute(publicPath(relativePath));
+}
+
+// The site, clipboard and text exports share one mapping from source files to public URLs.
+function resolveLink(file: string, href: string, portable = false): string {
+  const target = href.startsWith(siteOrigin + "/") ? href.slice(siteOrigin.length) : href;
+  const site = portable ? siteOrigin : "";
+  if (target.startsWith(repository + "/")) {
+    return target.replace(repository + "/blob/main/", sourceBase)
+      .replace(repository + "/tree/main/", repository + "/tree/" + sourceRef + "/")
+      .replace(repository + "/archive/main.zip", repository + "/archive/" + sourceRef + ".zip");
+  }
+  if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(target)) return target;
+  if (target.startsWith("#")) return portable ? site + "/" + guideRoute(file) + target : target;
+  if (target.startsWith("/")) {
+    return site + target.replace(/^\/([^/]+)\/([^?#]+)/, (_, lang, slug) => "/" + lang + "/" + tabRoute(slug));
+  }
+  const clean = target.split(/[?#]/)[0];
+  const suffix = target.slice(clean.length);
+  const doc = path.posix.join(path.posix.dirname(file), clean);
+  // Job descriptions are generated from YAML, but the guide links are relative to docs/.
+  const original = sourcePathFor(file);
+  const origin = original.endsWith(".md") ? original : "docs/" + file;
+  const source = path.posix.join(path.posix.dirname(origin), clean);
+  const mirror = mirroredPaths[source];
+  const guide = mirror || (pages.includes(doc) ? doc : source.replace(/^docs\//, ""));
+  if (pages.includes(guide)) return site + "/" + guideRoute(guide) + suffix;
+  if (doc.startsWith("figure/")) {
+    return portable ? `https://raw.githubusercontent.com/agentscope-ai/ReMe/${sourceRef}/docs/${doc}${suffix}` : target;
+  }
+  return sourceBase + source + suffix;
+}
+
+function portableMarkdown(file: string) {
+  const markdown = fs.readFileSync(path.join(sourceRoot, file), "utf8");
+  return mapMarkdownTargets(markdown, (href: string) => resolveLink(file, href, true));
+}
+
 function buildLlmsFiles(outDir: string) {
-  const pages = collectMarkdown(sourceRoot);
+  const standalone = new Set(languages.flatMap(lang => [`${lang}/index.md`, `${lang}/traffic.md`]));
+  const guides = pages.filter(page => !standalone.has(page));
   const index = [
     "# ReMe Documentation",
     "",
-    "> Local-first, file-native memory for agents.",
+    "> ReMe gives AI agents a shared context layer built on local-first memory.",
     "",
-    ...pages.map((relativePath) => {
+    ...guides.map((relativePath) => {
       const source = fs.readFileSync(path.join(sourceRoot, relativePath), "utf8");
-      const title = source.match(/^#\s+(.+)$/m)?.[1]
-        || source.match(/^title:\s*(.+)$/m)?.[1]
+      const title = source.match(/^title:\s*(.+)$/m)?.[1]
+        || source.match(/^#\s+(.+)$/m)?.[1]
         || path.basename(relativePath, ".md");
-      const route = relativePath.replace(/(?:^|\/)index\.md$/, "").replace(/\.md$/, "");
+      const route = guideRoute(relativePath);
       return `- [${title}](https://reme.agentscope.io/${route})`;
     }),
     "",
@@ -56,10 +104,10 @@ function buildLlmsFiles(outDir: string) {
   fs.writeFileSync(path.join(outDir, "llms.txt"), index.join("\n"), "utf8");
 
   const full = ["# ReMe Documentation", ""];
-  for (const relativePath of pages) {
-    const source = fs.readFileSync(path.join(sourceRoot, relativePath), "utf8");
+  for (const relativePath of guides) {
+    const source = portableMarkdown(relativePath);
     full.push(`<!-- source: ${sourcePathFor(relativePath)} -->`, "", source, "", "---", "");
-    const pageDir = path.join(outDir, relativePath.replace(/\.md$/, ""));
+    const pageDir = path.join(outDir, guideRoute(relativePath));
     fs.mkdirSync(pageDir, { recursive: true });
     fs.writeFileSync(path.join(pageDir, "llms.txt"), source, "utf8");
   }
@@ -70,16 +118,20 @@ function sourcePathFor(relativePath: string) {
   return sourceMap[relativePath] || `docs/${relativePath}`;
 }
 
+const hasGitHistory = fs.existsSync(path.join(repositoryRoot, ".git"));
+
 function sourceLastUpdated(relativePath: string): number | undefined {
   const sourcePath = sourcePathFor(relativePath);
-  try {
-    const timestamp = execFileSync("git", ["log", "-1", "--format=%ct", "--", sourcePath], {
-      cwd: repositoryRoot,
-      encoding: "utf8",
-    }).trim();
-    if (timestamp) return Number(timestamp) * 1000;
-  } catch {
-    // Fall back to the canonical file timestamp outside a Git checkout.
+  if (hasGitHistory) {
+    try {
+      const timestamp = execFileSync("git", ["log", "-1", "--format=%ct", "--", sourcePath], {
+        cwd: repositoryRoot,
+        encoding: "utf8",
+      }).trim();
+      if (timestamp) return Number(timestamp) * 1000;
+    } catch {
+      // Git may be unavailable even when checkout metadata is present.
+    }
   }
   try {
     return fs.statSync(path.join(repositoryRoot, sourcePath)).mtimeMs;
@@ -88,185 +140,59 @@ function sourceLastUpdated(relativePath: string): number | undefined {
   }
 }
 
-const legacyRedirectScript = `(() => {
-  const routes = ${JSON.stringify(legacyRoutes)};
-  const id = new URLSearchParams(window.location.search).get("doc");
-  const target = id && routes[id];
-  const base = ${JSON.stringify(base)};
-  if (target) {
-    const destination = /^https?:/.test(target)
-      ? target
-      : base.replace(/\\/$/, "") + target;
-    window.location.replace(destination + window.location.hash);
-    return;
+type Messages = (typeof messages)[keyof typeof messages];
+
+function agentCatalog(lang: string) {
+  return JSON.parse(fs.readFileSync(path.join(sourceRoot, ".vitepress", `agents-${lang}.json`), "utf8"));
+}
+
+// Build the tabs and their local sidebars from the same route groups.
+function navigation(lang: string, { nav: labels, groups, pages }: Messages) {
+  const root = `/${lang}/`;
+  const page = (path: keyof Messages["pages"]) => ({ text: pages[path], link: root + tabRoute(path) });
+  // An explicit false enables VitePress folding and starts the group open.
+  const group = <T extends DefaultTheme.SidebarItem>(key: keyof Messages["groups"], items: T[]) =>
+    ({ text: groups[key], collapsed: false, items });
+  const sections = Object.entries(tabs).map(([tab, groups]) => ({
+    tab, text: labels[tab as keyof Messages["nav"]],
+    groups: Object.entries(groups).map(([key, slugs]) =>
+      group(key as keyof Messages["groups"], slugs.map(slug => page(slug as keyof Messages["pages"])))),
+  }));
+  const nav: DefaultTheme.NavItem[] = [];
+  const sidebar: DefaultTheme.SidebarMulti = {};
+  function addSection({ text, groups }: (typeof sections)[number]) {
+    const routes = groups.flatMap(({ items }) => items.map(({ link }) => link));
+    nav.push({ text, link: routes[0], activeMatch: `^(?:${routes.join("|")})$` });
+    // VitePress prefix-matches the source path. Keep memory.md distinct from memory_search.md.
+    for (const route of routes) sidebar[route + (route.endsWith("/") ? "index.md" : ".md")] = groups;
   }
-  const root = base.endsWith("/") ? base : base + "/";
-  if (window.location.pathname === root) {
-    window.location.replace(root + "zh/" + window.location.hash);
+
+  const catalog = agentCatalog(lang);
+  for (const route of ["prompts", "prompts/skills"]) {
+    const links = (kind: string, names: string[]) => names.map(name => ({
+      text: name,
+      link: root + route + `#${kind}/${name}` + (kind === "agent" ? "/query" : ""),
+    }));
+    sidebar[root + route + ".md"] = [
+      group("agents", links("agent", Object.keys(catalog.agents))),
+      group("skills", links("skill", Object.keys(catalog.skills))),
+      group("tools",
+        catalog.toolGroups.map(({ text, names, expanded }: { text: string; names: string[]; expanded?: boolean }) => ({
+          text: `${text}<span class="tool-count">${names.length}</span>`,
+          collapsed: !expanded,
+          items: links("tool", names),
+        })),
+      ),
+    ];
   }
-})();`;
-
-function nav(language: "zh" | "en"): DefaultTheme.NavItem[] {
-  const zh = language === "zh";
-  return [
-    { text: zh ? "首页" : "Home", link: `/${language}/` },
-    { text: zh ? "文档" : "Docs", link: `/${language}/quick_start` },
-    { text: zh ? "集成" : "Integrations", link: `/${language}/integrations` },
-    { text: zh ? "插件" : "Plugins", link: `/${language}/plugin_management` },
-    { text: zh ? "评测" : "Benchmarks", link: `/${language}/benchmarks/longmemeval` },
-    { text: zh ? "博客" : "Blog", link: `/${language}/reme-blog` },
-    { text: zh ? "常见问题" : "FAQ", link: `/${language}/faq` },
-  ];
-}
-
-function docsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
-  const zh = language === "zh";
-  return [
-    {
-      text: zh ? "开始使用" : "Get Started",
-      collapsed: false,
-      items: [
-        { text: zh ? "项目介绍" : "Introduction", link: `/${language}/overview` },
-        { text: zh ? "快速开始" : "Quick Start", link: `/${language}/quick_start` },
-        { text: zh ? "基础配置" : "Configuration", link: `/${language}/configuration` },
-        { text: zh ? "服务与部署" : "Services and Deployment", link: `/${language}/services` },
-        { text: zh ? "Docker 部署" : "Docker Deployment", link: `/${language}/docker` },
-        { text: zh ? "搭建自己的云端 ReMe" : "Deploy your own cloud ReMe", link: `/${language}/cloud_reme` },
-      ],
-    },
-    {
-      text: zh ? "核心概念" : "Core Concepts",
-      collapsed: false,
-      items: [
-        { text: zh ? "文件即记忆" : "Memory as File", link: `/${language}/memory_as_file` },
-        { text: zh ? "记忆检索" : "Memory Search", link: `/${language}/memory_search` },
-        { text: zh ? "自动关联" : "Auto Link", link: `/${language}/auto_link` },
-        { text: zh ? "主动智能运行时" : "Proactive Runtime", link: `/${language}/proactive_runtime` },
-        { text: zh ? "位置历史" : "Location History", link: `/${language}/location_history` },
-        { text: zh ? "应用场景" : "Application Scenarios", link: `/${language}/reme_scene` },
-      ],
-    },
-    {
-      text: zh ? "记忆工作流" : "Memory Workflows",
-      collapsed: false,
-      items: [
-        { text: "Auto Memory", link: `/${language}/auto_memory` },
-        { text: "Auto Resource", link: `/${language}/auto_resource` },
-        { text: "Auto Dream", link: `/${language}/auto_dream` },
-        { text: zh ? "Proactive 主题读取" : "Proactive", link: `/${language}/proactive` },
-        { text: zh ? "决策模型上下文压缩" : "Context Compaction", link: `/${language}/context_compaction` },
-      ],
-    },
-    {
-      text: zh ? "API 与运维" : "API and Operations",
-      collapsed: true,
-      items: [
-        { text: "CLI", link: `/${language}/reference/cli` },
-        { text: zh ? "Job API" : "Job API", link: `/${language}/reference/jobs` },
-        { text: "HTTP / MCP", link: `/${language}/services#http-api` },
-        { text: zh ? "诊断、备份与恢复" : "Diagnostics, Backup, and Recovery", link: `/${language}/operations` },
-      ],
-    },
-    {
-      text: zh ? "开发者" : "Development",
-      collapsed: true,
-      items: [
-        { text: zh ? "代码框架" : "Framework", link: `/${language}/framework` },
-        { text: zh ? "开源与贡献" : "Contributing", link: `/${language}/contributing` },
-      ],
-    },
-  ];
-}
-
-function integrationsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
-  const zh = language === "zh";
-  return [{
-    text: zh ? "Agent 集成" : "Agent Integrations",
-    collapsed: false,
-    items: [
-      { text: zh ? "集成总览" : "Overview", link: `/${language}/integrations` },
-      { text: "Claude Code", link: `/${language}/integrations/claude-code` },
-      { text: "Codex", link: `/${language}/integrations/codex` },
-      { text: "Qoder", link: `/${language}/integrations/qoder` },
-      { text: "ZCode", link: `/${language}/integrations/zcode` },
-      { text: "Gemini CLI", link: `/${language}/integrations/gemini-cli` },
-      { text: "Hermes Agent", link: `/${language}/integrations/hermes` },
-      { text: "DeepSeek Harness", link: `/${language}/integrations/dsh` },
-      { text: "OpenClaw", link: `/${language}/integrations/openclaw` },
-    ],
-  }];
-}
-
-function pluginsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
-  const zh = language === "zh";
-  return [{
-    text: zh ? "插件" : "Plugins",
-    collapsed: false,
-    items: [
-      { text: zh ? "插件管理" : "Plugin Management", link: `/${language}/plugin_management` },
-      { text: zh ? "插件开发" : "Plugin Development", link: `/${language}/plugin_development` },
-      { text: zh ? "每日论文" : "Daily Paper", link: `/${language}/plugins/daily-paper` },
-      { text: "Auto Fin", link: `/${language}/plugins/auto-fin` },
-      { text: "LME", link: `/${language}/plugins/lme` },
-      { text: "BEAM", link: `/${language}/plugins/beam` },
-    ],
-  }];
-}
-
-function benchmarksSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
-  const zh = language === "zh";
-  return [{
-    text: zh ? "记忆能力评测" : "Memory Benchmarks",
-    collapsed: false,
-    items: [
-      { text: "LongMemEval", link: `/${language}/benchmarks/longmemeval` },
-      { text: "MemLens-256K", link: `/${language}/benchmarks/memlens` },
-      { text: "MobileMem", link: `/${language}/benchmarks/mobilemem` },
-      { text: "BEAM", link: `/${language}/benchmarks/beam` },
-      { text: "π-Bench", link: `/${language}/benchmarks/pibench` },
-      { text: "Tool Memory / ExpG", link: `/${language}/benchmarks/toolmemory` },
-    ],
-  }];
-}
-
-function singlePageSidebar(language: "zh" | "en", page: "blog" | "faq"): DefaultTheme.SidebarItem[] {
-  const zh = language === "zh";
-  if (page === "blog") {
-    return [{
-      text: zh ? "ReMe 博客" : "ReMe Blog",
-      link: `/${language}/reme-blog`,
-      collapsed: false,
-      items: [
-        { text: zh ? "ReMe介绍" : "About ReMe", link: `/${language}/reme-blog` },
-        { text: zh ? "记忆标签" : "Memory Tags", link: `/${language}/blog_20260920` },
-        { text: zh ? "图片记忆" : "Image Memory", link: `/${language}/blog_20261009` },
-        { text: "HoMe", link: `/${language}/blog_20261124` },
-      ],
-    }];
+  for (const section of sections) {
+    if (section.tab === "research") {
+      nav.push({ text: labels.prompts, link: root + "prompts", activeMatch: `^${root}prompts(?:/skills)?$` });
+    }
+    addSection(section);
   }
-  return [{
-    text: zh ? "帮助" : "Help",
-    collapsed: false,
-    items: [{
-      text: zh ? "常见问题" : "Frequently Asked Questions",
-      link: `/${language}/faq`,
-    }],
-  }];
-}
-
-function sidebars(language: "zh" | "en"): DefaultTheme.SidebarMulti {
-  return {
-    [`/${language}/integrations`]: integrationsSidebar(language),
-    [`/${language}/workspace/`]: [],
-    [`/${language}/plugins/`]: pluginsSidebar(language),
-    [`/${language}/plugin_management`]: pluginsSidebar(language),
-    [`/${language}/plugin_development`]: pluginsSidebar(language),
-    [`/${language}/benchmarks/`]: benchmarksSidebar(language),
-    [`/${language}/reme-blog`]: singlePageSidebar(language, "blog"),
-    [`/${language}/blog_`]: singlePageSidebar(language, "blog"),
-    [`/${language}/faq`]: singlePageSidebar(language, "faq"),
-    [`/${language}/`]: docsSidebar(language),
-  };
+  nav.push({ text: labels.blog, link: root + "blog/", activeMatch: `^${root}blog/` });
+  return { nav, sidebar };
 }
 
 function configureRepositoryLinks(md: any) {
@@ -277,78 +203,92 @@ function configureRepositoryLinks(md: any) {
       const token = tokens[index];
       const attributeIndex = token.attrIndex(attribute);
       const target = attributeIndex >= 0 ? token.attrs[attributeIndex][1] : "";
-      if (target && !/^(?:[a-z]+:|#|\/)/i.test(target)) {
-        const cleanTarget = target.split("#")[0].split("?")[0];
-        const generatedTarget = path.resolve(sourceRoot, path.dirname(env.relativePath), cleanTarget);
-        if (!fs.existsSync(generatedTarget)) {
-          const originalPage = sourcePathFor(env.relativePath);
-          const originalTarget = path.posix.normalize(path.posix.join(path.posix.dirname(originalPage), cleanTarget));
-          const suffix = target.slice(cleanTarget.length);
-          const mirroredPath = mirroredPaths[originalTarget]
-            || (originalTarget.startsWith("docs/") ? originalTarget.slice("docs/".length) : undefined);
-          const figurePrefix = "benchmark/memlens/docs/figure/";
-          let url: string;
-          if (mirroredPath && fs.existsSync(path.join(sourceRoot, mirroredPath))) {
-            url = `/${mirroredPath.replace(/\.md$/, "")}${suffix}`;
-          } else if (originalTarget.startsWith(figurePrefix)) {
-            url = `/figures/benchmarks/memlens/${originalTarget.slice(figurePrefix.length)}${suffix}`;
-          } else if (ruleName === "image") {
-            url = `https://raw.githubusercontent.com/agentscope-ai/ReMe/main/${originalTarget}${suffix}`;
-          } else {
-            url = `${repository}/blob/main/${originalTarget}${suffix}`;
-          }
-          token.attrs[attributeIndex][1] = url;
-        }
+      if (ruleName === "image" && /\/figure\/reme(?:5\/|-)/.test(target)) {
+        token.attrSet("data-diagram", "");
+      }
+      if (target) {
+        const file = sources.get(env.relativePath) ?? env.relativePath;
+        token.attrSet(attribute, resolveLink(file, target));
       }
       return original ? original(tokens, index, options, env, self) : self.renderToken(tokens, index, options);
     };
   }
 }
 
+const locales = Object.fromEntries(Object.entries(messages).map(([lang, text]) => {
+  const { locale, theme } = text;
+  return [lang, {
+    label: locale.name, lang: locale.lang, link: `/${lang}/`,
+    description: text.home.subtitle,
+    themeConfig: {
+      ...navigation(lang, text),
+      ...theme,
+      outline: { ...theme.outline, level: [2, 3] },
+    } satisfies DefaultTheme.Config,
+  }];
+}));
+
+const searchLocales = Object.fromEntries(Object.entries(messages).map(([lang, { search }]) => [
+  lang, { translations: {
+    button: { buttonText: search.button, buttonAriaLabel: search.button },
+    modal: search.modal,
+  } },
+]));
+
 export default defineConfig({
-  lang: "zh-CN",
+  lang: messages[defaultLanguage].locale.lang,
   title: "ReMe",
-  description: "Local-first, file-native memory for agents",
+  description: locales[defaultLanguage].description,
   base,
+  outDir: "../../dist",
   cleanUrls: true,
-  lastUpdated: true,
+  rewrites,
+  lastUpdated: false,
   ignoreDeadLinks: [/^http:\/\/localhost(?::\d+)?(?:\/|$)/],
   sitemap: {
     hostname: "https://reme.agentscope.io",
     transformItems(items) {
-      const isRoot = (url: string) => url.replace(/^\/+|\/+$/g, "") === "";
-      return items.filter((item) => !isRoot(item.url)).map((item) => {
-        const route = item.url.replace(/^\/+/, "");
-        const relativePath = !route || route.endsWith("/") ? `${route}index.md` : `${route}.md`;
-        const links = item.links?.filter((link) => !isRoot(link.url));
-        return { ...item, links, lastmod: sourceLastUpdated(relativePath) };
+      function pageFor(url: string) {
+        const route = url.replace(/^\/+/, "");
+        return !route || route.endsWith("/") ? `${route}index.md` : `${route}.md`;
+      }
+      return items.filter((item) => sources.has(pageFor(item.url))).map((item) => {
+        const links = item.links?.filter((link) => sources.has(pageFor(link.url)));
+        return { ...item, links, lastmod: sourceLastUpdated(sources.get(pageFor(item.url))!) };
       });
     },
   },
   head: [
     ["link", { rel: "icon", type: "image/svg+xml", href: `${base}reme-icon.svg` }],
-    ["meta", { name: "theme-color", content: "#087f6a", media: "(prefers-color-scheme: light)" }],
-    ["meta", { name: "theme-color", content: "#0d1512", media: "(prefers-color-scheme: dark)" }],
+    ["meta", { name: "theme-color", content: "#ffffff", media: "(prefers-color-scheme: light)" }],
+    ["meta", { name: "theme-color", content: "#101115", media: "(prefers-color-scheme: dark)" }],
     ["script", {
       defer: "",
       src: "https://cloud.umami.is/script.js",
       "data-website-id": "8cafe9df-d883-4046-b5e9-36dfd21a4884",
       "data-domains": "reme.agentscope.io",
     }],
-    ["script", {}, legacyRedirectScript],
   ],
   markdown: {
     config: configureRepositoryLinks,
   },
-  transformPageData(pageData, { siteConfig }) {
-    const sourcePath = path.join(siteConfig.srcDir, pageData.relativePath);
-    pageData.frontmatter._sourcePath = sourcePathFor(pageData.relativePath);
-    pageData.lastUpdated = sourceLastUpdated(pageData.relativePath);
-    try {
-      pageData.frontmatter._rawMarkdown = fs.readFileSync(sourcePath, "utf8");
-    } catch {
-      pageData.frontmatter._rawMarkdown = "";
+  transformPageData(pageData) {
+    if (pageData.filePath === "index.md") {
+      const home = `${base}${defaultLanguage}/`;
+      pageData.frontmatter.head = [
+        ["meta", { "http-equiv": "refresh", content: `0; url=${home}` }],
+        ["link", { rel: "canonical", href: "https://reme.agentscope.io" + home }],
+      ];
+      return;
     }
+    if (pageData.frontmatter.layout === "AgentExplorer") {
+      const lang = pageData.filePath.split("/")[0];
+      pageData.frontmatter.catalog = agentCatalog(lang);
+      return;
+    }
+    if (pageData.frontmatter.layout === "page") return;
+    pageData.frontmatter._sourceUrl = sourceBase + sourcePathFor(pageData.filePath);
+    pageData.frontmatter._rawMarkdown = portableMarkdown(pageData.filePath);
   },
   buildEnd(siteConfig) {
     buildLlmsFiles(siteConfig.outDir);
@@ -356,66 +296,9 @@ export default defineConfig({
   themeConfig: {
     logo: "/reme-icon.svg",
     siteTitle: "ReMe",
-    nav: [
-      ...nav("zh"),
-      {
-        text: "语言",
-        items: [
-          { text: "简体中文", link: "/zh/" },
-          { text: "English", link: "/en/" },
-        ],
-      },
-    ],
-    outline: { label: "页面导航", level: [2, 3] },
-    search: {
-      provider: "local",
-      options: {
-        locales: {
-          zh: {
-            translations: {
-              button: { buttonText: "搜索文档", buttonAriaLabel: "搜索文档" },
-              modal: {
-                noResultsText: "没有找到相关内容",
-                resetButtonTitle: "清除查询",
-                footer: { selectText: "选择", navigateText: "切换", closeText: "关闭" },
-              },
-            },
-          },
-        },
-      },
-    },
+    nav: locales[defaultLanguage].themeConfig.nav,
+    search: { provider: "local", options: { locales: searchLocales } },
     socialLinks: [{ icon: "github", link: repository }],
-    footer: {
-      message: "Released under the Apache-2.0 License.",
-      copyright: "Copyright ReMe contributors",
-    },
   },
-  locales: {
-    zh: {
-      label: "简体中文",
-      lang: "zh-CN",
-      link: "/zh/",
-      themeConfig: {
-        nav: nav("zh"),
-        sidebar: sidebars("zh"),
-        outline: { label: "页面导航", level: [2, 3] },
-        docFooter: { prev: "上一页", next: "下一页" },
-        darkModeSwitchLabel: "外观",
-        sidebarMenuLabel: "菜单",
-        returnToTopLabel: "返回顶部",
-        langMenuLabel: "切换语言",
-      },
-    },
-    en: {
-      label: "English",
-      lang: "en-US",
-      link: "/en/",
-      themeConfig: {
-        nav: nav("en"),
-        sidebar: sidebars("en"),
-        outline: { label: "On this page", level: [2, 3] },
-        docFooter: { prev: "Previous page", next: "Next page" },
-      },
-    },
-  },
+  locales,
 });

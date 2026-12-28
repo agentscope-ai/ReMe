@@ -1,0 +1,48 @@
+requires:
+  - context-agent
+  - connector-harness
+backends:
+  - components.agent
+defaults:
+  components:
+    inbox:
+      auto_memory:
+        backend: harness
+        settings:
+          min_items: 1
+        subscriptions:
+          - connector-harness.*
+    context_agent:
+      auto_memory:
+        backend: memory
+        settings:
+          job_tools:
+            - read_inbox
+            - shell
+            - view_image
+            - python
+            - apply_patch
+            - list_frontmatter
+            - list_tags
+            - update_frontmatter
+            - search
+            - traverse
+          skills:
+            - reme-fs-mcp
+            - reme-record
+        refs:
+          inbox: auto_memory
+  jobs:
+    run_auto_memory:
+      description: Prepare the next session handoff.
+      steps:
+        - backend: run_context_agent_step
+          refs:
+            context_agent: auto_memory
+      expose: false
+  schedules:
+    record:
+      job: run_auto_memory
+      cron: '*/5 * * * *'
+      wake_on: inbox.auto_memory
+      coalesce_seconds: 1

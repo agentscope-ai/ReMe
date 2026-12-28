@@ -1,0 +1,6 @@
+requires:
+  - file-system
+backends:
+  - components.inbox.message
+  - steps.cleanup_resource
+  - steps.collection

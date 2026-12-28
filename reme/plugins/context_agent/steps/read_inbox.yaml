@@ -1,0 +1,25 @@
+read_inbox_description: |-
+  Call `read_inbox` to read this batch before editing notes or changing reminders. A successful read is required even if nothing changes.
+
+  - Call once with `{}` and process the returned `items` in order. Calling again reads the same batch.
+  [harness] - One turn can span several items. Read every segment with `shell`, passing `item["reme_shell"]["cmd"]` as the `cmd` argument. Use the exact command supplied for that item, without changing line ranges or adding pipes. All commands must succeed without truncation before you edit notes, change reminders or finish.
+  [harness] - If a source line spans several items, join the outputs in the order returned.
+  [harness] - When `omitted_chars` is positive, the missing text is unavailable. Never guess or retry to recover it.
+  [harness] - Read every item. Cite only the evidence needed to verify a conclusion. Copy `resource_path`, `generation`, `turn_id` and `ranges` exactly from the selected item. Cite the same source only once per note.
+  [harness] - Get the images with `images = item.get("reme_view_image", [])`. Skip empty lists. To inspect the first image, call `view_image` with `images[0]["path"]` as the `path` argument. Open other relevant images one at a time.
+  [message] - Read each message directly from `item`. Fields vary by source. For example, a news item may include `item["title"]` and `item["published_at"]`.
+read_inbox_description_zh: |-
+  编辑笔记或增删提醒前，先调用 `read_inbox` 读取本批输入。即使无需修改，也必须成功读取后才能结束任务。
+
+  - 用空参数 `{}` 调用一次，按顺序处理返回的 `items`。重复调用仍会读到同一批输入。
+  [harness] - 一轮对话可能分成多项。逐项调用 `shell` 读取原文，将 `item["reme_shell"]["cmd"]` 作为 `cmd` 参数。使用该项给出的完整命令，不改行号，不追加管道。所有原文都读取成功且返回结果没有截断后，才能编辑笔记、增删提醒或结束任务。
+  [harness] - 同一行分成多项时，按返回顺序拼接输出。
+  [harness] - `omitted_chars` 大于零时，省略的文字无法恢复，不猜测也不重试。
+  [harness] - 每项都要读，只引用足以核实结论的关键证据。原样复制所选项的 `resource_path`、`generation`、`turn_id` 和 `ranges`。同一篇笔记中相同出处只写一次。
+  [harness] - 查看配图时，用 `images = item.get("reme_view_image", [])` 取出图片列表。无图就跳过。查看第一张时调用 `view_image`，传入 `images[0]["path"]` 作为 `path` 参数，其余图片按需逐张查看。
+  [message] - 直接读取每个 `item` 中的消息，字段由来源决定。例如，新闻条目可从 `item["title"]` 读取标题，从 `item["published_at"]` 读取发布时间。
+
+read_inbox_parts: |-
+  - For large inputs the response contains `parts`. Call `shell` with each part's exact `cmd` in order. Join the outputs to read the JSON object containing `items`. Read every part before writing or finishing.
+read_inbox_parts_zh: |-
+  - 大条目会返回 `parts`。按顺序将每一段的 `cmd` 原样交给 `shell`，拼接输出得到包含 `items` 的 JSON。读完全部分段才能写入或结束。

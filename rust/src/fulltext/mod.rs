@@ -6,5 +6,11 @@ mod snapshot;
 mod tokenizer;
 
 pub use config::{RemeIndexConfig, RemeIndexLimits, RemeTokenizer};
-pub use index::{RemeIndex, RemeIndexStats};
+pub use index::{IndexUpdate, RemeIndex, RemeIndexStats};
 pub use search::RemeIndexHit;
+
+// The Python boundary checks the same byte limits before copying strings.
+pub(crate) const MAX_KEY_BYTES: usize = 4128;
+pub(crate) const MAX_STOPWORDS: usize = 32_768;
+pub(crate) const MAX_STOPWORD_BYTES: usize = 4096;
+pub(crate) const MAX_STOPWORD_LIST_BYTES: usize = 1024 * 1024;

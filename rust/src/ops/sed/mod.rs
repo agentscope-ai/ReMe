@@ -2,7 +2,7 @@
 
 mod parser;
 use super::{
-    records::{RecordProcessor, RecordStream},
+    record_stream::{RecordProcessor, RecordStream},
     search::Matcher,
 };
 use crate::{
@@ -36,6 +36,10 @@ struct Sed {
     line: u64,
     current: Option<Record>,
     steps: u64,
+    lookahead: bool,
+    pending: Option<OwnedBytes>,
+    last: bool,
+    needs_separator: bool,
 }
 pub(crate) fn create(
     configuration: RemeSedConfig,
@@ -44,6 +48,12 @@ pub(crate) fn create(
     let program = parser::compile(&configuration.scripts, context)?;
     RecordStream::boxed(
         Sed {
+            lookahead: program
+                .iter()
+                .any(|op| matches!(op.start, Some(Address::Last))),
+            pending: None,
+            last: false,
+            needs_separator: false,
             program,
             quiet: configuration.quiet,
             line: 0,
@@ -53,29 +63,31 @@ pub(crate) fn create(
         context,
     )
 }
-fn matches(address: &Address, line: u64, bytes: &[u8]) -> bool {
+fn matches(address: &Address, line: u64, last: bool, bytes: &[u8]) -> bool {
     match address {
         Address::Line(n) => line == *n,
+        Address::Last => last,
         Address::Pattern(m) => m.matches(bytes),
     }
 }
-fn selected(instruction: &mut Instruction, line: u64, bytes: &[u8]) -> bool {
+fn selected(instruction: &mut Instruction, line: u64, last: bool, bytes: &[u8]) -> bool {
     let Some(start) = &instruction.start else {
         return true;
     };
     let Some(end) = &instruction.end else {
-        return matches(start, line, bytes);
+        return matches(start, line, last, bytes);
     };
     let newly_started = !instruction.active;
     if newly_started {
-        instruction.active = matches(start, line, bytes)
+        instruction.active = matches(start, line, last, bytes)
     }
     if !instruction.active {
         return false;
     }
     let ended = match end {
         Address::Line(n) => line >= *n,
-        Address::Pattern(_) => !newly_started && matches(end, line, bytes),
+        Address::Last => last,
+        Address::Pattern(_) => !newly_started && matches(end, line, last, bytes),
     };
     if ended {
         instruction.active = false
@@ -94,7 +106,15 @@ fn append(target: &mut OwnedBytes, bytes: &[u8], context: &OperationContext) -> 
     target.append(bytes)
 }
 impl Sed {
-    fn print(record: &Record, context: &mut OperationContext) -> RemeResult<()> {
+    fn print(
+        record: &Record,
+        needs_separator: &mut bool,
+        context: &mut OperationContext,
+    ) -> RemeResult<()> {
+        if *needs_separator {
+            context.emit(b"\n")?;
+        }
+        *needs_separator = !record.terminated;
         context.emit(&record.pattern.bytes)?;
         if record.terminated {
             context.emit(b"\n")?
@@ -169,8 +189,8 @@ impl Sed {
         Ok(())
     }
 }
-impl RecordProcessor for Sed {
-    fn record(&mut self, mut record: OwnedBytes, _: &mut OperationContext) -> RemeResult<()> {
+impl Sed {
+    fn start_record(&mut self, mut record: OwnedBytes) -> RemeResult<()> {
         std::str::from_utf8(&record.bytes)
             .map_err(|_| RemeError::config("sed requires UTF-8 input"))?;
         self.line += 1;
@@ -184,6 +204,25 @@ impl RecordProcessor for Sed {
             pc: 0,
             replacement: None,
         });
+        Ok(())
+    }
+}
+impl RecordProcessor for Sed {
+    fn record(&mut self, record: OwnedBytes, _: &mut OperationContext) -> RemeResult<()> {
+        if self.lookahead {
+            if let Some(previous) = self.pending.replace(record) {
+                self.start_record(previous)?;
+            }
+            Ok(())
+        } else {
+            self.start_record(record)
+        }
+    }
+    fn finish(&mut self, _: &mut OperationContext) -> RemeResult<()> {
+        if let Some(last) = self.pending.take() {
+            self.last = true;
+            self.start_record(last)?;
+        }
         Ok(())
     }
     fn begin_file(&mut self, _: &str, _: &mut OperationContext) -> RemeResult<()> {
@@ -205,27 +244,40 @@ impl RecordProcessor for Sed {
         }
         if record.pc == self.program.len() {
             if !self.quiet {
-                Self::print(record, context)?
+                Self::print(record, &mut self.needs_separator, context)?
             }
             self.current = None;
             return Ok(());
         }
         let instruction = &mut self.program[record.pc];
-        if !selected(instruction, self.line, &record.pattern.bytes) {
-            record.pc += 1;
+        if !selected(instruction, self.line, self.last, &record.pattern.bytes) {
+            record.pc = match instruction.command {
+                Command::Group(end) => end,
+                _ => record.pc + 1,
+            };
             return Ok(());
         }
         match &instruction.command {
+            Command::Group(_) => record.pc += 1,
+            Command::LineNumber => {
+                if self.needs_separator {
+                    context.emit(b"\n")?;
+                    self.needs_separator = false;
+                }
+                context.emit(format!("{}\n", self.line).as_bytes())?;
+                record.pc += 1;
+            }
             Command::Print => {
-                Self::print(record, context)?;
+                Self::print(record, &mut self.needs_separator, context)?;
                 record.pc += 1;
             }
             Command::Delete => self.current = None,
             Command::Quit => {
                 if !self.quiet {
-                    Self::print(record, context)?
+                    Self::print(record, &mut self.needs_separator, context)?
                 }
                 self.current = None;
+                self.pending = None;
                 context.stop(RemeStopScope::Operation);
             }
             Command::Substitute {

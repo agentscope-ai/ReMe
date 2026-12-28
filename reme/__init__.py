@@ -1,30 +1,22 @@
-"""ReMe CLI package."""
+"""Import the application only when requested."""
+
+from typing import TYPE_CHECKING
 
 from ._version import __version__
-from . import config
-from . import constants
-from . import enumeration
-from . import schema
-from . import steps
-from . import utils
-from .core.application import Application
-from .core.registry import R as _R
-from .plugin import Backend, Plugin
 
-# Component and Step packages above have completed their decorator-driven
-# bootstrap. Runtime code receives mutable copies of this immutable template.
-_R.freeze()
+__all__ = ["ReMe", "__version__"]
 
-__all__ = [
-    "__version__",
-    "Application",
-    "Backend",
-    "Plugin",
-    # submodules
-    "config",
-    "constants",
-    "enumeration",
-    "schema",
-    "steps",
-    "utils",
-]
+if TYPE_CHECKING:
+    from .core.application import ReMe
+else:
+
+    def __getattr__(name: str):
+        if name == "ReMe":
+            from .core.application import ReMe
+
+            return ReMe
+        raise AttributeError(name)
+
+
+def __dir__() -> list[str]:
+    return sorted(globals().keys() | set(__all__))

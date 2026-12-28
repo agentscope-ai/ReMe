@@ -17,11 +17,10 @@ pub(super) struct ImagePreview {
 }
 
 #[pyfunction]
-#[pyo3(signature = (workspace, path, *, detail = "high"))]
-pub(super) fn view_image(
+#[pyo3(signature = (data, *, detail = "high"))]
+pub(super) fn view_image_bytes(
     py: Python<'_>,
-    workspace: PathBuf,
-    path: PathBuf,
+    data: &[u8],
     detail: &str,
 ) -> PyResult<ImagePreview> {
     let detail = match detail {
@@ -29,10 +28,41 @@ pub(super) fn view_image(
         "original" => ImageDetail::Original,
         _ => return Err(PyValueError::new_err("detail must be 'high' or 'original'")),
     };
-    let preview = py.detach(|| tools::view_image(&workspace, &path, detail))?;
+    let preview = py.detach(|| tools::view_image_bytes(data, detail))?;
     Ok(ImagePreview {
         image_url: preview.image_url,
         width: preview.width,
         height: preview.height,
     })
+}
+
+#[pyclass(frozen, module = "reme_engine")]
+pub(super) struct PatchEdit(tools::FileEdit);
+
+#[pymethods]
+impl PatchEdit {
+    #[getter]
+    fn path(&self) -> &str {
+        &self.0.path
+    }
+    #[getter]
+    fn destination(&self) -> Option<&str> {
+        self.0.destination.as_deref()
+    }
+    #[getter]
+    fn kind(&self) -> &str {
+        self.0.kind
+    }
+    fn render(&self, py: Python<'_>, original: String) -> PyResult<String> {
+        Ok(py.detach(|| self.0.render(&original))?)
+    }
+}
+
+#[pyfunction]
+pub(super) fn parse_patch(py: Python<'_>, patch: String) -> PyResult<Vec<PatchEdit>> {
+    Ok(py
+        .detach(|| tools::parse_patch(&patch))?
+        .into_iter()
+        .map(PatchEdit)
+        .collect())
 }

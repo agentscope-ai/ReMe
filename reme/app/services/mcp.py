@@ -1,0 +1,49 @@
+from starlette.datastructures import Headers
+from starlette.responses import JSONResponse
+
+from ..schema import FlowError
+from .restart import record_restart
+
+
+class MCPMount:
+    def __init__(self, app, access):
+        from fastmcp import FastMCP
+
+        self.access = access
+        from ..core.access.policy import Caller
+
+        mcp = app.config.service.mcp
+        caller = Caller(access.subject, "mcp")
+        server = FastMCP(app.app_name)
+        for name, job in app.job_manager.public(caller).items():
+            server.add_tool(make_tool(app, caller, job, app.runtime_plan.mcp_tools[name]))
+        self.child = server.http_app(path=mcp.path, stateless_http=True, json_response=True)
+
+    async def enter(self, stack):
+        await stack.enter_async_context(self.child.lifespan(self.child))
+
+    async def __call__(self, scope, receive, send):
+        try:
+            self.access.authenticate(Headers(scope=scope), "mcp")
+        except FlowError as e:
+            await JSONResponse(e.detail(), status_code=401)(scope, receive, send)
+            return
+        await self.child(scope, receive, send)
+
+
+def make_tool(app, caller, job, name):
+    from fastmcp.server.dependencies import get_http_request
+    from fastmcp.tools import FunctionTool, ToolResult
+
+    async def execute(**params):
+        response = await app.job_manager.call(job.name, params, caller)
+        custom = app.mcp_result(job, response)
+        if custom is not None:
+            return custom
+        obj = response.model_dump(mode="json")
+        result = ToolResult(content=response.model_dump_json(), structured_content=obj, is_error=not response.success)
+        if job.full_name == "builtin.manage_service":
+            record_restart(get_http_request(), response)
+        return result
+
+    return FunctionTool(name=name, description=job.description, parameters=job.schema(caller), fn=execute)

@@ -28,6 +28,7 @@ pub enum RemeEvent {
     SearchFile {
         path: String,
         selected_lines: u64,
+        matched_parts: u64,
     },
 }
 impl RemeEvent {
@@ -37,7 +38,7 @@ impl RemeEvent {
                 64 + path.len() + text.len()
             }
             Self::Counts { .. } => 64,
-            Self::SearchFile { path, .. } => 48 + path.len(),
+            Self::SearchFile { path, .. } => 56 + path.len(),
         }
     }
 }
