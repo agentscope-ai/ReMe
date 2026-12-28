@@ -1200,8 +1200,11 @@ async def test_long_skipped_history_rejects_a_repeated_id_after_restart(make_app
             assert await watch(app, "watch_claude") == [("u100", [[1, 2]])]
 
 
+@pytest.mark.parametrize("old_answer, reply_id", [("old answer", "turn:4"), (None, "turn:3")])
 @pytest.mark.parametrize("notification", [False, True])
-async def test_codex_reopened_turn_does_not_replay_skipped_history(make_app, tmp_path, notification):
+async def test_codex_reopened_turn_does_not_replay_skipped_history(
+    make_app, tmp_path, notification, old_answer, reply_id
+):
     path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
     transcript = tmp_path / "workspace/resource/codex/abc/messages.jsonl"
     append(
@@ -1209,35 +1212,30 @@ async def test_codex_reopened_turn_does_not_replay_skipped_history(make_app, tmp
         {"type": "session_meta", "payload": {"id": "abc"}},
         codex_event("task_started"),
         codex_user("original"),
-        codex_event("task_complete", last_agent_message="old answer"),
+        codex_event("task_complete", last_agent_message=old_answer),
     )
     async with make_app("default") as app:
         assert await watch(app, "watch_codex") == []
-        # Codex can continue under the same turn ID after a final answer.
-        follow_up = codex_user("follow-up")
-        if notification:
-            follow_up["payload"]["internal_chat_message_metadata_passthrough"] = {
-                "content_item_kinds": ["multi_agent.subagent_notification"]
-            }
-        append(path, follow_up)
+        # Codex can reuse the turn ID even when the first task ended without a reply.
+        kinds = ["multi_agent.subagent_notification"] if notification else None
+        append(path, codex_user("follow-up", kinds=kinds))
         assert await watch(app, "watch_codex") == []
         before = transcript.read_bytes() if transcript.exists() else b""
 
     replacement = path.with_suffix(".tmp")
     replacement.write_bytes(path.read_bytes())
     replacement.replace(path)
-    async with make_app("default") as app:
+    async with restart(app) as app:
         assert await watch(app, "watch_codex") == []
         assert (transcript.read_bytes() if transcript.exists() else b"") == before
         append(path, codex_event("task_complete", last_agent_message="new answer"))
-        ready = await watch(app, "watch_codex")
-        assert await watch(app, "watch_codex") == ready
+        expected = [] if notification else [("turn", [[1, 2]])]
+        assert await watch(app, "watch_codex") == expected
+        assert await watch(app, "watch_codex") == expected
         rows = [json.loads(line) for line in transcript.read_bytes().splitlines()]
         assert rows[-1]["content"][0]["text"] == "new answer"
         assert all(row["turn_id"] == "turn" for row in rows)
-        if not notification:
-            assert ready == [("turn", [[1, 2]])]
-            assert [row["message_id"] for row in rows] == ["follow-up", "turn:4"]
+        assert [row["message_id"] for row in rows] == ([reply_id] if notification else ["follow-up", reply_id])
 
 
 async def test_codex_repeated_closed_turn_keeps_its_generated_message_ids(make_app, tmp_path):
