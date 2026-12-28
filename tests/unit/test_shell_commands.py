@@ -422,6 +422,19 @@ async def test_mv_update_options(make_app):
         assert "--update=none-fail" in await shell(app, "mv --help")
 
 
+async def test_mv_no_clobber_continues_after_duplicate_names(make_app, storage):
+    async with make_app(components=storage_components(storage)) as app:
+        for i, (flags, code) in enumerate((("-n", 0), ("--update=none", 0), ("--update=none-fail", 1))):
+            src, dest = f"{ROOT}/src{i}", f"{ROOT}/dest{i}"
+            await shell(app, f"mkdir {src} {dest}; echo first > {NOTE}; echo second > {src}/note.txt; touch {src}/next")
+            result = await invoke(app, "shell", cmd=f"mv {flags} {NOTE} {src}/note.txt {src}/next {dest}")
+            data = result.metadata["reme_shell"]
+            assert data["exit_code"] == code
+            assert bool(data["stderr"]) == bool(code)
+            assert await shell(app, f"cat {dest}/note.txt {src}/note.txt") == "first\nsecond\n"
+            await shell(app, f"test -e {dest}/next")
+
+
 @pytest.mark.parametrize("command", ["cp", "mv"])
 async def test_replace_regular_files_by_default(make_app, storage, command):
     async with make_app(components=storage_components(storage)) as app:

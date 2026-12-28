@@ -30,7 +30,7 @@ remefs://project/mailer/tue.md:1:The server accepted mail 42 before the client t
 
 这条规则也适用于读取、删除和写入。`rm note.md/` 不会删除普通文件，`touch`、`tee`、`>` 和 `>>` 也不会把带有末尾 `/` 的路径当作普通文件来创建或修改。
 
-`cp -r` 复制目录时保留目标中独有的文件。同一条 `cp` 或 `mv` 命令中，如果两个源文件要写到同一路径，第二次写入会报错，第一次写入仍然有效。用 `reme shell cmd="mv --help"` 查看支持的选项。
+`cp -r` 复制目录时保留目标中独有的文件。一次操作中，两个源文件指向同一目标时，默认的 `cp` 和 `mv` 保留第一次写入，第二次报错。`mv -n` 和 `mv --update=none` 跳过重名项，`mv --update=none-fail` 报告冲突。三种防覆盖写法都会继续处理其余文件。用 `reme shell cmd="mv --help"` 查看支持的选项。
 
 常用选项的行为见下表。`-f` 不能绕过工作区授权，也不能让 `cp` 覆盖只读文件。
 

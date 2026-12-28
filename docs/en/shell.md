@@ -30,7 +30,7 @@ A trailing `/` requires a directory. If `approved.md` is a regular file, `mv rem
 
 The same rule applies to reads, removals and writes. `rm note.md/` leaves a regular file intact. With a trailing `/`, `touch`, `tee`, `>` and `>>` cannot create or modify a regular file.
 
-When copying directories, `cp -r` keeps files that exist only at the destination. If two sources in one `cp` or `mv` command map to the same path, the second write fails and the first one stands. Run `reme shell cmd="mv --help"` to see the supported options.
+When copying directories, `cp -r` keeps files that exist only at the destination. If two sources map to the same path, plain `cp` and `mv` keep the first write and fail on the second. `mv -n` and `mv --update=none` skip the duplicate silently. `mv --update=none-fail` reports the conflict. All three no-clobber forms continue with the remaining files. Run `reme shell cmd="mv --help"` to see the supported options.
 
 These common options work within the workspace grants. `-f` cannot bypass access checks or make `cp` replace a read-only file.
 

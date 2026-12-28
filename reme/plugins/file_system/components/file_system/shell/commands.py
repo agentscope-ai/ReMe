@@ -104,6 +104,7 @@ async def execute(command, call, stdin, emit, plan):
         target_directory = target_info is not None and target_info.kind == "directory"
         if len(sources) > 1 and not target_directory:
             raise argument_error("multiple sources require an existing destination directory")
+        overwrite = update == "all"
         written = set()
         with OperandErrors(call) as errors:
             for source in sources:
@@ -114,8 +115,9 @@ async def execute(command, call, stdin, emit, plan):
                     if name == "cp":
                         await copy(files, await files.stat(source), target, recursive="r" in opts)
                     else:
-                        await files.rename(source, target, overwrite=update == "all")
-                    written.add(target)
+                        await files.rename(source, target, overwrite=overwrite)
+                    if overwrite:
+                        written.add(target)
                 except FileSystemError as exc:
                     if update == "none" and exc.code == "already_exists":
                         continue
