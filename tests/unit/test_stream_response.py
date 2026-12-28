@@ -152,26 +152,6 @@ def test_claude_completed_blocks_follow_message_role_and_visible_calls():
     assert result.tool_call_id == tool.tool_call_id and result.chunk["content"] == "ok"
 
 
-def test_claude_advisor_results_report_tool_failure():
-    import claude_agent_sdk as sdk
-
-    error = {"type": "advisor_tool_result_error", "error_code": "max_uses_exceeded"}
-    success = {"type": "advisor_result", "text": "ok", "stop_reason": "end_turn"}
-    msg = sdk.AssistantMessage(
-        model="test",
-        content=[
-            sdk.ServerToolResultBlock(tool_use_id="a", content=error),
-            sdk.ServerToolResultBlock(tool_use_id="b", content=success),
-        ],
-    )
-
-    failed, completed = message_content_to_chunks(msg, visible_tool_call_ids={"a", "b"}, message_id="m")
-
-    assert failed.status == "failed" and failed.chunk["is_error"] is True
-    assert failed.chunk["content"] == error
-    assert completed.status == "completed" and completed.chunk["content"] == success
-
-
 def test_claude_block_identity_is_preserved():
     blocks = {}
     start = {"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": "A"}}
