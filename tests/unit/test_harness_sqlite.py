@@ -185,14 +185,30 @@ async def test_hermes_skill_invocations_keep_the_request_before_excerpt(make_app
     for incomplete in (first, first + second[:-10], first + second + "\n\nUnmarked user text"):
         assert skill_request(incomplete) == incomplete
 
+    single = f"{header}\n\n{body}\n\n"
+    for tail in ("unmarked text", "[Runtime note: unfinished", "[Runtime note: done]\n\n[keep me]"):
+        assert skill_request(single + tail) == single + tail
+    quoted = "check\n  keep indentation\n\n[Runtime note: keep this]"
+    assert skill_request(single + instruction + quoted) == "/reme-cli " + quoted
+    assert skill_request(single + instruction + "[Runtime note: quoted]") == "/reme-cli [Runtime note: quoted]"
+    assert skill_request(f"{auto}\n\n{body}\n\n{auto}\n\n{body}\n\n{quoted}") == quoted
+
+    extras = (
+        "[Skill config (from config.yaml):\n  key = value\n]\n\n[Skill setup note: setup skipped]\n\n"
+        "[This skill has supporting files (paths relative to the skill directory above):]\n- example.md\n\n"
+        'Load any of these with skill_view(name="reme-cli", file_path="<path>"), or run scripts (e.g. test.py).'
+    )
+    assert skill_request(single + extras + "\n\n" + instruction + quoted) == "/reme-cli " + quoted
+    assert skill_request(single + extras[:-1]) == single + extras[:-1]
+
     cases = [
-        (f"{header}\n\n{body}\n\n{instruction}{question}", "/reme-cli " + question),
-        (f"{header}\n\n{body}", "/reme-cli"),
-        (f"{header}\n\n{body}\n\n[Runtime note: supplied by gateway]", "/reme-cli"),
+        (single + instruction + question, "/reme-cli " + question),
+        (single.rstrip(), "/reme-cli"),
+        (single + "[Runtime note: supplied by gateway]", "/reme-cli"),
         (first + second, "/first /second do this"),
         (f"{auto}\n\n{body}\n\nplain text", "plain text"),
         (f"{auto}\n\n{body}\n\n{header}\n\n{body}\n\n{instruction}check", "/reme-cli check"),
-        (f"{header}\n\n{body}\n\n{instruction}token=secret", "/reme-cli token=***"),
+        (single + instruction + "token=secret", "/reme-cli token=***"),
         (header + "\n\nincomplete", header + "\n\nincomplete"),
         ("Explain " + header, "Explain " + header),
         ("Please read /reme-cli", "Please read /reme-cli"),
@@ -202,7 +218,7 @@ async def test_hermes_skill_invocations_keep_the_request_before_excerpt(make_app
     parts = [
         {"type": "text", "text": caption},
         image,
-        {"type": "text", "text": f"{header}\n\n{body}\n\n{instruction}token=secret"},
+        {"type": "text", "text": single + instruction + "token=secret\n\n[Image attached: quoted]"},
     ]
     with hermes(tmp_path) as db:
         write(db, "user", f"{auto}\n\n{body}\n\n")
@@ -224,7 +240,7 @@ async def test_hermes_skill_invocations_keep_the_request_before_excerpt(make_app
         before, attachment, after = multimodal
         assert before["text"] == question
         assert attachment["path"].endswith(".png")
-        assert after["text"] == "/reme-cli token=***"
+        assert after["text"] == "/reme-cli token=***\n\n[Image attached: quoted]"
         assert "secret" not in raw
         assert not (await poll(app))["files"]
 

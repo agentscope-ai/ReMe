@@ -1,52 +1,78 @@
-"""Recover typed commands from the text envelopes emitted by Hermes skill_commands."""
+"""Extract the visible request from complete Hermes skill messages."""
 
 import re
 
 from .base import blocks, content
 
 _IMAGE_HINTS = re.compile(r"\n(?:\n\[Image attached(?: at)?: [^\n]+\])+\Z")
-
-_SINGLE = re.compile(
-    r'\[IMPORTANT: The user has invoked the "([^"\n]+)" skill, indicating they want '
-    r"you to follow its instructions\. The full skill content is loaded below\.\]\n\n"
+_AUTO = re.compile(r'\[IMPORTANT: The "[^"\n]+" skill is auto-loaded\.[^\]\n]*\]\n\n')
+_INVOCATION = re.compile(
+    r'\[IMPORTANT: The user has invoked the "([^"\n]+)" '
+    r"(?:skill, |(?:stacked )?skill bundle, loading ([1-9][0-9]*) skills together\. )"
+    r"[^\]\n]+\]\n\n"
 )
-_BUNDLE = re.compile(
-    r'\[IMPORTANT: The user has invoked the "([^"\n]+)" (?:stacked )?skill bundle, '
-    r"loading ([1-9][0-9]*) skills together\. Treat every skill below as active guidance for this turn\.\]\n\n"
-)
-_AUTO = re.compile(
-    r'\[IMPORTANT: The "[^"\n]+" skill is auto-loaded\. Follow its instructions for this session\.\]\n\n'
-)
-_DIRECTORY = re.compile(
-    r"\n\n\[Skill directory: [^\n]+\]\nResolve any relative paths in this skill [^\n]+"
-    r"then run them with the terminal tool using the absolute path\."
-)
+_DIRECTORY = re.compile(r"\n\n\[Skill directory: [^\n]+\]\nResolve any relative paths [^\n]+absolute path\.")
 _INSTRUCTION = "The user has provided the following instruction alongside the skill invocation: "
 # Optional sections after the directory note, in producer order.
 _SECTIONS = (
-    ("[Skill config (from ", "\n]"),
-    ("[Skill setup note: ", "]"),
-    ("[This skill has supporting files (paths relative to the skill directory above):]", "/scripts/foo.js`)."),
+    ("\n\n[Skill config (", re.compile(r"\n\]")),
+    ("\n\n[Skill setup note: ", re.compile(r"\]")),
+    ("\n\n[This skill has supporting files", re.compile(r"\n\nLoad any of these with skill_view\([^\n]+\)\.")),
 )
 
 
 def _after_payload(text, start):
-    """Only a complete directory footer distinguishes a payload from quoted instructions."""
+    """Require a complete footer before treating any following text as user input."""
     footer = _DIRECTORY.search(text, start)
     if not footer:
         return None
     end = footer.end()
     for prefix, closing in _SECTIONS:
-        if text.startswith("\n\n" + prefix, end):
-            offset = text.find(closing, end + len(prefix) + 2)
-            if offset < 0:
+        if text.startswith(prefix, end):
+            section = closing.search(text, end + len(prefix))
+            if not section:
                 return None
-            end = offset + len(closing)
+            end = section.end()
     if end == len(text):
         return end
-    if text.startswith("\n\n", end):
-        return end + 2
-    return None
+    return end + 2 if text.startswith("\n\n", end) else None
+
+
+def skill_request(text):
+    """Strip complete auto-loads, then recover a single command or a bundle."""
+    start = 0
+    while auto := _AUTO.match(text, start):
+        start = _after_payload(text, auto.end())
+        if start is None:
+            return text
+    text = text[start:]
+    invocation = _INVOCATION.match(text)
+    if not invocation:
+        return text
+
+    name, count = invocation.groups()
+    command = "/" + name.lstrip("/")
+    if count:
+        header, *skills = text[invocation.end() :].split("\n\n[Loaded as part of the ")
+        if (
+            str(len(skills)) != count
+            or not re.search(r"(?m)^Skills loaded: .+", header)
+            or any(_after_payload(skill, 0) != len(skill) for skill in skills)
+        ):
+            return text
+        instruction = header.partition("\n\nUser instruction: ")[2]
+    else:
+        end = _after_payload(text, invocation.end())
+        if end is None:
+            return text
+        tail = text[end:]
+        if not tail or re.fullmatch(r"\[Runtime note: [^\]\n]+\]", tail):
+            return command
+        if not tail.startswith(_INSTRUCTION):
+            return text
+        # After this marker a quoted runtime note is indistinguishable from an injected one.
+        instruction = tail.removeprefix(_INSTRUCTION)
+    return f"{command} {instruction}" if instruction else command
 
 
 def user_content(raw):
@@ -55,49 +81,12 @@ def user_content(raw):
     has_images = any(part.get("type") == "image_url" for part in parts)
     for i, part in enumerate(parts):
         text = part.get("text")
-        if not isinstance(text, str) or not text.startswith("[IMPORTANT: The "):
+        if not isinstance(text, str):
             continue
-        # Hermes appends image locations to the caption after the Skill payload.
+        # Hermes appends image locations only to the first text block.
         caption = _IMAGE_HINTS.sub("", text) if has_images else text
+        has_images = False
         request = skill_request(caption)
         if request != caption:
             parts[i] = {**part, "text": request}
     return content(parts)
-
-
-def skill_request(text):
-    """Return unrecognized or incomplete envelopes unchanged."""
-    # A gateway can prepend several skills to a typed request or slash command.
-    start = 0
-    while auto := _AUTO.match(text, start):
-        start = _after_payload(text, auto.end())
-        if start is None:
-            return text
-    text = text[start:]
-    if bundle := _BUNDLE.match(text):
-        header, *skills = text[bundle.end() :].split("\n\n[Loaded as part of the ")
-        if (
-            str(len(skills)) != bundle[2]
-            or not re.search(r"(?m)^Skills loaded: .+", header)
-            or any(_after_payload(skill, 0) != len(skill) for skill in skills)
-        ):
-            return text
-        command = bundle[1]
-        instruction = header.partition("\n\nUser instruction: ")[2]
-    elif single := _SINGLE.match(text):
-        end = _after_payload(text, single.end())
-        if end is None:
-            return text
-        tail = text[end:]
-        if tail.endswith("]"):
-            if tail.startswith("[Runtime note:"):
-                tail = ""
-            elif "\n\n[Runtime note:" in tail:
-                tail = tail.rpartition("\n\n[Runtime note:")[0]
-        if tail and not tail.startswith(_INSTRUCTION):
-            return text
-        command = single[1]
-        instruction = tail.removeprefix(_INSTRUCTION)
-    else:
-        return text
-    return "/" + command.lstrip("/") + (" " + instruction if instruction else "")
