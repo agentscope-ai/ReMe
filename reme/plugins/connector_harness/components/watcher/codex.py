@@ -11,6 +11,7 @@ from .base_jsonl import BaseJsonlWatcher
 from .jsonl_replay import defer_parts
 
 _AUTOMATIC_CONTEXT = ("agents_md.instructions", "environments.environment_context")
+_HIDDEN_INPUT = ("skills.selected_skill_instructions", "multi_agent.subagent_notification")
 
 
 def _user_parts(item):
@@ -18,15 +19,12 @@ def _user_parts(item):
     metadata = item.get("internal_chat_message_metadata_passthrough") or {}
     kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
     if not isinstance(kinds, list) or not isinstance(raw, list) or len(kinds) != len(raw):
-        return raw, {}, set()
-    visible = []
-    paths = {}
-    skills = set()
+        raw = blocks(raw)
+        kinds = [None] * len(raw)
     for i, (block, origin) in enumerate(zip(raw, kinds)):
         if not isinstance(block, dict) or origin in _AUTOMATIC_CONTEXT or origin == "images.wrapper":
             continue
-        if origin == "skills.selected_skill_instructions":
-            skills.add(len(visible))
+        path = block.get("path") if block.get("type") == "local_image" else None
         if (
             origin in ("user.image", "images.image")
             and 0 < i < len(raw) - 1
@@ -39,28 +37,25 @@ def _user_parts(item):
         ):
             match = re.fullmatch(r'<image(?: name=\[Image #\d+\])? path="(.+)">', raw[i - 1].get("text", ""))
             if match:
-                paths[len(visible)] = match[1]
-        visible.append(block)
-    return visible, paths, skills
+                path = match[1]
+        yield block, origin, path
 
 
 def _project(item, role):
     if role != "user":
         parts = content(item.get("content", []))
         return parts, parts
-    raw, paths, skills = _user_parts(item)
     # Match the inline image to the local-image event using the path only
     # inside the projection digest. Never open it or add it to the transcript.
     parts, projection = [], []
-    for index, block in enumerate(blocks(raw)):
+    for block, origin, path in _user_parts(item):
         group = content([block])
-        if index in skills:
-            # A Skill is a native message even when it contributes no user text.
-            # Count it for fallback IDs and retain only its fingerprint for resets.
+        if origin in _HIDDEN_INPUT:
+            # Count the native message for replay and allow the parent to reply.
+            # Only visible input can match a user event or start a transcript range.
             parts.extend({"hidden_digest": sha256(encode(part)).hexdigest()} for part in group)
-        else:
-            parts.extend(group)
-        path = block.get("path") if block.get("type") == "local_image" else paths.get(index)
+            continue
+        parts.extend(group)
         if path and group:
             projection.append({"type": "local_image", "path": path})
         else:

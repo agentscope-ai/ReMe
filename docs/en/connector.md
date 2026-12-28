@@ -63,10 +63,12 @@ ReMe keeps the user's request and the assistant's reply. Each watcher uses its s
 
 | Source | Handling |
 | --- | --- |
-| Codex | Excludes blocks marked `skills.selected_skill_instructions`. Keeps typed commands, pasted text and additional instructions in the same message. Keeps the original text if source labels are missing or their count differs from the block count. |
+| Codex | Excludes skill instructions marked `skills.selected_skill_instructions` and child agent notifications marked `multi_agent.subagent_notification`. Keeps typed commands, pasted text and additional requests in the same message. Keeps the original text if labels are missing or their count differs from the block count. |
 | Claude Code | Keeps `claude -p` input that matches the turn's prompt ID and marks it with `turn_origin: "sdk"`. Programs can also submit these requests. Skips accompanying `isMeta` instructions and task notifications. |
 | Hermes | Extracts the skill command and user arguments from each text block before truncation. Keeps user input after an automatically loaded skill and preserves images in their original order. Keeps the original text if the boundaries are unclear. |
 | OpenClaw | Skips tool results, internal system messages and messages from other sessions. Keeps content recorded as ordinary user text. |
+
+When a child agent notifies Codex after a turn has ended, the parent’s follow-up reply stays in the original transcript. Without new user input, the watcher queues no new memory task and leaves previously delivered line ranges unchanged.
 
 ## Finish a turn and check three stages {#check}
 

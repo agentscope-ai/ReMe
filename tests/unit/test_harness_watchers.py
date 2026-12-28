@@ -34,11 +34,12 @@ def codex_item(kind, identity, text, **options):
     return codex_event("item_completed", item=item)
 
 
-def codex_user(identity):
-    return {
-        "type": "response_item",
-        "payload": dict(type="message", role="user", id=identity, content=[dict(type="input_text", text="go")]),
-    }
+def codex_user(identity, *texts, kinds=None):
+    content = [dict(type="input_text", text=text) for text in texts or ("go",)]
+    payload = dict(type="message", role="user", id=identity, content=content)
+    if kinds is not None:
+        payload["internal_chat_message_metadata_passthrough"] = {"content_item_kinds": kinds}
+    return {"type": "response_item", "payload": payload}
 
 
 @pytest.mark.parametrize("split_at", ["header", "final"])
@@ -99,14 +100,6 @@ async def test_codex_user_role_excludes_only_marked_automatic_context(make_app, 
     path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
     options = {"connector": {"local_codex": {"start_at": "beginning"}}}
 
-    def marked(identity, kinds, texts):
-        record = codex_user(identity)
-        record["payload"].update(
-            content=[dict(type="input_text", text=text) for text in texts],
-            internal_chat_message_metadata_passthrough={"content_item_kinds": kinds},
-        )
-        return record
-
     doc = "agents_md.instructions"
     env = "environments.environment_context"
     literal = "# AGENTS.md instructions for my example"
@@ -114,8 +107,8 @@ async def test_codex_user_role_excludes_only_marked_automatic_context(make_app, 
         path,
         {"type": "session_meta", "payload": {"id": "abc"}},
         codex_event("task_started"),
-        marked("init", [doc, env], ["global and project rules", "cwd"]),
-        marked("update", [env], ["new cwd"]),
+        codex_user("init", "global and project rules", "cwd", kinds=[doc, env]),
+        codex_user("update", "new cwd", kinds=[env]),
         codex_event("task_complete", last_agent_message="not a user turn"),
     )
     async with make_app("default", components=options) as app:
@@ -123,9 +116,9 @@ async def test_codex_user_role_excludes_only_marked_automatic_context(make_app, 
         append(
             path,
             codex_event("task_started"),
-            marked("mixed", [doc, "user.text", env], ["rules", literal, "cwd"]),
+            codex_user("mixed", "rules", literal, "cwd", kinds=[doc, "user.text", env]),
             codex_item("UserMessage", "native", literal),
-            marked("unknown", ["future.kind"], ["keep"]),
+            codex_user("unknown", "keep", kinds=["future.kind"]),
             codex_user("legacy"),
             codex_event("task_complete", last_agent_message="done"),
         )
@@ -179,23 +172,15 @@ async def test_codex_skill_text_is_hidden_without_changing_replay_identity(make_
     options = {"connector": {"local_codex": {"start_at": "beginning"}}}
     skill = "skills.selected_skill_instructions"
 
-    def marked(identity, kinds, *texts):
-        record = codex_user(identity)
-        record["payload"].update(
-            content=[dict(type="input_text", text=text) for text in texts],
-            internal_chat_message_metadata_passthrough={"content_item_kinds": kinds},
-        )
-        return record
-
     append(
         path,
         {"type": "session_meta", "payload": {"id": "abc"}},
         codex_event("task_started"),
         codex_user("request"),
-        marked("injected", [skill], "hidden instructions"),
-        marked("both", [skill, "user.text"], "hidden example", "keep this"),
-        marked("typed", ["user.text"], "same instructions"),
-        marked("unknown", [skill, "user.text"], "same instructions"),
+        codex_user("injected", "hidden instructions", kinds=[skill]),
+        codex_user("both", "hidden example", "keep this", kinds=[skill, "user.text"]),
+        codex_user("typed", "same instructions", kinds=["user.text"]),
+        codex_user("unknown", "same instructions", kinds=[skill, "user.text"]),
         codex_event("task_complete", last_agent_message="done"),
     )
     transcript = tmp_path / "workspace/resource/codex/abc/messages.jsonl"
@@ -221,11 +206,61 @@ async def test_codex_skill_text_is_hidden_without_changing_replay_identity(make_
         assert transcript.read_bytes() == saved
 
 
+async def test_codex_subagent_notification_preserves_reply_without_a_new_request(make_app, tmp_path):
+    path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+    transcript = tmp_path / "workspace/resource/codex/abc/messages.jsonl"
+    notice = "multi_agent.subagent_notification"
+    literal = "automatic child completion"
+    append(
+        path,
+        {"type": "session_meta", "payload": {"id": "abc"}},
+        codex_event("task_started"),
+        codex_user("request"),
+        codex_event("task_complete", last_agent_message="initial answer"),
+    )
+    async with make_app("default", components={"connector": {"local_codex": {"start_at": "beginning"}}}) as app:
+        assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
+        box = await app.component("inbox", "auto_memory")
+        await box.ack((await box.state())["ready"])
+        append(path, codex_user("child", literal, kinds=[notice]))
+        assert await watch(app, "watch_codex") == []
+
+    async with restart(app) as app:
+        append(path, codex_event("task_complete", last_agent_message="final answer"))
+        assert await watch(app, "watch_codex") == []
+        saved = transcript.read_bytes()
+        rows = [json.loads(line) for line in saved.splitlines()]
+        assert [(row["role"], row["content"][0]["text"]) for row in rows] == [
+            ("user", "go"),
+            ("assistant", "initial answer"),
+            ("assistant", "final answer"),
+        ]
+        assert rows[-1]["turn_id"] == "turn" and rows[-1]["message_id"] == "turn:4"
+        pending = await (await app.component("inbox", "auto-dream")).state()
+        assert [ref["item"]["ranges"] for ref in pending["ready"]] == [[[1, 2]]]
+
+        replacement = path.with_suffix(".tmp")
+        replacement.write_bytes(path.read_bytes())
+        replacement.replace(path)
+        assert await watch(app, "watch_codex") == []
+        assert transcript.read_bytes() == saved
+
+        # Keep the typed text even when it quotes a notification. Match its event copy once.
+        append(
+            path,
+            codex_user("mixed", "hidden", literal, kinds=[notice, "user.text"]),
+            codex_event("user_message", message=literal),
+            codex_event("task_complete", last_agent_message="next answer"),
+        )
+        assert await watch(app, "watch_codex") == [("turn", [[4, 5]])]
+        question = json.loads(transcript.read_bytes().splitlines()[3])
+        assert question["content"] == [{"type": "text", "text": literal}]
+
+
 async def test_codex_skill_replay_preserves_already_saved_reply_and_pending_ranges(make_app, tmp_path):
     path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
     options = {"connector": {"local_codex": {"start_at": "beginning"}}}
-    instructions = codex_user("skill")
-    instructions["payload"]["content"][0]["text"] = "skill body"
+    instructions = codex_user("skill", "skill body")
     events = [
         {"type": "session_meta", "payload": {"id": "abc"}},
         codex_event("task_started"),
