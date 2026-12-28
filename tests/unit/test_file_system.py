@@ -21,10 +21,11 @@ from native_cases import invoke, storage_components
 
 from reme.app.schema import FlowError
 from reme.app.services import HttpService
-from reme.core.schema.file_path import BackendPath
+from reme.core.schema.file_path import BackendPath, RemePath
 from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.runtime.files import ScopedFileOps
+from reme.plugins.file_system.schema.storage import WriteCondition
 from reme.plugins.file_system.transfer.client import TransferTool, local_files
 from reme.plugins.file_system.transfer.stream import DIRECTORY, FILE, run_transfer
 
@@ -367,6 +368,36 @@ async def test_edit_rejects_external_write_between_read_and_commit(make_app, mon
                 result = await invoke(app, job, path=path, key="description", value="edited")
         assert not result.success and result.metadata["file_system"]["error"]["code"] == "file_conflict"
         assert (await invoke(app, "shell", cmd=f"cat {path}")).answer == "original\nconcurrent\n"
+
+
+@pytest.mark.parametrize("agent", [False, True], ids=["direct", "agent"])
+@pytest.mark.parametrize("bom, newline", [("", "\n"), ("\ufeff", "\r\n")], ids=["lf", "bom_crlf"])
+@pytest.mark.parametrize(
+    "header",
+    [
+        '---\nzone: "keep"\n# 中文注释 🎧\nat: 12:30\nversion: 1.10\nticket: 0755\n'
+        "day: 2026-01-02\nalias: '\\u4f1a'\n---  \n",
+        "----\nzone: x   \nat: 12:30\n----\n",
+        '{\n  "zone": 1.10,\n  "at": "\\u4f1a 会"\n}\n',
+    ],
+    ids=["yaml", "four_dash_yaml", "json"],
+)
+async def test_apply_patch_preserves_header_and_body_whitespace(make_app, storage, header, bom, newline, agent):
+    note = f"{bom}{header}\n  indented  \n\nold word\n\ttail \n\n".replace("\n", newline)
+    patch = "*** Begin Patch\n*** Update File: remefs://project/note.md\n@@\n-old word\n+new word\n*** End Patch"
+    path = BackendPath(("project", "note.md"))
+    async with make_app(components=storage_components(storage)) as app:
+        fs = await app.component("file_system")
+        await fs.storage.write_bytes(path, note.encode(), condition=WriteCondition("missing"))
+        if agent:
+            # Agent calls carry a summary, so only the body is matched and rewritten.
+            root = RemePath.parse("remefs://project")
+            await fs.apply_patch({"patch": patch}, scope=CallScope([root], [root], summary=root.child("SUMMARY.md")))
+        else:
+            result = await invoke(app, "apply_patch", patch=patch)
+            assert result.success, result.answer
+        saved = b"".join([chunk async for chunk in fs.storage.read_bytes(path)])
+        assert saved == note.replace("old word", "new word").encode()
 
 
 @pytest.mark.parametrize("operation", ["create", "append", "move", "move_directory"])
