@@ -160,6 +160,8 @@ def message_content_to_chunks(
             payload = {"tool_use_id": block.tool_use_id, "content": block.content}
             if isinstance(block, ToolResultBlock):
                 payload["is_error"] = block.is_error
+            elif isinstance(block.content, dict) and block.content.get("type") == "advisor_tool_result_error":
+                payload["is_error"] = True
             chunks.append(
                 StreamChunk(
                     chunk_type=ChunkEnum.TOOL_RESULT,
