@@ -404,18 +404,28 @@ class Executor:
                 stdin = bytes_source(source or b"")
             original = pipes[index] if index < len(pipes) else emit
             writer = redirect_output if output is not None and index == len(pipes) else original
+
+            async def emit_until_closed(data):
+                # A downstream head can stop reading before awk reports its exit status.
+                if not stages[index]["early_closed"]:
+                    try:
+                        await writer(data)
+                    except EarlyClose:
+                        stages[index]["early_closed"] = True
+
             if stage.stderr in ("discard", "discard_after_output"):
                 call.redirect_stderr(None)
             elif stage.stderr:
                 call.redirect_stderr(writer if stage.stderr == "stdout" else original)
             try:
                 if isinstance(stage.command, list):
+                    is_awk = stage.command[0] == "awk"
+                    sink = emit_until_closed if is_awk and index < last_writer else writer
                     code = await self.run_argv(
-                        stage.command, call, stdin, writer, has_input=index > 0 or source is not None
+                        stage.command, call, stdin, sink, has_input=index > 0 or source is not None
                     )
-                    # Scripts can fail after a partial write. Search status 1
-                    # still represents complete output, including a count of zero.
-                    incomplete = bool(code) and stages[index]["op_kind"] == "composite"
+                    # awk is read-only, but an explicit exit can leave partial output.
+                    incomplete = bool(code) and (is_awk or stages[index]["op_kind"] == "composite")
                     statuses[index] = Status(code, incomplete=incomplete)
                 else:
                     # Only a pipe isolates assignments. A redirected block stays in the current scope.

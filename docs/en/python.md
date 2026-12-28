@@ -73,7 +73,7 @@ PY
 
 Monday’s note has one `TODO` line. Searching for `^DONE ` prints `0` and sets `reme.exit_code` to 1. The script can continue. Searching for `^TODO ` prints `1` and sets the status to 0.
 
-Command errors such as a missing file or a failed `xargs` batch raise `subprocess.CalledProcessError`. By default the script prints the command’s stderr and exits with its status. If you catch the exception, you can read `exc.returncode`, `exc.stderr` and `exc.output`.
+A missing file, a failed `xargs` batch or a nonzero `awk` exit raises `subprocess.CalledProcessError`. By default the script prints the command’s stderr and exits with its status. If you catch the exception, you can read `exc.returncode`, `exc.stderr` and `exc.output`.
 
 ## Summarize tasks across files
 

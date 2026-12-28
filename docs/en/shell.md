@@ -153,7 +153,7 @@ SH
 
 You can swap `python` and `python3` in either example. A script cannot start another Python sandbox. Shell accepts only static code, so piped data and file paths cannot supply program text. See [command and path permissions](./configuration.md#commands).
 
-If a Python script exits with a nonzero status, ReMe preserves that status and prevents `>`, `>>` and downstream `tee` from writing incomplete output. Writes already completed by the script stay in place. Read-only pipelines use the status of the last command.
+If a Python or `awk` script exits with a nonzero status, ReMe preserves that status and prevents `>`, `>>` and downstream `tee` from writing incomplete output. Writes already completed by the script stay in place. Read-only pipelines use the status of the last command.
 
 <a id="distinguish-zero-matches-from-missing-files-and-read-failures"></a>
 

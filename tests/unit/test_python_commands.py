@@ -58,6 +58,7 @@ async def test_literal_argv_and_shell_results_match(make_app, storage):
         ["sort", "-u", FILE],
         ["sort", "-u", FILE, ROOT + "/missing"],
         ["cat", FILE, ROOT + "/缺失"],
+        ["awk", "{print; exit 2}", FILE],
         ["xargs", "false"],
         ["wc", "-l", FILE],
     ]
@@ -276,6 +277,20 @@ async def test_capture_limit_stops_the_script_before_a_later_write(make_app):
             assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "original\n"
 
 
+async def test_head_cutting_a_utf8_character_cannot_delete_the_source(make_app, storage):
+    components = storage_components(storage, limits={"max_pipe_bytes": 128})
+    async with make_app(components=components) as app:
+        text = "x" * 127 + "中"
+        assert (await invoke(app, "shell", cmd=f"echo -n {text} > {FILE}")).success
+        for protocol in ("cli", "http"):
+            args = {"cmd": f"head -c 128 {FILE} && rm {FILE}"}
+            result = await app.job_manager.call("shell", args, Caller(protocol=protocol))
+            data = result.metadata["reme_shell"]
+            assert not result.success and data["error"]["code"] == "limit_exceeded"
+            assert not data["stdout"] and not data["changed_paths"]
+            assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == text
+
+
 async def test_pending_utf8_is_checked_before_python_writes(make_app, storage):
     components = storage_components(storage, limits={"max_pipe_bytes": 128})
     async with make_app(components=components) as app:
@@ -304,6 +319,32 @@ async def test_failed_composite_cannot_supply_a_python_writer(make_app):
             assert not result.success and data["exit_code"] == 123
             assert not data["changed_paths"] and not data["stderr"]
             assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "original\n"
+
+
+async def test_failed_awk_cannot_overwrite_its_input(make_app, storage):
+    async with make_app(components=storage_components(storage)) as app:
+        text = "a 1\nb\nc 3\n"
+        assert (await invoke(app, "shell", cmd=f"printf '{text}' > {FILE}")).success
+        script = "NF != 2 {exit 2} {print}"
+        code = f"p = {FILE!r}\nreme.tee(p, stdin=reme.awk({script!r}, p))"
+        awk = f"awk '{script}' {FILE}"
+        for job, args in [
+            ("python", {"code": code}),
+            ("shell", {"cmd": shlex.join(["python", "-c", code])}),
+            ("shell", {"cmd": f"{awk} | tee {FILE}"}),
+            ("shell", {"cmd": f"{awk} > {FILE}"}),
+            ("shell", {"cmd": f"{awk} | head -n 1 | tee -a {FILE}"}),
+            ("shell", {"cmd": f"{awk} | head -n 1 > {FILE}"}),
+        ]:
+            result = await invoke(app, job, **args)
+            data = result.metadata["reme_" + job]
+            assert not result.success and data["exit_code"] == 2
+            assert not data["changed_paths"]
+            assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == text
+
+        assert (await invoke(app, "shell", cmd=f"{awk} | cat")).answer == "a 1\n"
+        success = await invoke(app, "shell", cmd=f"awk '{{print}}' {FILE} | head -n 1 > {FILE}")
+        assert success.success and (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "a 1\n"
 
 
 async def test_incomplete_input_never_reaches_python_writer(make_app):

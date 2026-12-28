@@ -73,7 +73,7 @@ PY
 
 周一只有一行 `TODO`。搜索 `^DONE ` 会打印 `0`，此时 `reme.exit_code` 为 1，脚本可以继续。换成 `^TODO ` 会打印 `1`，退出码为 0。
 
-文件缺失、`xargs` 批处理失败等命令错误会抛出 `subprocess.CalledProcessError`。脚本默认打印命令的标准错误，并以原退出码结束。捕获异常后可读取 `exc.returncode`、`exc.stderr` 和 `exc.output`。
+文件缺失、`xargs` 批处理失败或 `awk` 以非零状态退出时，命令会抛出 `subprocess.CalledProcessError`。脚本默认打印命令的标准错误，并以原退出码结束。捕获异常后可读取 `exc.returncode`、`exc.stderr` 和 `exc.output`。
 
 ## 跨文件汇总待办
 

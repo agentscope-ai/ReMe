@@ -43,7 +43,7 @@ A `>` or `>>` after `done` or `fi` stages the full block’s output under one `m
 
 **Inside a command**, Storage supplies authorized content. Rust’s `RemeEngine.open()` creates a [`RemeStream`](../../rust/src/runtime/stream.rs) for one operation. The driver advances by the bytes actually consumed and collects events or output. Search preserves file boundaries. Python formats match events into paths, line numbers and text.
 
-**Between commands**, a Python [Pipe](../../reme/plugins/file_system/components/file_system/engine.py) transfers bounded chunks. A producer waits for the consumer to finish a chunk. Once the consumer closes its input, the producer can stop before reading more files. An ordinary Shell call returns one collected result.
+**Between commands**, a Python [Pipe](../../reme/plugins/file_system/components/file_system/engine.py) transfers bounded chunks. A producer waits for the consumer to finish a chunk. Once the consumer closes its input, the producer can stop before reading more files. In `awk … | head -n 1 > out`, ReMe lets `awk` finish so a later validation failure leaves `out` intact.
 
 The [small-file test](../../tests/unit/test_shell_batching.py) creates 67 files with exactly one matching line each on both Local and SQLite.
 

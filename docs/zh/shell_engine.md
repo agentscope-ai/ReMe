@@ -43,7 +43,7 @@ reme shell cmd="echo draft" > check.txt
 
 **命令内部**，Storage 提供已授权的内容。Rust 的 `RemeEngine.open()` 为一项计算创建 [`RemeStream`](../../rust/src/runtime/stream.rs)。驱动按实际消耗的字节推进输入，取回事件或输出。文件搜索保留每个文件的边界，Python 把匹配事件格式化为路径、行号和文本。
 
-**命令之间**，Python 的 [Pipe](../../reme/plugins/file_system/components/file_system/engine.py) 按块传递输出。下游没处理完，上游就等待。下游取够一行可以关闭输入，上游就有机会少读后面的文件。普通 Shell 调用最后返回一份结果。
+**命令之间**，Python 的 [Pipe](../../reme/plugins/file_system/components/file_system/engine.py) 按块传递输出。下游没处理完，上游就等待。下游取够一行可以关闭输入，上游就有机会少读后面的文件。在 `awk … | head -n 1 > out` 中，ReMe 会等 `awk` 执行完再写入，避免后续行校验失败时覆盖 `out`。
 
 [小文件测试](../../tests/unit/test_shell_batching.py)在 Local 和 SQLite 各建 67 个文件，每个恰好命中一行。
 
