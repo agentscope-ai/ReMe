@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <strong>ReMe: Memory Management Kit for Agents - Remember Me, Refine Me.</strong>
+  <strong>Memory Management Kit for Agents - Remember Me, Refine Me.</strong>
 </p>
 
 ## 💡 ReMe 是什么？
