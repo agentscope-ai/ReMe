@@ -52,30 +52,54 @@ def _receive(kind):
 
 
 def execute(run, sdk, config):
+    from wasi_python import _outputs
+
     stdin = _receive(Message.STDIN)
+    open_capture = _outputs._capture
+    capture = None
 
     def host_call(data):
         if len(data) > config["message_bytes"]:
             _send(Message.LIMIT, b"Python file request is too large")
             raise ValueError("Request exceeds limit")
+        # The guest is paused. Deliver every preceding write before the parent
+        # can authorize a mutation, including an incomplete UTF-8 sequence.
+        capture.settle()
         _send(Message.REQUEST, data)
         return _receive(Message.RESPONSE)
 
-    def output(chunk):
-        _send(Message.STDOUT if chunk.stream == "stdout" else Message.STDERR, chunk.data)
-        if chunk.cut:
+    def output(stream, data, cut):
+        _send(Message.STDOUT if stream == "stdout" else Message.STDERR, data)
+        if cut:
             _send(Message.LIMIT, b"Python output exceeds limit")
 
-    result = run(
-        ["-u", "-c", sdk, config["code"], *config["commands"]],
-        root=False,
-        stdin=stdin,
-        host=host_call,
-        on_output=output,
-        memory_bytes=config["memory_bytes"],
-        output_bytes=config["output_bytes"],
-        deadline_s=None,  # The parent enforces the whole request's deadline, including host calls.
-    )
+    def capture_output(wasi, stdout, stderr):
+        nonlocal capture
+        # on_output queues delivery after capture. Write frames directly so
+        # settle() also waits for delivery to the worker's protocol stream.
+        stdout.sink = stderr.sink = output
+        if config["merge_stderr"]:
+            capture = _outputs._CallbackCapture(stdout, stdout)
+            capture.open(wasi)
+        else:
+            capture = open_capture(wasi, stdout, stderr)
+        return capture
+
+    # wasi-python 0.1.8 exposes neither a drain barrier nor 2>&1 in run().
+    # This isolated worker executes one guest at a time.
+    try:
+        _outputs._capture = capture_output
+        result = run(
+            ["-u", "-c", sdk, config["code"], *config["commands"]],
+            root=False,
+            stdin=stdin,
+            host=host_call,
+            memory_bytes=config["memory_bytes"],
+            output_bytes=config["output_bytes"],
+            deadline_s=None,  # The parent enforces the whole request's deadline, including host calls.
+        )
+    finally:
+        _outputs._capture = open_capture
     if result.trapped:
         _send(Message.ERROR, b"WebAssembly execution trapped")
     else:
@@ -125,21 +149,11 @@ def run_host():
     _send(Message.EXIT, str(status).encode("ascii"))
 
 
-def _merged_capture(wasi, stdout, _stderr):
-    # Two pipes lose cross-stream write order. Bind both WASI descriptors to one
-    # synchronous stream so even os.write(2, ...) shares stdout's order and limit.
-    from wasi_python._outputs import _CallbackCapture
-
-    capture = _CallbackCapture(stdout, stdout)
-    capture.open(wasi)
-    return capture
-
-
 def main():
     if sys.argv[1:] == ["--host"]:
         return run_host()
 
-    from wasi_python import _outputs, run
+    from wasi_python import run
 
     sdk = Path(__file__).with_name("sdk.py").read_text(encoding="utf-8")
     while header := sys.stdin.buffer.read(HEADER.size):
@@ -150,16 +164,7 @@ def main():
                 raise RuntimeError("WASI initialization failed")
             _send(Message.PREPARE, b"")
         elif kind == Message.START:
-            config = json.loads(_read(size))
-            # wasi-python 0.1.8 has no public 2>&1 option. This isolated worker
-            # runs one guest at a time and can be reused for separate streams.
-            capture = _outputs._capture
-            try:
-                if config["merge_stderr"]:
-                    _outputs._capture = _merged_capture
-                execute(run, sdk, config)
-            finally:
-                _outputs._capture = capture
+            execute(run, sdk, json.loads(_read(size)))
         else:
             raise ValueError("Unexpected sandbox command")
 

@@ -2,12 +2,14 @@
 
 import json
 import shlex
+from types import SimpleNamespace
 
 import pytest
 from native_cases import invoke, storage_components
 
 from reme.app.core import Caller
 from reme.plugins.file_system import CallScope
+from reme.plugins.file_system.components.file_system.python import worker
 from reme.plugins.file_system.components.file_system.shell.registry import (
     PYTHON_COMMANDS,
     SPECS,
@@ -291,6 +293,30 @@ async def test_head_cutting_a_utf8_character_cannot_delete_the_source(make_app, 
             assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == text
 
 
+def test_worker_drains_stderr_before_sending_a_file_request(monkeypatch):
+    from wasi_python import _outputs
+
+    tail = b"x" * 127 + b"\xe4"
+    frames = []
+
+    def delayed_capture(wasi, stdout, stderr):
+        # The reader only delivers the guest's earlier write when explicitly drained.
+        return SimpleNamespace(settle=lambda: stderr.write(tail))
+
+    def run(argv, *, host, **kwargs):
+        _outputs._capture(None, _outputs._Stream("stdout", 128), _outputs._Stream("stderr", 128))
+        host(b"write")
+        return SimpleNamespace(trapped=False, exit_code=0)
+
+    monkeypatch.setattr(_outputs, "_capture", delayed_capture)
+    monkeypatch.setattr(worker, "_receive", lambda kind: b"")
+    monkeypatch.setattr(worker, "_send", lambda kind, data: frames.append((kind, data)))
+    config = dict(code="", commands=[], message_bytes=128, output_bytes=128, memory_bytes=0, merge_stderr=False)
+    worker.execute(run, "", config)
+    assert frames[:2] == [(worker.Message.STDERR, tail), (worker.Message.REQUEST, b"write")]
+    assert _outputs._capture is delayed_capture
+
+
 async def test_pending_utf8_is_checked_before_python_writes(make_app, storage):
     components = storage_components(storage, limits={"max_pipe_bytes": 128})
     async with make_app(components=components) as app:
@@ -299,6 +325,7 @@ async def test_pending_utf8_is_checked_before_python_writes(make_app, storage):
             f"reme.tee('{FILE}', stdin=b'x'*127 + b'\\xe4')",
             f"reme.tee('{FILE}', stdin=b'x'*124 + b'\\xed\\xa0')",
             f"import sys\nsys.stderr.buffer.write(b'x'*127 + b'\\xe4')\nreme.tee('{FILE}', stdin='bad')",
+            f"import sys\nsys.stderr.buffer.write(b'x'*129)\nreme.tee('{FILE}', stdin='bad')",
         ]:
             result = await app.job_manager.call("python", {"code": code}, Caller(protocol="cli"))
             data = result.metadata["reme_python"]
