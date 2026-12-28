@@ -1,5 +1,6 @@
 """Dispatch one literal command from the WASI guest under the parent's grants."""
 
+import json
 from dataclasses import replace
 
 from pydantic import ConfigDict, Field, ValidationError
@@ -23,7 +24,7 @@ class RemeBridge:
         if scope.nested_python is not None:
             scope = scope.intersect(scope.nested_python)
         commands = scope.allowed_commands(call.fs.command_names & PYTHON_COMMANDS)
-        self.scope = replace(scope, commands=commands, python_enabled=False, nested_python=None)
+        self.scope = replace(scope, commands=commands, python_enabled=False, nested_python=None, capture_output=True)
 
     async def respond(self, data):
         call = self.call
@@ -42,4 +43,8 @@ class RemeBridge:
                     if exc.code in ("limit_exceeded", "timeout", "cancelled"):
                         raise
                     result = invocation.failure(exc)
-            return result.model_dump_json().encode()
+            # Keep the streams out of JSON. Escaping control bytes can expand them sixfold.
+            stderr = result.stderr.encode()
+            error = result.error and result.error["code"]
+            header = {"exit_code": result.exit_code, "error": error, "stderr_bytes": len(stderr)}
+            return b"".join((json.dumps(header).encode(), b"\n", stderr, result.stdout.encode()))

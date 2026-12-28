@@ -146,8 +146,6 @@ SH
 reme shell <<'SH'
 python3 - <<'PY'
 r = reme.grep("-c", "^TODO ", "remefs://project/mailer/mon.md")
-if r.exit_code not in (0, 1) or r.truncated:
-    raise RuntimeError(r.stderr or "Incomplete count")
 print(int(r))
 PY
 SH
@@ -155,7 +153,7 @@ SH
 
 两段示例中的 `python` 和 `python3` 可以互换。脚本不能启动另一个 Python，也不能把管道数据或文件路径直接当成程序。可用命令和路径受[配置](./configuration.md#commands)限制。
 
-如果 Python 脚本以非零状态退出，ReMe 会保留退出码，避免把不完整的输出通过 `>`、`>>` 或下游的 `tee` 写入文件。脚本在报错前已完成的写入会保留。只读管道的退出码取最后一条命令的退出码。
+如果 Python、`awk` 或 `xargs` 以非零状态退出，即使 `head` 提前停止读取，ReMe 也会保留退出码，阻止 `>`、`>>` 和下游的 `tee` 写入不完整的内容。之前已完成的写入会保留。只读管道的退出码取最后一条命令的退出码。
 
 <a id="区分零匹配、文件缺失和读取错误"></a>
 
@@ -171,7 +169,7 @@ reme shell cmd="grep -c '^TODO ' remefs://project/mailer/missing.md" --json
 
 第一条找到一行，打印 `1`，退出码为 `0`。第二条没匹配到，打印 `0`，退出码为 `1`。第三条加了 `--json`，Job 失败时 CLI 退出码是 `1`。查看响应可见 `metadata.reme_shell.exit_code` 为 `2`，`metadata.reme_shell.error.code` 为 `not_found`。去掉 `--json` 就能直接拿到 Shell 的退出码 `2`。
 
-在脚本里用 `$?` 取上一条命令的退出码。`2>&1` 将标准错误并入标准输出，`2>/dev/null` 丢弃标准错误。要按结果分别处理，见 [Python 示例](./python.md#counts)。
+在脚本里用 `$?` 取上一条命令的退出码。`2>&1` 把标准错误送到标准输出当前指向的位置。使用 `> "$file" 2>&1` 时，两路输出按写入顺序进入文件，WASI Python 也遵循这条规则。使用 `2>&1 > "$file"` 时，只有标准输出写入文件。`2>/dev/null` 丢弃标准错误。见 [Python 示例](./python.md#counts)。
 
 `od -c` 逐字节显示字符、换行和不可打印字节，左侧是八进制偏移量。连续重复的完整行会折叠成 `*`，加 `-v` 可以展开。检查行尾时可直接读取原始文件。
 
@@ -231,7 +229,7 @@ reme shell cmd="rg -n TODO remefs://project/mailer" --json
 
 - **命令被拒绝。** 检查 Shell 和 Python 共用的[命令白名单](./configuration.md#commands)、当前步骤和目录权限。
 - **选项不支持。** 以 ReMe 的[命令帮助](../../reme/plugins/file_system/components/file_system/shell/help.py)为准。电脑上装了某个程序，不代表 ReMe 也能运行它。
-- **输出不完整。** 在 `metadata.reme_shell` 里看 `truncated`，默认[显示上限](../../reme/plugins/file_system/schema/file_system_config.py)是 64 KiB。只看几行可以加 `head`，统计匹配行数可以用 `grep -c`，自定义统计可以通过管道交给 [Python](./python.md)。
+- **输出很长。** CLI 和直接 HTTP 调用默认最多返回 8 MiB，超限会报错。Agent 和 SDK 的[预览上限](../../reme/plugins/file_system/schema/file_system_config.py)默认为 64 KiB，截断时 `metadata.reme_shell.truncated` 为真。用 `head` 查看开头，或交给 [Python](./python.md) 汇总。
 - **脚本中途失败。** 先查 `exit_code`、`stderr` 和 `changed_paths`，再打开改过的文件。前面成功的写入可能还在，重跑前尤其要检查追加操作。
 
 ## 用补丁改一行

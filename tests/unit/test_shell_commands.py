@@ -55,10 +55,8 @@ async def test_only_shell_is_published(tmp_path, absent):
             assert "WASI" in await shell(app, f"{name} --help")
             if not absent:
                 assert await shell(app, f"{name} -c 'print(sorted(vars(reme)))'") == "['cat']\n"
-            assert (
-                await shell(app, f"{name} - <<'PY'\nprint(reme.cat('{NOTE}').exit_code)\nPY", _allowed_paths=["global"])
-                == "2\n"
-            )
+            cmd = f"{name} - <<'PY'\nreme.cat('{NOTE}')\nPY"
+            assert await shell(app, cmd, 2, _allowed_paths=["global"]) == ""
 
 
 @pytest.mark.parametrize(
@@ -100,8 +98,8 @@ async def test_same_sandbox_permissions_and_static_source(make_app):
             assert denied.error["code"] == "permission_denied"
             literal = shlex.join([name, "-c", 'print("__reme_dynamic_value__")'])
             assert await shell(app, literal) == "__reme_dynamic_value__\n"
-            code = f"print(reme.xargs('{name}', '-c', 'print(1)', stdin='input').exit_code)"
-            assert await shell(app, shlex.join([name, "-c", code])) == "2\n"
+            code = f"reme.xargs('{name}', '-c', 'print(1)', stdin='input')"
+            assert await shell(app, shlex.join([name, "-c", code]), 2) == ""
 
 
 async def test_conditionals_and_status(make_app, storage):
@@ -274,6 +272,31 @@ async def test_failed_python_never_publishes_incomplete_output(make_app, storage
         assert await shell(app, f"cat {NOTE}") == "0\n"
 
 
+async def test_head_cannot_hide_a_failure_from_a_writer(make_app, storage):
+    async with make_app(components=storage_components(storage)) as app:
+        table = f"{ROOT}/table.txt"
+        await shell(app, f"printf 'a 1\\nb\\nc 3\\n' > {table}")
+        await shell(app, f"echo original > {NOTE}")
+        for producer, code in [
+            (f"""python -c 'reme.cat("{ROOT}/missing")' 2>&1""", 1),
+            ("""python -c 'print("partial"); raise SystemExit(7)'""", 7),
+            (f"echo {table} | xargs awk 'NF != 2 {{exit 2}} {{print}}'", 123),
+            (f"cat {table} {ROOT}/missing", 1),
+            (f"if true; then echo partial; cat {ROOT}/missing; fi", 1),
+        ]:
+            for writer in (">", ">>", "| tee", "| tee -a"):
+                cmd = f"{producer} | head -n 1 {writer} {NOTE}"
+                result = await invoke(app, "shell", cmd=cmd)
+                data = result.metadata["reme_shell"]
+                assert not result.success and data["exit_code"] == code, (cmd, data)
+                assert not data["changed_paths"], cmd
+                assert await shell(app, f"cat {NOTE}") == "original\n"
+
+        # A count of zero is complete output even though grep exits with status 1.
+        await shell(app, f"grep -c absent {table} | head -n 1 > {NOTE}")
+        assert await shell(app, f"cat {NOTE}") == "0\n"
+
+
 async def test_static_validation_precedes_writes_and_keeps_binary_input(make_app):
     async with make_app(components={"file_system": {"default": {"python": {"max_code_bytes": 128}}}}) as app:
         for command in (
@@ -285,9 +308,9 @@ async def test_static_validation_precedes_writes_and_keeps_binary_input(make_app
             result = await invoke(app, "shell", cmd=f"echo bad > {NOTE}; {command}")
             assert not result.success and not result.metadata["reme_shell"]["changed_paths"]
         await shell(app, f"test -f {NOTE}", 1)
-        code = r"""assert reme.echo("\0").exit_code == 2
-assert reme.od("-c", stdin=b"\0").exit_code == 0"""
-        result = await invoke(app, "python", code=code)
+        invalid = await invoke(app, "python", code=r'reme.echo("\0")')
+        assert not invalid.success and invalid.metadata["reme_python"]["exit_code"] == 2
+        result = await invoke(app, "python", code=r'assert reme.od("-c", stdin=b"\0")')
         assert result.success, result.answer
 
 
@@ -305,10 +328,30 @@ async def test_stderr_redirection_order_and_nested_rpc(make_app):
         assert await shell(app, f"{block} > {NOTE} 2>&1; cat {NOTE}") == "out\nerr\n"
         assert await shell(app, f"{block} 2>&1 > {NOTE}; cat {NOTE}") == "err\nout\n"
         assert await shell(app, f"for i in x; do {cmd}; done 2>/dev/null | cat") == "out\n"
-        code = "r=reme.cat('remefs://project/gone'); print(r.exit_code, bool(r.stderr))"
-        assert await shell(app, shlex.join(["python", "-c", code]) + " 2>&1") == "1 True\n"
+        cmd = shlex.join(["python", "-c", "reme.cat('remefs://project/gone')"])
+        assert await shell(app, cmd + " 2>&1", 1) == "not found: remefs://project/gone\n"
+        assert await shell(app, cmd + " 2>/dev/null", 1) == ""
         for bad in ["2>&2", "2>&10", "2>&1 2>/dev/null", "2>remefs://project/x"]:
             await shell(app, "echo bad " + bad, 2)
+
+
+async def test_python_merged_output_keeps_descriptor_write_order(make_app, storage):
+    code = r"""
+import os, sys
+for _ in range(32):
+    os.write(2, b"first\n")
+    print("second", flush=True)
+    print("third", file=sys.stderr, flush=True)
+    os.write(1, b"last\n")
+"""
+    cmd = shlex.join(["python", "-c", code])
+    expected = "first\nsecond\nthird\nlast\n" * 32
+    async with make_app(components=storage_components(storage)) as app:
+        assert await shell(app, f"{cmd} 2>&1 | cat") == expected
+        assert await shell(app, f"{cmd} 2>&1 | head -n 1 > {NOTE}; cat {NOTE}") == "first\n"
+        assert await shell(app, f"if true; then {cmd}; fi > {NOTE} 2>&1; cat {NOTE}") == expected
+        assert await shell(app, f"{cmd} 2>&1 > {NOTE}") == "first\nthird\n" * 32
+        assert await shell(app, f"cat {NOTE}") == "second\nlast\n" * 32
 
 
 async def test_od_bytes_and_duplicate_rows(make_app, storage):

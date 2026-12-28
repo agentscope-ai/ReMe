@@ -14,8 +14,6 @@ root = "remefs://project/mailer"
 def first_mentions(day):
     path = f"{root}/{day}.md"
     hits = reme.grep("-n", "^TODO ", path)
-    if hits.exit_code not in (0, 1) or hits.truncated:
-        raise RuntimeError(hits.stderr or "Incomplete search")
     lines = {}
     for row in hits.splitlines():
         number, task = row.split(":TODO ", 1)
@@ -54,12 +52,12 @@ Shell’s `python` and `python3` share a runner with `reme python`. For `python 
 1. The [registry](../../reme/plugins/file_system/components/file_system/shell/registry.py) defines commands and options. When a Python job is configured, [both sets of restrictions](./runtime.md#reader) apply even if clients only see Shell. Use `test` for conditions. Scripts cannot launch Python recursively.
 2. The [guest SDK](../../reme/plugins/file_system/components/file_system/python/sdk.py) sends `reme.grep("-n", "^TODO ", path)` as the argument list `["grep", "-n", "^TODO ", path]` with optional standard input kept separate. Spaces, dollar signs and pipes within arguments are literal.
 3. [RemeBridge](../../reme/plugins/file_system/components/file_system/python/rpc.py) validates the request. The [executor](../../reme/plugins/file_system/components/file_system/shell/executor.py) passes literal arguments through [Shell preflight](../../reme/plugins/file_system/components/file_system/shell/preflight.py) and execution. The same checks cover paths, options and any command invoked by `xargs`.
-4. The [invocation context](../../reme/plugins/file_system/runtime/context.py) captures standard output, diagnostics, exit status and file changes for each command separately. The sandbox uses `stdout` from [ShellResult](../../reme/plugins/file_system/schema/shell.py) as the string value of [CommandResult](../../reme/plugins/file_system/components/file_system/python/sdk.py) and keeps the remaining fields as attributes. The output of `grep -n` starts with a line number. Splitting once at `:TODO ` preserves any colons in the task itself.
+4. The [invocation context](../../reme/plugins/file_system/runtime/context.py) collects a [ShellResult](../../reme/plugins/file_system/schema/shell.py). The bridge sends stdout, stderr, exit status and the error code to the sandbox. `reme.grep` returns stdout as a plain string. The outer Job records committed paths and execution time.
 
 ## How does a command result relate to the script result?
 
-When `grep` finds no match, `result.exit_code` is 1 and `result == ""`. The script can continue to the next note. Only output written by the script reaches the outer display. To pass through a command’s exit status, use `raise SystemExit(result.exit_code)`.
+`reme.exit_code` holds the last command status, like `$?` in Shell. A `grep` with no matches returns an empty string and sets status 1. The script can continue or pass that status through with `raise SystemExit(reme.exit_code)`. Command errors such as missing files raise `subprocess.CalledProcessError`. An uncaught error prints the command’s stderr and ends the script with its exit status.
 
-- **Truncation.** Check `truncated` separately for the command and the outer script. Each display has a default 64 KiB shared by stdout and stderr. Use `grep -c` to count first or pipe data into `python -c` in Shell. Python buffers the pipe input up to a default of 8 MiB.
+- **Output limits.** Each command sends up to 8 MiB of combined stdout and stderr to Python by default (`max_pipe_bytes`). Exceeding the limit fails the call. The same bound applies to CLI and direct HTTP output. The outer agent and SDK preview defaults to 64 KiB (`display_bytes`).
 - **Shared limits.** Commands in one script share a deadline, read and write budgets and command count. The [Python defaults](../../reme/plugins/file_system/schema/file_system_config.py) allow 256 MiB of memory and 1,000 host calls. [Command and pipe limits](../../reme/plugins/file_system/schema/file_system_config.py) apply across calls.
-- **Writes.** Each command’s `changed_paths` covers its own writes. The outer script reports committed changes even if later code fails. Read the files before retrying. See [editing examples](./python.md#edits).
+- **Writes.** The outer Job reports committed paths in `changed_paths` even if later code fails. Read the files before retrying. See [editing examples](./python.md#edits).

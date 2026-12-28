@@ -782,6 +782,7 @@ test("the README demo hands off two Shell notes through Python to list_context",
     assert.ok(handoff.includes('reme.sort("-u",'));
     assert.ok(handoff.includes('f"{root}/SUMMARY.md"'));
     assert.ok(handoff.includes("reme.tee(summary, stdin=tasks)"));
+    assert.doesNotMatch(handoff, /\.(exit_code|truncated|changed_paths|stderr)\b/);
     assert.deepEqual(overview.match(/^reme list_context\b.*$/gm), ["reme list_context"]);
     const sessions = JSON.parse(overview.match(/^```json\n([\s\S]+?)\n```$/m)[1]);
     assert.deepEqual(sessions, [{

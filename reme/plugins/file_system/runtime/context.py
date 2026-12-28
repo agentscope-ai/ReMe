@@ -12,6 +12,7 @@ from contextlib import (
 )
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from encodings.utf_8 import IncrementalDecoder
 
 from reme.core.schema.file_path import PathGrant, RemePath
 from reme.core.schema.file_system_error import FileSystemError
@@ -39,6 +40,7 @@ class CallScope:
     commands: frozenset[str] | None = None
     stop_event: asyncio.Event | None = field(default=None, compare=False)
     nested_python: "CallScope | None" = None
+    capture_output: bool = field(default=False, kw_only=True)
 
     python_enabled: bool = True
     summary: RemePath | None = None
@@ -99,6 +101,7 @@ class CallScope:
             read_paths=intersect_paths(self.read_paths, other.read_paths),
             write_paths=intersect_paths(self.write_paths, other.write_paths),
             commands=self.allowed_commands(other.commands),
+            capture_output=self.capture_output and other.capture_output,
             stop_event=self.stop_event,
             python_enabled=self.python_enabled and other.python_enabled,
             summary=self.summary or other.summary,
@@ -125,80 +128,96 @@ class CallScope:
 
 
 class OutputCollector:
+    """Keep complete command output or a preview with room for the last diagnostic."""
+
     consume_all = True
 
-    def __init__(self, limit, *, keep_tail=False):
-        self.limit, self.data, self.truncated = limit, bytearray(), False
-        self.keep_tail = keep_tail
+    def __init__(self, limits, *, complete):
+        self.complete = complete
+        self.limit = limits.max_pipe_bytes if complete else limits.display_bytes
+        self.stdout = bytearray()
+        self.stderr = bytearray()
+        self.out_decoder = IncrementalDecoder(errors="replace")
+        self.err_decoder = IncrementalDecoder(errors="replace")
+        self.truncated = False
+
+    def _check(self, size=0):
+        if len(self.stdout) + len(self.stderr) + size > self.limit:
+            if self.complete:
+                raise FileSystemError("limit_exceeded", "command output exceeds max_pipe_bytes")
+            self.truncated = True
+
+    def check_write(self):
+        # Measure both tails as at EOF without consuming bytes the next chunk may complete.
+        if self.complete:
+            tails = (decoder.getstate()[0] for decoder in (self.out_decoder, self.err_decoder))
+            self._check(sum(len(tail.decode(errors="replace").encode()) for tail in tails))
 
     async def __call__(self, data):
-        remaining = self.limit - len(self.data)
-        if self.keep_tail and len(data) > remaining:
-            del self.data[: len(data) - remaining]
-            self.data.extend(data[-self.limit :])
+        # Count UTF-8 replacement characters before the next command can write.
+        data = self.out_decoder.decode(data).encode()
+        self._check(len(data))
+        self.stdout.extend(data[: self.limit - len(self.stdout)])
+
+    async def write_stderr(self, data):
+        data = self.err_decoder.decode(data).encode()
+        self._check(len(data))
+        self.stderr.extend(data[-self.limit :])
+        del self.stderr[: -self.limit]
+
+    def render(self, failure=None):
+        out, err = self.stdout, self.stderr
+        out.extend(self.out_decoder.decode(b"", final=True).encode())
+        err.extend(self.err_decoder.decode(b"", final=True).encode())
+        if failure is None:
+            self._check()
         else:
-            self.data.extend(data[:remaining])
-        self.truncated |= len(data) > remaining
-
-    def text(self):
-        encoded = self.data.decode("utf-8", errors="replace").encode()
-        self.truncated |= len(encoded) > self.limit
-        kept = encoded[-self.limit :] if self.keep_tail else encoded[: self.limit]
-        return kept.decode("utf-8", errors="ignore")
-
-
-def captured_output(stdout, stderr, limit, *, message=""):
-    """Share the byte budget. Retain the final diagnostic even after a full stdout."""
-    out = stdout.text().encode() if stdout is not None else b""
-    err = stderr.text() if stderr is not None else ""
-    if message:
-        err += ("\n" if err and not err.endswith("\n") else "") + message
-    diagnostic = err.encode()
-    truncated = (
-        len(out) + len(diagnostic) > limit
-        or (stdout is not None and stdout.truncated)
-        or (stderr is not None and stderr.truncated)
-    )
-    diagnostic = diagnostic[-limit:]
-    return dict(
-        stdout=out[: limit - len(diagnostic)].decode(errors="ignore"),
-        stderr=diagnostic.decode(errors="ignore"),
-        truncated=truncated,
-    )
+            if err and not err.endswith(b"\n"):
+                err += b"\n"
+            err += failure.message.encode()
+            self.truncated |= len(out) + len(err) > self.limit
+            if self.complete and (self.truncated or failure.code == "limit_exceeded"):
+                out = b""
+        err = err[-self.limit :]
+        return dict(
+            stdout=out[: self.limit - len(err)].decode(errors="ignore"),
+            stderr=err.decode(errors="ignore"),
+            truncated=self.truncated,
+        )
 
 
 class Invocation:
     """Output and mutation receipt for a Job, Python command or transfer entry."""
 
-    def __init__(self, scope, limit):
+    def __init__(self, scope, limits):
         self.scope = scope
         self.started = time.monotonic()
-        self.stdout = OutputCollector(limit)
-        self.stderr = OutputCollector(limit, keep_tail=True)
+        self.output = OutputCollector(limits, complete=scope.capture_output)
         self.changed_paths: dict[RemePath, None] = {}
         self.command_kinds = {}
         self.stages = []
 
-    def result(self, code, error=None, *, message=""):
+    def failure(self, exc):
+        code = {"timeout": 124, "cancelled": 130}.get(exc.code, exc.details.get("exit_code", 2))
+        return self.result(code, exc.as_dict(), failure=exc)
+
+    def result(self, code, error=None, *, failure=None):
         return ShellResult(
             exit_code=code,
             error=error,
             timed_out=code == 124 and error is not None and error["code"] == "timeout",
-            **captured_output(self.stdout, self.stderr, self.stdout.limit, message=message),
+            **self.output.render(failure),
             changed_paths=list(self.changed_paths),
             stages=self.stages,
             duration_ms=(time.monotonic() - self.started) * 1000,
         )
 
-    def failure(self, exc):
-        code = {"timeout": 124, "cancelled": 130}.get(exc.code, exc.details.get("exit_code", 2))
-        return self.result(code, exc.as_dict(), message=exc.message)
-
 
 class ExecutionContext:
     def __init__(self, fs, scope, timeout):
         self.fs, self.limits = fs, fs.limits
-        root = Invocation(scope, self.limits.display_bytes)
+        root = Invocation(scope, self.limits)
+        self._root_output = root.output
         self._invocation = ContextVar("reme_file_invocation", default=root)
         self.deadline = root.started + timeout
         self.stopped = False
@@ -208,7 +227,7 @@ class ExecutionContext:
         self.closed = False
         self.command_plans = {}
         self.native_validations = {}
-        self._stderr = ContextVar("reme_stderr", default=root.stderr)
+        self._stderr = ContextVar("reme_stderr", default=root.output.write_stderr)
         self.task = asyncio.current_task()
         # A previous TaskGroup in the caller may have handled a cancellation already.
         self.initial_cancellations = self.task.cancelling()
@@ -217,6 +236,10 @@ class ExecutionContext:
     def redirect_stderr(self, writer):
         """Each stage runs in its own task. Its children inherit the selected sink."""
         self._stderr.set(writer)
+
+    def stderr_is(self, writer):
+        """Compare destinations after applying redirections in shell order."""
+        return self._stderr.get() is writer
 
     async def write_stderr(self, data):
         writer = self._stderr.get()
@@ -250,6 +273,14 @@ class ExecutionContext:
         if time.monotonic() >= self.deadline:
             raise FileSystemError("timeout", "file-system call timed out")
 
+    def check_write(self):
+        """A guest command can write while the enclosing script still has pending output."""
+        self.check()
+        self._root_output.check_write()
+        output = self.invocation.output
+        if output is not self._root_output:
+            output.check_write()
+
     def consume(self, key, amount=1, *, maximum=None):
         self.check()
         limit = getattr(self.limits, key) if maximum is None else maximum
@@ -277,9 +308,9 @@ class ExecutionContext:
     def invocation_scope(self, scope):
         """Share limits and deadline while isolating diagnostics and committed paths."""
         outer = self.invocation
-        inner = Invocation(scope, self.limits.display_bytes)
+        inner = Invocation(scope, self.limits)
         token = self._invocation.set(inner)
-        sink = self._stderr.set(inner.stderr)
+        sink = self._stderr.set(inner.output.write_stderr)
         try:
             yield inner
         finally:

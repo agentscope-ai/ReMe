@@ -96,15 +96,15 @@ python_description: |-
   [readonly] You can only read authorized files.
   Use the preloaded reme object with authorized remefs:// paths. No import reme, host files, installed host packages or network. Each method calls the ReMe Shell command of the same name. Use print(sorted(vars(reme))) to see which commands are available in this script. Pass each argument as a separate string, including flags and numbers. Use stdin= for text or bytes. Arguments are literal. Use Shell for pipes, redirection and path expansion. Python cannot start another Python sandbox.
 
-  Each result is a string containing standard output, including trailing newlines. Use result.splitlines() or print(result, end=""). Check result.exit_code, result.stderr and result.truncated on the original result. Empty output alone does not indicate failure. Nonzero status does not raise a Python exception. For grep and rg, exit code 1 means zero matches. For one file, r = reme.grep("-c", pattern, path) returns "0\n" in this case. Use int(r) for a complete count with status 0 or 1. Only (r.error or {}).get("code") == "not_found" indicates a missing file. Use r.strip() directly. There is no stdout attribute. For large inputs, aggregate with command flags or pipe into python -c in Shell. Print only the final result.
+  Each command returns stdout as a plain string with trailing newlines. Use result.splitlines(), print(result, end="") or pass the text to the next command via stdin=. Read reme.exit_code for the last status, like $? in Shell. A grep or rg status of 1 means no match. Single-file grep -c then returns "0\n". Command errors such as missing files raise subprocess.CalledProcessError. Oversized results fail the call. Print only the final result.
 
   Use reme.ls(path), reme.find(root, "-type", "f", "-name", "*.md"), reme.cat(path) or reme.head("-n", "5", path). Search a file with reme.grep("-n", pattern, path) or a directory with reme.rg("-g", "*.md", pattern, root). Get options with reme.rg("--help").
   Read the byte count with reme.stat("-c", "%s", path).
-  [writable] Use reme.tee(path, stdin=text) only for intentional replacement. Append with reme.tee("-a", path, stdin=text). Check changed_paths before retrying. To create without overwriting, print from Python and redirect with set -C in the enclosing Shell call.
+  [writable] Use reme.tee(path, stdin=text) only for intentional replacement. Append with reme.tee("-a", path, stdin=text). To create without overwriting, print from Python and redirect with set -C in the enclosing Shell call.
 
   - Print the first line of a note `{"code":"print(reme.head('-n', '1', 'remefs://project/mailer/mon.md').rstrip())"}`
-  - Count distinct tasks in one note `{"code":"hits = reme.grep('^TODO ', 'remefs://project/mailer/mon.md')\nif hits.exit_code not in (0, 1) or hits.truncated:\n    raise RuntimeError(hits.stderr or 'Incomplete search')\nprint(len(set(hits.splitlines())))"}`
-  [writable] - Replace the report and print its path `{"code":"saved = reme.tee('remefs://project/mailer/report.md', stdin='Retry verified')\nif saved.exit_code:\n    raise RuntimeError(saved.stderr)\nprint(*saved.changed_paths)"}`
+  - Count distinct tasks in one note `{"code":"hits = reme.grep('^TODO ', 'remefs://project/mailer/mon.md')\nprint(len(set(hits.splitlines())))"}`
+  [writable] - Replace the report and print its path `{"code":"path = 'remefs://project/mailer/report.md'\nreme.tee(path, stdin='Retry verified')\nprint(path)"}`
 
   Group repeated tasks and show their sources. With a directory argument, rg -0 separates the path from the numbered line with a NUL byte.
 
@@ -113,8 +113,6 @@ python_description: |-
 
   root = "remefs://project/mailer"
   hits = reme.rg("-0", "-n", "-g", "*.md", "^TODO ", root)
-  if hits.exit_code not in (0, 1) or hits.truncated:
-      raise RuntimeError(hits.stderr or "Incomplete search")
 
   sources = defaultdict(list)
   for row in hits.splitlines():
@@ -137,15 +135,15 @@ python_description_zh: |-
   [readonly] 仅可读取授权文件。
   每次执行都有预置的 reme 对象，无需 import reme。使用获准的 remefs:// 路径。沙箱无法访问宿主机文件、宿主机安装的包或网络。每个方法执行一条同名 ReMe Shell 命令。用 print(sorted(vars(reme))) 查看当前脚本可用的命令。每个参数单独传一个字符串，选项和数字也一样。用 stdin= 传入文本或字节。参数按原样传递。管道、重定向和路径展开请用 Shell。沙箱内不能再启动 Python。
 
-  返回值是保留原始换行的标准输出字符串。直接用 result.splitlines() 分行，或用 print(result, end="") 原样打印。先在原始返回值上检查 result.exit_code、result.stderr 和 result.truncated。空字符串也可能表示执行成功。非零退出码不会自动抛出 Python 异常。grep 和 rg 退出码 1 表示零匹配，此时单文件 r = reme.grep("-c", pattern, path) 返回 "0\n"。计数完整且退出码为 0 或 1 时直接用 int(r)。只有 (r.error or {}).get("code") == "not_found" 才表示文件缺失。直接用 r.strip()，没有 stdout 属性。大批量统计可用命令自带的计数选项，或在 Shell 中通过管道交给 python -c。只打印最终需要的结果。
+  命令直接返回标准输出字符串，保留末尾换行。用 result.splitlines() 分行、print(result, end="") 原样打印，或通过 stdin= 传给下一条命令。reme.exit_code 对应 Shell 的 $?。grep 和 rg 退出码 1 表示零匹配，此时单文件 grep -c 返回 "0\n"。文件缺失等命令错误会抛出 subprocess.CalledProcessError。结果超限会导致本次调用失败。只打印最终需要的结果。
 
   用 reme.ls(path) 列目录，reme.find(root, "-type", "f", "-name", "*.md") 找文件，reme.cat(path) 读文本，reme.head("-n", "5", path) 看前五行。搜文件用 reme.grep("-n", pattern, path)，搜目录用 reme.rg("-g", "*.md", pattern, root)。用 reme.rg("--help") 查看选项。
   用 reme.stat("-c", "%s", path) 查看字节数。
-  [writable] 确认允许覆盖时用 reme.tee(path, stdin=text)，追加用 reme.tee("-a", path, stdin=text)。重试前检查 changed_paths。仅新建时由 Python 打印内容，在同一次外层 Shell 调用中用 set -C 和 > 保存。
+  [writable] 确认允许覆盖时用 reme.tee(path, stdin=text)，追加用 reme.tee("-a", path, stdin=text)。仅新建时由 Python 打印内容，在同一次外层 Shell 调用中用 set -C 和 > 保存。
 
   - 显示笔记的第一行 `{"code":"print(reme.head('-n', '1', 'remefs://project/mailer/mon.md').rstrip())"}`
-  - 统计一篇笔记中不重复的待办 `{"code":"hits = reme.grep('^TODO ', 'remefs://project/mailer/mon.md')\nif hits.exit_code not in (0, 1) or hits.truncated:\n    raise RuntimeError(hits.stderr or 'Incomplete search')\nprint(len(set(hits.splitlines())))"}`
-  [writable] - 覆盖报告并打印写入路径 `{"code":"saved = reme.tee('remefs://project/mailer/report.md', stdin='Retry verified')\nif saved.exit_code:\n    raise RuntimeError(saved.stderr)\nprint(*saved.changed_paths)"}`
+  - 统计一篇笔记中不重复的待办 `{"code":"hits = reme.grep('^TODO ', 'remefs://project/mailer/mon.md')\nprint(len(set(hits.splitlines())))"}`
+  [writable] - 覆盖报告并打印写入路径 `{"code":"path = 'remefs://project/mailer/report.md'\nreme.tee(path, stdin='Retry verified')\nprint(path)"}`
 
   合并重复待办并列出出处。搜索目录时，rg -0 用空字符分隔路径和带行号的正文。
 
@@ -154,8 +152,6 @@ python_description_zh: |-
 
   root = "remefs://project/mailer"
   hits = reme.rg("-0", "-n", "-g", "*.md", "^TODO ", root)
-  if hits.exit_code not in (0, 1) or hits.truncated:
-      raise RuntimeError(hits.stderr or "Incomplete search")
 
   sources = defaultdict(list)
   for row in hits.splitlines():

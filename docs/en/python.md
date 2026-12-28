@@ -42,30 +42,38 @@ Arguments are literal. The pattern `"*.md"` works with `find -name` and `rg -g`.
 
 **The result is the command’s standard output.** It is a string that preserves the original line breaks. Use `result.splitlines()` for lines, `json.loads(result)` for JSON or `print(result, end="")` to print it unchanged.
 
-Check `result.exit_code`, `result.stderr` and `result.truncated` on the original result before processing the text. Calling `strip()`, combining strings or serializing to JSON keeps only the text. A successful `grep -q` returns an empty string with exit code 0. No match also returns an empty string, with exit code 1. The script can continue after a nonzero exit.
+To run the equivalent of `sort -u | head -n 2`, pass the first command’s return value to the next command via `stdin=`.
+
+```bash
+reme python <<'PY'
+tasks = reme.sort("-u", stdin="b\na\nb\n")
+print(reme.head("-n", "2", stdin=tasks), end="")
+PY
+```
+
+```text
+a
+b
+```
+
+Read `reme.exit_code` when you need the last command’s status, just as you would read `$?` in Shell. For example, `reme.test` and `reme.grep("-q", ...)` both return empty strings. Status 0 means true and 1 means false.
 
 <a id="counts"></a>
 
 ## What happens when no lines match?
 
-For a single file, `grep -c` produces a count even when there are no matching lines. Reserve `MISSING` for an actual missing file.
+For one file, `grep -c` returns a count even when no lines match.
 
 ```bash
 reme python <<'PY'
 p = "remefs://project/mailer/mon.md"
-r = reme.grep("-c", "^DONE ", p)
-if (r.error or {}).get("code") == "not_found":
-    print("MISSING")
-elif r.exit_code in (0, 1) and not r.truncated:
-    print(int(r))
-else:
-    raise RuntimeError(r.stderr or "Incomplete count")
+print(int(reme.grep("-c", "^DONE ", p)))
 PY
 ```
 
-Monday’s original note has one `TODO` and no `DONE` lines, so the script prints `0`. Change `^DONE ` to `^TODO ` to see `1`. A missing file prints `MISSING`.
+Monday’s note has one `TODO` line. Searching for `^DONE ` prints `0` and sets `reme.exit_code` to 1. The script can continue. Searching for `^TODO ` prints `1` and sets the status to 0.
 
-With no matches, `r` is `"0\n"` and `r.exit_code` is `1`. Invalid expressions and missing files can both return `2`, so check `r.error`. Use the string `r` directly. It has no `stdout` attribute. The script can still finish successfully after handling a nonzero command status.
+A missing file, a failed `xargs` batch or a nonzero `awk` exit raises `subprocess.CalledProcessError`. By default the script prints the command’s stderr and exits with its status. If you catch the exception, you can read `exc.returncode`, `exc.stderr` and `exc.output`.
 
 ## Summarize tasks across files
 
@@ -77,8 +85,6 @@ from collections import defaultdict
 
 root = "remefs://project/mailer"
 hits = reme.rg("-0", "-n", "-g", "*.md", "^TODO ", root)
-if hits.exit_code not in (0, 1) or hits.truncated:
-    raise RuntimeError(hits.stderr or "Incomplete search")
 
 sources = defaultdict(list)
 for row in hits.splitlines():
@@ -113,8 +119,6 @@ dir=remefs://project/mailer
 set -C && python3 - <<'PY' > "$dir/todos.txt"
 root = "remefs://project/mailer"
 hits = reme.rg("-I", "-g", "*.md", "^TODO ", root)
-if hits.exit_code not in (0, 1) or hits.truncated:
-    raise RuntimeError(hits.stderr or "Incomplete search")
 for task in sorted({row[5:].strip() for row in hits.splitlines() if row[5:].strip()}):
     print(task)
 PY
@@ -123,7 +127,7 @@ SH
 
 ## Work with large results
 
-Standard output and standard error share a default display budget of 64 KiB per command. When `truncated=True`, the result is incomplete. Use `grep -c` for line counts. For custom processing, pipe the data into Python before the final display limit applies.
+Python receives the full text. A command fails if its combined stdout and stderr exceed the default 8 MiB limit. The 64 KiB agent and SDK preview limit applies only to the final display. For counts, use `grep -c` or pipe the data to Python.
 
 ```bash
 reme shell <<'SH'
@@ -136,7 +140,7 @@ SH
 3
 ```
 
-The default pipe input limit is 8 MiB. Split larger tasks into batches. Use `reme download` to get original binary files. For small files, `reme.base64("-w", "0", path)` also works. Check that the output is complete and the command succeeded before decoding it in Python. The `cat` command converts text encodings.
+The default pipe input budget is 8 MiB. Split larger tasks into batches. Use `reme download` for original binary files. For small files you can also decode `reme.base64("-w", "0", path)` in Python. `cat` converts text encodings.
 
 ## Edit an existing note {#edits}
 
@@ -161,14 +165,11 @@ reme apply_patch <<'PATCH'
 PATCH
 reme python <<'PY'
 p = "remefs://project/mon-practice.txt"
-size = reme.stat("-c", "%s", p)
-if size.exit_code or size.truncated:
-    raise RuntimeError(size.stderr or "Incomplete stat")
-print(int(size))
+print(int(reme.stat("-c", "%s", p)))
 PY
 ```
 
-`reme.tee(path, stdin=text)` overwrites the target. `reme.tee("-a", path, stdin=text)` appends. Check `exit_code` and `changed_paths` for both. To create without overwriting, use the shell redirect above or Add File in a patch.
+`reme.tee(path, stdin=text)` overwrites the target. `reme.tee("-a", path, stdin=text)` appends. To create without overwriting, use the shell redirect above or Add File in a patch.
 
 ## Recover from an error
 

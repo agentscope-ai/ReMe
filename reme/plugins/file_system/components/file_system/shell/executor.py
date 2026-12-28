@@ -50,6 +50,7 @@ class Stage:
     source: str | bytes | None = None
     stderr: Stderr = None
     drains_stdin: bool = False
+    fail_on_nonzero: bool = False
 
 
 def _lookup_failure(exc):
@@ -134,7 +135,7 @@ class Executor:
             return word, Status()
         parts = []
         status = Status()
-        remaining = min(call.limits.max_cmd_bytes, call.limits.display_bytes)
+        remaining = call.limits.max_cmd_bytes
         for part in word.parts:
             if part.program is None:
                 parts.append(part)
@@ -194,11 +195,15 @@ class Executor:
         command = Command(tuple(Word((Part(arg),)) for arg in argv), input=stdin)
         program = ((";", Pipeline((command,))),)
         await Preflight(self, call).program(program, {"?": DYNAMIC})
-        return await self.run(program, call)
+        # A Python caller can pass the returned text straight to a writer.
+        return await self.for_writer().run(program, call)
 
     async def run(self, program, call):
         invocation = call.invocation
-        status = await self.program(program, call, invocation.stdout, {"?": "0"})
+        status = await self.program(program, call, invocation.output, {"?": "0"})
+        if self.require_complete and status.incomplete:
+            error = FileSystemError("command_failed", "Incomplete command output").as_dict()
+            return invocation.result(status.code, error)
         return invocation.result(status.code, status.error)
 
     async def program(self, program, call, emit, variables):
@@ -316,15 +321,14 @@ class Executor:
             source = body.expand(variables, call.limits.max_cmd_bytes)[0].encode()
         elif command.input is not None:
             source = await self.redirection(command.input, call, variables)
-        # Only propagate full consumption through filters known to drain stdin.
-        drains = (
-            plan is not None
-            and parsed.name in ("grep", "rg", "sort")
-            and not plan.paths
-            and not parsed.options.keys() & {"q", "l", "m", "files"}
-            and argv == raw
-        )
-        return Stage(argv, source, command.stderr, drains)
+        # wc -l counts every line. Only search commands can stop early on -l.
+        drains = False
+        if plan is not None and not plan.paths and argv == raw:
+            if parsed.name in ("grep", "rg"):
+                drains = not parsed.options.keys() & {"q", "l", "m", "files"}
+            else:
+                drains = parsed.name in ("sort", "wc")
+        return Stage(argv, source, command.stderr, drains_stdin=drains, fail_on_nonzero=parsed.spec.fail_on_nonzero)
 
     async def pipeline(self, node: Pipeline, call, emit, variables):
         # Determine which substitutions must succeed before expanding any stage.
@@ -372,9 +376,9 @@ class Executor:
                     return await noclobber_error(exc)
         pipes = []
         consume_all = consumes_all(emit)
-        for stage in reversed(commands[1:]):
-            consume_all = consume_all and stage.drains_stdin
-            pipes.append(Pipe(call, consume_all=consume_all))
+        for index in range(len(commands) - 1, 0, -1):
+            consume_all = consume_all and commands[index].drains_stdin
+            pipes.append(Pipe(call, consume_all=consume_all, wait_for_status=index <= last_writer))
         pipes.reverse()
         statuses = [Status()] * len(commands)
         call.invocation.stages.extend(stages)
@@ -400,6 +404,7 @@ class Executor:
                 stdin = bytes_source(source or b"")
             original = pipes[index] if index < len(pipes) else emit
             writer = redirect_output if output is not None and index == len(pipes) else original
+
             if stage.stderr in ("discard", "discard_after_output"):
                 call.redirect_stderr(None)
             elif stage.stderr:
@@ -409,10 +414,7 @@ class Executor:
                     code = await self.run_argv(
                         stage.command, call, stdin, writer, has_input=index > 0 or source is not None
                     )
-                    # Scripts can fail after a partial write. Search status 1
-                    # still represents complete output, including a count of zero.
-                    incomplete = bool(code) and stages[index]["op_kind"] == "composite"
-                    statuses[index] = Status(code, incomplete=incomplete)
+                    statuses[index] = Status(code, incomplete=stage.fail_on_nonzero and code != 0)
                 else:
                     # Only a pipe isolates assignments. A redirected block stays in the current scope.
                     scope = variables.copy() if pipes else variables

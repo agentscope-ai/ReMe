@@ -126,20 +126,15 @@ SH
 
 **2. 周二下班前，留一份交接清单**
 
-两份笔记里有三行待办。用 [`reme python`](https://reme.agentscope.io/zh/guide/python) 里的 `reme.sort("-u", ...)` 去重，再用 `reme.tee` 把两项任务写进会话摘要 `SUMMARY.md`。
+在 [`reme python`](https://reme.agentscope.io/zh/guide/python) 中，`reme.sort("-u", ...)` 和 Shell 的 `sort -u` 一样，返回去重后的两行待办。直接传给 `reme.tee` 就能保存交接清单。
 
 ```bash
 reme python <<'PY'
 root = "remefs://session/demo/mail-42"
-tasks = reme.sort("-u", f"{root}/mon.md", f"{root}/tue.md")
-if tasks.exit_code or tasks.truncated:
-    raise RuntimeError("Incomplete notes")
-
 summary = f"{root}/SUMMARY.md"
-if reme.test("-e", summary).exit_code == 1:
-    saved = reme.tee(summary, stdin=tasks)
-    if saved.exit_code or summary not in saved.changed_paths:
-        raise RuntimeError(saved.stderr)
+if "SUMMARY.md" not in reme.ls(root).splitlines():
+    tasks = reme.sort("-u", f"{root}/mon.md", f"{root}/tue.md")
+    reme.tee(summary, stdin=tasks)
 PY
 ```
 

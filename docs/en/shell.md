@@ -146,8 +146,6 @@ Use a quoted here-document for a multiline script that reads files itself. This 
 reme shell <<'SH'
 python3 - <<'PY'
 r = reme.grep("-c", "^TODO ", "remefs://project/mailer/mon.md")
-if r.exit_code not in (0, 1) or r.truncated:
-    raise RuntimeError(r.stderr or "Incomplete count")
 print(int(r))
 PY
 SH
@@ -155,7 +153,7 @@ SH
 
 You can swap `python` and `python3` in either example. A script cannot start another Python sandbox. Shell accepts only static code, so piped data and file paths cannot supply program text. See [command and path permissions](./configuration.md#commands).
 
-If a Python script exits with a nonzero status, ReMe preserves that status and prevents `>`, `>>` and downstream `tee` from writing incomplete output. Writes already completed by the script stay in place. Read-only pipelines use the status of the last command.
+If Python, `awk` or `xargs` exits with a nonzero status, ReMe preserves that status and blocks incomplete writes through `>`, `>>` and downstream `tee`, even when `head` stops reading early. Earlier writes remain in place. Read-only pipelines use the last command’s status.
 
 <a id="distinguish-zero-matches-from-missing-files-and-read-failures"></a>
 
@@ -171,7 +169,7 @@ reme shell cmd="grep -c '^TODO ' remefs://project/mailer/missing.md" --json
 
 The first command prints `1` and exits with `0`. The second prints `0` and exits with `1` because nothing matched. The third uses `--json`. The CLI exits with `1` for the failed Job. In the response, `metadata.reme_shell.exit_code` is `2` and `metadata.reme_shell.error.code` is `not_found`. Omit `--json` to get the Shell status `2` directly.
 
-In a script, use `$?` for the previous exit status. `2>&1` sends stderr to the current stdout destination. `2>/dev/null` discards stderr. See the [Python example](./python.md#counts) for handling each case.
+In a script, use `$?` for the previous exit status. `2>&1` sends stderr to the current stdout destination. With `> "$file" 2>&1`, both streams reach the file in write order, including writes from WASI Python. With `2>&1 > "$file"`, only stdout goes to the file. `2>/dev/null` discards stderr. See the [Python example](./python.md#counts).
 
 `od -c` shows characters, line endings and nonprinting bytes with octal offsets. It collapses repeated full rows into `*` unless you add `-v`. Read the file directly to inspect its original bytes.
 
@@ -231,7 +229,7 @@ reme shell cmd="rg -n TODO remefs://project/mailer" --json
 
 - **Permission denied.** Check the [shared command allowlist](./configuration.md#commands), the current Step and path grants.
 - **Unsupported option.** Check [ReMe’s own help](../../reme/plugins/file_system/components/file_system/shell/help.py). Programs installed on your computer are not automatically available.
-- **Incomplete display.** Check `metadata.reme_shell.truncated`. The default [display limit](../../reme/plugins/file_system/schema/file_system_config.py) is 64 KiB. Use `head` for a preview, `grep -c` for counts or a pipe into [Python](./python.md) for custom summaries.
+- **Large output.** CLI and direct HTTP calls return up to 8 MiB by default and fail above that limit. Agent and SDK [previews](../../reme/plugins/file_system/schema/file_system_config.py) default to 64 KiB and set `metadata.reme_shell.truncated` when shortened. Preview with `head` or summarize in [Python](./python.md).
 - **Partial failure.** Inspect `exit_code`, `stderr` and `changed_paths`. Earlier writes may persist. Check for appended text before retrying.
 
 ## Patch a line

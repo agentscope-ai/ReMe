@@ -43,7 +43,7 @@ reme shell cmd="echo draft" > check.txt
 
 **命令内部**，Storage 提供已授权的内容。Rust 的 `RemeEngine.open()` 为一项计算创建 [`RemeStream`](../../rust/src/runtime/stream.rs)。驱动按实际消耗的字节推进输入，取回事件或输出。文件搜索保留每个文件的边界，Python 把匹配事件格式化为路径、行号和文本。
 
-**命令之间**，Python 的 [Pipe](../../reme/plugins/file_system/components/file_system/engine.py) 按块传递输出。下游没处理完，上游就等待。下游取够一行可以关闭输入，上游就有机会少读后面的文件。普通 Shell 调用最后返回一份结果。
+**命令之间**，[Pipe](../../reme/plugins/file_system/components/file_system/engine.py) 按块传递输出。在 `cat "$a" "$b" | head -n 1` 中，`head` 读到第一行就可以停止，`cat` 也可能不用读取 `b`。如果末尾接了 `> "$out"` 或 `| tee "$out"`，管道会丢弃多余输出，等待 `cat` 执行完毕。如果 `b` 不存在，`out` 保持原样。用 `2>&1` 送入管道的标准错误也遵循同一规则。
 
 [小文件测试](../../tests/unit/test_shell_batching.py)在 Local 和 SQLite 各建 67 个文件，每个恰好命中一行。
 
@@ -58,7 +58,7 @@ reme shell cmd="echo draft" > check.txt
 reme shell cmd="cat remefs://project/mailer/*.md | grep '^TODO ' | sort -u | wc -l"
 ```
 
-[默认限制](../../reme/plugins/file_system/schema/file_system_config.py)为每条管道最多 8 个命令，每次调用管道累计传输 8 MiB，最终显示 64 KiB。显示不全时检查 `truncated`。管道中的 Python 也共用传输额度，下游提前结束时会关闭隔离环境。见[引擎协议](../../rust/README_ZH.md)和[小文件实测](../../benchmark/performance/README_ZH.md)。
+[默认限制](../../reme/plugins/file_system/schema/file_system_config.py)为每条管道最多 8 个命令，每次调用管道累计传输 8 MiB，CLI 和直接 HTTP 调用的输出上限为 8 MiB。Agent 和 SDK 的预览最多显示 64 KiB，显示不全时检查 `truncated`。管道中的 Python 也共用传输额度。见[引擎协议](../../rust/README_ZH.md)和[小文件实测](../../benchmark/performance/README_ZH.md)。
 
 ## 为什么脚本失败了，文件还在
 
@@ -84,6 +84,6 @@ SH
 reme shell cmd="cat remefs://project/mailer/check.txt"
 ```
 
-这次运行到 `cat` 才发现文件缺失。先前写入仍然有效，回读得到 `draft`。重试前查看 CLI 的 `[Modified]` 或结构化结果里的 `changed_paths`。只读管道通常采用最后一级的退出状态，上游是否匹配还可以查看 `stages` 和 `stderr`。
+这次运行到 `cat` 才发现文件缺失。先前写入仍然有效，回读得到 `draft`。重试前用 `--json` 查看 `changed_paths`。只读管道通常采用最后一级的退出状态，上游是否匹配还可以查看 `stages` 和 `stderr`。
 
 要保留每条待办来自哪几份笔记，可以把分组和计数交给 [Python CodeAct](./python_engine.md)。

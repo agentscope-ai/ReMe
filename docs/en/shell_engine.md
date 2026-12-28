@@ -43,7 +43,7 @@ A `>` or `>>` after `done` or `fi` stages the full block’s output under one `m
 
 **Inside a command**, Storage supplies authorized content. Rust’s `RemeEngine.open()` creates a [`RemeStream`](../../rust/src/runtime/stream.rs) for one operation. The driver advances by the bytes actually consumed and collects events or output. Search preserves file boundaries. Python formats match events into paths, line numbers and text.
 
-**Between commands**, a Python [Pipe](../../reme/plugins/file_system/components/file_system/engine.py) transfers bounded chunks. A producer waits for the consumer to finish a chunk. Once the consumer closes its input, the producer can stop before reading more files. An ordinary Shell call returns one collected result.
+**Between commands**, a [Pipe](../../reme/plugins/file_system/components/file_system/engine.py) passes bounded chunks to the reader. In `cat "$a" "$b" | head -n 1`, the reader can stop after one line and spare `cat` a read of `b`. With `> "$out"` or `| tee "$out"` at the end, the pipe discards any remaining output and waits for `cat` to finish. If `b` is missing, `out` stays intact. The same rule applies to stderr sent through the pipe with `2>&1`.
 
 The [small-file test](../../tests/unit/test_shell_batching.py) creates 67 files with exactly one matching line each on both Local and SQLite.
 
@@ -58,7 +58,7 @@ These counts measure calls to the storage interface. Matches near the end may st
 reme shell cmd="cat remefs://project/mailer/*.md | grep '^TODO ' | sort -u | wc -l"
 ```
 
-[Defaults](../../reme/plugins/file_system/schema/file_system_config.py) allow eight stages per pipeline, 8 MiB of cumulative pipe traffic per call and 64 KiB of displayed output. Check `truncated` for omitted output. Piped Python shares the traffic limit and its sandbox closes when downstream stops early. See the [engine protocol](../../rust/README.md) and [small-file measurements](../../benchmark/performance/README.md).
+[Defaults](../../reme/plugins/file_system/schema/file_system_config.py) allow eight stages per pipeline, 8 MiB of cumulative pipe traffic per call and up to 8 MiB of output for CLI and direct HTTP requests. Agent and SDK previews show up to 64 KiB and set `truncated` when shortened. Piped Python shares the traffic limit. See the [engine protocol](../../rust/README.md) and [small-file measurements](../../benchmark/performance/README.md).
 
 ## Why a failed script can leave a file behind
 
@@ -84,6 +84,6 @@ SH
 reme shell cmd="cat remefs://project/mailer/check.txt"
 ```
 
-This time the missing file is discovered when `cat` runs. The earlier write remains, so reading the file returns `draft`. Check the CLI’s `[Modified]` or the structured `changed_paths` before retrying. Read-only pipelines normally report the last stage’s status. Inspect `stages` and `stderr` for upstream results.
+This time the missing file is discovered when `cat` runs. The earlier write remains, so reading the file returns `draft`. Use `--json` to check `changed_paths` before retrying. Read-only pipelines normally report the last stage’s status. Inspect `stages` and `stderr` for upstream results.
 
 To keep track of the notes behind each task, use [Python CodeAct](./python_engine.md) to group matches and count sources.

@@ -31,6 +31,7 @@ class Spec:
     maximum: int | None = None
     numeric_operands: bool = False
     stop_at_operand: bool = False
+    fail_on_nonzero: bool = False
 
     def parse(self, name, argv, positions=None):
         options, operands, index, positional = {}, [], 0, False
@@ -236,7 +237,7 @@ SPECS = MappingProxyType(
         ),
         "wc": _native("wc", flags="lwc"),
         "sort": _native("sort", flags="nruh", values="kt", repeated=("k",)),
-        "python": Spec("composite", execute=commands.run_python, values="c", maximum=0),
+        "python": Spec("composite", execute=commands.run_python, values="c", maximum=0, fail_on_nonzero=True),
         "uniq": _native("uniq", flags="cdu"),
         "cut": _native("cut", flags="s", values="fdc"),
         "tr": _native("tr", flags="dsc", minimum=1, maximum=2),
@@ -258,13 +259,19 @@ SPECS = MappingProxyType(
             long_values=("arg", "argjson"),
             repeated=("arg", "argjson"),
         ),
-        "awk": _native("awk", values="Fv", repeated=("v",), minimum=1),
+        "awk": _native("awk", values="Fv", repeated=("v",), minimum=1, fail_on_nonzero=True),
         "base64": _native("base64", flags="d", values="w"),
         "xxd": _native("hex", flags="pr", values="cgls"),
         "md5sum": _native("digest"),
         "sha256sum": _native("digest"),
         "xargs": Spec(
-            "composite", prepare=xargs.validate, execute=xargs.execute, flags="0r", values="nI", stop_at_operand=True
+            "composite",
+            prepare=xargs.validate,
+            execute=xargs.execute,
+            flags="0r",
+            values="nI",
+            stop_at_operand=True,
+            fail_on_nonzero=True,
         ),
         "true": Spec("read", stop_at_operand=True),
         "false": Spec("read", stop_at_operand=True),
