@@ -26,7 +26,6 @@ async def test_task_owns_file_resources_without_an_application(tmp_path):
         task_name="example",
         paths=plan.paths,
         config=plan.config,
-        settings=ReMe.app_settings(plan.config),
         registry=plan.registry,
         logger=logging.getLogger("test"),
         report=lambda **kw: None,
@@ -39,8 +38,8 @@ async def test_task_owns_file_resources_without_an_application(tmp_path):
         fs = await ctx.component("file_system")
         index = await ctx.component("tag_index")
         await index.refresh()
-        asset = ctx.settings.workspace_path("resource_dir").child("sample.txt")
-        note = ctx.settings.workspace_path("project_dir").child("sample.md")
+        asset = ctx.config.workspace.workspace_path("resource_dir").child("sample.txt")
+        note = ctx.config.workspace.workspace_path("project_dir").child("sample.md")
         async with fs.files(scope=writable(asset, note)) as files:
             await files.write_bytes(asset, b"ok")
             await files.write_bytes(note, b"---\nmemory_tags: [sample]\n---\n# Sample")

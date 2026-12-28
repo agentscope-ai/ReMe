@@ -79,11 +79,11 @@ class FileSystem(BaseComponent):
             finally:
                 self._resource_owner = None
 
-    async def prepare_workspace(self, config) -> None:
+    async def prepare_workspace(self) -> None:
         """Initialize the application's writable directories using the configured backend."""
         if self.read_only:
             return
-        paths = config.file_roots
+        paths = self.workspace_dirs.file_roots
         async with self.files(scope=writable(*paths)) as files:
             for path in paths:
                 await files.mkdir(path, parents=True)
@@ -130,7 +130,7 @@ class FileSystem(BaseComponent):
         self._python_runner = PythonRunner(self, host=bool(self.app and getattr(self.app, "host_python", False)))
         self._closing = False
         if self.app and self.app.graph.items.get((self.component_type, self.name)) is self:
-            await self.prepare_workspace(self.app.settings)
+            await self.prepare_workspace()
 
     async def _close(self):
         self._closing = True

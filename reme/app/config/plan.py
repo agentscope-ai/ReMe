@@ -14,13 +14,13 @@ from .. import builtin
 from ..._version import __version__
 from ..builtin.config import DEFAULT, MANAGED
 from ..core.access.policy import MANAGEMENT
-from ..core.dependencies import validate_graph
+from ..core.dependencies import refs, validate_graph
 from ..core.paths import Paths
 from ..core.registry import Registry, public_names, resolve_name
 from ..jobs.base import BaseJob
 from ..plugin import PluginManager
 from ..plugin.discovery import plugin_source
-from ..schema import ApplicationConfig, FlowError
+from ..schema import FlowError
 from .loader import expand_environment, layers, merge, resource, service_settings
 
 
@@ -68,10 +68,10 @@ def _case_keys(steps, *, encode):
     return steps
 
 
-def _decode_config(raw):
+def _decode_config(application, raw):
     for job in raw["jobs"].values():
         _case_keys(job["steps"], encode=False)
-    return ApplicationConfig.model_validate(raw)
+    return application.config_model.model_validate(raw)
 
 
 @dataclass(frozen=True)
@@ -90,7 +90,7 @@ class RuntimePlan:
 
     @property
     def config(self):
-        return _decode_config(json.loads(self.payload)["config"])
+        return _decode_config(self.application, json.loads(self.payload)["config"])
 
     @cached_property
     def mcp_tools(self):
@@ -99,7 +99,6 @@ class RuntimePlan:
     @classmethod
     def restore(cls, application, payload):
         data = json.loads(payload)
-        cfg = _decode_config(data["config"])
         registry, plugins, modules = register_modules(application)
         # Verify every installed entry before importing any plugin implementation.
         try:
@@ -108,24 +107,20 @@ class RuntimePlan:
             raise FlowError("version_unavailable", str(exc)) from exc
         if current != data["versions"]:
             raise FlowError("version_unavailable")
+        cfg = _decode_config(application, data["config"])
         for name, binding in data["bindings"].items():
             plugins.activate(name, binding=binding)
         registry.aliases = data["aliases"]
         validate_graph(cfg, registry, {})
         registry.freeze()
-        return cls(
-            application,
-            payload,
-            registry,
-            plugins,
-            Paths.resolve(application.app_name, cfg.workspace, data["launch"]),
-        )
+        paths = Paths.resolve(application.app_name, cfg.workspace, data["launch"])
+        application.validate_config(cfg, paths)
+        return cls(application, payload, registry, plugins, paths)
 
     def snapshot(self, task):
         data = json.loads(self.payload)
         cfg = data["config"]
-        computation = {key: cfg[key] for key in ("app", "components")}
-        computation["workspace"] = [cfg["workspace"][k] for k in ("root", "resource_dir")]
+        computation = self.application.task_inputs(cfg)
         content = json.dumps([task, data["versions"], computation], sort_keys=True)
         return sha256(content.encode()).hexdigest()
 
@@ -142,15 +137,52 @@ class RuntimePlan:
         }
         if cfg.service.web.enabled:
             result["web"] = names
-        if path:
-            sources = data["sources"]
-            labels = sorted({v for k, v in sources.items() if k == path or k.startswith(path + ".")})
-            while not labels and "." in path:
-                path = path.rpartition(".")[0]
-                if path in sources:
-                    labels = [sources[path]]
-            result["source"] = labels[0] if len(labels) == 1 else labels or "schema default"
+        if path is not None:
+            result["source"] = self._source(data, path)
         return result
+
+    def _source(self, data, path):
+        """Resolve a qualified name against the same instance used by the running application."""
+        parts = path.split(".")
+        if not all(parts):
+            raise ValueError(f"Unknown configuration path: {path}")
+        offset = 2 if parts[0] == "components" else 1
+        section = ".".join(parts[:offset])
+        aliases = data["aliases"].get(section, {})
+        full = ".".join(parts[offset : offset + 2])
+        if full in aliases:
+            parts[offset : offset + 2] = [aliases[full]]
+
+        key = ".".join(parts)
+        sources = data["sources"]
+        labels = sorted({v for k, v in sources.items() if k == key or k.startswith(key + ".")})
+        if labels:
+            return labels[0] if len(labels) == 1 else labels
+
+        # Only report a default for an actual field. Removed backends and misspelled
+        # settings must not inherit a source from an earlier layer.
+        node = data["config"]
+        source = "schema default"
+        for i, part in enumerate(parts):
+            if isinstance(node, dict) and part in node:
+                node = node[part]
+            elif isinstance(node, list) and part.isdecimal() and int(part) < len(node):
+                node = node[int(part)]
+                # Lists come from a single layer. Validate the rest of the path before reporting it.
+                source = sources.get(".".join(parts[:i]), source)
+            elif parts[0] == "components" and i == 4 and i == len(parts) - 1:
+                binding = data["config"]["components"][parts[1]][parts[2]]
+                backend = self.registry.get(parts[1], binding["backend"])
+                if parts[3] == "refs" and part in refs(backend):
+                    return "schema default"
+                if parts[3] == "settings" and any(
+                    (field.alias or name) == part for name, field in backend.settings_model.model_fields.items()
+                ):
+                    return "schema default"
+                raise ValueError(f"Unknown configuration path: {path}")
+            else:
+                raise ValueError(f"Unknown configuration path: {path}")
+        return source
 
 
 def register_modules(cls):
@@ -213,10 +245,16 @@ def assemble(registry, parts):
     registry.aliases = aliases
     sources = {}
 
+    def forget(prefix):
+        for key in list(sources):
+            if key == prefix or key.startswith(prefix + "."):
+                del sources[key]
+
     def mark(tree, prefix, label):
-        if not isinstance(tree, dict) or not tree:
+        if not isinstance(tree, dict):
             sources[prefix] = label
         else:
+            sources.pop(prefix, None)
             for k, v in tree.items():
                 mark(v, f"{prefix}.{k}" if prefix else str(k), label)
 
@@ -245,8 +283,8 @@ def assemble(registry, parts):
                 if value is not None and not isinstance(value, dict):
                     raise ValueError(f"{label}: {section}.{key} must be a mapping")
                 group[target] = value
-                mark(value, f"{section}.{full}", label)
                 if value is None:
+                    forget(f"{section}.{target}")
                     continue
                 try:
                     if section == "schedules":
@@ -268,6 +306,7 @@ def assemble(registry, parts):
                             and not same_backend(kind, old["backend"], value["backend"], owners[section, target], owner)
                         ):
                             old.clear()
+                            forget(f"{section}.{target}")
                         owners[section, target] = owner
                 except (KeyError, TypeError, ValueError) as exc:
                     raise ValueError(f"{label}: {section}.{key}: {exc}") from exc
@@ -277,6 +316,7 @@ def assemble(registry, parts):
     for section, group in _entries(merged):
         for key in list(group):
             if group[key] is None:
+                forget(f"{section}.{key}")
                 del group[key]
                 continue
             owner = owners.get((section, key), "app")
@@ -349,9 +389,9 @@ def compile_plan(
     cls.configure(merged, registry)
     merged["plugins"] = list(plugins.loaded)
 
-    cfg = ApplicationConfig.model_validate(expand_environment(merged))
-    settings = cls.app_settings(cfg)
+    cfg = cls.config_model.model_validate(expand_environment(merged))
     paths = Paths.resolve(cls.app_name, cfg.workspace, launch)
+    cls.validate_config(cfg, paths)
     if not managed and "daemon_client" in cfg.components:
         raise ValueError("daemon_client requires a managed service")
     tools = {}
@@ -362,7 +402,6 @@ def compile_plan(
     normalized = cfg.model_dump(mode="json")
     for name, job in cfg.jobs.items():
         normalized["jobs"][name]["steps"] = _case_keys(copy.deepcopy(job.steps), encode=True)
-    normalized["app"] = settings.model_dump(mode="json")
     normalized["workspace"].update(root=str(paths.workspace), instance=paths.instance, state_root=str(paths.state_root))
     payload = json.dumps(
         dict(

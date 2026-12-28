@@ -14,8 +14,7 @@ from ...config import ServiceConfig, parse
 from ...config.environment import LaunchEnvironment
 from ...config.loader import expand_environment, locate, plugin_names, service_settings
 from ...core import Caller, Paths
-from ...schema import FlowError
-from ...schema.config import Workspace
+from ...schema import FlowError, Workspace
 from .output import save_output
 
 
@@ -37,8 +36,9 @@ async def daemon(cls, action, config, params):
         if action != "status":
             raise
         settings = config
-    workspace = expand_environment(settings.get("workspace", {}), "workspace")
-    paths = Paths.resolve(cls.app_name, Workspace.model_validate(workspace))
+    location = cls.config_model.workspace_location(settings.get("workspace", {}))
+    workspace = Workspace.model_validate(expand_environment(location, "workspace"))
+    paths = Paths.resolve(cls.app_name, workspace)
     if not paths.socket.exists():
         raise FlowError("daemon_unavailable")
     return await send(json.loads(paths.socket.read_text()), "local", request=dict(action=action, **params))

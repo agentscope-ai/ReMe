@@ -22,7 +22,7 @@ class BaseComponent(FrameworkComponent):
 
     @property
     def workspace_dirs(self):
-        return self.app.settings if self.app else WorkspaceDirectories()
+        return self.app.config.workspace if self.app else WorkspaceDirectories()
 
     @property
     def agent_root(self):

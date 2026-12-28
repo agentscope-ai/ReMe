@@ -57,7 +57,7 @@ class ManageProjectStep(ScopedStep):
             raise FlowError("forbidden", "Project agent is unavailable")
         request = ctx.request
         if request.action == "list":
-            root = ctx.app.settings.workspace_path("project_dir")
+            root = agent.workspace_dirs.workspace_path("project_dir")
             allowed = await agent.file_system.map_workspace_paths(self.allowed_paths)
             scope = self.request_grant(agent.file_system, CallScope([root]).restrict(allowed))
             return [

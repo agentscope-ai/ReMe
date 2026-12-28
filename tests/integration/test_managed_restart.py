@@ -22,7 +22,11 @@ def service(tmp_path, unused_tcp_port):
         yaml.safe_dump(
             {
                 "extends": "file_system",
-                "workspace": {"root": str(tmp_path / "workspace")},
+                "workspace": {
+                    "root": str(tmp_path / "workspace"),
+                    "state_root": str(tmp_path / "state"),
+                    "session_dir": "daily",
+                },
                 "jobs": {"builtin.manage_service": {"expose": True}},
                 "service": {"host": "127.0.0.1", "port": unused_tcp_port},
             }
@@ -82,9 +86,17 @@ def test_restart_keeps_workspace_and_rejects_invalid_launches(service, tmp_path)
 
     assert not manage("restart", expected_worker_id="stale")["success"]
     assert not manage("restart", cli_args={"workspace": {"root": str(tmp_path / "other")}})["success"]
+    assert not manage("restart", cli_args={"workspace": {"session_dir": "other"}})["success"]
     assert not manage("restart", cli_args={"config": "missing.yaml"})["success"]
     assert manage("status")["answer"]["worker_id"] == first
-    command = cli("shell", stdin="echo original > remefs://project/note.md")
+    status = cli("daemon", "status", f"config={config}")
+    assert status.returncode == 0, status.stderr
+    directory = "remefs://daily/codex/demo"
+    command = cli(
+        "shell",
+        stdin=f"mkdir -p {directory} && echo original > {directory}/SUMMARY.md"
+        " && echo original > remefs://project/note.md",
+    )
     assert command.returncode == 0, command.stderr
     secret = "test-model-key"
     result = manage("restart", expected_worker_id=first, env={"LLM_API_KEY": secret}, cli_args={"language": "zh"})
@@ -96,6 +108,9 @@ def test_restart_keeps_workspace_and_rejects_invalid_launches(service, tmp_path)
     assert secret not in str(launch) and secret not in log.read_text()
     read = cli("shell", stdin="cat remefs://project/note.md")
     assert read.returncode == 0 and read.stdout == "original\n", read.stderr
+    listing = http.post("/jobs/list_context", json={"type": "session"}).json()
+    (item,) = listing["answer"]["session"]["items"]
+    assert item["path"] == directory and item["summary"] == "original"
 
 
 def test_mcp_restart_returns_receipt_before_replacement(service):

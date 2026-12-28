@@ -75,7 +75,7 @@ Codex 不注入项目指令、宿主技能、原生记忆或环境说明。如�
 
 ## 时间和时区
 
-`app.timezone` 默认为 `Asia/Shanghai`。可设为其他 IANA 时区名，或设为 `null` 跟随宿主机。该设置影响助手运行环境。定时计划有独立的 `timezone`，默认 UTC。
+`timezone` 默认为 `Asia/Shanghai`。可设为其他 IANA 时区名，或设为 `null` 跟随宿主机。该设置影响助手运行环境。定时计划有独立的 `timezone`，默认 UTC。
 
 ReMe 不在系统指令或任务中写入当前时间。需要精确时间时，调用 [Shell](./shell.md) 的 `date +%FT%T%z`。记录历史事件时，以来源时间为准。
 

@@ -5,12 +5,12 @@ from typing import Literal
 
 from pydantic import Field
 
-from reme.app import Application, BaseComponent, BaseStep, BaseTask, Request, Settings, register
+from reme.app import Application, BaseComponent, BaseStep, BaseTask, Request, RuntimeConfig, register
 
 __all__ = ["Counter", "Probe", "ReadSetting", "SubmitCounter"]
 
 
-class SampleSettings(Settings):
+class SampleConfig(RuntimeConfig):
     check_resources: bool = False
 
 
@@ -42,7 +42,7 @@ class Counter(BaseTask):
         assert "SAMPLE_TOKEN" not in os.environ
         assert "SAMPLE_SERVICE_TOKEN" not in os.environ
         assert ctx.task_dir.name == ctx.task_id
-        if ctx.settings.check_resources:
+        if ctx.config.check_resources:
             assert os.environ.get("SAMPLE_DATA_TOKEN") == "data-only"
             assert "SAMPLE_OTHER_TOKEN" not in os.environ
             probe = asyncio.run(ctx.component("probe"))
@@ -98,5 +98,5 @@ class Sample(Application):
     app_name = "sample"
     launch_env = ("SAMPLE_SETTING",)
     version = "1.0"
-    settings_model = SampleSettings
+    config_model = SampleConfig
     backends = (sys.modules[__name__],)

@@ -74,17 +74,13 @@ class ContextAgent(BaseComponent):
         self.skills = skill_paths(self.settings.skills)
 
     @property
-    def config(self):
-        return self.app.settings
-
-    @property
     def job_tools(self):
         jobs = self.app.config.jobs
         return [name for name in dict.fromkeys(self.settings.job_tools) if jobs[name].enabled]
 
     @cached_property
     def prompt(self):
-        return PromptHandler.for_class(type(self), self.config.language)
+        return PromptHandler.for_class(type(self), self.app.config.language)
 
     @property
     def uses_harness(self):
@@ -192,7 +188,7 @@ class ContextAgent(BaseComponent):
         items = inputs if self.uses_harness else [ref["item"] for ref in refs]
         path = directory.child(SUMMARY)
         scope = await self._batch_scope(path, items, allowed)
-        location = summary_identity(self.config, path)
+        location = summary_identity(self.workspace_dirs, path)
         if location is None:
             raise ValueError(f"Invalid memory directory: {directory}")
         _, identity = location

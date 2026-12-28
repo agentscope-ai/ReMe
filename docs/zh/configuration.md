@@ -12,6 +12,59 @@
 
 多份 YAML 的 `plugins` 按顺序合并，命令行显式传入的列表会替换选择。例如，单独安装并配置好 `auto-finance` 后，`reme start 'plugins=["auto-finance"]'` 只加载它和 `context-agent`、`context`、`file-system`，不会采集本地会话。若还要保留默认功能，在继承 `default` 的 YAML 中添加 `auto-finance`。详见[插件清单](./plugins/manifest.md#priority)。
 
+## 设置工作区和会话摘要目录 {#workspace}
+
+只改路径可以直接运行 `reme start workspace.root=./notes workspace.session_dir=daily`。想重复使用，就把下面的内容保存为 `notes.yaml`。启动前先[确认采集来源](#roots)并[配置模型](./model_config.md)。
+
+```yaml
+extends: default
+workspace:
+  root: ./notes
+  session_dir: daily
+language: zh
+timezone: Asia/Shanghai
+```
+
+```bash
+reme config check config=notes.yaml
+reme config explain config=notes.yaml --path workspace.session_dir
+reme start config=notes.yaml
+```
+
+使用本地存储时，一份摘要会写到 `notes/daily/codex/<session_id>/SUMMARY.md`。文件工具使用 `remefs://daily/codex/<session_id>/SUMMARY.md`，查询仍用 `reme list_context type=session`。`daily` 只是目录名，摘要仍按会话保存。修改目录不会搬迁已有文件。更换目录前先停止服务，再用新配置启动。
+
+Python 也接受相同的字段，例如 `ReMe(config="default", workspace={"root": "./notes", "session_dir": "daily"}, language="zh", timezone="Asia/Shanghai")`。
+
+| 要调整的内容 | 配置和默认值 |
+| --- | --- |
+| 工作区、日志和守护进程 | `workspace.root` 默认 `.reme`。`workspace.state_root` 默认跟随根目录。显式指定的相对路径都从启动目录算起。`workspace.instance` 默认为 `reme-<主机名>` |
+| 笔记和资源 | `workspace` 下的 `session_dir`、`project_dir`、`global_dir`、`plugin_dir`、`resource_dir` 默认依次为 `session`、`project`、`global`、`plugin`、`resource` |
+| 运行数据 | `workspace.agent_dir` 默认 `reme_agents`，`workspace.storage_dir` 默认 `storage`，`workspace.index_dir` 默认 `indexes` |
+| 语言和时间 | `language` 默认 `en`，可选 `zh`。`timezone` 默认 `Asia/Shanghai`，设为 `null` 跟随系统。各计划的 `timezone` 独立设置，默认 UTC |
+| 授权和 Agent 环境 | `allowed_paths` 默认 `null`，`[]` 禁止访问。`allow_host_python` 默认 `false`，请先了解[执行权限](./python_engine.md)。`environment` 默认为 `{}`，提供 Agent 共用的环境变量，`TZ` 由 `timezone` 决定 |
+
+要使用默认位置，省略 `workspace.root` 或 `workspace.state_root`，也可以填 `null`。空字符串会报错。用 `reme daemon status config=notes.yaml` 和 `reme daemon stop config=notes.yaml` 管理同一实例。如果启动时额外指定了 `root`、`state_root` 或 `instance`，查询和停止时也要带上这些覆盖值。
+
+所有 `*_dir` 都是工作区内的相对路径，不能相同或相互包含。请避开 `agents/`、`skills/`、`location/`、`tasks/`，以及位于工作区内的服务状态目录 `daemon/` 和 `logs/`。`workspace.session_dir` 决定摘要写到哪里。[采集组件](./connector.md)各自的 `settings.root` 决定从哪里读取原始对话。
+
+## 更换存储后端 {#storage}
+
+在 `components.<类型>.<实例名>` 下，用 `backend` 选择实现，`settings` 设置该实例的参数，`refs` 指向依赖的实例。下面新增 SQLite 存储 `notes`，再让预设中的文件系统使用它。已有的本地笔记不会自动导入 SQLite。
+
+```yaml
+extends: file_system
+components:
+  storage:
+    notes:
+      backend: sqlite
+  file_system:
+    file-system.default:
+      refs:
+        storage: notes
+```
+
+覆盖已有组件时用完整名称，例如 `file-system.default`。同样的方法可以[只给一个 Agent 换模型](./model_config.md#per-agent)。
+
 ## 本地运行和启动服务有什么区别？ {#framework-jobs}
 
 `config=file_system` 选择文件服务。框架会根据启动命令自动加载内置 Job，插件提供的 Job 另计。
@@ -73,7 +126,7 @@ reme start config=mailer.yaml workspace.root=.reme-mailer service.port=2555
 
 CLI 先读取启动目录中的 `.env`，然后应用启动进程的环境变量，最后应用显式传入的 `--env-file`。同名变量以后者为准。[重启工作进程](./http_api.md#restart)时沿用已解析的环境变量，重新读取所选配置文件。修改 `.env` 后需停止服务再启动，令牌设置见[服务认证](./runtime.md#token)。
 
-## 选择会话目录 {#roots}
+## 选择要采集的会话来源 {#roots}
 
 完整服务默认采集 Codex 和 Claude Code 的新对话，**OpenClaw 和 Hermes 默认关闭**。要保留默认来源并开启这两项，把下面的配置保存为 `watchers.yaml`。只想增加一个来源时，删掉另一个来源所在的行。
 
@@ -104,7 +157,7 @@ reme start config=connector jobs.connector-screenshot.capture_screen.enabled=tru
 
 ## 配置采集副本的保留时间 {#retention}
 
-`default` 预设用 `cleanup_resources` 清理会话数据。`connector` 预设用 `cleanup_screenshots` 清理截图。两项计划都在每天 UTC 03:00 运行，修改 `app.timezone` 不会改变计划的时区。
+`default` 预设用 `cleanup_resources` 清理会话数据。`connector` 预设用 `cleanup_screenshots` 清理截图。两项计划都在每天 UTC 03:00 运行，修改 `timezone` 不会改变计划的时区。
 
 下表列出各预设的默认值。启动时可以单独修改天数，例如 `reme start config=connector components.resource_store.connector-screenshot.screenshots.settings.ttl_days=1`。保留天数必须为正整数，设为 `null` 可关闭对应的到期检查。
 

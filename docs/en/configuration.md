@@ -12,6 +12,59 @@ Keep recurring settings in YAML and pass one-off overrides at startup. This exam
 
 YAML plugin lists combine in order. An explicit CLI list replaces the selection. For example, after installing and configuring `auto-finance` separately, `reme start 'plugins=["auto-finance"]'` loads only that plugin, `context-agent`, `context` and `file-system`. It collects no local sessions. To keep the default features too, add `auto-finance` to a YAML file that extends `default`. See [plugin precedence](./plugins/manifest.md#priority).
 
+## Set the workspace and session summary directory {#workspace}
+
+For one run, use `reme start workspace.root=./notes workspace.session_dir=daily`. To reuse the settings, save this as `notes.yaml`. Before starting, [check the capture sources](#roots) and [configure the model](./model_config.md).
+
+```yaml
+extends: default
+workspace:
+  root: ./notes
+  session_dir: daily
+language: zh
+timezone: Asia/Shanghai
+```
+
+```bash
+reme config check config=notes.yaml
+reme config explain config=notes.yaml --path workspace.session_dir
+reme start config=notes.yaml
+```
+
+With local storage, a summary lands at `notes/daily/codex/<session_id>/SUMMARY.md`. File tools use `remefs://daily/codex/<session_id>/SUMMARY.md`. Query it with `reme list_context type=session`. The name `daily` still gives you one summary per session. Changing directories leaves existing files in place. Stop the service and start it with the new configuration.
+
+Python accepts the same fields, for example `ReMe(config="default", workspace={"root": "./notes", "session_dir": "daily"}, language="zh", timezone="Asia/Shanghai")`.
+
+| What to change | Settings and defaults |
+| --- | --- |
+| Workspace, logs and daemon | `workspace.root` defaults to `.reme`. `workspace.state_root` follows the root. Explicit relative paths resolve from the launch directory. `workspace.instance` defaults to `reme-<hostname>` |
+| Notes and resources | Under `workspace`, `session_dir`, `project_dir`, `global_dir`, `plugin_dir` and `resource_dir` default to `session`, `project`, `global`, `plugin` and `resource` respectively |
+| Runtime data | `workspace.agent_dir` defaults to `reme_agents`, `workspace.storage_dir` to `storage` and `workspace.index_dir` to `indexes` |
+| Language and time | `language` defaults to `en` and also accepts `zh`. `timezone` defaults to `Asia/Shanghai`. Use `null` for the host zone. Each schedule has its own `timezone`, default UTC |
+| Permissions and agent environment | `allowed_paths` defaults to `null`. An empty list denies access. `allow_host_python` defaults to `false`. Review [execution permissions](./python_engine.md) first. `environment` defaults to `{}` and provides shared agent variables. `timezone` sets `TZ` |
+
+To use a default path, omit the corresponding `workspace.root` or `workspace.state_root` field or set it to `null`. Empty strings fail validation. Run `reme daemon status config=notes.yaml` and `reme daemon stop config=notes.yaml` to manage that instance. Repeat any startup overrides for `root`, `state_root` and `instance`.
+
+Each `*_dir` is relative to the workspace. Choose separate directories without nesting one inside another. ReMe reserves `agents/`, `skills/`, `location/` and `tasks/`. It also reserves the `daemon/` and `logs/` directories under `workspace.state_root` when they are inside the workspace. `workspace.session_dir` selects the output directory. Each [connector](./connector.md) uses its own `settings.root` to find source conversations.
+
+## Switch storage backends {#storage}
+
+Under `components.<type>.<instance>`, `backend` selects the implementation, `settings` configures that instance and `refs` selects its dependencies. This example adds SQLite storage named `notes` and points the preset file system at it. Existing local notes stay in place and require a separate import.
+
+```yaml
+extends: file_system
+components:
+  storage:
+    notes:
+      backend: sqlite
+  file_system:
+    file-system.default:
+      refs:
+        storage: notes
+```
+
+Use the full name when overriding an existing component, such as `file-system.default`. You can also [change the model for a single agent](./model_config.md#per-agent).
+
 ## Local runs and supervised services {#framework-jobs}
 
 `config=file_system` selects the file service. The startup command determines which built-in jobs the framework loads. Plugin jobs are counted separately.
@@ -73,7 +126,7 @@ Put one setting per line in `.env`, such as `LLM_MODEL_NAME=your-model-name`. Us
 
 The CLI reads the launch directory’s `.env`, applies the inherited process environment, then applies the optional `--env-file`. The last value wins. A [worker restart](./http_api.md#restart) keeps these resolved values and rereads the selected configuration. To pick up changes to `.env`, stop the service and start it again. See [authentication](./runtime.md#token) for `REME_TOKEN`.
 
-## Choose session directories {#roots}
+## Choose session capture sources {#roots}
 
 The full service captures new Codex and Claude Code conversations by default. **OpenClaw and Hermes are off by default.** To enable both alongside the default sources, save this configuration as `watchers.yaml`. To add just one, remove the other source’s line.
 
@@ -104,7 +157,7 @@ The service checks each display every five minutes. To stop capture, restart the
 
 ## Set retention periods {#retention}
 
-The `default` preset runs `cleanup_resources` for session data. The `connector` preset runs `cleanup_screenshots` for screen captures. Both schedules run daily at 03:00 UTC. Changing `app.timezone` leaves the schedules in UTC.
+The `default` preset runs `cleanup_resources` for session data. The `connector` preset runs `cleanup_screenshots` for screen captures. Both schedules run daily at 03:00 UTC. Changing `timezone` leaves the schedules in UTC.
 
 Override a default at startup, for example with `reme start config=connector components.resource_store.connector-screenshot.screenshots.settings.ttl_days=1`. Use a positive integer for days or `null` to disable that expiry check.
 

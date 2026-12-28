@@ -33,8 +33,8 @@ class RuntimeContext:
         return self.app.logger
 
     @property
-    def settings(self):
-        return self.app.settings
+    def config(self):
+        return self.app.config
 
     @property
     def tasks(self):

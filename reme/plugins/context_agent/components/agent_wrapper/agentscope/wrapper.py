@@ -99,7 +99,7 @@ class WorkspaceBackend(LocalBackend):
     paths or safety checks. Pinning it here keeps those operations aligned with
     the cwd passed to Bash. Tools that require absolute file paths still keep
     their own validation behavior. Subprocesses receive the startup environment
-    captured in ``ApplicationConfig.environment`` in addition to the parent
+    captured in ``ReMeConfig.environment`` in addition to the parent
     process environment.
     """
 

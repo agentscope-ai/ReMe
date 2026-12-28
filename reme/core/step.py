@@ -23,5 +23,5 @@ class BaseStep(FrameworkStep):
     @property
     def allowed_paths(self):
         return PathRestrictions.combine(
-            self.ctx.app.settings.allowed_paths, self.settings.allowed_paths, tool_limits.get().get("_allowed_paths")
+            self.ctx.config.allowed_paths, self.settings.allowed_paths, tool_limits.get().get("_allowed_paths")
         )

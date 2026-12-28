@@ -40,7 +40,7 @@ class FileSystemStep(ScopedStep):
     file_system = Ref(FileSystem)
 
     def configured_scope(self, settings):
-        resolve = self.ctx.app.settings.workspace_path
+        resolve = self.file_system.workspace_dirs.workspace_path
         return CallScope(
             read_paths=[resolve(path) for path in settings.read_paths],
             write_paths=[resolve(path) for path in settings.write_paths],

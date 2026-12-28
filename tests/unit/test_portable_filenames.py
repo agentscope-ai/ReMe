@@ -90,10 +90,10 @@ def test_component_directories_match_application_defaults_or_overrides(make_app,
     fs = bind_component(context, FileSystem(storage=storage))
     inbox = bind_component(context, HarnessInbox())
 
-    assert fs.agent_root == fs.paths.workspace / app.settings.agent_dir
-    assert str(storage.database) == f"{app.settings.storage_dir}/sqlite/main.db"
-    assert fs.index_dir.relative == app.settings.index_dir
-    assert inbox.resource.relative == app.settings.resource_dir
+    assert fs.agent_root == fs.paths.workspace / app.config.workspace.agent_dir
+    assert str(storage.database) == f"{app.config.workspace.storage_dir}/sqlite/main.db"
+    assert fs.index_dir.relative == app.config.workspace.index_dir
+    assert inbox.resource.relative == app.config.workspace.resource_dir
 
 
 @pytest.mark.parametrize("name", ["auto_memory", "AUTO_MEMORY"])

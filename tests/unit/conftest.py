@@ -71,19 +71,14 @@ def make_app(tmp_path, monkeypatch, plugin_names):
             if "steps" in job:
                 job["steps"] = [binding("step", key, step) for step in job["steps"]]
             jobs[plugin_names.get(("jobs", key), key)] = job
-        settings = {
-            k: options.pop(k)
-            for k in list(options)
-            if k.endswith("_dir") or k in {"timezone", "environment", "allowed_paths"}
-        }
+        directories = {k: options.pop(k) for k in list(options) if k.endswith("_dir")}
         if "test-review" in options.get("plugins", []):
             options["plugins"] = ["auto-memory", "auto-dream", "auto-project", *options["plugins"]]
         if "language" in options:
             options["language"] = options["language"].split("-")[0]
         return ReMe(
             config=preset,
-            workspace={"root": str(tmp_path / "workspace"), "resource_dir": settings.pop("resource_dir", "resource")},
-            app=settings,
+            workspace={"root": str(tmp_path / "workspace"), **directories},
             components=groups,
             jobs=jobs,
             **options,

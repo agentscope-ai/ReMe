@@ -18,7 +18,7 @@ from .base import TaskContext
 async def run(spec, report):
     app = getattr(importlib.import_module(spec["module"]), spec["name"])
     plan = RuntimePlan.restore(app, spec["plan"])
-    registry, settings = plan.registry, plan.config
+    registry = plan.registry
     if plan.snapshot(spec["task"]) != spec["snapshot"]:
         raise FlowError("version_unavailable")
     cls = registry.get("task", spec["task"])
@@ -40,12 +40,11 @@ async def run(spec, report):
     ctx = TaskContext(
         spec["id"],
         paths,
-        settings,
+        plan.config,
         logging.getLogger(paths.app_name),
         progress,
         check,
         registry,
-        app.app_settings(settings),
         spec["task"],
         spec.get("schedule_name"),
         args,

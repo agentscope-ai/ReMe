@@ -71,7 +71,7 @@ def test_same_task_survives_worker_restart(serve, tmp_path, monkeypatch):
     }
     with serve(
         token="test-only",
-        app={"check_resources": True},
+        check_resources=True,
         components={"probe": {"default": {"backend": "probe"}}},
         schedules=schedules,
         service={"mcp": {"prefix": "ops."}},

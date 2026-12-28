@@ -19,7 +19,7 @@ class InboxParts:
     def __init__(self, agent, run_id, items, long_lines):
         inbox = agent.inbox
         limits = agent.file_system.limits
-        root = agent.config.workspace_path("resource_dir").child(f"inbox-{run_id}")
+        root = agent.workspace_dirs.workspace_path("resource_dir").child(f"inbox-{run_id}")
         blobs = {}
         self.paths = {}
         self.sources = {}

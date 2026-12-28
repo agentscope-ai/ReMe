@@ -8,7 +8,7 @@ from typing import ClassVar
 from ..._version import __version__
 from ..jobs.executor import JobManager
 from ..schema import FlowError
-from ..schema.config import Settings
+from ..schema.config import RuntimeConfig
 from ..schema.job import uid
 from .access.policy import Caller, current_caller
 from .events import EventBus
@@ -24,7 +24,7 @@ class Application:
     launch_env: ClassVar[tuple[str, ...]] = ()
     logo = ""
     web_assets: str | None = None
-    settings_model = Settings
+    config_model: ClassVar[type[RuntimeConfig]] = RuntimeConfig
     backends: ClassVar[tuple[ModuleType, ...]] = ()
     # Qualified Jobs and arguments that must stay on the client when resolving a short name.
     cli_local_fields: ClassVar[dict[str, tuple[str, ...]]] = {}
@@ -81,8 +81,18 @@ class Application:
         return {}
 
     @classmethod
-    def app_settings(cls, config):
-        return cls.settings_model.model_validate(config.app)
+    def task_inputs(cls, config):
+        """Select the resolved settings that affect independent task results."""
+        # Host-specific options and data paths affect results. Daemon identity and logs do not.
+        inputs = {key: value for key, value in config.items() if key not in RuntimeConfig.model_fields}
+        inputs["components"] = config["components"]
+        inputs["language"] = config["language"]
+        inputs["workspace"] = {k: v for k, v in config["workspace"].items() if k not in {"instance", "state_root"}}
+        return inputs
+
+    @classmethod
+    def validate_config(cls, config, paths):
+        """Check host-specific constraints after resolving the deployment paths."""
 
     @classmethod
     def plan(cls, config, managed=False, **options):
@@ -117,7 +127,6 @@ class Application:
             plan.plugins,
             plan.paths,
         )
-        self.settings = self.app_settings(self.config)
         self.logger = logger if logger is not None else logging.getLogger(self.app_name)
         self.worker_id = worker_id or uid()
         self.scheduler = scheduler

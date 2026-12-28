@@ -79,7 +79,7 @@ class ProjectContextAgent(ContextAgent):
         return self.inbox.root.child(project_name).child("TASK.md")
 
     def _project_dir(self, name: str) -> RemePath:
-        return self.config.workspace_path("project_dir").child(name)
+        return self.workspace_dirs.workspace_path("project_dir").child(name)
 
     async def _check_project_dirs(self, name: str):
         targets = (self._project_dir(name), self.inbox.root.child(name))

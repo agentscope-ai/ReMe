@@ -64,7 +64,7 @@ def test_native_sdks_use_app_timezone_without_changing_parent(make_app, monkeypa
     for env in (server._client_config().env, options.env):
         assert env["TZ"] == "Pacific/Honolulu"
         assert env["EXAMPLE"] == "preserved"
-    assert context.settings.environment == environment
+    assert context.config.environment == environment
     assert os.environ["TZ"] == "UTC"
 
 
@@ -93,7 +93,7 @@ async def test_explicit_null_uses_host_rules_when_zone_name_is_missing(make_app,
     monkeypatch.delenv("TZ", raising=False)
     monkeypatch.setattr(zones, "get_localzone_name", lambda: None)
     monkeypatch.setattr(zones, "system_timezone", lambda: timezone.utc)
-    assert make_app().settings.timezone == "Asia/Shanghai"
+    assert make_app().config.timezone == "Asia/Shanghai"
     async with make_app("default", timezone=None) as app:
         wrapper = await app.component("agent_wrapper")
         assert wrapper.subprocess_environment["TZ"] == "UTC"

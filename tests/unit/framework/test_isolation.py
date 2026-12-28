@@ -152,7 +152,6 @@ async def test_task_factory_uses_task_context(tmp_path):
         logger=app.logger,
         config=app.config,
         registry=app.registry,
-        settings=app.settings,
         report=lambda *_: None,
         check_cancelled=lambda: None,
     )

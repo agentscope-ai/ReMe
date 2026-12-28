@@ -171,7 +171,7 @@ async def execute(command, call, stdin, emit, plan):
 
     if name == "date":
         app = call.fs.app
-        zone = app.settings.timezone if app else None
+        zone = app.config.timezone if app else None
         utc = any(key in opts for key in ("u", "utc", "universal"))
         now = datetime.now(timezone.utc if utc else resolve_timezone(zone))
         special = {"e": f"{now.day:2}", "s": str(math.floor(now.timestamp()))}

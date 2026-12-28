@@ -120,7 +120,7 @@ class Supervisor:
             # Replay CLI arguments and environment. The application rereads YAML on every attempt.
             with worker_environment(values):
                 plan = self.application.plan(args, True, launch=self.paths.launch)
-            if plan.paths != self.paths:
+            if plan.config.workspace != self.config.workspace:
                 raise ValueError("Stop and start the daemon to change workspace")
             if plan.config.service.token_env not in self.editable_env:
                 raise ValueError("service.token_env must be declared in the launch environment")

@@ -9,6 +9,14 @@ from ..app import FlowError
 from .constants import WORKSPACE_LOCK_FILE
 
 
+def runtime_directories(paths):
+    """Return runtime state directories physically located inside the workspace."""
+    yield "tasks"
+    for root in (paths.daemon.parent, paths.logs.parent):
+        if root != paths.workspace and root.is_relative_to(paths.workspace):
+            yield root.relative_to(paths.workspace).as_posix()
+
+
 @contextmanager
 def lock_workspace(root):
     """Let the OS release the lock on exit. Keep its inode for the next owner."""

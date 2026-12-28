@@ -78,7 +78,7 @@ class BaseAgentWrapper(BaseComponent):
 
     @cached_property
     def prompt(self):
-        return PromptHandler.for_class(type(self), self.app.settings.language if self.app else "")
+        return PromptHandler.for_class(type(self), self.app.config.language if self.app else "")
 
     @property
     def base_system_prompt(self):

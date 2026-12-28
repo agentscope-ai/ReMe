@@ -39,3 +39,10 @@ def test_shared_workspace(tmp_path, monkeypatch):
     assert paths.workspace == other.workspace
     assert paths.socket != other.socket
     assert service(1025, instance="alpha", state_root=str(tmp_path / "local")).daemon == tmp_path / "local/daemon/alpha"
+
+
+@pytest.mark.parametrize("field", ["root", "state_root"])
+@pytest.mark.parametrize("value", ["", "  ", "bad\x00path"])
+def test_invalid_explicit_root_does_not_select_default_workspace(field, value):
+    with pytest.raises(ValidationError, match=field):
+        Application.plan({"workspace": {field: value}})

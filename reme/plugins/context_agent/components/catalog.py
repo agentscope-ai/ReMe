@@ -60,7 +60,7 @@ class SkillCatalog(BaseComponent):
         self._refresh_lock = asyncio.Lock()
 
     async def _start(self):
-        self.prompt = PromptHandler(self.app.settings.language)
+        self.prompt = PromptHandler(self.app.config.language)
         # Read declarations without creating a dependency back to the agents.
         paths = {}
         for agent in self.app.config.components.get("context_agent", {}).values():

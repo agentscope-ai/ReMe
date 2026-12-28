@@ -666,7 +666,7 @@ async def test_local_mutation_serializes_parent_rename(make_app, tmp_path, monke
 def test_workspace_lock_cannot_be_a_directory(make_app, key, path):
     with pytest.raises(ValueError, match="workspace lock"):
         make_app(**{key: path})
-    assert getattr(make_app(**{key: "notes/.reme.lock"}).settings, key) == "notes/.reme.lock"
+    assert getattr(make_app(**{key: "notes/.reme.lock"}).config.workspace, key) == "notes/.reme.lock"
 
 
 def test_local_storage_rejects_client_disk_setting(make_app):

@@ -471,7 +471,7 @@ async def test_restore_and_cleanup_ignore_only_the_shell_entry_limit(make_app, t
 
 
 @pytest.mark.parametrize("over, trailing", [(False, False), (True, False), (True, True)])
-async def test_jsonl_limit_preserves_history_and_recovers_open_turn(make_app, tmp_path, over, trailing):
+async def test_jsonl_limit_preserves_history_and_recovers_open_turn(make_app, tmp_path, over, trailing, caplog):
     limit = 1024
     options = {"connector": {"local_claude": {"max_record_bytes": limit}}}
     blocked = tmp_path / "claude/first/abc.jsonl"
@@ -511,6 +511,7 @@ async def test_jsonl_limit_preserves_history_and_recovers_open_turn(make_app, tm
         assert sorted(turns) == (["live"] if over else ["live", "open"])
 
     if over:
+        assert "components.connector.connector-harness.local_claude.settings.max_record_bytes" in caplog.text
         async with make_app("default", components=options) as app:
             assert await poll(app) == (1, ["live"])
             assert (cursor.read_bytes() if cursor.exists() else None) == saved

@@ -91,7 +91,7 @@ class UpdateFrontmatterStep(FileSystemStep):
         key = self.ctx.request.key
         value = _JSON_VALUE.validate_python(self.ctx.request.value, strict=True)
         scope.require(path, write=True)
-        config = self.ctx.app.settings
+        config = self.file_system.workspace_dirs
         if path.name.casefold() == SUMMARY.casefold() and summary_identity(config, path.parent.child(SUMMARY)):
             raise FlowError(
                 "invalid_request", "SUMMARY.md has no frontmatter. Edit the Markdown body with apply_patch."

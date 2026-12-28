@@ -77,11 +77,13 @@ class BaseStorage(BaseComponent):
         self.subscriptions = set()
         self._staging: set[str] = set()
 
+    def _private_roots(self):
+        dirs = self.workspace_dirs
+        return WORKSPACE_LOCK_FILE, dirs.agent_dir, dirs.storage_dir
+
     @cached_property
     def _reserved(self):
-        dirs = self.workspace_dirs
-        private = (WORKSPACE_LOCK_FILE, dirs.agent_dir, dirs.storage_dir)
-        return tuple(tuple(portable_filename_key(name).split("/")) for name in private)
+        return tuple(tuple(portable_filename_key(name).split("/")) for name in self._private_roots())
 
     def _reserved_path(self, parts, *, ancestors: bool) -> bool:
         """Hide private workspace trees and prevent moving or removing their parents."""

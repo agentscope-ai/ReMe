@@ -14,7 +14,7 @@ def agent_timezone(app_context: "ReMe | None") -> str:
     """SDKs require an IANA name even when the app explicitly uses host rules."""
     if app_context is None:
         return default_timezone_name()
-    zone = resolve_timezone(app_context.settings.timezone)
+    zone = resolve_timezone(app_context.config.timezone)
     if isinstance(zone, ZoneInfo) and zone.key:
         return zone.key
     # An unnamed UTC zone has a fixed offset. A regional zone can be at zero only in winter.
@@ -25,5 +25,5 @@ def agent_timezone(app_context: "ReMe | None") -> str:
 
 def agent_environment(app_context: "ReMe | None") -> dict[str, str]:
     """Override TZ for child processes without changing the host or shared config."""
-    environment = app_context.settings.environment if app_context else {}
+    environment = app_context.config.environment if app_context else {}
     return {**environment, "TZ": agent_timezone(app_context)}

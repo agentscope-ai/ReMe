@@ -5,8 +5,6 @@ from contextlib import ExitStack
 from importlib.metadata import PackageNotFoundError, version
 from importlib.util import find_spec
 
-from pydantic import Field
-
 from .._version import __version__
 from ..app import Application
 from ..app.schema import JobConfig
@@ -14,16 +12,8 @@ from .constants import FILE_TRANSFER_JOBS
 from .schema.file_path import portable_filename_key
 from .services import cli, http, mcp
 from .services.banner import LOGO
-from .settings import WorkspaceDirectories
-from .workspace import lock_workspace
-
-
-class ReMeSettings(WorkspaceDirectories):
-    allowed_paths: list[str] | None = None
-    allow_host_python: bool = Field(default=False, strict=True)
-    language: str = "en"
-    environment: dict[str, str] = Field(default_factory=dict)
-
+from .settings import ReMeConfig
+from .workspace import lock_workspace, runtime_directories
 
 HOST_WARNING = (
     "Python sandbox disabled. Code runs on the ReMe server with the service account's permissions "
@@ -146,7 +136,7 @@ class ReMe(Application):
     version = __version__
     logo = LOGO
     defaults = "reme:builtin/config/default.yaml"
-    settings_model = ReMeSettings
+    config_model = ReMeConfig
     cli_local_fields = {name: ("local_path",) for name in FILE_TRANSFER_JOBS}
     launch_env = (
         "LLM_API_KEY",
@@ -167,9 +157,6 @@ class ReMe(Application):
     def configure(cls, merged, registry):
         _subscribe(merged, registry.aliases)
         _protect_inboxes(merged.get("components", {}), registry)
-        app = merged.setdefault("app", {})
-        if "allow_host_python" in merged:
-            app["allow_host_python"] = merged.pop("allow_host_python")
         jobs = merged.get("jobs", {})
         for name, job in jobs.items():
             if "allowed_paths" in job:
@@ -183,7 +170,7 @@ class ReMe(Application):
         python = jobs.get(aliases.get("file-system.python"))
         runtime = "disabled"
         if python and python.get("enabled", True):
-            runtime = python_runtime(app.get("allow_host_python") is True)
+            runtime = python_runtime(merged.get("allow_host_python") is True)
             if runtime == "disabled":
                 if python.get("enabled") is True:
                     raise ValueError("Install reme-ai[core] on the ReMe server to enable Python.")
@@ -214,10 +201,11 @@ class ReMe(Application):
     @property
     def host_python(self):
         job = self.config.jobs.get(self.registry.aliases.get("jobs", {}).get("file-system.python"))
-        return bool(job and job.enabled and self.settings.allow_host_python and python_runtime(True) == "host")
+        return bool(job and job.enabled and self.config.allow_host_python and python_runtime(True) == "host")
 
     @classmethod
-    def app_settings(cls, config):
+    def validate_config(cls, config, paths):
+        config.workspace.check_directories(runtime_directories(paths))
         wrappers = {
             name: binding.settings
             for name, binding in config.components.get("agent_wrapper", {}).items()
@@ -231,9 +219,6 @@ class ReMe(Application):
             budgets = [options.get("session_max_bytes", DEFAULT_SESSION_MAX_BYTES) for options in wrappers.values()]
             if any(budget != budgets[0] for budget in budgets[1:]):
                 raise ValueError("components.agent_wrapper: shared sessions must use the same session_max_bytes")
-        return ReMeSettings.model_validate(
-            dict(config.app, language=config.language, resource_dir=config.workspace.resource_dir)
-        )
 
     @classmethod
     def stdin_field(cls, job, params):

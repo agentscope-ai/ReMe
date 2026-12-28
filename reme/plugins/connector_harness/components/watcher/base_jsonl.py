@@ -257,9 +257,10 @@ class BaseJsonlWatcher(BaseHarnessWatcher):
 
     def _paused(self, path, reason):
         if "JSONL record exceeds the byte limit" in reason:
+            name = self.app.registry.full_name("components.connector", self.name) if self.app else self.name
             reason += (
                 f" ({self.max_record_bytes} bytes including LF). Review the record and restart with a larger "
-                f"components.connector.{self.name}.max_record_bytes to resume from the saved position."
+                f"components.connector.{name}.settings.max_record_bytes to resume from the saved position."
             )
         self.logger.warning(f"Paused {path}: {reason}")
 

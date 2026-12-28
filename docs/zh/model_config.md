@@ -23,6 +23,36 @@
 
 `REME_TOKEN` 用于连接 ReMe 服务。模型服务需要自己的密钥。
 
+## 只给项目助手换模型 {#per-agent}
+
+把下面的配置保存为 `project.yaml`。`default` 让会话和全局助手继续用 Codex。项目助手通过 `project_wrapper` 使用 AgentScope，再由 `project_llm` 指定模型。在 `.env` 里填写 `PROJECT_MODEL`、`PROJECT_LLM_API_KEY` 和 `PROJECT_LLM_BASE_URL`，原来的助手仍使用上面的默认模型配置。
+
+```yaml
+extends: default
+components:
+  as_llm:
+    project_llm:
+      backend: openai
+      settings:
+        model: ${PROJECT_MODEL:-project-model}
+        credential:
+          api_key: ${PROJECT_LLM_API_KEY:-}
+          base_url: ${PROJECT_LLM_BASE_URL:-}
+
+  agent_wrapper:
+    project_wrapper:
+      backend: agentscope
+      refs:
+        as_llm: project_llm
+
+  context_agent:
+    auto-project.auto-project:
+      refs:
+        agent_wrapper: project_wrapper
+```
+
+运行 `reme config check config=project.yaml` 检查引用关系，然后用 `reme start config=project.yaml` 启动。若所有助手都用 AgentScope，只想让项目助手换一个模型，将第一行改为 `extends: default_as`。多个 AgentScope 实例共用会话存储，`session_max_bytes` 必须一致。
+
 ## 验证模型真的工作了
 
 1. 默认会读取 `~/.codex/sessions` 和 `~/.claude/projects` 的新对话，并把选中的内容发给配置的模型。确认这些目录可以处理，或先[指定允许的目录](./quick_start_context.md#start)，再用上表的命令启动。

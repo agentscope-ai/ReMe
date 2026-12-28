@@ -9,4 +9,4 @@ from reme.plugins.context_agent.components.agent.base import ContextAgent
 class MemoryContextAgent(ContextAgent):
     def memory_dir(self, item):
         session = Session(*item["session_key"].split("/"))
-        return self.config.workspace_path("session_dir").join((session.harness, session.session_id))
+        return self.workspace_dirs.workspace_path("session_dir").join((session.harness, session.session_id))

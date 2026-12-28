@@ -75,7 +75,7 @@ Codex omits project instructions, host skills, native memories and environment d
 
 ## Time and time zones
 
-`app.timezone` defaults to `Asia/Shanghai`. Use an IANA zone or `null` for the host setting. This controls the agent environment. Schedules have their own `timezone`, which defaults to UTC.
+`timezone` defaults to `Asia/Shanghai`. Use an IANA zone or `null` for the host setting. This controls the agent environment. Schedules have their own `timezone`, which defaults to UTC.
 
 ReMe leaves the current time out of system instructions and tasks. Run `date +%FT%T%z` in [Shell](./shell.md) when an exact time matters. Use source timestamps for past events.
 

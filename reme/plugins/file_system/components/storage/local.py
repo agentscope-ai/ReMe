@@ -22,7 +22,7 @@ from reme.core.schema.file_path import (
     validate_portable_filename,
 )
 from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
-from reme.core.workspace import lock_workspace
+from reme.core.workspace import lock_workspace, runtime_directories
 from reme.plugins.file_system.schema.storage import (
     BackendMutationReceipt,
     FileStat,
@@ -109,6 +109,11 @@ class LocalStorage(BaseStorage):
         self._root_fd = None
         self._workspace = ExitStack()
         self._publish_lock = asyncio.Lock()
+
+    def _private_roots(self):
+        yield from super()._private_roots()
+        if self.app is not None:
+            yield from runtime_directories(self.paths)
 
     def _private(self, parts, *, ancestors=False):
         if parts and parts[-1].casefold() in self._staging:

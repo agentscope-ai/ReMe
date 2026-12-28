@@ -157,6 +157,13 @@ class Workspace(Settings):
     state_root: str | None = None
     resource_dir: str = "resource"
 
+    @field_validator("root", "state_root")
+    @classmethod
+    def directory_root(cls, value):
+        if value is not None and (not value.strip() or "\x00" in value):
+            raise ValueError("expected a directory path or null")
+        return value
+
     @field_validator("resource_dir")
     @classmethod
     def relative_resource_dir(cls, value):
@@ -166,10 +173,11 @@ class Workspace(Settings):
         return path.as_posix()
 
 
-class ApplicationConfig(Settings):
+class RuntimeConfig(Settings):
+    """Shared deployment fields. A host may extend the workspace and add its own fields."""
+
     workspace: Workspace = Field(default_factory=Workspace)
     language: Language = "en"
-    app: dict[str, Any] = Field(default_factory=dict)
     schedules: dict[str, Schedule] = Field(default_factory=dict)
     plugins: list[str] = Field(default_factory=list)
     job_history_limit: int = Field(default=100, ge=0)
@@ -178,6 +186,16 @@ class ApplicationConfig(Settings):
     logging: LogSettings = Field(default_factory=LogSettings)
     components: dict[str, dict[str, Binding]] = Field(default_factory=dict)
     jobs: dict[str, JobConfig] = Field(default_factory=dict)
+
+    @classmethod
+    def workspace_location(cls, data) -> dict:
+        """Select only fields needed to find an existing daemon, before expanding variables."""
+        if not isinstance(data, dict):
+            raise ValueError("workspace must be a mapping")
+        fields = cls.model_fields["workspace"].annotation.model_fields
+        if unknown := data.keys() - fields.keys():
+            raise ValueError(f"Unknown workspace field: {next(iter(unknown))}")
+        return {key: data[key] for key in ("root", "instance", "state_root") if key in data}
 
     @model_validator(mode="after")
     def names(self):

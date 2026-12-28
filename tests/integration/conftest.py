@@ -78,7 +78,7 @@ async def codex(tmp_path, monkeypatch):
             plugins=selected,
             workspace={"root": str(tmp_path / "workspace")},
             components=groups,
-            app={"timezone": "Pacific/Honolulu"},
+            timezone="Pacific/Honolulu",
             language=language,
         )
 

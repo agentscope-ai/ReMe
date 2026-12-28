@@ -6,7 +6,7 @@ from logging import Logger
 from ..core.graph import ComponentGraph
 from ..core.paths import Paths
 from ..core.registry import Registry
-from ..schema import ApplicationConfig, Request, Settings
+from ..schema import Request, RuntimeConfig
 
 
 class BaseTask:
@@ -23,12 +23,11 @@ class BaseTask:
 class TaskContext:
     task_id: str
     paths: Paths
-    config: ApplicationConfig
+    config: RuntimeConfig
     logger: Logger
     report: Callable
     check_cancelled: Callable
     registry: Registry
-    settings: Settings
     task_name: str
     schedule_name: str | None = None
     request: object = None

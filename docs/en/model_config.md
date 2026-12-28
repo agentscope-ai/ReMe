@@ -23,6 +23,36 @@ Set `LLM_MODEL_NAME` in the launch directory’s `.env`, then choose the base UR
 
 `REME_TOKEN` authenticates a ReMe client. Your model provider needs its own key.
 
+## Give the project agent its own model {#per-agent}
+
+Save this as `project.yaml`. With `default`, the session and global agents keep using Codex. The project agent uses AgentScope through `project_wrapper`, which selects `project_llm`. Set `PROJECT_MODEL`, `PROJECT_LLM_API_KEY` and `PROJECT_LLM_BASE_URL` in `.env` alongside the default model credentials above.
+
+```yaml
+extends: default
+components:
+  as_llm:
+    project_llm:
+      backend: openai
+      settings:
+        model: ${PROJECT_MODEL:-project-model}
+        credential:
+          api_key: ${PROJECT_LLM_API_KEY:-}
+          base_url: ${PROJECT_LLM_BASE_URL:-}
+
+  agent_wrapper:
+    project_wrapper:
+      backend: agentscope
+      refs:
+        as_llm: project_llm
+
+  context_agent:
+    auto-project.auto-project:
+      refs:
+        agent_wrapper: project_wrapper
+```
+
+Run `reme config check config=project.yaml` to check the bindings, then `reme start config=project.yaml`. To run all agents on AgentScope with a separate project model, change the first line to `extends: default_as`. AgentScope instances share session storage and must use the same `session_max_bytes`.
+
 ## Verify an actual model call
 
 1. By default, ReMe reads new conversations in `~/.codex/sessions` and `~/.claude/projects` and sends selected content to the model. Confirm those directories or [choose other roots](./quick_start_context.md#start), then start the selected preset.

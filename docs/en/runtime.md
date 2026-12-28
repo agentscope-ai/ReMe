@@ -45,7 +45,7 @@ jobs:
 
 Start with an existing project directory. [FileSystem](../../reme/plugins/file_system/components/file_system/service.py) honors `read_only` even when a Step requests a writable path. Restricting the command list also removes `python` and `python3` from Shell.
 
-Use `jobs.file-system.shell.allowed_paths: [project/team]` to limit every Step of this Job to a subtree without replacing the Step list. All file operations must also satisfy `app.allowed_paths`, the agent grants and the Step’s read and write permissions. An empty list denies access.
+Use `jobs.file-system.shell.allowed_paths: [project/team]` to limit every Step of this Job to a subtree without replacing the Step list. All file operations must also satisfy `allowed_paths`, the agent grants and the Step’s read and write permissions. An empty list denies access.
 
 ```bash
 mkdir -p .reme-demo-reader/project

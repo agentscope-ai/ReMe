@@ -18,4 +18,4 @@ class PluginContextAgent(ContextAgent):
             raise ValueError(f"{type(self).__name__} must define a non-empty 'task' in its prompt YAML")
 
     def memory_dir(self, item):
-        return self.config.workspace_path("plugin_dir").child(self.name)
+        return self.workspace_dirs.workspace_path("plugin_dir").child(self.name)
