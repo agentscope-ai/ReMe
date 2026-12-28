@@ -187,7 +187,7 @@ SH
 | 查看大小 | `reme.stat("-c", "%s", path)` 返回字节数 |
 | 覆盖或追加 | `reme.tee(path, stdin=text)` 覆盖，`reme.tee("-a", path, stdin=text)` 追加。只新建用外层 Shell 的 `set -C` 和 `>` |
 
-单文件 `grep -c` 零匹配时输出 `0`，退出码为 `1`。只有 `(result.error or {}).get('code') == 'not_found'` 表示文件缺失。命令直接返回标准输出字符串，用 `result.splitlines()` 分行。先在原始返回值上检查 `result.exit_code`、`result.stderr` 和 `result.truncated`。命令返回非零不会自动抛出异常。grep 和 rg 返回 1 表示没有匹配。普通 tee 默认覆盖，写后核对退出码和 `changed_paths`。处理大量数据时可用 `grep -c` 直接计数，或在管道预算内接入 `python -c`。
+命令直接返回标准输出字符串，保留末尾换行。用 `result.splitlines()` 分行、`print(result, end="")` 原样打印，或通过 `stdin=` 传给下一条命令。`reme.exit_code` 对应 Shell 的 `$?`。`grep` 和 `rg` 退出码 1 表示零匹配，此时单文件 `grep -c` 返回 `"0\n"`。文件缺失等命令错误会抛出 `subprocess.CalledProcessError`。结果超限会导致本次调用失败。
 
 查找多份笔记提到的同一项待办。`rg -0` 用空字符分隔路径与正文。把路径放入集合，同一篇笔记中重复出现的待办只算一次。
 
@@ -197,8 +197,6 @@ from collections import defaultdict
 
 root = "remefs://project/mailer"
 hits = reme.rg("-0", "-g", "*.md", "^TODO ", root)
-if hits.exit_code not in (0, 1) or hits.truncated:
-    raise RuntimeError(hits.stderr or "Incomplete search")
 
 notes = defaultdict(set)
 for row in hits.splitlines():

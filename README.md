@@ -126,20 +126,15 @@ SH
 
 **2. Tuesday evening · Leave a handoff**
 
-The two notes contain three lines. In [`reme python`](https://reme.agentscope.io/en/guide/python), use `reme.sort("-u", ...)` to remove the duplicate and `reme.tee` to save the two tasks in the session summary, `SUMMARY.md`.
+In [`reme python`](https://reme.agentscope.io/en/guide/python), `reme.sort("-u", ...)` returns the same two lines as Shell’s `sort -u`. Pass them directly to `reme.tee` to save the handoff.
 
 ```bash
 reme python <<'PY'
 root = "remefs://session/demo/mail-42"
-tasks = reme.sort("-u", f"{root}/mon.md", f"{root}/tue.md")
-if tasks.exit_code or tasks.truncated:
-    raise RuntimeError("Incomplete notes")
-
 summary = f"{root}/SUMMARY.md"
-if reme.test("-e", summary).exit_code == 1:
-    saved = reme.tee(summary, stdin=tasks)
-    if saved.exit_code or summary not in saved.changed_paths:
-        raise RuntimeError(saved.stderr)
+if "SUMMARY.md" not in reme.ls(root).splitlines():
+    tasks = reme.sort("-u", f"{root}/mon.md", f"{root}/tue.md")
+    reme.tee(summary, stdin=tasks)
 PY
 ```
 

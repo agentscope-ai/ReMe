@@ -55,10 +55,8 @@ async def test_only_shell_is_published(tmp_path, absent):
             assert "WASI" in await shell(app, f"{name} --help")
             if not absent:
                 assert await shell(app, f"{name} -c 'print(sorted(vars(reme)))'") == "['cat']\n"
-            assert (
-                await shell(app, f"{name} - <<'PY'\nprint(reme.cat('{NOTE}').exit_code)\nPY", _allowed_paths=["global"])
-                == "2\n"
-            )
+            cmd = f"{name} - <<'PY'\nreme.cat('{NOTE}')\nPY"
+            assert await shell(app, cmd, 2, _allowed_paths=["global"]) == ""
 
 
 @pytest.mark.parametrize(
@@ -100,8 +98,8 @@ async def test_same_sandbox_permissions_and_static_source(make_app):
             assert denied.error["code"] == "permission_denied"
             literal = shlex.join([name, "-c", 'print("__reme_dynamic_value__")'])
             assert await shell(app, literal) == "__reme_dynamic_value__\n"
-            code = f"print(reme.xargs('{name}', '-c', 'print(1)', stdin='input').exit_code)"
-            assert await shell(app, shlex.join([name, "-c", code])) == "2\n"
+            code = f"reme.xargs('{name}', '-c', 'print(1)', stdin='input')"
+            assert await shell(app, shlex.join([name, "-c", code]), 2) == ""
 
 
 async def test_conditionals_and_status(make_app, storage):
@@ -285,9 +283,9 @@ async def test_static_validation_precedes_writes_and_keeps_binary_input(make_app
             result = await invoke(app, "shell", cmd=f"echo bad > {NOTE}; {command}")
             assert not result.success and not result.metadata["reme_shell"]["changed_paths"]
         await shell(app, f"test -f {NOTE}", 1)
-        code = r"""assert reme.echo("\0").exit_code == 2
-assert reme.od("-c", stdin=b"\0").exit_code == 0"""
-        result = await invoke(app, "python", code=code)
+        invalid = await invoke(app, "python", code=r'reme.echo("\0")')
+        assert not invalid.success and invalid.metadata["reme_python"]["exit_code"] == 2
+        result = await invoke(app, "python", code=r'assert reme.od("-c", stdin=b"\0")')
         assert result.success, result.answer
 
 
@@ -305,8 +303,9 @@ async def test_stderr_redirection_order_and_nested_rpc(make_app):
         assert await shell(app, f"{block} > {NOTE} 2>&1; cat {NOTE}") == "out\nerr\n"
         assert await shell(app, f"{block} 2>&1 > {NOTE}; cat {NOTE}") == "err\nout\n"
         assert await shell(app, f"for i in x; do {cmd}; done 2>/dev/null | cat") == "out\n"
-        code = "r=reme.cat('remefs://project/gone'); print(r.exit_code, bool(r.stderr))"
-        assert await shell(app, shlex.join(["python", "-c", code]) + " 2>&1") == "1 True\n"
+        cmd = shlex.join(["python", "-c", "reme.cat('remefs://project/gone')"])
+        assert await shell(app, cmd + " 2>&1", 1) == "not found: remefs://project/gone\n"
+        assert await shell(app, cmd + " 2>/dev/null", 1) == ""
         for bad in ["2>&2", "2>&10", "2>&1 2>/dev/null", "2>remefs://project/x"]:
             await shell(app, "echo bad " + bad, 2)
 

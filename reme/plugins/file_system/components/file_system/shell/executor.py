@@ -134,7 +134,7 @@ class Executor:
             return word, Status()
         parts = []
         status = Status()
-        remaining = min(call.limits.max_cmd_bytes, call.limits.display_bytes)
+        remaining = call.limits.max_cmd_bytes
         for part in word.parts:
             if part.program is None:
                 parts.append(part)
@@ -194,11 +194,15 @@ class Executor:
         command = Command(tuple(Word((Part(arg),)) for arg in argv), input=stdin)
         program = ((";", Pipeline((command,))),)
         await Preflight(self, call).program(program, {"?": DYNAMIC})
-        return await self.run(program, call)
+        # A Python caller can pass the returned text straight to a writer.
+        return await self.for_writer().run(program, call)
 
     async def run(self, program, call):
         invocation = call.invocation
-        status = await self.program(program, call, invocation.stdout, {"?": "0"})
+        status = await self.program(program, call, invocation.output, {"?": "0"})
+        if self.require_complete and status.incomplete:
+            error = FileSystemError("command_failed", "Incomplete command output").as_dict()
+            return invocation.result(status.code, error)
         return invocation.result(status.code, status.error)
 
     async def program(self, program, call, emit, variables):

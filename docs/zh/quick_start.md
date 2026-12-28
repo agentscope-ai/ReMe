@@ -102,11 +102,6 @@ tasks = set()
 for day in ("mon", "tue"):
     p = f"{root}/{day}.md"
     hits = reme.grep("^TODO ", p)
-    ok = hits.exit_code in (0, 1)
-    if not ok or hits.truncated:
-        raise RuntimeError(
-            "Incomplete search"
-        )
     for row in hits.splitlines():
         tasks.add(row.strip())
 print(len(tasks))

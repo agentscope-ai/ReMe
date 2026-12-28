@@ -84,7 +84,7 @@ class PythonRunner:
         output_limit = call.limits.max_pipe_bytes
         input_data = bytearray()
         if emit is None:
-            emit = call.invocation.stdout
+            emit = call.invocation.output
         if stdin is not None:
             async for chunk in stdin:
                 if len(input_data) + len(chunk) > call.limits.max_pipe_bytes:

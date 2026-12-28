@@ -187,7 +187,7 @@ Inside WASI, use the preloaded `reme` object. Each method executes one authorize
 | Check size | `reme.stat("-c", "%s", path)` returns the byte count |
 | Replace or append | `reme.tee(path, stdin=text)` replaces, `reme.tee("-a", path, stdin=text)` appends. For exclusive creation use `set -C` and `>` in the outer shell |
 
-For one file, `grep -c` prints `0` with status `1` on zero matches. Only `(result.error or {}).get('code') == 'not_found'` indicates a missing file. The result is a string containing standard output. Check `result.exit_code`, `result.stderr` and `result.truncated` on the original result before using `result.splitlines()`. A nonzero exit does not raise. For grep and rg, 1 means no match. Plain tee overwrites. Verify writes with the status and `changed_paths`. For large inputs, aggregate with `grep -c` or pipe to `python -c` within the pipe budget.
+Each command returns stdout as a plain string with trailing newlines. Use `result.splitlines()`, `print(result, end="")` or pass the text to the next command via `stdin=`. Read `reme.exit_code` for the last status, like `$?` in Shell. A `grep` or `rg` status of 1 means no match. Single-file `grep -c` then returns `"0\n"`. Command errors such as missing files raise `subprocess.CalledProcessError`. Oversized results fail the call.
 
 Find tasks mentioned in more than one note. `rg -0` separates the path from the text with a NUL character. A set of paths counts each note once even when a task occurs twice in it.
 
@@ -197,8 +197,6 @@ from collections import defaultdict
 
 root = "remefs://project/mailer"
 hits = reme.rg("-0", "-g", "*.md", "^TODO ", root)
-if hits.exit_code not in (0, 1) or hits.truncated:
-    raise RuntimeError(hits.stderr or "Incomplete search")
 
 notes = defaultdict(set)
 for row in hits.splitlines():

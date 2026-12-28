@@ -42,30 +42,38 @@ The server accepted mail 42 before the client timed out.
 
 **返回值就是命令的标准输出。** 它是一个保留原始换行的字符串，可以直接用 `result.splitlines()` 分行、用 `json.loads(result)` 解析 JSON，或用 `print(result, end="")` 原样打印。
 
-退出码和诊断信息保存在原始返回值上。先检查 `result.exit_code`、`result.stderr` 和 `result.truncated`，再处理文本。`strip()`、字符串拼接和 JSON 序列化只保留文本。`grep -q` 匹配成功时返回空字符串，退出码为 0。没有匹配时也返回空字符串，退出码为 1。命令退出码非零时脚本仍可继续执行。
+例如，Shell 里的 `sort -u` 可以直接接 `head -n 2`。在 Python 里，前一条命令的返回值直接传给下一条的 `stdin=`。
+
+```bash
+reme python <<'PY'
+tasks = reme.sort("-u", stdin="b\na\nb\n")
+print(reme.head("-n", "2", stdin=tasks), end="")
+PY
+```
+
+```text
+a
+b
+```
+
+只在需要判断状态时读取 `reme.exit_code`，它和 Shell 的 `$?` 一样，记住最近一条命令的退出码。例如 `reme.test` 和 `reme.grep("-q", ...)` 的标准输出都是空字符串，退出码为 0 表示条件成立，1 表示不成立。
 
 <a id="counts"></a>
 
 ## 零匹配时返回什么？
 
-下面用 `grep -c` 统计一份文件的匹配行数。空结果也有明确的计数。只有文件确实不存在时才输出 `MISSING`。
+单文件 `grep -c` 直接返回匹配行数。
 
 ```bash
 reme python <<'PY'
 p = "remefs://project/mailer/mon.md"
-r = reme.grep("-c", "^DONE ", p)
-if (r.error or {}).get("code") == "not_found":
-    print("MISSING")
-elif r.exit_code in (0, 1) and not r.truncated:
-    print(int(r))
-else:
-    raise RuntimeError(r.stderr or "Incomplete count")
+print(int(reme.grep("-c", "^DONE ", p)))
 PY
 ```
 
-周一的原始笔记只有 `TODO`，所以脚本打印 `0`。把 `^DONE ` 换成 `^TODO ` 可以看到 `1`。换成不存在的文件时才会显示 `MISSING`。
+周一只有一行 `TODO`。搜索 `^DONE ` 会打印 `0`，此时 `reme.exit_code` 为 1，脚本可以继续。换成 `^TODO ` 会打印 `1`，退出码为 0。
 
-文件存在而零匹配时，`r` 是 `"0\n"`，`r.exit_code` 为 `1`。正则错误和文件缺失都可能返回 `2`，要检查具体的 `r.error`。直接使用字符串 `r`，它没有 `stdout` 属性。脚本处理完非零退出码后仍可以正常结束。
+文件缺失、`xargs` 批处理失败等命令错误会抛出 `subprocess.CalledProcessError`。脚本默认打印命令的标准错误，并以原退出码结束。捕获异常后可读取 `exc.returncode`、`exc.stderr` 和 `exc.output`。
 
 ## 跨文件汇总待办
 
@@ -77,8 +85,6 @@ from collections import defaultdict
 
 root = "remefs://project/mailer"
 hits = reme.rg("-0", "-n", "-g", "*.md", "^TODO ", root)
-if hits.exit_code not in (0, 1) or hits.truncated:
-    raise RuntimeError(hits.stderr or "Incomplete search")
 
 sources = defaultdict(list)
 for row in hits.splitlines():
@@ -113,8 +119,6 @@ dir=remefs://project/mailer
 set -C && python3 - <<'PY' > "$dir/todos.txt"
 root = "remefs://project/mailer"
 hits = reme.rg("-I", "-g", "*.md", "^TODO ", root)
-if hits.exit_code not in (0, 1) or hits.truncated:
-    raise RuntimeError(hits.stderr or "Incomplete search")
 for task in sorted({row[5:].strip() for row in hits.splitlines() if row[5:].strip()}):
     print(task)
 PY
@@ -123,7 +127,7 @@ SH
 
 ## 处理大量结果
 
-每条命令的标准输出和标准错误默认共享 64 KiB 的显示上限。`truncated=True` 表示输出不完整。只统计行数可在命令中直接用 `grep -c`。需要自己计算时，可以在最终展示前把数据交给 Python。
+Python 直接拿到完整文本。单条命令的标准输出和标准错误合计默认最多 8 MiB，超限会报错。Agent 和 SDK 的 64 KiB 预览上限只影响最后展示的内容。只需要计数时可以直接用 `grep -c`，也可以把管道数据交给 Python 汇总。
 
 ```bash
 reme shell <<'SH'
@@ -136,7 +140,7 @@ SH
 3
 ```
 
-管道的输入上限默认为 8 MiB。更大的任务要分批处理。读取二进制原件可用 `reme download`。对小文件还可以用 `reme.base64("-w", "0", path)`，确认命令成功、输出完整后再用 Python 解码。`cat` 会做文本转码。
+管道输入预算默认为 8 MiB。更大的任务要分批处理。用 `reme download` 下载二进制原件。小文件也可用 `reme.base64("-w", "0", path)`，再用 Python 解码。`cat` 会做文本转码。
 
 ## 修改已有笔记 {#edits}
 
@@ -161,14 +165,11 @@ reme apply_patch <<'PATCH'
 PATCH
 reme python <<'PY'
 p = "remefs://project/mon-practice.txt"
-size = reme.stat("-c", "%s", p)
-if size.exit_code or size.truncated:
-    raise RuntimeError(size.stderr or "Incomplete stat")
-print(int(size))
+print(int(reme.stat("-c", "%s", p)))
 PY
 ```
 
-`reme.tee(path, stdin=text)` 会覆盖目标，`reme.tee("-a", path, stdin=text)` 用于追加。两个调用都要检查 `exit_code` 和 `changed_paths`。要仅新建文件，可用上面的 Shell 重定向或补丁的 Add File。
+`reme.tee(path, stdin=text)` 会覆盖目标，`reme.tee("-a", path, stdin=text)` 用于追加。要仅新建文件，可用上面的 Shell 重定向或补丁的 Add File。
 
 ## 出错后怎么继续？
 

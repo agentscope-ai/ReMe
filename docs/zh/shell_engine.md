@@ -58,7 +58,7 @@ reme shell cmd="echo draft" > check.txt
 reme shell cmd="cat remefs://project/mailer/*.md | grep '^TODO ' | sort -u | wc -l"
 ```
 
-[默认限制](../../reme/plugins/file_system/schema/file_system_config.py)为每条管道最多 8 个命令，每次调用管道累计传输 8 MiB，最终显示 64 KiB。显示不全时检查 `truncated`。管道中的 Python 也共用传输额度，下游提前结束时会关闭隔离环境。见[引擎协议](../../rust/README_ZH.md)和[小文件实测](../../benchmark/performance/README_ZH.md)。
+[默认限制](../../reme/plugins/file_system/schema/file_system_config.py)为每条管道最多 8 个命令，每次调用管道累计传输 8 MiB，CLI 和直接 HTTP 调用的输出上限为 8 MiB。Agent 和 SDK 的预览最多显示 64 KiB，显示不全时检查 `truncated`。管道中的 Python 也共用传输额度，下游提前结束时会关闭隔离环境。见[引擎协议](../../rust/README_ZH.md)和[小文件实测](../../benchmark/performance/README_ZH.md)。
 
 ## 为什么脚本失败了，文件还在
 
@@ -84,6 +84,6 @@ SH
 reme shell cmd="cat remefs://project/mailer/check.txt"
 ```
 
-这次运行到 `cat` 才发现文件缺失。先前写入仍然有效，回读得到 `draft`。重试前查看 CLI 的 `[Modified]` 或结构化结果里的 `changed_paths`。只读管道通常采用最后一级的退出状态，上游是否匹配还可以查看 `stages` 和 `stderr`。
+这次运行到 `cat` 才发现文件缺失。先前写入仍然有效，回读得到 `draft`。重试前用 `--json` 查看 `changed_paths`。只读管道通常采用最后一级的退出状态，上游是否匹配还可以查看 `stages` 和 `stderr`。
 
 要保留每条待办来自哪几份笔记，可以把分组和计数交给 [Python CodeAct](./python_engine.md)。

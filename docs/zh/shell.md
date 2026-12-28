@@ -146,8 +146,6 @@ SH
 reme shell <<'SH'
 python3 - <<'PY'
 r = reme.grep("-c", "^TODO ", "remefs://project/mailer/mon.md")
-if r.exit_code not in (0, 1) or r.truncated:
-    raise RuntimeError(r.stderr or "Incomplete count")
 print(int(r))
 PY
 SH
@@ -231,7 +229,7 @@ reme shell cmd="rg -n TODO remefs://project/mailer" --json
 
 - **命令被拒绝。** 检查 Shell 和 Python 共用的[命令白名单](./configuration.md#commands)、当前步骤和目录权限。
 - **选项不支持。** 以 ReMe 的[命令帮助](../../reme/plugins/file_system/components/file_system/shell/help.py)为准。电脑上装了某个程序，不代表 ReMe 也能运行它。
-- **输出不完整。** 在 `metadata.reme_shell` 里看 `truncated`，默认[显示上限](../../reme/plugins/file_system/schema/file_system_config.py)是 64 KiB。只看几行可以加 `head`，统计匹配行数可以用 `grep -c`，自定义统计可以通过管道交给 [Python](./python.md)。
+- **输出很长。** CLI 和直接 HTTP 调用默认最多返回 8 MiB，超限会报错。Agent 和 SDK 的[预览上限](../../reme/plugins/file_system/schema/file_system_config.py)默认为 64 KiB，截断时 `metadata.reme_shell.truncated` 为真。用 `head` 查看开头，或交给 [Python](./python.md) 汇总。
 - **脚本中途失败。** 先查 `exit_code`、`stderr` 和 `changed_paths`，再打开改过的文件。前面成功的写入可能还在，重跑前尤其要检查追加操作。
 
 ## 用补丁改一行

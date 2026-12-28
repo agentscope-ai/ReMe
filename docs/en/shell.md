@@ -146,8 +146,6 @@ Use a quoted here-document for a multiline script that reads files itself. This 
 reme shell <<'SH'
 python3 - <<'PY'
 r = reme.grep("-c", "^TODO ", "remefs://project/mailer/mon.md")
-if r.exit_code not in (0, 1) or r.truncated:
-    raise RuntimeError(r.stderr or "Incomplete count")
 print(int(r))
 PY
 SH
@@ -231,7 +229,7 @@ reme shell cmd="rg -n TODO remefs://project/mailer" --json
 
 - **Permission denied.** Check the [shared command allowlist](./configuration.md#commands), the current Step and path grants.
 - **Unsupported option.** Check [ReMe’s own help](../../reme/plugins/file_system/components/file_system/shell/help.py). Programs installed on your computer are not automatically available.
-- **Incomplete display.** Check `metadata.reme_shell.truncated`. The default [display limit](../../reme/plugins/file_system/schema/file_system_config.py) is 64 KiB. Use `head` for a preview, `grep -c` for counts or a pipe into [Python](./python.md) for custom summaries.
+- **Large output.** CLI and direct HTTP calls return up to 8 MiB by default and fail above that limit. Agent and SDK [previews](../../reme/plugins/file_system/schema/file_system_config.py) default to 64 KiB and set `metadata.reme_shell.truncated` when shortened. Preview with `head` or summarize in [Python](./python.md).
 - **Partial failure.** Inspect `exit_code`, `stderr` and `changed_paths`. Earlier writes may persist. Check for appended text before retrying.
 
 ## Patch a line

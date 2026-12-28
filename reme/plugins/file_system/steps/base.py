@@ -5,6 +5,7 @@ from dataclasses import replace
 from pydantic import Field, field_validator
 
 from reme.app import FlowError, Ref
+from reme.app.core.access.policy import current_caller
 from reme.core.job_scope import current_run
 from reme.core.schema.file_system_error import FileSystemError
 from reme.core.step import BaseStep, StepSettings
@@ -56,7 +57,14 @@ class FileSystemStep(ScopedStep):
         if fs.read_only:
             scope = replace(scope, write_paths=())
         if self.operation in ("shell", "python"):
-            scope = replace(scope, commands=scope.allowed_commands(fs.command_names))
+            # The remote CLI uses HTTP. Nested tools and MCP receive bounded previews.
+            caller = current_caller.get()
+            capture = (
+                caller is not None
+                and caller.protocol in ("http", "cli")
+                and "parent_execution_id" not in self.ctx.execution
+            )
+            scope = replace(scope, commands=scope.allowed_commands(fs.command_names), capture_output=capture)
         return scope
 
     async def request_scope(self):

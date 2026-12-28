@@ -6,6 +6,7 @@ import shlex
 import pytest
 from native_cases import invoke, storage_components
 
+from reme.app.core import Caller
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.components.file_system.shell.registry import (
     PYTHON_COMMANDS,
@@ -22,7 +23,7 @@ async def test_methods_and_help_come_from_the_command_registry(make_app):
 assert set(vars(reme)) == set({sorted(PYTHON_COMMANDS)!r})
 for name in vars(reme):
     result = getattr(reme, name)("--help")
-    assert isinstance(result, str) and result and result.exit_code == 0 and not result.stderr, (name, result)
+    assert type(result) is str and result and reme.exit_code == 0, (name, result)
 """
     async with make_app() as app:
         result = await invoke(app, "python", code=code)
@@ -54,45 +55,52 @@ async def test_literal_argv_and_shell_results_match(make_app, storage):
         ["cat", ROOT + "/missing"],
         ["echo", "a b", "$name", "$(ls)", "|", ">", FILE, "*.md", ""],
         ["head", "-n", "1", FILE],
+        ["sort", "-u", FILE],
+        ["sort", "-u", FILE, ROOT + "/missing"],
+        ["cat", FILE, ROOT + "/missing"],
+        ["xargs", "false"],
         ["wc", "-l", FILE],
     ]
     async with make_app(components=storage_components(storage)) as app:
         assert (await invoke(app, "shell", cmd=f"echo 'TODO trace: 中文' > {FILE}")).success
         code = f"""
 import json
+from subprocess import CalledProcessError
 for name, *args in {cases!r}:
-    result = getattr(reme, name)(*args)
-    print(json.dumps(dict(stdout=result, **vars(result))))
+    try:
+        stdout = getattr(reme, name)(*args)
+        assert type(stdout) is str
+        stderr = ""
+    except CalledProcessError as exc:
+        assert exc.returncode == reme.exit_code and exc.cmd == [name, *args]
+        stdout, stderr = exc.output, exc.stderr
+    print(json.dumps([stdout, stderr, reme.exit_code]))
 """
         result = await invoke(app, "python", code=code)
         assert result.success and not result.metadata["reme_python"]["stderr"], result.answer
         for argv, row in zip(cases, result.answer.splitlines(), strict=True):
             shell = await invoke(app, "shell", cmd=shlex.join(argv))
-            expected = dict(shell.metadata["reme_shell"])
-            actual = json.loads(row)
-            assert actual.pop("duration_ms") >= 0
-            expected.pop("duration_ms")
-            assert actual == expected, argv
+            expected = shell.metadata["reme_shell"]
+            assert json.loads(row) == [expected[k] for k in ("stdout", "stderr", "exit_code")], argv
 
 
 async def test_input_output_and_write_receipts(make_app, storage):
     code = f"""
+from subprocess import CalledProcessError
 p = {FILE!r}
-created = reme.tee(p, stdin="first\\n")
-assert created.exit_code == 0 and created.changed_paths == [p]
+assert reme.tee(p, stdin="first\\n") == "first\\n"
 assert reme.stat("-c", "%s", p) == "6\\n"
-assert reme.tee("--append", p, stdin="second\\n").exit_code == 0
-for result in [
-    reme.stat("--json", p),
-    reme.tee("--create-only", p, stdin="stale"),
-    reme.tee("--expected-version", "old", p, stdin="stale"),
-]:
-    assert result.error["code"] == "invalid_arguments" and not result.changed_paths
-read = reme.cat(p)
-assert read == "first\\nsecond\\n" and not read.stderr and not read.changed_paths
-assert len(read.stages) == 1 and read.stages[0]["command"] == "cat"
-assert reme.rg("first").exit_code == 0
-assert reme.rg("first", stdin="").exit_code == 1
+assert reme.tee("--append", p, stdin="second\\n") == "second\\n"
+for args in [("stat", "--json"), ("tee", "--create-only"), ("tee", "--expected-version", "old")]:
+    try:
+        getattr(reme, args[0])(*args[1:], p, stdin="stale")
+    except CalledProcessError as exc:
+        assert exc.returncode == 2 and exc.stderr
+    else:
+        raise AssertionError(args)
+assert reme.cat(p) == "first\\nsecond\\n"
+assert reme.rg("first") and reme.exit_code == 0
+assert reme.rg("first", stdin="") == "" and reme.exit_code == 1
 assert reme.sort("-u", stdin="b\\na\\nb\\n") == "a\\nb\\n"
 assert reme.base64("-w", "0", stdin=bytes([0, 255, 10])) == "AP8K"
 """
@@ -109,20 +117,17 @@ async def test_command_result_is_text_with_separate_status(make_app):
     code = r"""
 import json
 text = reme.printf("%s", "中文\n  hello\n\n")
-assert isinstance(text, str) and text == "中文\n  hello\n\n"
+assert type(text) is str and text == "中文\n  hello\n\n"
 assert text.splitlines() == ["中文", "  hello", ""]
 assert text.strip().endswith("hello") and text[:2] == "中文"
 assert json.loads(json.dumps(text)) == text
 assert reme.grep("hello", stdin=text) == "  hello\n"
 assert reme.printf("%s", text) == text
-assert text.exit_code == 0 and not text.stderr and not text.truncated
-assert not hasattr(text, "stdout")
-quiet = reme.grep("-q", "hello", stdin=text)
-missing = reme.grep("absent", stdin=text)
-failed = reme.cat("remefs://project/absent.md")
-assert quiet == missing == failed == ""
-assert quiet.exit_code == 0 and missing.exit_code == 1
-assert failed.exit_code == 1 and failed.stderr and failed.error
+assert reme.grep("-q", "hello", stdin=text) == "" and reme.exit_code == 0
+assert reme.grep("-q", "absent", stdin=text) == "" and reme.exit_code == 1
+assert reme.grep("-c", "absent", stdin=text) == "0\n" and reme.exit_code == 1
+assert reme.test("-e", "remefs://project/absent.md") == "" and reme.exit_code == 1
+assert reme.true() == "" and reme.exit_code == 0
 print(text, end="")
 """
     async with make_app() as app:
@@ -130,6 +135,21 @@ print(text, end="")
             result = await invoke(app, job, **args)
             assert result.success, result.answer
             assert result.answer == "中文\n  hello\n\n"
+
+
+async def test_successful_warning_and_user_exception_stay_separate(make_app):
+    async with make_app() as app:
+        assert (await invoke(app, "shell", cmd=f"echo match > {FILE}")).success
+        code = f"print(reme.grep('-q', 'match', '{FILE}.missing', '{FILE}'), reme.exit_code)"
+        warning = await invoke(app, "python", code=code)
+        data = warning.metadata["reme_python"]
+        assert warning.success and data["stdout"] == " 0\n"
+        assert data["stderr"] == f"not found: {FILE}.missing\n"
+        code = "from subprocess import CalledProcessError\nraise CalledProcessError(12, ['other'], stderr=b'error')"
+        failed = await invoke(app, "python", code=code)
+        data = failed.metadata["reme_python"]
+        assert not failed.success and data["exit_code"] == 1 and "CalledProcessError" in data["stderr"]
+        assert "TypeError" not in data["stderr"]
 
 
 async def test_command_grants_apply_to_direct_nested_and_raw_requests(make_app):
@@ -141,11 +161,16 @@ async def test_command_grants_apply_to_direct_nested_and_raw_requests(make_app):
         code = f"""
 from _host import call
 import json
+from subprocess import CalledProcessError
 assert set(vars(reme)) == {{"rg", "xargs"}}
 assert reme.rg("ok", {FILE!r}) == "ok\\n"
 for name in ["cat", "grep", "python", "rm"]:
-    result = reme.xargs(name, stdin={FILE!r})
-    assert result.error["code"] == "permission_denied", result
+    try:
+        reme.xargs(name, stdin={FILE!r})
+    except CalledProcessError as exc:
+        assert exc.returncode == 2 and exc.stderr
+    else:
+        raise AssertionError(name)
     raw = call(json.dumps({{"argv": [name, {FILE!r}]}}).encode())
     assert json.loads(raw)["error"]["code"] == "permission_denied"
 for raw in [b'{{"argv":[]}}', b'{{"argv":["rg"],"stdin":"##"}}', b'{{"argv":["rg",3]}}']:
@@ -164,13 +189,107 @@ async def test_display_limits_and_shared_command_budget(make_app):
     components = storage_components("local", limits={"display_bytes": 80, "max_commands": 2})
     async with make_app(components=components) as app:
         code = """r = reme.echo("x" * 100)
-assert r.truncated and r == "x" * 80
+assert r == "x" * 100 + "\\n"
 print(reme.echo("fresh"), end="")"""
         result = await invoke(app, "python", code=code)
         assert result.success and result.answer == "fresh\n"
         exceeded = await invoke(app, "python", code=code + '\nreme.echo("over")')
         assert not exceeded.success
         assert exceeded.metadata["reme_python"]["error"]["code"] == "limit_exceeded"
+
+
+async def test_complete_command_output_and_bounded_previews(make_app, storage):
+    code = r"""
+source = "".join("%07d\n" % n for n in range(9999, -1, -1))
+tasks = reme.sort("-u", stdin=source + source)
+assert len(tasks) == 80000 and tasks.endswith("0009999\n")
+assert reme.tee("remefs://project/note.md", stdin=tasks) == tasks
+print(tasks, end="")
+"""
+    async with make_app(components=storage_components(storage)) as app:
+        preview = await invoke(app, "python", code=code)
+        assert preview.success, preview.answer
+        assert preview.metadata["reme_python"]["truncated"] and len(preview.answer) == 65536
+        assert preview.metadata["reme_python"]["changed_paths"] == [FILE]
+        expected = "".join("%07d\n" % n for n in range(10000))
+        for protocol in ("cli", "http", "mcp"):
+            for job, args in [
+                ("shell", {"cmd": f"sort -u {FILE}"}),
+                ("python", {"code": f"print(reme.cat('{FILE}'), end='')"}),
+            ]:
+                response = await app.job_manager.call(job, args, Caller(protocol=protocol))
+                assert response.success, response.answer
+                data = response.metadata["reme_" + job]
+                assert data["truncated"] is (protocol == "mcp")
+                assert data["stdout"] == (expected[:65536] if protocol == "mcp" else expected)
+
+
+async def test_shell_substitutions_and_cli_use_execution_limits(make_app):
+    components = storage_components("local", limits={"display_bytes": 8, "max_pipe_bytes": 128})
+    async with make_app(components=components) as app:
+        count = await invoke(app, "shell", cmd='echo "$(echo 123456789)" | wc -c')
+        assert count.success and count.answer == "10\n"
+        # Two separate writes form a single UTF-8 character.
+        split = await invoke(app, "shell", cmd="echo 5A== | base64 -d; echo uK0= | base64 -d")
+        assert split.success and split.answer == "中"
+        for size in (128, 129):
+            args = {"cmd": "echo -n " + "x" * size}
+            result = await app.job_manager.call("shell", args, Caller(protocol="http"))
+            data = result.metadata["reme_shell"]
+            if size == 128:
+                assert result.success and data["stdout"] == "x" * size and not data["truncated"]
+            else:
+                assert not result.success and not data["stdout"] and data["error"]["code"] == "limit_exceeded"
+
+
+async def test_capture_limit_stops_the_script_before_a_later_write(make_app):
+    components = storage_components("local", limits={"display_bytes": 32, "max_pipe_bytes": 128})
+    async with make_app(components=components) as app:
+        assert (await invoke(app, "shell", cmd=f"echo original > {FILE}")).success
+        for cmd in [
+            "echo " + "x" * 128,
+            "echo " + "x" * 88 + "; echo " + "y" * 40,
+            "echo " + "x" * 110 + f"; cat {FILE}.missing || true",
+            "echo " + "/" * 60 + " | base64 -d",  # 45 invalid bytes expand to 135 bytes of UTF-8.
+            "echo -n " + "x" * 128 + "; echo 5A== | base64 -d",
+        ]:
+            args = {"cmd": f"{cmd} && echo overwritten > {FILE}"}
+            result = await app.job_manager.call("shell", args, Caller(protocol="cli"))
+            data = result.metadata["reme_shell"]
+            assert not result.success and data["error"]["code"] == "limit_exceeded"
+            assert not data["stdout"] and not data["changed_paths"]
+            assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "original\n"
+
+
+async def test_failed_composite_cannot_supply_a_python_writer(make_app):
+    async with make_app() as app:
+        assert (await invoke(app, "shell", cmd=f"echo original > {FILE}")).success
+        for job, args in [
+            ("shell", {"cmd": f"echo values | xargs false | tee {FILE}"}),
+            ("python", {"code": f"reme.tee('{FILE}', stdin=reme.xargs('false', stdin='values'))"}),
+        ]:
+            result = await invoke(app, job, **args)
+            data = result.metadata["reme_" + job]
+            assert not result.success and data["exit_code"] == 123
+            assert not data["changed_paths"] and not data["stderr"]
+            assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "original\n"
+
+
+async def test_incomplete_input_never_reaches_python_writer(make_app):
+    components = storage_components("local", limits={"display_bytes": 80, "max_pipe_bytes": 128})
+    async with make_app(components=components) as app:
+        assert (await invoke(app, "shell", cmd=f"echo original > {FILE}")).success
+        for source in [f"reme.cat('{FILE}', '{FILE}.missing')", "reme.echo('x' * 128)"]:
+            code = f"reme.tee('{FILE}', stdin={source})"
+            for job, args in [("python", {"code": code}), ("shell", {"cmd": shlex.join(["python", "-c", code])})]:
+                result = await invoke(app, job, **args)
+                data = result.metadata["reme_" + job]
+                assert not result.success and data["stderr"] and not data["changed_paths"]
+                if "missing" in source:
+                    assert data["exit_code"] == 1 and "not found" in data["stderr"]
+                else:
+                    assert data["error"]["code"] == "limit_exceeded"
+                assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "original\n"
 
 
 async def test_component_allowlist_is_shared_without_enabling_nested_python(make_app):
@@ -212,10 +331,12 @@ async def test_python_job_paths_also_restrict_nested_calls(make_app):
     async with make_app(jobs=jobs) as app:
         assert (await invoke(app, "shell", cmd=f"echo private > {FILE}")).success
         assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "private\n"
-        code = f"assert reme.cat('{FILE}').exit_code != 0"
+        code = f"reme.cat('{FILE}')"
         direct = await invoke(app, "python", code=code)
         nested = await invoke(app, "shell", cmd=shlex.join(["python", "-c", code]))
-        assert direct.success and nested.success, (direct.answer, nested.answer)
+        for result, name in [(direct, "reme_python"), (nested, "reme_shell")]:
+            assert not result.success and result.metadata[name]["exit_code"] == 2
+            assert "not authorized" in result.metadata[name]["stderr"]
 
 
 async def test_empty_python_step_does_not_restrict_shell(make_app):
@@ -259,17 +380,14 @@ async def test_invalid_step_grants_fail_closed(make_app, job, settings, message)
 
 async def test_inner_diagnostics_and_writes_survive_an_outer_script_error(make_app):
     code = f"""
-created = reme.tee("{FILE}", stdin="one")
-assert created.exit_code == 0
-denied = reme.tee("--unknown", "{FILE}", stdin="two")
-assert denied.stderr and denied.exit_code == 2
+reme.tee("{FILE}", stdin="one")
 print(reme.cat("{FILE}"))
-raise SystemExit(7)
+reme.tee("--unknown", "{FILE}", stdin="two")
 """
     async with make_app() as app:
         result = await invoke(app, "python", code=code)
         outer = result.metadata["reme_python"]
-        assert not result.success and outer["exit_code"] == 7
-        assert outer["changed_paths"] == [FILE] and not outer["stderr"]
+        assert not result.success and outer["exit_code"] == 2
+        assert outer["changed_paths"] == [FILE] and "--unknown" in outer["stderr"]
         assert outer["stdout"] == "one\n"
         assert (await invoke(app, "shell", cmd=f"cat {FILE}")).answer == "one"

@@ -813,9 +813,9 @@ async def test_resource_transfer_and_preview_follow_configured_roots(make_app, p
             assert (await run_transfer(partial(app.call, "download"), {"data": output}, remefs_path=path)).success
             assert output.getvalue() == png
         assert not (await invoke(app, "shell", cmd="cat remefs://assets/image.png", _allowed_paths=["project"])).success
-        code = "print(reme.touch('remefs://assets/x').error['code'])"
+        code = "reme.touch('remefs://assets/x')"
         denied = await invoke(app, "python", code=code, _allowed_paths=["project"])
-        assert denied.success and denied.answer.strip() == "permission_denied"
+        assert not denied.success and "not authorized" in denied.metadata["reme_python"]["stderr"]
 
 
 async def test_index_uris_round_trip_through_file_tools(make_app):
@@ -1057,7 +1057,7 @@ async def test_intersection_preserves_nested_python_limits(make_app):
         fs = await app.component("file_system")
         path = "remefs://project/note.md"
         assert (await invoke(app, "shell", cmd=f"echo ok > {path}")).success
-        script = f'r = reme.cat("{path}"); print(r, end=""); raise SystemExit(r.exit_code)'
+        script = f'print(reme.cat("{path}"), end="")'
         request = {"cmd": f"python -c '{script}'"}
         allowed = await fs.shell(request, scope=shell.intersect(task))
         assert allowed.exit_code == 0 and allowed.stdout == "ok\n"
@@ -1107,7 +1107,7 @@ async def test_resource_mutations_wait_for_publication(make_app, monkeypatch, st
                 channel = {"data": BytesIO(b"changed"), "media": FILE}
                 return await run_transfer(partial(app.call, "upload"), channel, remefs_path=path, overwrite=True)
             if operation == "python":
-                return await invoke(app, "python", code=f"assert reme.tee('{path}', stdin='changed').exit_code == 0")
+                return await invoke(app, "python", code=f"reme.tee('{path}', stdin='changed')")
             cmd = {
                 "redirect": f"echo changed > {path}",
                 "delete": f"rm {path}",
