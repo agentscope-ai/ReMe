@@ -208,9 +208,10 @@ async def test_hermes_skill_invocations_keep_the_request_before_excerpt(make_app
         await poll(app)
         assert len(await ready(app)) == len(cases)
         path = tmp_path / "workspace/resource/hermes/mail/messages.jsonl"
-        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        raw = path.read_text(encoding="utf-8")
+        rows = [json.loads(line) for line in raw.splitlines()]
         assert [row["content"][0]["text"] for row in rows if row["role"] == "user"] == [v for _, v in cases]
-        assert "secret" not in path.read_text()
+        assert "secret" not in raw
         assert not (await poll(app))["files"]
 
 
@@ -282,8 +283,9 @@ async def test_openclaw_agents_compression_tools_and_images(make_app, tmp_path):
         for turn in turns:
             assert turn["ranges"] == [[1, 3]] and turn["working_directory"] == "/project"
             path = tmp_path / f"workspace/resource/{turn['session_key']}/messages.jsonl"
-            assert "ignore" not in path.read_text()
-            rows = [json.loads(line) for line in path.read_text().splitlines()]
+            raw = path.read_text(encoding="utf-8")
+            assert "ignore" not in raw
+            rows = [json.loads(line) for line in raw.splitlines()]
             assert rows[0]["content"][1]["path"].endswith(".png")
             assert rows[1]["phase"] == "commentary"
         assert not (await poll(app, "openclaw"))["files"]
@@ -724,7 +726,7 @@ async def test_openclaw_tool_blocks_wait_for_the_final_answer(make_app, tmp_path
         (turn,) = await ready(app)
         assert turn["ranges"] == [[1, 5]]
         path = tmp_path / "workspace/resource/openclaw/main.s1/messages.jsonl"
-        rows = map(json.loads, path.read_text().splitlines())
+        rows = map(json.loads, path.read_text(encoding="utf-8").splitlines())
         assert [r["content"][0]["text"] for r in rows if r.get("phase") == "final_answer"] == ["toolUse done"]
 
 

@@ -280,7 +280,8 @@ async def test_claude_sdk_cli_keeps_request_but_not_skill_or_task_notifications(
     )
     async with make_app("default", components=options) as app:
         assert await watch(app, "watch_claude") == [("u", [[1, 2]])]
-        rows = (tmp_path / "workspace/resource/claude_code/abc/messages.jsonl").read_text().splitlines()
+        path = tmp_path / "workspace/resource/claude_code/abc/messages.jsonl"
+        rows = path.read_text(encoding="utf-8").splitlines()
         assert [json.loads(row)["content"][0]["text"] for row in rows] == [text, "done"]
         assert json.loads(rows[0])["turn_origin"] == "sdk"
 
