@@ -68,7 +68,7 @@ ReMe keeps the user's request and the assistant's reply. Each watcher uses its s
 | Hermes | Extracts the command and arguments from complete skill messages before truncation. Keeps text after automatic skill loads and preserves image order. Once the user instruction begins, even a trailing `[Runtime note: …]` is kept because it could be quoted text. Unrecognized messages stay intact. |
 | OpenClaw | Skips tool results, internal system messages and messages from other sessions. Keeps content recorded as ordinary user text. |
 
-When a child agent notifies Codex after a turn has ended, the parent’s follow-up reply stays in the original transcript. Without new user input, the watcher queues no new memory task and leaves previously delivered line ranges unchanged.
+When a child agent notifies Codex after a turn ends, the parent’s progress updates and replies stay in the transcript. If the user follows up, the new memory task covers the first visible user message through the final answer. Without new user input, the watcher queues no task. Previously delivered ranges stay unchanged.
 
 ## Finish a turn and check three stages {#check}
 

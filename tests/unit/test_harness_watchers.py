@@ -245,16 +245,22 @@ async def test_codex_subagent_notification_preserves_reply_without_a_new_request
         assert await watch(app, "watch_codex") == []
         assert transcript.read_bytes() == saved
 
-        # Keep the typed text even when it quotes a notification. Match its event copy once.
+        # Keep progress in the transcript, but deliver only the user's follow-up and its answer.
         append(
             path,
+            codex_user("child-2", "done", kinds=[notice]),
+            codex_item("AgentMessage", "progress", "checking", phase="commentary"),
             codex_user("mixed", "hidden", literal, kinds=[notice, "user.text"]),
             codex_event("user_message", message=literal),
             codex_event("task_complete", last_agent_message="next answer"),
         )
-        assert await watch(app, "watch_codex") == [("turn", [[4, 5]])]
-        question = json.loads(transcript.read_bytes().splitlines()[3])
+        assert await watch(app, "watch_codex") == [("turn", [[5, 6]])]
+        pending = await (await app.component("inbox", "auto-dream")).state()
+        assert [ref["item"]["ranges"] for ref in pending["ready"]] == [[[1, 2]], [[5, 6]]]
+        progress, question, answer = map(json.loads, transcript.read_bytes().splitlines()[3:])
+        assert progress["content"][0]["text"] == "checking"
         assert question["content"] == [{"type": "text", "text": literal}]
+        assert answer["content"][0]["text"] == "next answer"
 
 
 async def test_codex_skill_replay_preserves_already_saved_reply_and_pending_ranges(make_app, tmp_path):
