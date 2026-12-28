@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 import zstandard
-from native_cases import invoke, storage_components
+from native_cases import invoke, restart, storage_components
 
 from reme.plugins.connector_harness import (
     BaseHarnessWatcher,
@@ -145,11 +145,11 @@ async def test_wal_visibility_history_boundaries_and_restart(make_app, tmp_path,
         write(db, "assistant", "done", "other")
         db.commit()
         for _ in range(3):
-            async with application(make_app, "hermes", start="end", storage=storage) as app:
+            async with restart(app) as app:
                 (await app.component("connector", "local_hermes")).max_records = 1
                 assert (await poll(app))["has_more"]
                 assert not await ready(app)
-        async with application(make_app, "hermes", start="end", storage=storage) as app:
+        async with restart(app) as app:
             await poll(app)
             turns = await ready(app)
             assert sorted(t["session_key"] for t in turns) == ["hermes/mail", "hermes/other"]
@@ -251,7 +251,7 @@ async def test_failed_second_inbox_replays_from_last_cursor(make_app, tmp_path, 
         write(db, "user", "next", message_uid="next")
         write(db, "assistant", "done")
         db.commit()
-    async with application(make_app, "hermes", storage=storage) as app:
+    async with restart(app) as app:
         assert (await poll(app))["files"] == 1
         assert (await poll(app))["files"] == 0
         for name in ("auto_memory", "auto-dream", "auto-project"):
@@ -269,7 +269,7 @@ async def test_empty_baseline_and_replacement(make_app, tmp_path):
         write(db, "user", "one", message_uid="a")
         write(db, "assistant", "first")
         db.commit()
-    async with application(make_app, "hermes", start="end") as app:
+    async with restart(app) as app:
         await poll(app)
         assert len(await ready(app)) == 1
         path = tmp_path / "hermes/state.db"
@@ -338,7 +338,7 @@ async def test_cleanup_waits_for_ack_and_preserves_sqlite_progress(make_app, tmp
             assert cleaned.answer == {"deleted": ["remefs://resource/hermes/mail/messages.jsonl"]}
         write(db, "user", "second", message_uid="b")
         db.commit()
-        async with application(make_app, "hermes") as app:
+        async with restart(app) as app:
             await poll(app)
             assert (await invoke(app, "cleanup_resources")).answer == {"deleted": []}
             write(db, "assistant", "answer")
@@ -366,7 +366,7 @@ async def test_initial_scan_isolates_unreadable_agents(make_app, tmp_path):
         event(db, 1, "user", "also past")
         event(db, 2, "assistant", "also past", stopReason="stop")
         db.commit()
-    async with application(make_app, "openclaw", start="end") as app:
+    async with restart(app) as app:
         await poll(app, "openclaw")
         assert [(t["session_key"], t["turn_id"]) for t in await ready(app)] == [("openclaw/main.s1", "e3")]
 
@@ -383,7 +383,7 @@ async def test_unavailable_old_event_cannot_block_a_live_turn(make_app, tmp_path
             await poll(app, "openclaw")
         event(db, 4, "assistant", "new", stopReason="stop")
         db.commit()
-    async with application(make_app, "openclaw", start="end") as app:
+    async with restart(app) as app:
         await poll(app, "openclaw")
         (turn,) = await ready(app)
         assert (turn["turn_id"], turn["working_directory"], turn["ranges"]) == ("e3", "/work", [[1, 2]])
@@ -436,7 +436,7 @@ async def test_interleaved_blocks_and_images_survive_restart(make_app, tmp_path,
         with closing(sqlite3.connect(tmp_path / "openclaw/main/agent/openclaw-agent.sqlite")) as db:
             event(db, 6, "assistant", "answer", stopReason="stop")
             db.commit()
-    async with application(make_app, name, start=start) as app:
+    async with restart(app) as app:
         await poll(app, name)
         assert not (await poll(app, name))["files"]
         (turn,) = await ready(app)
@@ -557,23 +557,23 @@ async def test_sqlite_copy_and_truncation_preserve_delivered_and_excluded_turns(
     copy = path.with_suffix(".copy")
     copy.write_bytes(path.read_bytes())
     copy.replace(path)
-    async with application(make_app, name, start=start) as app:
+    async with restart(app) as app:
         (await app.component("connector", "local_" + name)).max_records = 1
         assert (await poll(app, name))["has_more"]
     # Restoring another identical copy mid-page must retain the original cutoff.
     copy.write_bytes(path.read_bytes())
     copy.replace(path)
-    async with application(make_app, name, start=start) as app:
+    async with restart(app) as app:
         assert await drain(app) == []
     with closing(sqlite3.connect(path)) as db:
         db.execute("DELETE FROM messages WHERE id=3" if is_hermes else "DELETE FROM transcript_events WHERE seq=3")
         db.commit()
-    async with application(make_app, name, start=start) as app:
+    async with restart(app) as app:
         assert await drain(app) == []
     with closing(sqlite3.connect(path)) as db:
         pair(db, 4, "new")
         db.commit()
-    async with application(make_app, name, start=start) as app:
+    async with restart(app) as app:
         assert await drain(app) == ["e4"]
         assert not (await poll(app, name))["files"]
         if start == "end":
@@ -620,7 +620,7 @@ async def test_hermes_carried_messages_keep_the_original_cutoff(make_app, tmp_pa
             FROM messages WHERE id <= 3 OR id > 12 ORDER BY id
         """)
         db.commit()
-        async with application(make_app, "hermes", start="end", storage=storage) as app:
+        async with restart(app) as app:
             await poll(app)
             assert not await ready(app)
             write(db, "user", "question", message_uid="fresh")
@@ -664,7 +664,7 @@ async def test_openclaw_tool_blocks_wait_for_the_final_answer(make_app, tmp_path
         event(db, 6, "toolResult", "output")
         event(db, 7, "assistant", "toolUse done", stopReason="stop")
         db.commit()
-    async with application(make_app, "openclaw") as app:
+    async with restart(app) as app:
         await poll(app, "openclaw")
         assert not (await poll(app, "openclaw"))["files"]
         (turn,) = await ready(app)
@@ -725,7 +725,7 @@ async def test_openclaw_reused_tail_keeps_only_the_unchanged_prefix(make_app, tm
             expected = [*initial, "new"] + (["e5"] if append_more else [])
             await poll(app, "openclaw")
             assert [t["turn_id"] for t in await ready(app)] == expected
-        async with application(make_app, "openclaw", start=start) as app:
+        async with restart(app) as app:
             assert not (await poll(app, "openclaw"))["files"]
             assert [t["turn_id"] for t in await ready(app)] == expected
 
@@ -741,7 +741,7 @@ async def test_hermes_session_directory_is_not_message_identity(make_app, tmp_pa
         write(db, "user", "after", message_uid="u2")
         write(db, "assistant", "ok", message_uid="a2")
         db.commit()
-        async with application(make_app, "hermes") as app:
+        async with restart(app) as app:
             await poll(app)
             assert [(t["turn_id"], t["working_directory"]) for t in await ready(app)] == [
                 ("u1", "/work/mail"),
@@ -797,7 +797,7 @@ async def test_hermes_unreadable_tail_does_not_block_another_session(make_app, t
             db.commit()
             assert (await invoke(app, "watch_hermes")).metadata["collection"]["failed_files"] == 1
             assert [t["turn_id"] for t in await ready(app)] == ["other"]
-        async with application(make_app, "hermes", start="end") as app:
+        async with restart(app) as app:
             assert (await invoke(app, "watch_hermes")).metadata["collection"]["failed_files"] == 1
             db.execute("UPDATE messages SET message_uid='pending', timestamp=1767301200 WHERE id=3")
             write(db, "assistant", "repaired")
@@ -844,7 +844,7 @@ async def test_openclaw_multi_turn_rewrite_cannot_import_an_excluded_prefix(make
                 assert not await ready(app)
                 return
             assert first.answer["has_more"]
-        async with application(make_app, "openclaw", start="end") as app:
+        async with restart(app) as app:
             await poll(app, "openclaw")
             assert [t["turn_id"] for t in await ready(app)] == ["new19", "new21", "new23"]
 
@@ -873,7 +873,7 @@ async def test_sqlite_temporary_rollback_preserves_initial_cutoff(make_app, tmp_
         assert not (await poll(app, name))["has_more"]
         assert not await ready(app)
     (tmp_path / "5.db").replace(path)
-    async with application(make_app, name, start="end", storage=storage) as app:
+    async with restart(app) as app:
         await poll(app, name)
         assert [turn["turn_id"] for turn in await ready(app)] == ["e5"]
 
@@ -906,11 +906,11 @@ async def test_removed_sqlite_turn_keeps_later_history_excluded(make_app, tmp_pa
         )
         pair(7)
         db.commit()
-        async with application(make_app, name, start="end", storage=storage) as app:
+        async with restart(app) as app:
             (await app.component("connector", "local_" + name)).max_records = 1
             assert (await poll(app, name))["has_more"]
             assert not await ready(app)
-        async with application(make_app, name, start="end", storage=storage) as app:
+        async with restart(app) as app:
             (await app.component("connector", "local_" + name)).max_records = 1
             for _ in range(6):
                 if not (await poll(app, name))["has_more"]:
@@ -982,7 +982,7 @@ async def test_skipped_sqlite_message_cannot_return_under_a_new_position(
             (live,) = await ready(app)
             assert live["turn_id"] == "live"
 
-        async with application(make_app, name, start="end", storage=storage) as app:
+        async with restart(app) as app:
             pair(next_seq + 2, "first", "excluded")
             if not is_hermes:
                 db.execute("INSERT INTO session_windows VALUES ('other', 'agent:main:other', NULL)")
@@ -1020,7 +1020,7 @@ async def test_openclaw_retry_keeps_the_original_history_boundary(make_app, tmp_
         event(db, 11, "user", "live")
         event(db, 12, "assistant", "reply", stopReason="stop")
         db.commit()
-        async with application(make_app, "openclaw", start="end") as app:
+        async with restart(app) as app:
             await poll(app, "openclaw")
             assert [item["turn_id"] for item in await ready(app)] == ["e11"]
 
@@ -1048,7 +1048,7 @@ async def test_openclaw_history_survives_multiple_levels_of_baseline_pages(make_
         event(db, 4001, "user", "live")
         event(db, 4002, "assistant", "answer", stopReason="stop")
         db.commit()
-        async with start() as app:
+        async with restart(app) as app:
             await poll(app, "openclaw")
             assert [item["turn_id"] for item in await ready(app)] == ["e4001"]
             event(db, 4003, "user", "old", uid="e1")
@@ -1092,7 +1092,7 @@ async def test_damaged_sqlite_cursor_only_pauses_its_session(make_app, tmp_path,
             write(db, "user", "next", session=session, message_uid=session)
             write(db, "assistant", "done", session=session)
         db.commit()
-        async with application(make_app, "hermes") as app:
+        async with restart(app) as app:
             for _ in range(2):
                 assert (await invoke(app, "watch_hermes")).metadata["collection"]["failed_files"] == 1
             assert [turn["turn_id"] for turn in await ready(app)] == ["first", "other"]
@@ -1123,7 +1123,7 @@ async def test_large_sqlite_baseline_survives_restart_with_a_small_file_limit(ma
             write(db, "user", "new", session=f"session-{i}", message_uid=f"new-{i}")
             write(db, "assistant", "done", session=f"session-{i}")
         db.commit()
-    async with start() as app:
+    async with restart(app) as app:
         await poll(app)
         assert sorted(turn["turn_id"] for turn in await ready(app)) == ["new-0", "new-29"]
 
@@ -1151,7 +1151,7 @@ async def test_sftp_baseline_leaves_room_for_verification_on_restart(storage_wor
         event(db, 1, "user", "new", session="other", uid="live")
         event(db, 2, "assistant", "reply", session="other", stopReason="stop")
         db.commit()
-        async with start("default", jobs={"watch_openclaw": {"enabled": True}}) as app:
+        async with restart(app) as app:
             assert await collect(app) == ["live"]
             assert await collect(app) == ["live"]
 
@@ -1185,7 +1185,7 @@ async def test_interrupted_baseline_publication_leaves_the_prior_cutoff(make_app
         write(db, "user", "new", message_uid="new")
         write(db, "assistant", "ok")
         db.commit()
-    async with application(make_app, "hermes", start="end") as app:
+    async with restart(app) as app:
         await poll(app)
         assert [turn["turn_id"] for turn in await ready(app)] == ["new"]
 
@@ -1244,13 +1244,13 @@ async def test_invalid_sqlite_event_breaks_only_its_turn(make_app, tmp_path, nam
         add(6, "user", "next")
         add(7, "assistant", "answer")
         db.commit()
-        async with application(make_app, name) as app:
+        async with restart(app) as app:
             watcher = await app.component("connector", "local_" + name)
             watcher.max_records = 1
             assert (await poll(app, name))["has_more"]
             assert [t["turn_id"] for t in await ready(app)] == ["e1"]
             assert f"invalid record(s) in {name}/" in caplog.text
-        async with application(make_app, name) as app:
+        async with restart(app) as app:
             for _ in range(2):
                 await poll(app, name)
                 assert [t["turn_id"] for t in await ready(app)] == ["e1", "e6"]
