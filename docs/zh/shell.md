@@ -42,6 +42,8 @@ remefs://project/mailer/tue.md:1:The server accepted mail 42 before the client t
 | `head -n -1 FILE`、`tail -c +2 FILE` | 前者去掉最后一行，后者从第 2 个字节开始 |
 | `diff A B`、`diff -u A B` | 分别使用普通和统一格式。内容相同返回 0，有差异返回 1 |
 | `cp -f A B`、`mv -f A B` | 在授权范围内覆盖普通文件，仍然检查源和目标是否为同一文件 |
+| `mv --update=none-fail A B` | 改名时不覆盖。目标已存在则报错并返回 1，后续 `&&` 命令不会执行 |
+| `mv --update=none A B`、`mv -n A B` | 目标已存在则静默跳过，仍返回成功。`--no-clobber` 等同于 `-n`。`-f` 和 `-n` 同时出现时以最后一个为准 |
 
 执行脚本前，ReMe 会先检查能确定的路径和所需权限。例如，`cp` 要求源文件可读、目标可写，`mv` 要求两端都可写。
 

@@ -55,7 +55,7 @@ A new test confirms deduplication across restarts. Replace the pending check in 
 *** End Patch
 ```
 
-Use `*** Move to` to rename a topic. If a multi-file patch fails midway, check which changes took effect before completing the rest.
+For a rename alone, use `mv --update=none-fail SOURCE DEST` if Shell allows it. Use `*** Move to` with an edit hunk. If a multi-file patch fails midway, check which changes took effect before completing the rest.
 
 ## Delete a merged or obsolete topic
 

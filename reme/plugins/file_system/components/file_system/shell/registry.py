@@ -25,7 +25,7 @@ class Spec:
     long_flags: tuple[str, ...] = ()
     long_values: tuple[str, ...] = ()
     repeated: tuple[str, ...] = ()
-    output_modes: tuple[str, ...] = ()
+    last_wins: tuple[str, ...] = ()
     aliases: tuple[tuple[str, str], ...] = ()
     minimum: int = 0
     maximum: int | None = None
@@ -41,9 +41,8 @@ class Spec:
 
         def option(key, value=True):
             key = aliases.get(key, key)
-            if key in self.output_modes:
-                # rg uses the last output mode, including aliases and grouped flags.
-                for mode in self.output_modes:
+            if key in self.last_wins:
+                for mode in self.last_wins:
                     options.pop(mode, None)
             if key in self.repeated:
                 options.setdefault(key, []).append(value)
@@ -179,7 +178,16 @@ SPECS = MappingProxyType(
         "rmdir": Spec("directory", paths="all", minimum=1),
         "touch": Spec("composite", paths="all", flags="amc", minimum=1),
         "cp": Spec("composite", paths="all", flags="rf", minimum=2),
-        "mv": Spec("move", paths="all", flags="f", minimum=2),
+        "mv": Spec(
+            "move",
+            paths="all",
+            flags="fn",
+            long_flags=("force", "no-clobber"),
+            long_values=("update",),
+            aliases=(("force", "f"), ("no-clobber", "n")),
+            last_wins=("f", "n"),
+            minimum=2,
+        ),
         "rm": Spec("composite", paths="all", flags="rf", minimum=1),
         "du": Spec("read", paths="all", flags="shalb", values="d", long_flags=("apparent-size",)),
         "cat": Spec("read", native="nl", execute=compute.cat, paths="all", flags="nA"),
@@ -198,7 +206,7 @@ SPECS = MappingProxyType(
             maximum=2,
         ),
         "rg": _search(
-            output_modes=("l", "c", "files"),
+            last_wins=("l", "c", "files"),
             flags="niFlvcq0oIx",
             values="eCgAmB",
             long_flags=(

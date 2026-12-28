@@ -47,6 +47,8 @@ def validate(command):
         raise argument_error("od requires -c for character output")
     if name == "ls" and "T" in opts:
         integer(opts["T"])
+    if name == "mv" and opts.get("update", "all") not in ("all", "none", "none-fail"):
+        raise argument_error("mv --update requires all, none or none-fail")
 
 
 async def run_python(command, call, stdin, emit, plan):
@@ -96,6 +98,7 @@ async def execute(command, call, stdin, emit, plan):
                     await errors.report(exc)
         return 0
     if name in ("cp", "mv"):
+        update = "none" if "n" in opts else opts.get("update", "all")
         sources, destination = args[:-1], RemePath.parse(args[-1])
         target_info = await files.exists(destination)
         target_directory = target_info is not None and target_info.kind == "directory"
@@ -111,9 +114,11 @@ async def execute(command, call, stdin, emit, plan):
                     if name == "cp":
                         await copy(files, await files.stat(source), target, recursive="r" in opts)
                     else:
-                        await files.rename(source, target, overwrite=True)
+                        await files.rename(source, target, overwrite=update == "all")
                     written.add(target)
                 except FileSystemError as exc:
+                    if update == "none" and exc.code == "already_exists":
+                        continue
                     await errors.report(exc)
         return 0
     if name == "tree":

@@ -401,6 +401,27 @@ async def test_jq_interpolation_and_variable_binding(make_app):
             await shell(app, f"test -e {NOTE}", 1)
 
 
+async def test_mv_update_options(make_app):
+    async with make_app() as app:
+        folder = f"{ROOT}/dest"
+        target = f"{folder}/note.txt"
+        await shell(app, f"mkdir {folder}; echo new > {NOTE}; echo old > {target}")
+        for flags in ("-fn", "--force --no-clobber", "--update=none"):
+            result = await invoke(app, "shell", cmd=f"mv {flags} {NOTE} {folder}")
+            assert result.success and not result.metadata["reme_shell"]["changed_paths"]
+        result = await invoke(app, "shell", cmd=f"mv --update=none-fail {NOTE} {folder}")
+        data = result.metadata["reme_shell"]
+        assert data["error"]["code"] == "already_exists" and target in data["stderr"]
+        assert not data["changed_paths"]
+        await shell(app, f"echo bad > {NOTE}; mv --update=invalid {NOTE} {folder}", 2)
+        assert await shell(app, f"cat {NOTE} {target}") == "new\nold\n"
+        await shell(app, f"mv -nf {NOTE} {folder}")
+        assert await shell(app, f"cat {target}") == "new\n"
+        await shell(app, f"mv -n {target} {NOTE}")
+        assert await shell(app, f"cat {NOTE}") == "new\n"
+        assert "--update=none-fail" in await shell(app, "mv --help")
+
+
 @pytest.mark.parametrize("command", ["cp", "mv"])
 async def test_replace_regular_files_by_default(make_app, storage, command):
     async with make_app(components=storage_components(storage)) as app:

@@ -42,6 +42,8 @@ These common options work within the workspace grants. `-f` cannot bypass access
 | `head -n -1 FILE`, `tail -c +2 FILE` | Omit the last line or start at the second byte |
 | `diff A B`, `diff -u A B` | Normal and unified format, respectively. Equal files return 0 and differences return 1 |
 | `cp -f A B`, `mv -f A B` | Overwrite regular files within the granted scope. Same-file checks still apply |
+| `mv --update=none-fail A B` | Rename without overwriting. An existing target produces an error and exit code 1, so a following `&&` command does not run |
+| `mv --update=none A B`, `mv -n A B` | Silently skip an existing target and return success. `--no-clobber` is equivalent to `-n`. The last of `-f` and `-n` wins |
 
 ReMe checks static paths against the required read or write grants before starting a script. For example, `cp` needs read access to its source and write access to its destination. `mv` needs write access to both.
 

@@ -339,6 +339,8 @@ class ScopedFileOps:
         try:
             receipt = await getattr(self.fs.storage, method)(relative, *args, **kwargs)
         except FileSystemError as exc:
+            if method == "rename" and exc.code == "already_exists":
+                path = self._bind(args[0])
             raise self._error(exc, path) from None
         return MutationReceipt(
             tuple(self._bind(item) for item in receipt.changed_paths), receipt.change_token, receipt.atomic
