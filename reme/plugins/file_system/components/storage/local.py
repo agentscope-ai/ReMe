@@ -592,6 +592,8 @@ class WindowsIO:
     FILE_RENAME_POSIX_SEMANTICS = 0x02
     DELETE = 0x10000
     FILE_READ_ATTRIBUTES = 0x80
+    FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+    FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
     O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK = 1 << 28, 1 << 29, 1 << 30
 
     class BasicInfo(ctypes.Structure):
@@ -645,8 +647,13 @@ class WindowsIO:
     def _path(self, path, parent):
         return os.path.join(parent.path, path) if parent is not None else os.fspath(path)
 
-    def _handle(self, path, *, access=0x80, create=3, directory=False, share_delete=False):
-        flags = 0x00200000 | (0x02000000 if directory else 0)  # OPEN_REPARSE_POINT | BACKUP_SEMANTICS
+    def _handle(
+        self, path, *, access=0x80, create=3, allow_directory=False, require_directory=False, share_delete=False
+    ):
+        # BACKUP_SEMANTICS permits directories, but also opens ordinary files.
+        flags = self.FILE_FLAG_OPEN_REPARSE_POINT
+        if allow_directory or require_directory:
+            flags |= self.FILE_FLAG_BACKUP_SEMANTICS
         handle = self.kernel.CreateFileW(path, access, 3 | (4 if share_delete else 0), None, create, flags, None)
         if handle == ctypes.c_void_p(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())
@@ -654,16 +661,18 @@ class WindowsIO:
         try:
             if not self.kernel.GetFileInformationByHandleEx(handle, 9, ctypes.byref(tag), ctypes.sizeof(tag)):
                 raise ctypes.WinError(ctypes.get_last_error())
-            if tag[0] & 0x400:
+            if tag[0] & stat.FILE_ATTRIBUTE_REPARSE_POINT:
                 raise UnsupportedFileType("invalid_path", "reparse points are not allowed")
+            if require_directory and not tag[0] & stat.FILE_ATTRIBUTE_DIRECTORY:
+                raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), path)
             return handle
         except BaseException:
             self.kernel.CloseHandle(handle)
             raise
 
     @contextmanager
-    def _checked(self, path, *, access=0x80, directory=False):
-        handle = self._handle(path, access=access, directory=directory)
+    def _checked(self, path, *, access=0x80, allow_directory=False):
+        handle = self._handle(path, access=access, allow_directory=allow_directory)
         try:
             yield handle
         finally:
@@ -672,7 +681,7 @@ class WindowsIO:
     def open(self, path, flags, mode=0o600, *, dir_fd=None):
         path = self._path(path, dir_fd)
         if flags & self.O_DIRECTORY:
-            return Directory(path, self._handle(path, directory=True))
+            return Directory(path, self._handle(path, require_directory=True))
         write = bool(flags & (os.O_WRONLY | os.O_RDWR))
         access = (0x40000000 | self.FILE_READ_ATTRIBUTES) if write else 0x80000000
         create = 1 if flags & os.O_EXCL else 2 if flags & os.O_TRUNC else 4 if flags & os.O_CREAT else 3
@@ -697,7 +706,7 @@ class WindowsIO:
 
     def stat(self, name, *, dir_fd=None, follow_symlinks=False):
         path = self._path(name, dir_fd)
-        handle = self._handle(path, directory=True)
+        handle = self._handle(path, allow_directory=True)
         descriptor = self._descriptor(handle, os.O_RDONLY)
         try:
             return self.fstat(descriptor)
@@ -787,6 +796,6 @@ class WindowsIO:
             return FileTime(ticks & 0xFFFFFFFF, ticks >> 32)
 
         atime, mtime = map(timestamp, ns)
-        with self._checked(self._path(name, dir_fd), access=0x180, directory=True) as handle:
+        with self._checked(self._path(name, dir_fd), access=0x180, allow_directory=True) as handle:
             if not self.kernel.SetFileTime(handle, None, ctypes.byref(atime), ctypes.byref(mtime)):
                 raise ctypes.WinError(ctypes.get_last_error())

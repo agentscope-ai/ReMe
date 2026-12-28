@@ -22,7 +22,7 @@ from native_cases import invoke, storage_components
 from reme.app.schema import FlowError
 from reme.app.services import HttpService
 from reme.core.schema.file_path import BackendPath
-from reme.core.schema.file_system_error import FileSystemError
+from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.runtime.files import ScopedFileOps
 from reme.plugins.file_system.transfer.client import TransferTool, local_files
@@ -1125,6 +1125,45 @@ async def test_resource_mutations_wait_for_publication(make_app, monkeypatch, st
             assert (await invoke(app, "shell", cmd="echo ok > remefs://project/unrelated")).success
         result = await writer
         assert result.success, result.answer
+
+
+@pytest.mark.parametrize(
+    "attributes, error",
+    [
+        (stat.FILE_ATTRIBUTE_NORMAL, NotADirectoryError),
+        (stat.FILE_ATTRIBUTE_DIRECTORY, None),
+        (stat.FILE_ATTRIBUTE_DIRECTORY | stat.FILE_ATTRIBUTE_REPARSE_POINT, UnsupportedFileType),
+    ],
+)
+def test_windows_directory_open_checks_the_handle_type(attributes, error):
+    import ctypes
+    import errno
+    from ctypes import wintypes
+    from types import SimpleNamespace
+
+    from reme.plugins.file_system.components.storage.local import WindowsIO
+
+    def query(handle, kind, buffer, size):
+        assert handle == 42 and kind == 9
+        ctypes.cast(buffer, ctypes.POINTER(wintypes.DWORD))[0] = attributes
+        return True
+
+    closed = []
+    api = WindowsIO.__new__(WindowsIO)
+    api.kernel = SimpleNamespace(
+        CreateFileW=lambda *args: 42, GetFileInformationByHandleEx=query, CloseHandle=closed.append
+    )
+    flags = os.O_RDONLY | api.O_DIRECTORY | api.O_NOFOLLOW
+    if error is None:
+        directory = api.open("images", flags)
+        assert closed == []
+        api.close(directory)
+    else:
+        with pytest.raises(error) as exc:
+            api.open("images", flags)
+        if error is NotADirectoryError:
+            assert exc.value.errno == errno.ENOTDIR
+    assert closed == [42]
 
 
 def test_windows_file_change_uses_handle_change_time(tmp_path, monkeypatch):
