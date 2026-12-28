@@ -259,7 +259,7 @@ Otherwise keep essential sources in the summary. Preserve existing evidence and 
 
 ### 代码改法
 
-1. **统一授权范围（已改）。** 全局、Job、Step 的 `allowed_paths` 和 Agent 注入的 `_allowed_paths` 只接受当前工作区的 ReMeFS URI，例如 `["remefs://project/Orchid"]`。此前的本机路径写法配置时直接报错。[FileSystem](../../reme/plugins/file_system/components/file_system/service.py) 统一解析并取交集，保留文件与目录的授权区别。未指定时不额外限制，空列表禁止访问。存储后端不再映射本机路径。Step 的 `read_paths`、`write_paths` 继续使用目录配置名。
+1. **统一授权范围（已改）。** 全局、Job、Step 的 `allowed_paths` 和 Agent 注入的 `_allowed_paths` 只接受当前工作区的 ReMeFS URI，例如 `["remefs://project/Orchid"]`。同一个 Job 内，`allowed_paths` 只能统一设在 Job 上或分别设在各 Step 上。两处同时设置或填写本机路径都会在配置时直接报错。[FileSystem](../../reme/plugins/file_system/components/file_system/service.py) 统一解析并取交集，保留文件与目录的授权区别。未指定时不额外限制，空列表禁止访问。存储后端不再映射本机路径。Step 的 `read_paths`、`write_paths` 继续使用目录配置名。
 2. **越权查询（已改）。** [TraverseStep](../../reme/plugins/file_system/steps/traverse.py) 遇到任一越权起点时整次返回 `forbidden`，不回显路径。`search` 继续过滤不可见结果。
 
 **第 8 项验证。** Local、SQLite 的授权读写、相邻目录拒绝、权限交集、错误配置、图查询、搜索和会话读取共 12 个用例通过。另核对 Agent 配置只接受 ReMeFS URI。该组只验证授权行为。

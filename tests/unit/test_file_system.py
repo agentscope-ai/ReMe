@@ -998,12 +998,15 @@ async def test_http_and_mcp_share_workspace(make_app):
             }
 
 
-def test_allowed_paths_require_remefs_uris(make_app):
+def test_allowed_paths_configuration(make_app):
     for path in ("project/team", "/tmp/project/team", "remefs://project/%2e%2e"):
         with pytest.raises(ValueError, match="allowed_paths"):
             make_app(allowed_paths=[path])
     with pytest.raises(ValueError, match="allowed_paths"):
         make_app(jobs={"shell": {"allowed_paths": ["project/team"]}})
+    step = {"backend": "fs_shell_step", "allowed_paths": ["remefs://project/team"]}
+    with pytest.raises(ValueError, match="specify allowed_paths once"):
+        make_app(jobs={"shell": {"allowed_paths": ["remefs://project"], "steps": [step]}})
 
 
 @pytest.mark.parametrize("storage_workspace", ["local", "sqlite", "sftp"], indirect=True)
