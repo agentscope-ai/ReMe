@@ -89,14 +89,14 @@ defaults:
       description: |-
         Create, edit, delete or move one or more UTF-8 files in a single patch.
 
-        Use authorized, full `remefs://` file URIs without a trailing slash. Check the destination before creating or moving a file, as either operation can overwrite an existing file when permitted.
+        Use authorized, full `remefs://` file URIs without a trailing slash. For a rename alone, use `mv --update=none-fail SOURCE DEST` if Shell allows it.
 
         Wrap all edits in one `*** Begin Patch` and `*** End Patch` block.
 
         - `*** Add File: URI` creates a file and fails if it exists. Prefix every line of the new content with `+`, including blank lines.
         - `*** Update File: URI` edits an existing file. Read the latest text first. Begin each hunk with `@@`. Prefix unchanged context with a space, lines to remove with `-` and new lines with `+`. Preserve indentation after the prefix. Context and removal lines locate the edit in the existing text. If they cannot be matched, the edit fails. A hunk containing only `+` lines and no context appends to the end of the file.
         - `*** Delete File: URI` deletes a file. Verify its contents first and provide only the file URI.
-        - `*** Move to: URI` moves or renames a file without replacing an existing destination. Place it immediately after `*** Update File: URI` and include at least one hunk.
+        - `*** Move to: URI` renames a file while editing it and refuses to overwrite an existing destination. Put it directly after `*** Update File: URI` and include at least one hunk.
 
         Edits run in order without rollback. On failure, reread affected files and retry only the remaining changes.
 
@@ -137,14 +137,14 @@ defaults:
       description_zh: |-
         用一份补丁新建、编辑、删除或移动一个或多个 UTF-8 文件。
 
-        使用授权范围内完整的 `remefs://` 文件路径，末尾不加斜杠。新建或移动文件前先检查目标路径，权限允许时可能覆盖已有文件。
+        使用授权范围内完整的 `remefs://` 文件路径，末尾不加斜杠。只改名时，若 Shell 允许，使用 `mv --update=none-fail 源路径 目标路径`。
 
         用一对 `*** Begin Patch` 和 `*** End Patch` 包裹所有修改。
 
         - `*** Add File: URI` 仅新建文件，同名文件已存在时会失败。新内容的每行都以 `+` 开头，空行也要写 `+`。
         - `*** Update File: URI` 编辑已有文件。先读取最新原文，每个修改块以 `@@` 开头。行首空格表示保留的上下文，`-` 表示待删除的原文，`+` 表示新增内容。标记后保留原有缩进。工具根据上下文和待删除行定位修改位置，匹配不到就会失败。修改块只有 `+` 行且没有上下文时，内容追加到文件末尾。
         - `*** Delete File: URI` 删除文件。先确认文件内容，只需提供文件路径。
-        - `*** Move to: URI` 移动或重命名文件，拒绝覆盖已有目标。紧跟在 `*** Update File: URI` 后，后面至少写一个修改块。
+        - `*** Move to: URI` 用于边改内容边改名，拒绝覆盖已有目标。紧跟在 `*** Update File: URI` 后，至少写一个修改块。
 
         修改按顺序执行，失败时不会回滚。请重读涉及的文件，只重试尚未完成的修改。
 

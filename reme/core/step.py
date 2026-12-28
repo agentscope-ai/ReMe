@@ -6,11 +6,11 @@ from ..app import BaseStep as FrameworkStep
 from ..app import Settings
 from .job_scope import tool_limits
 from .prompt import PromptHandler
-from .schema.file_path import PathRestrictions
+from .schema.file_path import PathRestrictions, RemeUri
 
 
 class StepSettings(Settings):
-    allowed_paths: list[str] | None = None
+    allowed_paths: list[RemeUri] | None = None
 
 
 class BaseStep(FrameworkStep):

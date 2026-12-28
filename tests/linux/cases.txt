@@ -96,6 +96,10 @@ cp -r @/d @/tree
 mv @/a @/new
 mv @/a @/b
 mv -f @/a @/b
+mv --force @/a @/b
+mv -n @/a @/new
+mv --no-clobber @/a @/d
+mv --update=none @/a @/b && echo ok
 mv @/a @/d
 mv @/d @/newdir
 mv @/a @/b @/d

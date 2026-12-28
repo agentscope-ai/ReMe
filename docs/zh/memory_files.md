@@ -69,6 +69,8 @@ reme update_frontmatter path=remefs://project/mail-practice/draft.md \
 | 只改审核次数 | 取出 `review`，改完再传整个对象。`review.attempts` 会当成一个新字段名 |
 | 保存布尔值或文字 | `value=true` 是布尔值，`'value="true"'` 是文字。`value=null` 仍保留字段 |
 
+通过 ReMe 的 Agent 工具更新索引标签时，如果模型把数组写成 JSON 字符串，工具会解析一次，再按原有规则校验。直接调用 API 时仍须传数组。其他字段中的字符串保持原样。
+
 ## 4. 一次看完目录里的笔记信息 {#list-frontmatter}
 
 ```bash

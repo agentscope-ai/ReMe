@@ -11,6 +11,7 @@ from .base_jsonl import BaseJsonlWatcher
 from .jsonl_replay import defer_parts
 
 _AUTOMATIC_CONTEXT = ("agents_md.instructions", "environments.environment_context")
+_HIDDEN_INPUT = ("skills.selected_skill_instructions", "multi_agent.subagent_notification")
 
 
 def _user_parts(item):
@@ -18,17 +19,16 @@ def _user_parts(item):
     metadata = item.get("internal_chat_message_metadata_passthrough") or {}
     kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
     if not isinstance(kinds, list) or not isinstance(raw, list) or len(kinds) != len(raw):
-        return raw, {}
-    visible = []
-    paths = {}
+        raw = blocks(raw)
+        kinds = [None] * len(raw)
     for i, (block, origin) in enumerate(zip(raw, kinds)):
-        if origin in _AUTOMATIC_CONTEXT or origin == "images.wrapper":
+        if not isinstance(block, dict) or origin in _AUTOMATIC_CONTEXT or origin == "images.wrapper":
             continue
+        path = block.get("path") if block.get("type") == "local_image" else None
         if (
             origin in ("user.image", "images.image")
             and 0 < i < len(raw) - 1
             and kinds[i - 1] == kinds[i + 1] == "images.wrapper"
-            and isinstance(block, dict)
             and block.get("type") == "input_image"
             and isinstance(raw[i - 1], dict)
             and isinstance(raw[i - 1].get("text"), str)
@@ -37,23 +37,25 @@ def _user_parts(item):
         ):
             match = re.fullmatch(r'<image(?: name=\[Image #\d+\])? path="(.+)">', raw[i - 1].get("text", ""))
             if match:
-                paths[len(visible)] = match[1]
-        visible.append(block)
-    return visible, paths
+                path = match[1]
+        yield block, origin, path
 
 
 def _project(item, role):
-    raw, paths = _user_parts(item) if role == "user" else (item.get("content", []), {})
     if role != "user":
-        parts = content(raw)
+        parts = content(item.get("content", []))
         return parts, parts
     # Match the inline image to the local-image event using the path only
     # inside the projection digest. Never open it or add it to the transcript.
     parts, projection = [], []
-    for index, block in enumerate(blocks(raw)):
+    for block, origin, path in _user_parts(item):
         group = content([block])
+        if origin in _HIDDEN_INPUT:
+            # Count the native message for replay and allow the parent to reply.
+            # Only visible input can match a user event or start a transcript range.
+            parts.extend({"hidden_digest": sha256(encode(part)).hexdigest()} for part in group)
+            continue
         parts.extend(group)
-        path = block.get("path") if block.get("type") == "local_image" else paths.get(index)
         if path and group:
             projection.append({"type": "local_image", "path": path})
         else:

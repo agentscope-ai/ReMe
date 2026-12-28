@@ -1,9 +1,9 @@
 """Conditionally replace one editable Markdown field without changing its body."""
 
-from pydantic import Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import Field, JsonValue, TypeAdapter
 
 from reme.app import FlowError, Ref, Request, register
-from reme.core.job_scope import current_run
+from reme.core.job_scope import decode_agent_array
 from reme.core.schema.file_path import RemePath, RemeUri
 from reme.core.schema.file_system_error import FileSystemError
 
@@ -27,14 +27,8 @@ def _same_value(old, new):
     return old == new
 
 
-def _tag_array(index, value, *, decode):
+def _tag_array(index, value):
     """Keep the first spelling of each indexed tag and reject unsearchable entries."""
-    if decode:
-        # Some models serialize the array again when the tool also accepts strings.
-        try:
-            value = _JSON_VALUE.validate_json(value, strict=True)
-        except ValidationError:
-            value = None
     if not isinstance(value, list):
         raise FileSystemError(
             "invalid_tags",
@@ -98,8 +92,7 @@ class UpdateFrontmatterStep(FileSystemStep):
             )
         index = self.tag_index
         if index and index.file_system is self.file_system and key == index.tag_key and index.accepts(path):
-            decoded = isinstance(value, str) and current_run(self.ctx) is not None
-            value = _tag_array(index, value, decode=decoded)
+            value = _tag_array(index, decode_agent_array(value))
         async with self.file_system.files(scope=scope) as files:
             blob = await files.read_blob(path)
             fields, body = editable_frontmatter(blob.data.decode())

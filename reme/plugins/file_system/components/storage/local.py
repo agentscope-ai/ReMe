@@ -11,16 +11,10 @@ from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextma
 from ctypes import wintypes
 from dataclasses import dataclass
 from hashlib import sha256
-from pathlib import Path
 from weakref import WeakValueDictionary
 
 from reme.app import TaskContext, register
-from reme.core.schema.file_path import (
-    BackendPath,
-    PathGrant,
-    RemePath,
-    validate_portable_filename,
-)
+from reme.core.schema.file_path import BackendPath, validate_portable_filename
 from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
 from reme.core.workspace import lock_workspace, runtime_directories
 from reme.plugins.file_system.schema.storage import (
@@ -542,39 +536,6 @@ class LocalStorage(BaseStorage):
                     return BackendMutationReceipt((path,), self._info(path, after).change_token, True)
 
         return await self._mutate(update, path, expected_token=expected_token)
-
-    async def map_workspace_paths(self, allowed):
-        if allowed is None:
-            return None
-        if not isinstance(allowed, (list, tuple)):
-            return ()
-        root = self.paths.workspace.joinpath(*self.root.parts)
-        result = []
-        for value in allowed:
-            if not isinstance(value, (str, Path)):
-                return ()
-            raw = str(value)
-            if not raw or raw.startswith("~") or "://" in raw:
-                return ()
-            native = Path(raw)
-            native = native if native.is_absolute() else self.paths.workspace / native
-            try:
-                BackendPath(native.relative_to(self.paths.workspace).parts)
-                if root.is_relative_to(native):
-                    result.append(PathGrant(RemePath()))
-                    continue
-                relative = BackendPath(native.relative_to(root).parts)
-                info = await self.stat(relative)
-            except FileSystemError as exc:
-                if exc.code != "not_found":
-                    return ()
-                recursive = True
-            except (ValueError, OSError):
-                return ()
-            else:
-                recursive = info.kind == "directory"
-            result.append(PathGrant(RemePath(relative.parts), recursive))
-        return tuple(result)
 
 
 @dataclass

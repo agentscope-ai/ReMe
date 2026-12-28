@@ -45,7 +45,9 @@ jobs:
 
 先创建项目目录。即使 Step 请求写权限，[FileSystem](../../reme/plugins/file_system/components/file_system/service.py) 也会遵守 `read_only`。命令列表同时排除了 Shell 中的 `python` 和 `python3`。
 
-将 `jobs.file-system.shell.allowed_paths` 设为 `[project/team]`，即可把这个 Job 的所有 Step 限制在一个子目录内，无需替换 Step 列表。文件操作还须同时满足 `allowed_paths`、Agent 授权和 Step 的读写限制。空列表表示禁止访问。
+将 `jobs.file-system.shell.allowed_paths` 设为 `["remefs://project/team"]`，可把整个 Job 限制在同一个子目录内。各 Step 需要不同范围时，分别设置 `steps[].settings.allowed_paths`。同一个 Job 只能选一种写法，同时设置会在启动时报错。
+
+Local、SQLite 和 SFTP 都使用 ReMeFS URI。实际权限取全局 `allowed_paths`、Job 或 Step 的 `allowed_paths`、Agent 注入的 `_allowed_paths` 以及 Step 读写权限的交集。未设置时不额外限制，空列表禁止访问。已有文件在本次调用内只授权该文件本身，目录或尚不存在的路径覆盖其子树。
 
 ```bash
 mkdir -p .reme-demo-reader/project

@@ -19,7 +19,7 @@ from reme.plugins.context_agent.components.agent_wrapper import (
     CcAgentWrapper,
     CodexAgentWrapper,
 )
-from reme.plugins.context_agent.runtime.tools import agent_tools
+from reme.plugins.context_agent.runtime.tools import agent_tools, configured_job_arguments, invoke_tool
 from reme.plugins.file_system.documents.markdown import editable_frontmatter
 
 pytestmark = pytest.mark.usefixtures("review_plugin")
@@ -65,8 +65,9 @@ async def batch(app, review, *, cursor=1):
         options = wrapper._session_options(kwargs)
 
         async def call(name, *, ok=True, **args):
-            assert name in options["job_tools"]
-            result = await invoke(app, name, **args, **options["injected_job_kwargs"])
+            result = await invoke_tool(
+                app.job_manager.jobs[name], args, options["injected_job_kwargs"], options["job_tools"]
+            )
             assert result.success is ok, (name, args, result.answer)
             return result.answer if result.success else result.metadata["error"]["message"]
 
@@ -294,6 +295,70 @@ async def test_record_and_file_skill_examples_work_together(make_app, language):
             assert editable_frontmatter(await call("shell", cmd=f"cat {path}")) == (saved, revised)
 
         await batch(app, review)
+
+
+def test_configured_tool_grants_require_uri_lists():
+    for paths in ([], [ROOT, SUMMARY]):
+        options = {"_allowed_paths": paths}
+        assert configured_job_arguments(options) == options
+    for invalid in (ROOT, ["/tmp/note.md"], ["project/team"], {ROOT}):
+        with pytest.raises(ValueError):
+            configured_job_arguments({"_allowed_paths": invalid})
+    with pytest.raises(ValueError, match="Invalid injected"):
+        configured_job_arguments({"_agent_tool": True})
+
+
+async def test_agent_tool_decodes_only_indexed_tag_arrays_once(make_app, storage):
+    async with make_app(components=storage_components(storage)) as app:
+        path = "remefs://project/Orchid/stats.md"
+        patch = f"*** Begin Patch\n*** Add File: {path}\n+ok\n*** End Patch"
+        assert (await app.call("apply_patch", patch=patch)).success
+        job = app.job_manager.jobs["update_frontmatter"]
+
+        async def update(value, key="memory_tags"):
+            return await invoke_tool(job, {"path": path, "key": key, "value": value}, {}, {job.name})
+
+        encoded = '["统计", "审计"]'
+        saved = await update(encoded)
+        assert saved.success and saved.answer["changed"]
+        assert not (await update(["统计", "审计"])).answer["changed"]
+        assert (await update(encoded, "description")).success
+        for bad in (json.dumps(encoded), '["统计", false]', '["统计"] extra'):
+            rejected = await update(bad)
+            assert not rejected.success and rejected.metadata["error"]["code"] == "invalid_tags"
+
+        direct = await app.call("update_frontmatter", path=path, key="memory_tags", value=encoded)
+        assert not direct.success and direct.metadata["error"]["code"] == "invalid_tags"
+        fields = (await app.call("list_frontmatter", path=path)).answer["items"][0]["frontmatter"]
+        assert fields == {"memory_tags": ["统计", "审计"], "description": encoded}
+
+
+async def test_agent_traverse_validates_decoded_paths_before_reading(make_app, storage):
+    async with make_app(components=storage_components(storage)) as app:
+        root = "remefs://project/Orchid"
+        paths = [f"{root}/rules.md", f"{root}/audit.md"]
+        job = app.job_manager.jobs["traverse"]
+
+        async def traverse(value):
+            return await invoke_tool(job, {"path": value}, {"_allowed_paths": [root]}, {job.name})
+
+        direct = await app.call("traverse", path=paths)
+        assert direct.success
+        encoded = json.dumps(paths)
+        result = await traverse(encoded)
+        assert result.success and result.metadata["graph"] == direct.metadata["graph"]
+        assert (await traverse(paths[0])).metadata["graph"]["seeds"] == paths[:1]
+        repeated = await traverse(json.dumps([paths[0]] * 1001))
+        assert repeated.metadata["graph"]["seeds"] == paths[:1]
+        oversized = await traverse(json.dumps([f"{root}/{i}.md" for i in range(1001)]))
+        assert not oversized.success and oversized.metadata["error"]["code"] == "invalid_request"
+        assert not (await app.call("traverse", path=encoded)).success
+        for bad in ("[]", json.dumps(encoded), encoded + " trailing", json.dumps([paths[0], "/tmp/a.md"])):
+            rejected = await traverse(bad)
+            assert not rejected.success and rejected.metadata["error"]["code"] == "invalid_request"
+        denied = await traverse(json.dumps([paths[0], "remefs://project/Other/a.md"]))
+        assert not denied.success and denied.metadata["error"]["code"] == "forbidden"
+        assert "graph" not in denied.metadata
 
 
 async def test_note_lifecycle_and_protected_metadata(make_app):
@@ -595,7 +660,7 @@ async def test_custom_skill_invalid_header_and_removal_keep_batch_pending(make_a
     "shell",
     [
         {"steps": [{"backend": "fs_shell_step", "read_paths": ["global_dir"], "skill_roots": []}]},
-        {"allowed_paths": ["global"]},
+        {"allowed_paths": ["remefs://global"]},
     ],
 )
 async def test_shell_grants_do_not_publish_unreadable_skills(make_app, shell):
@@ -641,7 +706,7 @@ async def test_skill_scope_is_read_only_and_exact(make_app):
         await batch(app, review)
         agent = await pending_agent(app, 2)
         with pytest.raises(FileSystemError, match="not authorized"):
-            await agent.run(allowed=["plugin"])
+            await agent.run(allowed=["remefs://plugin"])
         assert await agent.inbox.has_pending()
 
 

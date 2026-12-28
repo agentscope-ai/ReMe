@@ -33,7 +33,7 @@ async def test_stat_text_and_formats(make_app, storage):
         assert (await shell(app, f"stat --format=%Y {NOTE}")).strip().isdecimal()
         assert await shell(app, f"stat -c %F {NOTE} {ROOT}") == "regular file\ndirectory\n"
         for flag in ("", "-c %s"):
-            await shell(app, f"stat {flag} {NOTE}", 2, _allowed_paths=["global"])
+            await shell(app, f"stat {flag} {NOTE}", 2, _allowed_paths=["remefs://global"])
 
 
 @pytest.mark.parametrize("absent", [True, False])
@@ -56,7 +56,7 @@ async def test_only_shell_is_published(tmp_path, absent):
             if not absent:
                 assert await shell(app, f"{name} -c 'print(sorted(vars(reme)))'") == "['cat']\n"
             cmd = f"{name} - <<'PY'\nreme.cat('{NOTE}')\nPY"
-            assert await shell(app, cmd, 2, _allowed_paths=["global"]) == ""
+            assert await shell(app, cmd, 2, _allowed_paths=["remefs://global"]) == ""
 
 
 @pytest.mark.parametrize(
@@ -139,7 +139,7 @@ done""",
             "test ! -e remefs://global/private",
             "od -c remefs://global/private",
         ]:
-            await shell(app, f"echo bad > {NOTE}; {cmd}", 2, _allowed_paths=["project"])
+            await shell(app, f"echo bad > {NOTE}; {cmd}", 2, _allowed_paths=["remefs://project"])
         await shell(app, f"test -e {NOTE}", 1)
 
 
@@ -227,7 +227,7 @@ async def test_block_output_preflight_and_limits(make_app):
             (f"if true; then echo x; fi > {NOTE} >> {NOTE}", "shell_syntax"),
             ("for n in a; do echo x; done >", "shell_syntax"),
         ]:
-            result = await invoke(app, "shell", cmd=cmd, _allowed_paths=["project"])
+            result = await invoke(app, "shell", cmd=cmd, _allowed_paths=["remefs://project"])
             data = result.metadata["reme_shell"]
             assert data["error"]["code"] == error and not data["changed_paths"], (cmd, data)
 
@@ -399,6 +399,40 @@ async def test_jq_interpolation_and_variable_binding(make_app):
         for query in [r'"\(.x"', "2 as $z | $missing", "1 as $n |", "1 as $n | badfunc", "1 as $n | . |"]:
             await shell(app, f"echo bad > {NOTE}; jq -n '{query}'", 2)
             await shell(app, f"test -e {NOTE}", 1)
+
+
+async def test_mv_update_options(make_app):
+    async with make_app() as app:
+        folder = f"{ROOT}/dest"
+        target = f"{folder}/note.txt"
+        await shell(app, f"mkdir {folder}; echo new > {NOTE}; echo old > {target}")
+        for flags in ("-fn", "--force --no-clobber", "--update=none"):
+            result = await invoke(app, "shell", cmd=f"mv {flags} {NOTE} {folder}")
+            assert result.success and not result.metadata["reme_shell"]["changed_paths"]
+        result = await invoke(app, "shell", cmd=f"mv --update=none-fail {NOTE} {folder}")
+        data = result.metadata["reme_shell"]
+        assert data["error"]["code"] == "already_exists" and target in data["stderr"]
+        assert not data["changed_paths"]
+        await shell(app, f"echo bad > {NOTE}; mv --update=invalid {NOTE} {folder}", 2)
+        assert await shell(app, f"cat {NOTE} {target}") == "new\nold\n"
+        await shell(app, f"mv -nf {NOTE} {folder}")
+        assert await shell(app, f"cat {target}") == "new\n"
+        await shell(app, f"mv -n {target} {NOTE}")
+        assert await shell(app, f"cat {NOTE}") == "new\n"
+        assert "--update=none-fail" in await shell(app, "mv --help")
+
+
+async def test_mv_no_clobber_continues_after_duplicate_names(make_app, storage):
+    async with make_app(components=storage_components(storage)) as app:
+        for i, (flags, code) in enumerate((("-n", 0), ("--update=none", 0), ("--update=none-fail", 1))):
+            src, dest = f"{ROOT}/src{i}", f"{ROOT}/dest{i}"
+            await shell(app, f"mkdir {src} {dest}; echo first > {NOTE}; echo second > {src}/note.txt; touch {src}/next")
+            result = await invoke(app, "shell", cmd=f"mv {flags} {NOTE} {src}/note.txt {src}/next {dest}")
+            data = result.metadata["reme_shell"]
+            assert data["exit_code"] == code
+            assert bool(data["stderr"]) == bool(code)
+            assert await shell(app, f"cat {dest}/note.txt {src}/note.txt") == "first\nsecond\n"
+            await shell(app, f"test -e {dest}/next")
 
 
 @pytest.mark.parametrize("command", ["cp", "mv"])

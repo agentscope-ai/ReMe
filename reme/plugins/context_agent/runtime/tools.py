@@ -2,8 +2,12 @@
 
 from contextvars import ContextVar
 
-from reme.core.job_scope import tool_limits
+from pydantic import TypeAdapter
 
+from reme.core.job_scope import tool_limits
+from reme.core.schema.file_path import RemeUri
+
+_ALLOWED_PATHS = TypeAdapter(list[RemeUri])
 agent_tools = ContextVar("reme_agent_tools", default=None)
 
 
@@ -27,6 +31,8 @@ def configured_job_arguments(options: dict | None) -> dict:
     for name in options:
         if not isinstance(name, str) or (private_argument(name) and name != "_allowed_paths"):
             raise ValueError(f"Invalid injected Job argument: {name!r}")
+    if options.get("_allowed_paths") is not None:
+        _ALLOWED_PATHS.validate_python(options["_allowed_paths"], strict=True)
     return options.copy()
 
 
@@ -46,6 +52,7 @@ async def invoke_tool(job, arguments, injected, names, *, owner="the agent"):
         raise PermissionError("Tool is not authorized for this agent")
     kwargs = tool_arguments(arguments, injected, owner=owner)
     limits = {k: kwargs.pop(k) for k in list(kwargs) if private_argument(k)}
+    limits["_agent_tool"] = True
     token = tool_limits.set(limits)
     try:
         from reme.plugins.file_system.transfer.client import TransferTool

@@ -8,7 +8,7 @@ from hashlib import sha256
 from unittest.mock import AsyncMock
 
 import pytest
-from native_cases import invoke, storage_components
+from native_cases import invoke, restart, storage_components
 
 from reme import ReMe
 from reme.core.schema.file_system_error import FileSystemError
@@ -185,7 +185,7 @@ async def test_restart_keeps_citations_and_pending_turns(make_app, tmp_path, mon
         metadata = meta.read_bytes()
         messages = path.read_bytes()
 
-    async with make_app("default", components=immediate_inboxes()) as app:
+    async with restart(app) as app:
         current = await invoke(app, "shell", **citation)
         assert current.success and current.answer == original.answer
         wrong = await invoke(app, "shell", **item["reme_shell"], expected_generation="other")
@@ -510,7 +510,7 @@ async def test_transient_read_retries_and_all_expired_skip(make_app, tmp_path, m
         agent.agent_wrapper.reply.assert_not_awaited()
         assert not await inbox.has_pending()
         assert not (await inbox.state()).get("acked")
-    async with make_app("default", components=immediate_inboxes()) as app:
+    async with restart(app) as app:
         assert not await (await app.component("inbox", "auto_memory")).has_pending()
 
 
@@ -560,7 +560,7 @@ async def test_unread_batch_fails_after_three_attempts_and_survives_restart(make
         assert agent.agent_wrapper.reply.await_count == 3
         assert (await agent.inbox.state()) == before
 
-    async with make_app("default", components=immediate_inboxes()) as app:
+    async with restart(app) as app:
         agent = await app.component("context_agent", name)
         assert await agent.inbox.has_pending()
 
@@ -647,7 +647,7 @@ async def test_interrupted_append_defers_only_the_uncommitted_session(make_app, 
         assert (await inbox.state())["ready"] == refs
         path.write_bytes(pending)
 
-    async with make_app("default", components=immediate_inboxes()) as app:
+    async with restart(app) as app:
         inbox = await app.component("inbox", "auto_memory")
         for _ in range(2):
             assert (await invoke(app, "watch_codex")).answer["failed_files"] == 0
@@ -738,7 +738,7 @@ async def test_session_owns_images_and_cleanup_respects_pending_turns(make_app, 
         assert result.success and set(result.answer["deleted"]) == expected
         assert (await invoke(app, "cleanup_resources")).answer == {"deleted": []}
 
-    async with make_app("default", components=options) as app:
+    async with restart(app) as app:
         assert (await invoke(app, "watch_codex")).answer["files"] == 0
         box = await app.component("inbox", "auto_memory")
         (hint,) = await box.read((await box.state())["ready"])
@@ -751,7 +751,7 @@ async def test_session_owns_images_and_cleanup_respects_pending_turns(make_app, 
     copy.write_bytes(log.read_bytes())
     copy.replace(log)
     write_session(tmp_path, "finished", turn="new")
-    async with make_app("default", components=options) as app:
+    async with restart(app) as app:
         assert not (await invoke(app, "watch_codex")).answer["failed_files"]
         box = await app.component("inbox", "auto_memory")
         assert {ref["item"]["turn_id"] for ref in (await box.state())["ready"]} == {"pending", "new"}
@@ -782,7 +782,7 @@ async def test_interrupted_retirement_resumes_without_replaying_messages(make_ap
         assert json.loads((folder / "meta.json").read_text())["retired_token"]
         assert (folder / "messages.jsonl").exists() != after_unlink
 
-    async with make_app("default", components=immediate_inboxes()) as app:
+    async with restart(app) as app:
         assert (await invoke(app, "cleanup_resources")).success
         assert not (folder / "messages.jsonl").exists()
         assert "generation" not in json.loads((folder / "meta.json").read_text())
@@ -806,7 +806,7 @@ async def test_failed_image_cleanup_keeps_ownership_when_session_resumes(make_ap
             assert not (await invoke(app, "cleanup_resources")).success
         assert image.exists()
     write_session(tmp_path, "chat", turn="second")
-    async with make_app("default", components=immediate_inboxes()) as app:
+    async with restart(app) as app:
         assert (await invoke(app, "watch_codex")).success
         await acknowledge_turn(app, "second")
         assert (await invoke(app, "cleanup_resources")).success
@@ -818,7 +818,7 @@ async def test_resource_grant_alone_cannot_write_inboxes(make_app, tmp_path):
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
         for job in ("watch_codex", "cleanup_resources"):
-            assert not (await invoke(app, job, _allowed_paths=["resource"])).success
+            assert not (await invoke(app, job, _allowed_paths=["remefs://resource"])).success
         assert not (tmp_path / "workspace/resource/codex/first").exists()
         assert (await invoke(app, "watch_codex")).success
         assert len((await (await app.component("inbox", "auto_memory")).state())["ready"]) == 1
@@ -849,7 +849,7 @@ async def test_damaged_cursor_blocks_only_its_own_session(make_app, tmp_path, da
     else:
         cursor.write_bytes(b"{" if damage == "json" else b" " * (9 << 20))
     write_session(tmp_path, "healthy")
-    async with make_app("default", components=immediate_inboxes()) as app:
+    async with restart(app) as app:
         result = await invoke(app, "watch_codex")
         assert not result.success and result.metadata["collection"]["failed_files"] == 1
         await acknowledge_turn(app, "healthy")
@@ -860,7 +860,7 @@ async def test_damaged_cursor_blocks_only_its_own_session(make_app, tmp_path, da
     else:
         assert cursor.read_bytes() == (b"{" if damage == "json" else b" " * (9 << 20))
     cursor.write_bytes(saved)
-    async with make_app("default", components=immediate_inboxes()) as app:
+    async with restart(app) as app:
         assert (await invoke(app, "watch_codex")).answer["files"] == 0
 
 
@@ -1198,7 +1198,7 @@ async def test_first_collection_ownership(first_collection, tmp_path, monkeypatc
     retry = failure in ("retry", "cursor")
     if not retry:
         next((tmp_path / "codex").rglob("*.jsonl")).rename(tmp_path / "rotated.jsonl")
-    async with start() as app:
+    async with restart(app) as app:
         store = await app.component("resource_store", "harness")
         assert (await invoke(app, "cleanup_resources")).answer == {"deleted": []}
         if retry:
@@ -1284,7 +1284,7 @@ async def test_retirement_survives_interrupted_receipt_cleanup(
             assert not await files.exists(path)
             assert json.loads(await files.collect(path.parent.child("meta.json")))["retired_token"]
 
-    async with start() as app:
+    async with restart(app) as app:
         write_session(tmp_path, "draft", turn="next")
         if resume == "watch":
             assert (await invoke(app, "watch_codex")).metadata["collection"]["failed_files"] == 1
@@ -1417,7 +1417,7 @@ async def test_model_rejection_stops_only_its_directory(make_app, tmp_path, stor
         assert [ref["item"]["turn_id"] for ref in state["ready"]] == list("012345")
         assert len(state["acked"]) == 1
 
-    async with make_app("default", components=options) as app:
+    async with restart(app) as app:
         agent = await app.component("context_agent", "auto_memory")
         agent.agent_wrapper.reply = reply
         reject = False
@@ -1462,7 +1462,7 @@ async def test_append_keeps_image_ownership_across_interruption(draft_session, t
         for box in store.inboxes:
             assert not await box.has_pending()
 
-    async with start() as app:
+    async with restart(app) as app:
         assert not (await invoke(app, "watch_codex")).answer["failed_files"]
         await acknowledge_turn(app, "new")
         monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf") if days == 7 else 0)

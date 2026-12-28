@@ -81,7 +81,7 @@ remefs://project/mailer/review.md -> remefs://project/mailer/links.md (depth=2, 
 
 ## 从多篇笔记一起查 {#multiple}
 
-将两端放进同一组起点。
+查询多个起点时，给 `path` 传一个路径数组。通过 ReMe 的 Agent 工具调用时，如果模型把数组写成 JSON 字符串，工具会解析一次，再逐个检查路径和权限。直接调用 API 时，多路径仍须传数组。
 
 ```bash
 reme traverse 'path=["remefs://project/mailer/review.md","remefs://project/mailer/tue.md"]' direction=both depth=1 --json

@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager, nullcontext
 from reme.app import Ref, register
 from reme.app.utils.concurrency import finish_cleanup
 from reme.core.component import BaseComponent
-from reme.core.schema.file_path import PathRestrictions, RemePath, portable_filename_key
+from reme.core.schema.file_path import BackendPath, PathGrant, PathRestrictions, RemePath, portable_filename_key
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.schema.file_system_config import FileSystemConfig
 from reme.plugins.file_system.schema.python_execution import PythonRequest
@@ -88,14 +88,32 @@ class FileSystem(BaseComponent):
             for path in paths:
                 await files.mkdir(path, parents=True)
 
-    async def map_workspace_paths(self, allowed_paths):
-        if not isinstance(allowed_paths, PathRestrictions):
-            return await self.storage.map_workspace_paths(allowed_paths)
-        limits = None
-        for source in allowed_paths.sources:
-            grants = await self.map_workspace_paths(source)
-            limits = grants if limits is None else intersect_paths(limits, grants)
-        return limits
+    async def resolve_allowed_paths(self, allowed_paths):
+        """Intersect ReMeFS grants and keep existing files scoped to the file itself."""
+        if allowed_paths is None:
+            return None
+        if isinstance(allowed_paths, PathRestrictions):
+            limits = None
+            for source in allowed_paths.sources:
+                grants = await self.resolve_allowed_paths(source)
+                limits = grants if limits is None else intersect_paths(limits, grants)
+            return limits
+
+        if not isinstance(allowed_paths, (list, tuple)):
+            return ()
+        result = []
+        for raw in allowed_paths:
+            path = RemePath.parse(raw)
+            try:
+                info = await self.storage.stat(BackendPath(path.parts))
+            except FileSystemError as exc:
+                if exc.code != "not_found":
+                    return ()
+                recursive = True
+            else:
+                recursive = info.kind == "directory"
+            result.append(PathGrant(path, recursive))
+        return tuple(result)
 
     async def view_image(self, request: ViewImageRequest, *, scope: CallScope):
         return await self._run_call("view_image", ViewImageRequest.model_validate(request), scope)
