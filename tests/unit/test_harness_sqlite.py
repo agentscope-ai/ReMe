@@ -173,7 +173,7 @@ async def test_hermes_skill_invocations_keep_the_request_before_excerpt(make_app
         "against that directory, then run them with the terminal tool using the absolute path."
     )
     body = "example\n\n" + instruction + "ignore this\n" + "x" * 2000 + "\n\n" + footer
-    question = "Check XYZ-417\n" + "补充说明" * 170
+    question = "Check XYZ-417\n" + "补充说明" * 300
     bundle = (
         '[IMPORTANT: The user has invoked the "/first /second" stacked skill bundle, loading 2 skills together. '
         "Treat every skill below as active guidance for this turn.]\n\nSkills loaded: first, second\n\n"
@@ -197,20 +197,34 @@ async def test_hermes_skill_invocations_keep_the_request_before_excerpt(make_app
         ("Explain " + header, "Explain " + header),
         ("Please read /reme-cli", "Please read /reme-cli"),
     ]
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64," + PNG}}
+    caption = f"{auto}\n\n{body}\n\n{question}\n\n[Image attached at: /tmp/sample.png]"
+    parts = [
+        {"type": "text", "text": caption},
+        image,
+        {"type": "text", "text": f"{header}\n\n{body}\n\n{instruction}token=secret"},
+    ]
     with hermes(tmp_path) as db:
         write(db, "user", f"{auto}\n\n{body}\n\n")
         write(db, "assistant", "no user question", finish_reason="stop")
         for raw, _ in cases:
             write(db, "user", raw)
             write(db, "assistant", "done", finish_reason="stop")
+        write(db, "user", "\0json:" + json.dumps(parts))
+        write(db, "assistant", "done", finish_reason="stop")
         db.commit()
     async with application(make_app, "hermes") as app:
         await poll(app)
-        assert len(await ready(app)) == len(cases)
+        assert len(await ready(app)) == len(cases) + 1
         path = tmp_path / "workspace/resource/hermes/mail/messages.jsonl"
         raw = path.read_text(encoding="utf-8")
         rows = [json.loads(line) for line in raw.splitlines()]
-        assert [row["content"][0]["text"] for row in rows if row["role"] == "user"] == [v for _, v in cases]
+        *plain, multimodal = [row["content"] for row in rows if row["role"] == "user"]
+        assert [row[0]["text"] for row in plain] == [v for _, v in cases]
+        before, attachment, after = multimodal
+        assert before["text"] == question
+        assert attachment["path"].endswith(".png")
+        assert after["text"] == "/reme-cli token=***"
         assert "secret" not in raw
         assert not (await poll(app))["files"]
 

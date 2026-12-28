@@ -2,6 +2,10 @@
 
 import re
 
+from .base import blocks, content
+
+_IMAGE_HINTS = re.compile(r"\n(?:\n\[Image attached(?: at)?: [^\n]+\])+\Z")
+
 _SINGLE = re.compile(
     r'\[IMPORTANT: The user has invoked the "([^"\n]+)" skill, indicating they want '
     r"you to follow its instructions\. The full skill content is loaded below\.\]\n\n"
@@ -45,10 +49,24 @@ def _after_payload(text, start):
     return None
 
 
+def user_content(raw):
+    """Extract requests from Hermes text blocks before redaction and truncation."""
+    parts = blocks(raw)
+    has_images = any(part.get("type") == "image_url" for part in parts)
+    for i, part in enumerate(parts):
+        text = part.get("text")
+        if not isinstance(text, str) or not text.startswith("[IMPORTANT: The "):
+            continue
+        # Hermes appends image locations to the caption after the Skill payload.
+        caption = _IMAGE_HINTS.sub("", text) if has_images else text
+        request = skill_request(caption)
+        if request != caption:
+            parts[i] = {**part, "text": request}
+    return content(parts)
+
+
 def skill_request(text):
-    """Return unrecognized or incomplete input unchanged, including non-text messages."""
-    if not isinstance(text, str) or not text.startswith("[IMPORTANT: The "):
-        return text
+    """Return unrecognized or incomplete envelopes unchanged."""
     # A gateway can prepend several skills to a typed request or slash command.
     start = 0
     while auto := _AUTO.match(text, start):
