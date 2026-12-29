@@ -139,8 +139,17 @@ test("developer exercises keep live and offline finance configurations separate"
     const dir = path.join(generatedDir, lang, "plugins");
     for (const slug of ["index", "manifest", "auto-finance"]) {
       const page = await readFile(path.join(dir, slug + ".md"), "utf8");
-      const config = [...page.matchAll(/^```yaml\n([\s\S]*?)^```/gm)]
-        .map(match => parseYaml(match[1])).find(value => value.extends === preset);
+      const examples = [...page.matchAll(/^```yaml\n([\s\S]*?)^```/gm)].map(match => parseYaml(match[1]));
+      const config = examples.find(value => value.extends === preset);
+      if (slug === "manifest") {
+        assert.equal(config, undefined, "reuse the offline demo instead of duplicating it");
+        const override = examples.find(value => value.extends === "finance-demo.yaml");
+        assert.deepEqual(override?.schedules, { record: { cron: "*/15 * * * *" } });
+        assert.equal(override.jobs, undefined, "keep the inherited collection Job disabled");
+        assert.ok(page.includes("(./index.md#start)"));
+        assert.ok(page.includes("config=finance-interval.yaml --path jobs.run_auto_finance.enabled"));
+        continue;
+      }
       assert.ok(config, `${lang}/plugins/${slug} must extend ${preset}`);
       if (slug === "auto-finance") {
         assert.ok(page.includes(`reme start config=${preset} `));

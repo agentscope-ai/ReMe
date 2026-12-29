@@ -89,7 +89,7 @@ reme config explain config=finance-interval.yaml --path schedules.record.cron
 reme config explain config=finance-interval.yaml --path jobs.run_auto_finance.enabled
 ```
 
-The interval resolves to `*/15 * * * *`. The inherited `false` still keeps the collection Job disabled.
+Compare the two `source` fields. The schedule comes from `finance-interval.yaml` and specifies a 15-minute interval. The Job switch comes from `finance-demo.yaml`, where `false` keeps collection disabled.
 
 ## Selection and precedence {#priority}
 

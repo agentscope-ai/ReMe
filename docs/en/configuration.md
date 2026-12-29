@@ -1,6 +1,6 @@
 # Configuration files
 
-Start with a file service to verify your YAML. Add models, collectors and permissions as needed. Check the plan with `reme config check` and inspect resolved values with `reme config explain` before startup.
+Start with a file service to verify your YAML. Add models, collectors and permissions as needed. Check the plan with `reme config check` and review schedules, visible interfaces and [setting sources](../../app/src/config/plan.py) with `reme config explain` before startup.
 
 ## Create your own configuration
 
@@ -24,7 +24,7 @@ reme config explain config=mailer.yaml --path service.port
 reme start config=mailer.yaml workspace.root=.reme-mailer
 ```
 
-Verify in terminal two. Expect `"ready": true`, then a Chinese description of `shell`. Command and parameter names stay in English.
+The second command should report `mailer.yaml` under `source`. That file supplies the port. Once the service starts, connect to the port in terminal two. Expect `"ready": true`, then a Chinese description of `shell`. Command and parameter names stay in English.
 
 ```bash
 reme health_check --url http://127.0.0.1:2444

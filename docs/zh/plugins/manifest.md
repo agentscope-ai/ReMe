@@ -89,7 +89,7 @@ reme config explain config=finance-interval.yaml --path schedules.record.cron
 reme config explain config=finance-interval.yaml --path jobs.run_auto_finance.enabled
 ```
 
-第一处值应为 `*/15 * * * *`，第二处仍是 `false`。调度周期已经覆盖，采集 Job 继续停用。
+检查两次输出的 `source`。调度周期来自 `finance-interval.yaml`，改为每 15 分钟检查一次。Job 开关来自 `finance-demo.yaml`，仍为 `false`。因此不会启动采集。
 
 ## 选择与优先级 {#priority}
 

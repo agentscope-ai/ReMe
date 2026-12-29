@@ -1,6 +1,6 @@
 # 配置文件
 
-先用一个文件服务验证 YAML，再按需要增加模型、采集来源和权限。启动前用 `reme config check` 检查配置，用 `reme config explain` 确认最终取值。
+先用一个文件服务验证 YAML，再按需要增加模型、采集来源和权限。启动前用 `reme config check` 检查配置，用 `reme config explain` 查看调度、公开接口和[字段来源](../../app/src/config/plan.py)。
 
 ## 写一份自己的配置
 
@@ -24,7 +24,7 @@ reme config explain config=mailer.yaml --path service.port
 reme start config=mailer.yaml workspace.root=.reme-mailer
 ```
 
-在终端二验证。第一条应该返回 `"ready": true`，第二条应该用中文解释 `shell`。命令名和参数名仍然用英文。
+第二条命令返回的 `source` 应指向 `mailer.yaml`，说明端口由这个文件指定。服务启动后，在终端二连接该端口验证。第一条应该返回 `"ready": true`，第二条应该用中文解释 `shell`。命令名和参数名仍然用英文。
 
 ```bash
 reme health_check --url http://127.0.0.1:2444

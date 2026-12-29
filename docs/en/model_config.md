@@ -57,7 +57,7 @@ Run `reme config check config=project.yaml` to check the bindings, then `reme st
 
 First confirm the [approved log directories](./connector.md#start). This example changes only the project agent. A session summary alone cannot validate its model.
 
-1. From the launch directory, inspect the resolved model and backend, then check service readiness. The configuration commands read files on disk. Restart after edits.
+1. From the launch directory, check `source` for both the backend and model. Each should point to `project.yaml`. Then check service readiness. The configuration commands read files on disk. Restart after edits.
 2. Complete a conversation in a [bound directory](./project_memory.md#verify) and wait for that project to [qualify for processing](./inbox_scheduling.md#check).
 3. Check the model name and call time in the provider’s logs, then inspect `project.items`. The agent may decide to keep the summary unchanged.
 
