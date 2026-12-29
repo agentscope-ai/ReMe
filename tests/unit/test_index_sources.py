@@ -70,6 +70,38 @@ async def check_rebuild(app):
 
 
 @workspaces
+@pytest.mark.parametrize("kind", KINDS)
+async def test_corrupt_index_head_recovers_from_unchanged_source(storage_workspace, kind):
+    start, project = storage_workspace
+    note = project / "B/SUMMARY.md"
+    note.parent.mkdir(parents=True)
+    note.write_bytes(b"blueberry")
+    async with start(workspace={"index_dir": "state/search/indexes"}) as app:
+        await run(app, "reconcile_indexes")
+        await check_b(app)
+        index = app.graph.items[kind, "default"]
+        head = project.parent.joinpath(*index.snapshot.head.parts)
+        assert head.is_file()
+        other_heads = {
+            project.parent.joinpath(*other.snapshot.head.parts): project.parent.joinpath(
+                *other.snapshot.head.parts
+            ).read_bytes()
+            for other in indexes(app)
+            if other is not index
+        }
+
+    # Damage only the derived head while the service is stopped.
+    head.write_bytes(b"invalid")
+    async with start(workspace={"index_dir": "state/search/indexes"}) as app:
+        assert not app.graph.items[kind, "default"].source_snapshot_valid
+        await run(app, "reconcile_indexes")
+        await check_b(app)
+    assert note.read_bytes() == b"blueberry"
+    assert head.stat().st_size == 32
+    assert all(path.read_bytes() == contents for path, contents in other_heads.items())
+
+
+@workspaces
 async def test_nested_snapshot_directories_are_isolated(storage_workspace):
     start, project = storage_workspace
     prepare_notes(project)
