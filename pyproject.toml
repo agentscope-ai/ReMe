@@ -28,7 +28,7 @@ dependencies = [
     "pydantic>=2.14.4,<3",
     "pydantic-core",
     "pyyaml>=6.0.5",
-    "reme-app>=0.1.0,<0.2",
+    "reme-app==0.1.0",
     "reme-engine==0.1.4",
 ]
 
@@ -36,7 +36,7 @@ dependencies = [
 core = [
     "asyncssh>=2.21,<3",
     "mss>=10.2.0",
-    "reme-app[agents]>=0.1.0,<0.2",
+    "reme-app[agents]==0.1.0",
     "wasi-python==0.1.8",
     "zstandard>=0.23,<1",
 ]

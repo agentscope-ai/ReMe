@@ -22,7 +22,7 @@ pip check
 
 The root project builds `reme-ai`. The [framework](app/README.md) has its own version and [release workflow](.github/workflows/release-app.yml). Run it manually to check the package. Push a matching `app-vX.Y.Z` tag to publish it.
 
-ReMe, CI and Docker install the published `reme-app` version allowed by [pyproject.toml](pyproject.toml). Release framework changes before requiring them in ReMe. For framework work, use a separate environment and follow the [framework development guide](app/README.md#development).
+ReMe, CI and Docker install the published `reme-app` version pinned in [pyproject.toml](pyproject.toml). Release framework changes before requiring them in ReMe. For framework work, use a separate environment and follow the [framework development guide](app/README.md#development).
 
 This installs the published `reme-engine` pinned in [pyproject.toml](pyproject.toml). Python development needs no local Rust build. For changes to the engine itself, follow the [Rust guide](engine/README.md) and [engine checks](.github/workflows/_build-engine.yml).
 

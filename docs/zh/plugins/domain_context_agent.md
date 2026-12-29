@@ -22,7 +22,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-auto-mail"
 version = "0.1"
-dependencies = ["reme-ai[core]>=0.5,<0.6", "reme-app>=0.1,<0.2"]
+dependencies = ["reme-ai[core]>=0.5,<0.6", "reme-app==0.1.0"]
 
 [project.entry-points."reme.plugins"]
 auto-mail = "reme_auto_mail"

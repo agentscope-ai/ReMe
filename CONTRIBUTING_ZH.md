@@ -22,7 +22,7 @@ pip check
 
 根项目构建 `reme-ai`。[应用框架](app/README_ZH.md)有自己的版本和[发布工作流](.github/workflows/release-app.yml)。手动运行只检查安装包，推送与版本一致的 `app-vX.Y.Z` 标签才会发布。
 
-ReMe、CI 和 Docker 均按 [pyproject.toml](pyproject.toml) 声明的范围安装已发布的 `reme-app`。ReMe 需要新接口时，先发布框架。修改框架时，请在独立环境中按[框架开发指南](app/README_ZH.md#本地开发)测试。
+ReMe、CI 和 Docker 均按 [pyproject.toml](pyproject.toml) 锁定的版本安装已发布的 `reme-app`。ReMe 需要新接口时，先发布框架。修改框架时，请在独立环境中按[框架开发指南](app/README_ZH.md#本地开发)测试。
 
 安装时会使用 [pyproject.toml](pyproject.toml) 指定的已发布版本 `reme-engine`，开发 Python 功能无需本地编译 Rust。修改引擎本身时，请参考 [Rust 开发指南](engine/README_ZH.md)和[引擎检查流程](.github/workflows/_build-engine.yml)。
 

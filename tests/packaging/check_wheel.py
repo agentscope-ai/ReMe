@@ -41,6 +41,9 @@ def check_wheel(version: str) -> None:
     assert {p.name for p in package.files if str(p.parent) == "reme/core"} == {"__init__.py"}
     assert metadata.packages_distributions()["reme_app"] == ["reme-app"]
     assert Application.version == metadata.version("reme-app")
+    framework = [req for req in map(Requirement, package.requires) if req.name == "reme-app"]
+    pin = f"=={Application.version}"
+    assert {str(req) for req in framework} == {f"reme-app{pin}", f'reme-app[agents]{pin}; extra == "core"'}
     assert files("reme_app").joinpath("py.typed").is_file()
     configs = files("reme_app").joinpath("builtin/config")
     assert {p.name for p in configs.iterdir() if p.name.endswith(".yaml")} == {"default.yaml", "managed.yaml"}

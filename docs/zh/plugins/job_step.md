@@ -30,7 +30,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-mail-status"
 version = "0.1"
-dependencies = ["reme-ai>=0.5,<0.6", "reme-app>=0.1,<0.2", "pydantic>=2,<3"]
+dependencies = ["reme-ai>=0.5,<0.6", "reme-app==0.1.0", "pydantic>=2,<3"]
 
 [project.entry-points."reme.plugins"]
 mail-status = "mail_status"
