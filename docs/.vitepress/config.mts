@@ -100,7 +100,8 @@ function buildLlmsFiles(outDir: string) {
         const file = `${lang}/${slug.replace(/\/$/, "/index")}.md`;
         guides.push(file);
         const source = fs.readFileSync(path.join(sourceRoot, file), "utf8");
-        const title = source.match(/^title:\s*(.+)$/m)?.[1] || source.match(/^#\s+(.+)$/m)?.[1];
+        const frontmatter = source.match(/^---\n([\s\S]*?)\n---\n/)?.[1];
+        const title = frontmatter?.match(/^title:\s*(.+)$/m)?.[1] || source.match(/^#\s+(.+)$/m)?.[1];
         if (!title) throw new Error("Missing page title in " + file);
         index.push(`- [${title}](${siteOrigin}/${guideRoute(file)})`);
       }

@@ -6,7 +6,7 @@ In March a user ships a parcel to Hangzhou. In June they move to Suzhou. In July
 
 Each question gets its own workspace. Sessions are ingested in order, the assistant searches memory and a judge compares its answer with a reference. Accuracy is the fraction marked correct.
 
-## Why are there three scores?
+## Why are there three scores? {#metrics}
 
 The [archived report](#code) gives **89.4%** on all 500 cleaned-s questions. HoMe used 250 questions in groups 1–5 for optimization. Both rows below use only the other 250 questions.
 
@@ -17,7 +17,7 @@ The [archived report](#code) gives **89.4%** on all 500 cleaned-s questions. HoM
 
 Accuracy rose by 2.8 percentage points, or seven more correct answers. Queries used about 26,000 fewer tokens each, excluding memory construction.
 
-## What should I check first?
+## What should I check first? {#run}
 
 From the [archived checkout at `02256ff1`](../research.md#reproduce), follow the [setup guide](#code) for dependencies and models. Set `dataset.path` to the [cleaned-s data](https://huggingface.co/datasets/agentscope-ai/ReMe_longmemeval_clean_s_v2) file. For a trial, change `dataset.num_items` from `500` to `1`.
 

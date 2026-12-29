@@ -91,9 +91,17 @@ Apply configuration changes with `up -d`. The published port defaults to host lo
 
 ## Enable automatic session processing {#capture}
 
-On the host, [configure a model and log roots](./quick_start_context.md). Compose mounts only the workspace by default. For Codex, keep `/data` and add `/host/approved/sessions:/logs/codex:ro` to `volumes`. Replace the host path with the approved directory.
+For Codex only, put [model settings](./model_config.md) in the same environment file. Change the blank `REME_CONFIG=` to `REME_CONFIG=default` and add `REME_CODEX_SESSIONS=/logs/codex`.
 
-In the environment file, set `REME_CODEX_SESSIONS=/logs/codex`, `REME_CONFIG=default` and the model credentials. [Disable unused sources](./connector.md#start), restart and [check a new session](./connector.md#check). The [container entrypoint](../../scripts/reme_container.py) passes the settings to the service.
+Under `services.reme` in [Compose](../../docker-compose.yml), keep the `/data` mount. Append `/host/approved/sessions:/logs/codex:ro` to `volumes`, replacing the host path with the approved directory. Add this setting to the same service to disable Claude Code capture.
+
+```yaml
+command:
+  - start
+  - jobs.watch_claude.enabled=false
+```
+
+Validate with the earlier `config -q` command, then use `up -d` to recreate the service. The [entrypoint](../../scripts/reme_container.py) merges environment settings and startup arguments. Finish a new turn and [check capture and publication](./connector.md#check).
 
 ## Check the workspace after a restart
 

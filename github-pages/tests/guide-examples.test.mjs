@@ -35,7 +35,9 @@ for (const lang of ["zh", "en"]) {
     const markdown = await guide("prompts");
     const { agents, tools } = JSON.parse(await read(".vitepress/agents-" + lang + ".json"));
     assert.equal(tools.read_inbox.access, "batch");
-    assert.ok(markdown.includes(messages[lang].prompt.guide.verify.batch));
+    for (const tip of [messages[lang].prompt.guide.batch, messages[lang].prompt.guide.verify.batch]) {
+      assert.equal(markdown.split(tip).length - 1, 1, "shared batch guidance belongs in the introduction");
+    }
     for (const { panels, target } of Object.values(agents)) {
       assert.ok(markdown.includes(target));
       assert.ok(markdown.includes(panels.query.source));

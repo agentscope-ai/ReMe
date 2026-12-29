@@ -7,7 +7,7 @@ reme help name=list_context
 reme list_context type=project project_name=mailer
 ```
 
-Pair `project_name` with `type=project`. An empty `project.items` array means the query succeeded but found no readable summaries. See [connection options](../guide.md#choose) for MCP and HTTP.
+Pair `project_name` with `type=project`. An empty `project.items` array means the query succeeded but found no readable summaries. See [connection options](../guide.md#choose) for HTTP, MCP and embedded Python.
 
 ## Before copying an example {#examples}
 

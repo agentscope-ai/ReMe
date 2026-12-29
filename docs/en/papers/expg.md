@@ -28,7 +28,9 @@ BFCL-V3 improved by 5.57 percentage points. To assess cost, also measure calls, 
 
 For experience across an entire task, see [Remember Me, Refine Me](./reme.md).
 
-## Code references
+## Code references {#code}
+
+Try the same check with [`list_context` pagination](../context.md#list-context) in the current service. Compare the number of entries in `items` with `total` before fetching another page.
 
 Code at `02256ff1`. See the paper for the experimental setup.
 

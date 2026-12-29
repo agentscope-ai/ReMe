@@ -24,7 +24,9 @@ The email scenario illustrates the method. The authors evaluated tool calling on
 
 For experience specific to one tool, continue to [ExpG](./expg.md).
 
-## Code references
+## Code references {#code}
+
+To try the retry rule in the current application, start with a [project task template](../manage_agent.md#task). The vector retrieval examples below use the historical code.
 
 Code at `20b37414`. See the paper for the experimental setup.
 

@@ -91,9 +91,17 @@ REME_TOKEN="$(sed -n 's/^REME_TOKEN=//p' "$REME_ENV_FILE")" \
 
 ## 还想自动整理会话？ {#capture}
 
-本机直接[配置模型和采集目录](./quick_start_context.md)。容器默认只挂载工作区。要采集 Codex 会话，保留 `/data`，在 `volumes` 中追加 `/host/approved/sessions:/logs/codex:ro`，把左侧路径换成获准读取的目录。
+例如，只采集获准读取的 Codex 日志。按[模型配置](./model_config.md)把模型参数写入前面的环境文件，将空的 `REME_CONFIG=` 改成 `REME_CONFIG=default`，另加一行 `REME_CODEX_SESSIONS=/logs/codex`。
 
-在环境文件中设 `REME_CODEX_SESSIONS=/logs/codex`，设置 `REME_CONFIG=default` 和模型凭据。按[采集指南](./connector.md#start)关闭不需要的来源，重启后[检查新会话](./connector.md#check)。[容器入口](../../scripts/reme_container.py)负责把环境设置传给服务。
+在 [Compose 配置](../../docker-compose.yml)的 `services.reme` 下保留原来的 `/data` 挂载，在 `volumes` 列表追加 `/host/approved/sessions:/logs/codex:ro`，把左侧换成实际目录。再给同一服务添加以下启动参数，关闭 Claude Code 采集。
+
+```yaml
+command:
+  - start
+  - jobs.watch_claude.enabled=false
+```
+
+用前面的 `config -q` 检查，然后运行 `up -d` 重新创建服务。[容器入口](../../scripts/reme_container.py)合并环境变量和启动参数。完成一轮新对话后，[检查采集和摘要](./connector.md#check)。
 
 ## 重启后检查工作区
 

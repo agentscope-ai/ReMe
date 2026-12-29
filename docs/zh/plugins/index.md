@@ -1,6 +1,6 @@
 # 跑通第一个插件
 
-用 [Auto Finance](../../../plugins/auto-finance/README.md) 演示从安装到本地测试的完整过程。练习期间关闭采集和模型调用。
+用 [Auto Finance](../../../plugins/auto-finance/README.md) 验证三个结果。安装后能发现插件，加载后能读到默认任务，停用轮询后助手仍在列表中。离线练习无需获取行情或调用模型。
 
 ## 安装插件 {#install}
 

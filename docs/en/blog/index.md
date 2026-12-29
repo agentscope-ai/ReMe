@@ -12,6 +12,6 @@ outline: false
 
 ## [ReMe 5 — From Memory Infrastructure to a Context Layer](./reme5.md)
 
-The same message ID produces one delivery on Tuesday and two on Wednesday. How should an agent revise the project summary while preserving both results?
+Tuesday’s retry delivered one email. Wednesday’s retry after a restart delivered two. Follow both test reports as the agent updates a project summary, preserves the evidence and keeps a proposal separate from an approval.
 
 </main>

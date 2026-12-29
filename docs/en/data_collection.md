@@ -1,6 +1,13 @@
 # Data collection
 
-For sessions, the **source cursor** records a byte offset in a log or a per-session position in SQLite. **Line numbers in the workspace copy** let agents find the original messages. [Screen capture](#screen-capture) stores screenshots separately. [Configure capture and check a turn](./connector.md#check) to verify the source. Then follow [inbox scheduling](./inbox_scheduling.md) to see which agent receives it.
+Where should the next scan resume? Where can the agent cite a message? When [checking a captured turn](./connector.md#check), distinguish these positions.
+
+| Position | JSONL sources | SQLite sources |
+| --- | --- | --- |
+| Source cursor | Byte offset in a Codex or Claude Code log | Per-session record position in OpenClaw or Hermes |
+| Evidence in the workspace | Lines in the `messages.jsonl` copy | Lines in the same format after conversion |
+
+The diagram follows a JSONL source. Each [inbox](./inbox_scheduling.md) tracks its own processing after delivery. [Screen captures](#screen-capture) are stored separately.
 
 ![The collector saves a source cursor and each agent acknowledges its own inputs](../figure/reme5/pipeline.svg)
 

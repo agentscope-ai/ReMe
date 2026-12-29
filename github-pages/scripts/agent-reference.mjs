@@ -40,7 +40,7 @@ export function referenceMarkdown(data, lang, kind) {
   const lines = ["---", "layout: AgentExplorer", "aside: false",
     "title: " + title, "initialView: " + kind, "---", "", "# " + title, ""];
   lines.push("## " + prompt.guide.title, "");
-  for (const entry of kind === "skill" ? ["skill"] : ["agent", "tool"]) {
+  for (const entry of kind === "skill" ? ["skill"] : ["agent", "tool", "batch"]) {
     lines.push(prompt.guide[entry], "", prompt.guide.verify[entry], "");
   }
   const block = body => lines.push("~~~~text", body, "~~~~", "");
@@ -72,7 +72,6 @@ export function referenceMarkdown(data, lang, kind) {
     for (const [name, tool] of Object.entries(data.tools)) {
       const label = tool.dynamic ? `${prompt.dynamic} · Step` : `${prompt.static} · ${prompt.jobConfig}`;
       lines.push("## " + name, "", label, "", prompt.accessLabel + " · " + prompt.access[tool.access], "");
-      if (tool.access === "batch") lines.push(prompt.guide.verify.batch, "");
       if (tool.scopeNote) lines.push(tool.scopeNote, "");
       writePanels(tool.panels);
       lines.push("### " + prompt.toolParameters, "");

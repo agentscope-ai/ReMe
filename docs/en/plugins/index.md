@@ -1,6 +1,6 @@
 # Run your first plugin
 
-Follow [Auto Finance](./auto-finance.md) from installation to a local test. The demo keeps collection and model calls off.
+Use [Auto Finance](./auto-finance.md) to check discovery, load its packaged task and verify that disabling polling leaves the agent visible. The exercise needs no market data or model calls.
 
 ## Install {#install}
 

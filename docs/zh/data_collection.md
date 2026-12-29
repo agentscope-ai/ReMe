@@ -1,6 +1,13 @@
 # 数据采集
 
-会话采集器记录两个位置。**来源游标**记下客户端日志的字节偏移或数据库里每个会话的记录序号。**工作区副本的行号**让助手回到原话。[屏幕采集](#screen-capture)单独保存截图。 先[检查采集结果](./connector.md#check)，确认来源里有这一轮对话。接下来可跟着[消息与调度](./inbox_scheduling.md)查看哪些助手收到了它。
+采集器要回答两个问题。下次从哪里继续读？助手要引用的原话存在哪儿？[核对一轮采集](./connector.md#check)时，先分清这两个位置。
+
+| 位置 | JSONL 来源 | SQLite 来源 |
+| --- | --- | --- |
+| 来源游标 | Codex、Claude Code 日志中的字节偏移 | OpenClaw 或 Hermes 每个会话的记录序号 |
+| 工作区证据 | 副本 `messages.jsonl` 的行号 | 转换后同样用副本中的行号 |
+
+图中按 JSONL 来源举例。交付之后由[收件箱](./inbox_scheduling.md)跟踪处理进度。[屏幕截图](#screen-capture)单独保存。
 
 ![采集器记住日志读到哪里，每个 Agent 分别记录自己处理到了哪里](../figure/reme5/pipeline.svg)
 

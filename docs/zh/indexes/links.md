@@ -70,6 +70,8 @@ reme traverse path=remefs://project/mailer/tue.md direction=backward depth=2
 [2] remefs://project/mailer/review.md
 ```
 
+可以用 `review.md` 核对深度。把 `depth` 从 2 改回 1，它应从结果消失。若保留了[项目摘要](../quick_start.md#summary)，`SUMMARY.md` 直接引用了 `tue.md`，两次都在第 1 层。
+
 `Edges` 保留原文的引用方向，`depth` 表示第一次遇到这条链接时的层数。`anchor=Evidence` 来自原文的 `#Evidence`。继续查目标笔记时只传文件路径，锚点留在链接里。
 
 ```text

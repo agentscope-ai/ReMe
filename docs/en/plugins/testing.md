@@ -43,6 +43,8 @@ python -m pip wheel --no-deps -w "$out" . ./plugins/auto-finance
 python -m zipfile -l "$out"/reme_auto_finance-*.whl
 ```
 
+Expect two wheels. The application wheel provides ReMe and the plugin wheel provides its entry point and resources. pip resolves [the separate dependencies](../../../pyproject.toml) `reme-app` and `reme-engine` in the installation step.
+
 `--no-deps` skips building dependencies. Check for these files alongside the code.
 
 - `*.dist-info/entry_points.txt` makes the plugin discoverable by name.

@@ -43,6 +43,8 @@ python -m pip wheel --no-deps -w "$out" . ./plugins/auto-finance
 python -m zipfile -l "$out"/reme_auto_finance-*.whl
 ```
 
+检查两个 wheel。主包提供 ReMe，插件包提供插件入口和资源。`reme-app` 与 `reme-engine` 是[主包声明的独立依赖](../../../pyproject.toml)，下一步安装时由 pip 解析。
+
 `--no-deps` 只跳过依赖打包。除了代码，还需确认以下文件存在。
 
 - `*.dist-info/entry_points.txt` 让 ReMe 能按名字找到插件。

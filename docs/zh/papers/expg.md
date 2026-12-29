@@ -28,7 +28,9 @@ BFCL-V3 提高了 5.57 个百分点。评估使用成本还需记录调用次数
 
 要看一整项任务的经验如何复用，读 [Remember Me, Refine Me](./reme.md)。
 
-## 参考代码
+## 参考代码 {#code}
+
+在当前服务中可以用 [`list_context` 的分页](../context.md#list-context)练习同一种检查。把 `items` 的长度和 `total` 对照，再决定要不要翻页。
 
 历史实现 `02256ff1`，实验设置见原文。
 

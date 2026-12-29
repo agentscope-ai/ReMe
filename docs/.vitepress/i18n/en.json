@@ -288,15 +288,15 @@
   "prompt": {
     "guide": {
       "title": "How to use this reference",
-      "agent": "The task template says what to record. The system prompt sets rules for evidence and tools. These are the built-in templates. Check the active task with get_task in manage_agent.",
-      "skill": "Start with the description to see when the Skill applies. Background agents see the name, description and path in the read_inbox tool description and read SKILL.md on demand.",
+      "agent": "These are the packaged tasks. The system prompt defines the role and the template sets the task for one batch. Check the active template with manage_project action=get_task for a project or manage_agent action=get_task for another agent.",
+      "skill": "Start with the description. Interactive assistants use reme-cli. Background agents see the selected skills’ names, descriptions and paths in the read_inbox tool description and open the instructions on demand.",
       "tool": "Read the tool description, then open Parameters to see the fields for each action.",
-      "batch": "This tool is available only during a background batch. Select the description that matches the source of its input.",
+      "batch": "Only an authorized agent processing a batch can use these tools. For read_inbox, choose the input format for harness logs, domain messages or the finance plugin.",
       "verify": {
         "agent": "Save a copy before changing a task. Edit one rule at a time, then compare the target summary with the source after the next batch.",
         "skill": "Try a matching request. Check the result and, if available, the tool trace for a read of this file.",
         "tool": "Use reme help to check which commands the service exposes. Compare the actual tool name, arguments and result.",
-        "batch": "Use tools within their assigned batch. Read the input with read_inbox before acting."
+        "batch": "Use read_inbox to inspect the assigned input. Before sending a reminder, check pending and recently read items from the same sender with reminder_outbox."
       }
     },
     "parameters": "Parameters",

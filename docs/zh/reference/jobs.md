@@ -7,7 +7,7 @@ reme help name=list_context
 reme list_context type=project project_name=mailer
 ```
 
-`project_name` 需要搭配 `type=project`。查询成功但 `project.items` 为空时，说明没有找到可读的摘要。使用其他客户端时，见[三种调用方式](../guide.md#choose)。
+`project_name` 需要搭配 `type=project`。查询成功但 `project.items` 为空时，说明没有找到可读的摘要。使用其他客户端时，见[四种接入方式](../guide.md#choose)。
 
 托管服务默认隐藏 [`manage_service`](../http_api.md#restart)，本地可用 `reme daemon status` 检查状态。
 

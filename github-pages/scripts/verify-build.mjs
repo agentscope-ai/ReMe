@@ -162,8 +162,9 @@ for (const lang of languages) {
     }
     if (entry === "research") {
       const anchors = ["papers", "memory-benchmarks", "file-system-performance"];
+      const targets = bodyLinks(html).map(href => href.split("#")[0]);
       for (const slug of research.flat().slice(1)) {
-        assert.ok(bodyLinks(html).includes(`/${lang}/${tabRoute(slug)}`), `missing overview link to ${slug}`);
+        assert.ok(targets.includes(`/${lang}/${tabRoute(slug)}`), `missing overview link to ${slug}`);
       }
       for (const id of anchors) assert.ok(html.includes(`id="${id}"`), `missing research section ${id}`);
     }
@@ -301,15 +302,20 @@ const fullText = await readFile(path.join(outputDir, "llms-full.txt"), "utf8");
 const siteIndex = await readFile(path.join(outputDir, "llms.txt"), "utf8");
 const urls = [];
 mapMarkdownTargets(siteIndex, href => { urls.push(new URL(href)); return href; });
+const expectedOrder = languages.flatMap(lang => pages.map(slug => `/${lang}/${tabRoute(slug)}`));
+assert.deepEqual(urls.map(url => url.pathname), expectedOrder, "document index must follow the navigation");
 const exported = [...anchors.keys()].filter(route => {
   const [, locale, slug] = route.split("/");
   return languages.includes(locale) && slug && slug !== "traffic";
 });
 assert.deepEqual(urls.map(url => url.pathname).sort(), exported.sort(), "one text export per guide");
+let exportOffset = 0;
 for (const url of urls) {
   const relativePath = path.posix.join(url.pathname, "llms.txt");
   const pageText = await readFile(path.join(outputDir, relativePath), "utf8");
-  assert.ok(fullText.includes(pageText), relativePath);
+  const start = fullText.indexOf(pageText, exportOffset);
+  assert.ok(start >= 0, `out of order or missing text in llms-full.txt for ${relativePath}`);
+  exportOffset = start + pageText.length;
   const targets = [];
   mapMarkdownTargets(pageText, href => { targets.push(href); return href; });
   for (const href of targets) {
