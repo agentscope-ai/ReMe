@@ -183,9 +183,27 @@ async def test_disconnect(monkeypatch, cancel, accept):
         assert app.count == 1
 
 
-@pytest.mark.parametrize("status, delivered", [(200, True), (202, True), (200, False), (500, True)])
-@pytest.mark.parametrize("disconnected", [False, True])
-async def test_restart_requires_a_complete_successful_reply(status, delivered, disconnected):
+def restart_reply(*, success=True, state="reserved", restart_id="next"):
+    return Response(success=success, answer={"state": state, "restart_id": restart_id}).model_dump_json().encode()
+
+
+@pytest.mark.parametrize(
+    "status, disconnected, body, confirmed",
+    [
+        (200, False, restart_reply(), True),
+        (202, False, restart_reply(), True),
+        (202, True, restart_reply(), False),
+        (500, False, restart_reply(), False),
+        (200, False, b'{"error":"failed"}', False),
+        (200, False, b'{"error":{"message":"failed next"}}', False),
+        (200, False, restart_reply(success=False), False),
+        (200, False, restart_reply(restart_id="next-other"), False),
+        (200, False, restart_reply(state="expired"), False),
+        (200, False, restart_reply()[:-1], False),
+        (200, False, b'data: {"event":"data","data":' + restart_reply() + b"}\n\n", False),
+    ],
+)
+async def test_restart_requires_a_complete_successful_reply(status, disconnected, body, confirmed):
     daemon = AsyncMock()
     scope = {"type": "http", "method": "POST"}
     receive = AsyncMock(return_value={"type": "http.disconnect" if disconnected else "http.request"})
@@ -197,9 +215,8 @@ async def test_restart_requires_a_complete_successful_reply(status, delivered, d
         )
         assert record_restart(HttpRequest(scope), receipt)
         await send({"type": "http.response.start", "status": status})
-        body = receipt.model_dump_json().encode() if delivered else b'{"error":"failed"}'
-        # Split the identifier itself across frames so neither frame alone confirms a restart.
-        split = body.index(b"next") + 2 if delivered else len(body) // 2
+        # Split the identifier itself so neither frame alone can confirm the restart.
+        split = body.index(b"next") + 2 if b"next" in body else len(body) // 2
         await send({"type": "http.response.body", "body": body[:split], "more_body": True})
         daemon.confirm_restart.assert_not_awaited()
         await send({"type": "http.response.body", "body": body[split:]})
@@ -208,10 +225,10 @@ async def test_restart_requires_a_complete_successful_reply(status, delivered, d
         daemon.confirm_restart.assert_not_awaited()
 
     await RestartHandoff(respond, daemon)(scope, receive, write)
-    if disconnected or status == 500 or not delivered:
-        daemon.confirm_restart.assert_not_awaited()
-    else:
+    if confirmed:
         daemon.confirm_restart.assert_awaited_once_with("next")
+    else:
+        daemon.confirm_restart.assert_not_awaited()
 
 
 @pytest.mark.parametrize("accept", ["application/json", "text/event-stream"])

@@ -1,14 +1,36 @@
 """Confirm a reserved worker restart only after sending its HTTP or MCP receipt."""
 
+import json
+
 from starlette.requests import Request
 
-_RESERVATION = "app.restart_id"
+from ..schema import JobChunk
+
+_RESERVATION = "app.restart"
 
 
-def record_restart(request, result):
+def matches_reservation(result, restart_id):
+    match result:
+        case {"success": True, "answer": {"state": "reserved", "restart_id": received}}:
+            return received == restart_id
+        case _:
+            return False
+
+
+def _http_receipt(body, restart_id):
+    if body.startswith(b"data: "):
+        # Only the final event is sent after the reservation is recorded.
+        if not body.endswith(b"\n\n"):
+            return False
+        event = JobChunk.model_validate_json(body.removeprefix(b"data: "), strict=True)
+        return event.event == "done" and matches_reservation(event.data, restart_id)
+    return matches_reservation(json.loads(body), restart_id)
+
+
+def record_restart(request, result, *, matches=_http_receipt):
     if result.success and result.metadata.get("job") == "manage_service" and result.metadata.get("action") == "restart":
         if result.answer["state"] == "reserved":
-            request.scope[_RESERVATION] = result.answer["restart_id"]
+            request.scope[_RESERVATION] = result.answer["restart_id"], matches
         return True
     return False
 
@@ -23,28 +45,33 @@ class RestartHandoff:
             return await self.app(scope, receive, send)
 
         receipt = None
-        delivered = None
+        complete = False
         success = False
 
         async def send_response(message):
-            nonlocal receipt, delivered, success
+            nonlocal receipt, complete, success
             if message["type"] == "http.response.start":
                 success = 200 <= message["status"] < 300
-            restart_id = scope.get(_RESERVATION)
             # SSE reserves the replacement only when the final event becomes available.
-            if restart_id and success and receipt is None:
+            if success and receipt is None and _RESERVATION in scope:
                 if await Request(scope, receive).is_disconnected():
                     success = False
                 else:
                     receipt = bytearray()
             await send(message)
             if receipt is not None and message["type"] == "http.response.body":
-                # A JSON-RPC error may also have HTTP status 200. Require the matching receipt.
                 receipt.extend(message.get("body", b""))
-                if not message.get("more_body") and restart_id.encode() in receipt:
-                    delivered = restart_id
+                complete = not message.get("more_body")
 
         await self.app(scope, receive, send_response)
         # StreamingResponse can cancel its sending task as soon as the body ends.
-        if delivered:
-            await self.daemon.confirm_restart(delivered)
+        if not complete:
+            return
+        restart_id, matches = scope[_RESERVATION]
+        try:
+            confirmed = matches(receipt, restart_id)
+        except (ValueError, RecursionError):
+            # An incomplete or malformed reply cannot confirm a restart.
+            return
+        if confirmed:
+            await self.daemon.confirm_restart(restart_id)

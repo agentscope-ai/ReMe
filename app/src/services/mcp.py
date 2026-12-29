@@ -1,11 +1,12 @@
 """Publish the application's visible Jobs as native MCP tools."""
 
+from mcp.types import CallToolResult, JSONRPCResponse, TextContent
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 
 from ..core.access import Caller, bind_caller
 from ..schema import FlowError
-from .restart import record_restart
+from .restart import matches_reservation, record_restart
 
 
 class MCPMount:
@@ -33,6 +34,18 @@ class MCPMount:
         await self.child(scope, receive, send)
 
 
+def _mcp_receipt(body, restart_id):
+    # Both JSON-RPC errors and failed tools can be sent with HTTP status 200.
+    reply = JSONRPCResponse.model_validate_json(body, strict=True, extra="forbid")
+    result = CallToolResult.model_validate(reply.result, strict=True)
+    if result.is_error or result.result_type != "complete":
+        return False
+    if "structured_content" in result.model_fields_set:
+        return matches_reservation(result.structured_content, restart_id)
+    # Custom text-only receipts must contain the whole ID as a separate word.
+    return any(isinstance(block, TextContent) and restart_id in block.text.split() for block in result.content)
+
+
 def make_tool(app, caller, job, name):
     from fastmcp.server.dependencies import get_http_request
     from fastmcp.tools import FunctionTool, ToolResult
@@ -40,7 +53,7 @@ def make_tool(app, caller, job, name):
     async def execute(**params):
         response = await app.job_manager.call(job.name, params, caller)
         if job.full_name == "builtin.manage_service" and response.metadata.get("action") == "restart":
-            record_restart(get_http_request(), response)
+            record_restart(get_http_request(), response, matches=_mcp_receipt)
         with bind_caller(app, caller):
             custom = app.mcp_result(job, response)
         if custom is not None:
