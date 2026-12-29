@@ -37,46 +37,42 @@ class FileSystemStep(BaseStep):
             commands=settings.commands,
         )
 
-    async def file_scope(self, allowed_paths):
-        return await self.restrict(self.configured_scope(self.settings), allowed_paths)
+    async def request_scope(self, ctx):
+        scope = self.configured_scope(self.settings)
+        scope = await self.restrict(ctx, scope, self.allowed_paths(ctx))
+        return scope.with_stop_event(ctx.cancelled)
 
-    async def restrict(self, scope, allowed_paths):
+    async def restrict(self, ctx, scope, allowed_paths):
         fs = self.file_system
         scope = scope.restrict(await fs.resolve_allowed_paths(allowed_paths))
         if fs.read_only:
             scope = replace(scope, write_paths=())
         if self.operation in ("shell", "python"):
             # The remote CLI uses HTTP. Nested tools and MCP receive bounded previews.
-            caller = self.ctx.caller
+            caller = ctx.caller
             capture = (
-                caller is not None
-                and caller.protocol in ("http", "cli")
-                and "parent_execution_id" not in self.ctx.execution
+                caller is not None and caller.protocol in ("http", "cli") and "parent_execution_id" not in ctx.execution
             )
             scope = replace(scope, commands=scope.allowed_commands(fs.command_names), capture_output=capture)
         return scope
 
-    async def request_scope(self):
-        scope = await self.file_scope(self.allowed_paths)
-        return scope.with_stop_event(self.ctx.cancelled)
-
     async def execute(self, ctx):
-        self.ctx = ctx
         try:
-            return await self.execute_scoped(await self.request_scope())
+            scope = await self.request_scope(ctx)
+            return await self.execute_scoped(ctx, scope)
         except PermissionError as exc:
             raise FlowError("forbidden", "File operation is not permitted") from exc
         except FileSystemError as exc:
             ctx.metadata["file_system"] = {"error": exc.as_dict()}
             raise FlowError(exc.code, exc.message) from exc
 
-    async def execute_scoped(self, scope):
-        result = await getattr(self.file_system, self.operation)(self.ctx.request, scope=scope)
+    async def execute_scoped(self, ctx, scope):
+        result = await getattr(self.file_system, self.operation)(ctx.request, scope=scope)
         data = result.model_dump(mode="json")
         if self.operation in ("shell", "python"):
-            self.ctx.metadata["reme_" + self.operation] = data
+            ctx.metadata["reme_" + self.operation] = data
             if result.exit_code:
                 raise FlowError("command_failed", result.render_text())
             return result.render_text()
-        self.ctx.metadata["file_system"] = {k: v for k, v in data.items() if k != "image_url"}
+        ctx.metadata["file_system"] = {k: v for k, v in data.items() if k != "image_url"}
         return data

@@ -55,8 +55,7 @@ class ManageAgentStep(BaseStep):
     settings_model = AgentScope
 
     async def execute(self, ctx):
-        self.ctx = ctx
-        if self.allowed_paths is not None or current_run(ctx):
+        if self.allowed_paths(ctx) is not None or current_run(ctx):
             raise FlowError("forbidden", "Managing an agent requires its full workspace")
         allowed = self.settings.agent_names
         names = ctx.component_names("context_agent")

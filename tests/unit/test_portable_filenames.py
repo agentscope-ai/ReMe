@@ -5,7 +5,7 @@ from io import BytesIO
 from zipfile import ZipFile
 
 import pytest
-from native_cases import bind_component, invoke
+from native_cases import bind_component, invoke, restart, storage_components
 
 from reme.core.schema.file_path import (
     RemePath,
@@ -82,7 +82,7 @@ def test_component_directories_match_application_defaults_or_overrides(make_app,
         if standalone
         else dict(agent_dir="state/sdk", storage_dir="state/db", index_dir="idx", resource_dir="assets")
     )
-    app = make_app(**overrides)
+    app = make_app(workspace=overrides)
     context = None if standalone else app
     storage = bind_component(context, SQLiteStorage(name="main"))
     fs = bind_component(context, FileSystem(refs={"storage": storage}))
@@ -139,11 +139,8 @@ def test_archive_names_are_checked_per_component(names):
         entries(archive, FileLimits())
 
 
-@pytest.mark.parametrize("sqlite", [False, True])
-async def test_project_binding_rejects_aliases_before_writing(make_app, sqlite):
-    components = {}
-    if sqlite:
-        components = {"storage": {"db": {"backend": "sqlite"}}, "file_system": {"default": {"storage": "db"}}}
+async def test_project_binding_rejects_aliases_before_writing(make_app, storage):
+    components = storage_components(storage)
 
     async def bind(name, path):
         return await invoke(app, "manage_project", action="bind", project_name=name, paths=[path])
@@ -155,7 +152,7 @@ async def test_project_binding_rejects_aliases_before_writing(make_app, sqlite):
         assert (await bind("Café", "/work/b")).success
         assert (await bind("项目 1", r"C:\work\c")).success
 
-    async with make_app("default", components=components) as app:
+    async with restart(app) as app:
         agent = await app.component("context_agent", "auto_project")
         assert agent.projects == {"Café": ["/work/a", "/work/b"], "项目 1": [r"C:\work\c"]}
         assert (await invoke(app, "manage_project", action="update_task", project_name="Café", task="Keep")).success
@@ -163,7 +160,7 @@ async def test_project_binding_rejects_aliases_before_writing(make_app, sqlite):
             await invoke(app, "manage_project", action="unbind", project_name="Café", paths=["/work/a", "/work/b"])
         ).success
 
-    async with make_app("default", components=components) as app:
+    async with restart(app) as app:
         assert "Café" not in (await app.component("context_agent", "auto_project")).projects
         assert not (await invoke(app, "manage_project", action="replace", project_name="Café", paths=["/new"])).success
         assert (await bind("Other", "/other")).success

@@ -24,13 +24,13 @@ touch mail_status/__init__.py mail_status/steps/__init__.py
 
 ```toml
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "reme-mail-status"
 version = "0.1"
-dependencies = ["reme-ai>=0.5,<0.6", "reme-app==0.1.0", "pydantic>=2,<3"]
+dependencies = ["reme-ai", "reme-app", "pydantic"]
 
 [project.entry-points."reme.plugins"]
 mail-status = "mail_status"

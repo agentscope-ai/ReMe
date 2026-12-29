@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 import zstandard
-from native_cases import invoke, restart, storage_components
+from native_cases import connector_components, invoke, restart, storage_components
 
 from reme.plugins.context.components.connector.harness import BaseHarnessWatcher
 from reme.plugins.context.components.connector.harness import BaseJsonlWatcher
@@ -26,10 +26,7 @@ def application(make_app, name, *, start="beginning", storage="local"):
     return make_app(
         "default",
         jobs={f"watch_{name}": {"enabled": True}},
-        components={
-            "connector": {f"local_{name}": {"start_at": start}},
-            **storage_components(storage),
-        },
+        components=connector_components(name, start_at=start) | storage_components(storage),
     )
 
 

@@ -58,8 +58,7 @@ class ListTagsStep(IndexQueryStep):
     input_model = TagRequest
 
     async def execute(self, ctx):
-        self.ctx = ctx
         index = self.tag_index
         await require_indexes(tag_index=index)
-        scope = await self.query_scope(index, ctx.request.path)
+        scope = await self.query_scope(ctx, index, ctx.request.path)
         return await index.list_tags(scope=scope, **ctx.request.model_dump(exclude={"path"}, exclude_none=True))

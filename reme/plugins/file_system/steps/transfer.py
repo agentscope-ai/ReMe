@@ -17,7 +17,6 @@ class _TransferStep(FileSystemStep):
         return super().configured_scope(settings)
 
     async def execute(self, ctx):
-        self.ctx = ctx
         from reme.core.schema.file_path import RemePath
 
         from ..transfer.files import export, receive
@@ -29,7 +28,7 @@ class _TransferStep(FileSystemStep):
             raise FlowError("invalid_request", "File transfers require a client byte channel")
         data = channel["data"]
         root = RemePath.parse(ctx.request.remefs_path)
-        scope = await self.request_scope()
+        scope = await self.request_scope(ctx)
         if not scope.allows(root, write=upload):
             raise FlowError("forbidden", "Transfer path outside the authorized workspace")
 

@@ -23,17 +23,20 @@ class ShellStep(FileSystemStep):
     input_model = ShellRequest
     operation = "shell"
 
-    async def file_scope(self, allowed_paths):
-        scope = self.configured_scope(self.settings)
+    def configured_scope(self, settings):
+        scope = super().configured_scope(settings)
         files = tool_limits.get().get("_files")
         if files is not None and files.snapshot.storage is self.file_system.storage:
             scope = replace(scope, read_paths=(*scope.read_paths, *files.read_paths), snapshot=files.snapshot)
-        shell = await self.restrict(scope, allowed_paths)
+        return scope
+
+    async def request_scope(self, ctx):
+        shell = await super().request_scope(ctx)
         if shell.snapshot:
             shell = replace(shell, snapshot=shell.snapshot.for_scope(shell))
         if "python" not in shell.commands:
             return shell
-        app = self.ctx.app
+        app = ctx.app
         name = app.registry.job_name("file-system.python")
         job = app.config.jobs[name] if name else None
         steps = job.steps if job and job.enabled else []
@@ -44,7 +47,7 @@ class ShellStep(FileSystemStep):
         ):
             return replace(shell, commands=shell.commands - {"python"}, python_enabled=False)
         settings = FileSettings.model_validate(step.get("settings", {}))
-        nested = await self.restrict(self.configured_scope(settings), settings.allowed_paths)
+        nested = await self.restrict(ctx, super().configured_scope(settings), settings.allowed_paths)
         return replace(shell, nested_python=nested)
 
 

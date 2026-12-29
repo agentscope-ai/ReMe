@@ -106,10 +106,9 @@ class ListContextStep(IndexQueryStep):
     input_model = ContextQuery
 
     async def execute(self, ctx):
-        self.ctx = ctx
         index = self.context_index
         await require_indexes(context_index=index)
         try:
-            return await index.query(ctx.request, await self.query_scope(index))
+            return await index.query(ctx.request, await self.query_scope(ctx, index))
         except (ValueError, FileSystemError) as exc:
             raise FlowError("invalid_request", str(exc)) from exc

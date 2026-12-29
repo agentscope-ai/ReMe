@@ -81,7 +81,7 @@ async def test_python_pipeline_streams_output_and_closes_early(make_app):
 
 
 async def test_python_pipeline_keeps_output_bounded(make_app):
-    components = {"file_system": {"default": {"limits": {"display_bytes": 256, "max_pipe_bytes": 4096}}}}
+    components = {"file_system": {"default": {"settings": {"limits": {"display_bytes": 256, "max_pipe_bytes": 4096}}}}}
     async with make_app(components=components) as app:
         result = await invoke(app, "shell", cmd="python -c 'print(\"x\" * 1000)' | wc -c")
         assert result.success and result.answer == "1001\n"

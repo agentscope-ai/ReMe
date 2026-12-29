@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from native_cases import invoke, storage_components
+from native_cases import invoke, restart, storage_components
 
 from reme.core.services.output import tool_content
 from reme.core.schema.file_system_error import FileSystemError
@@ -18,16 +18,15 @@ pytestmark = pytest.mark.usefixtures("review_plugin")
 def application(make_app, storage="local", *, jobs=None, **policy):
     return make_app(
         "default",
-        plugins=["test-review"],
+        plugins=["context", "test-review"],
         jobs=jobs or {},
         components={
             **storage_components(storage),
             "context_agent": {
                 "review": {
                     "backend": "review",
-                    "agent_wrapper": "default",
-                    "job_tools": ["read_inbox", "shell"],
-                    "inbox": policy,
+                    "refs": {"agent_wrapper": "default"},
+                    "settings": {"job_tools": ["read_inbox", "shell"], "inbox": policy},
                 }
             },
         },
@@ -51,7 +50,7 @@ async def test_oldest_entry_triggers_after_restart(make_app, monkeypatch):
         await deliver(agent, [{"id": 2}], 2)
         assert await agent.run() == "skipped"
 
-    async with application(make_app) as app:
+    async with restart(app) as app:
         agent = await app.component("context_agent", "review")
 
         async def reply(query, *, injected_job_kwargs):
@@ -115,7 +114,7 @@ async def test_failed_tail_resumes_below_threshold(make_app):
         agent.agent_wrapper.reply = reply
         assert await agent.run() == "failed"
         assert calls == [messages[:5], messages[5:], messages[5:], messages[5:]]
-    async with application(make_app) as app:
+    async with restart(app) as app:
         agent = await app.component("context_agent", "review")
         agent.agent_wrapper.reply = reply
         assert await agent.run() == "completed"
@@ -144,7 +143,7 @@ async def test_byte_limit_includes_utf8_and_json_escaping(make_app):
 
 @pytest.mark.parametrize("shell", [{"read_paths": ["plugin_dir"]}, {"commands": ["head"]}])
 async def test_message_parts_obey_the_executing_shell_permissions(make_app, shell):
-    step = {"backend": "fs_shell_step", "read_paths": ["resource_dir"], **shell}
+    step = {"backend": "fs_shell_step", "settings": {"read_paths": ["resource_dir"], **shell}}
     async with application(make_app, jobs={"shell": {"steps": [step]}}, min_items=1) as app:
         agent = await app.component("context_agent", "review")
         await deliver(agent, [{"text": "x" * 40000}])
@@ -340,7 +339,7 @@ async def test_correction_keeps_the_whole_batch_for_a_fresh_read(make_app, monke
             await inbox.read(refs)
         assert seen == [original]
 
-    async with application(make_app, storage, min_items=1) as app:
+    async with restart(app) as app:
         agent = await app.component("context_agent", "review")
         state = await agent.inbox.state()
         assert state["cursors"] == {"test": {"id": 1}}
@@ -416,7 +415,7 @@ async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, sto
         await box.ack(refs[:5])
         assert await box.collect(feed) == 1
 
-    async with application(make_app, storage) as app:
+    async with restart(app) as app:
         box = (await app.component("context_agent", "review")).inbox
         assert not await box.snapshot(lambda item: "other")
         tail = (await box.snapshot(lambda item: "one"))["one"]
@@ -500,7 +499,7 @@ async def test_deferred_entries_keep_admission_when_the_tail_finishes_first(make
         await deliver(agent, [{"n": 5}], 2)
         await agent.inbox.ack(selected[1:])
 
-    async with application(make_app, storage) as app:
+    async with restart(app) as app:
         box = (await app.component("context_agent", "review")).inbox
         (pending,) = (await box.snapshot(lambda _: "one"))["one"]
         assert pending["item"] == {"n": 0}

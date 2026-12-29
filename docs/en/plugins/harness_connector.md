@@ -95,13 +95,13 @@ Save the entry point and packaging rules in `pyproject.toml`.
 
 ```toml
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "reme-mail-plugin"
 version = "0.1"
-dependencies = ["reme-ai[core]>=0.5,<0.6", "reme-app==0.1.0"]
+dependencies = ["reme-ai[core]", "reme-app"]
 
 [project.entry-points."reme.plugins"]
 mail-plugin = "mail_plugin"

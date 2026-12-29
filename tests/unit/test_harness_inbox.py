@@ -9,7 +9,7 @@ from hashlib import sha256
 from unittest.mock import AsyncMock
 
 import pytest
-from native_cases import collector_config, invoke, restart, storage_components
+from native_cases import collector_config, connector_components, invoke, restart, storage_components
 
 from reme import ReMe
 from reme.core.schema.file_system_error import FileSystemError
@@ -23,11 +23,9 @@ IMAGES = [
 ]
 
 
-def immediate_inboxes():
-    return {
-        "connector": {"local_codex": {"start_at": "beginning"}},
-        "context_agent": {name: {"inbox": {"min_items": 1}} for name in ("auto_project", "auto_dream")},
-    }
+def immediate_inboxes(**settings):
+    agents = {name: {"settings": {"inbox": {"min_items": 1}}} for name in ("auto_project", "auto_dream")}
+    return connector_components("codex", start_at="beginning", **settings) | {"context_agent": agents}
 
 
 @pytest.mark.parametrize("job", ["run_auto_memory", "run_auto_dream", "run_auto_project"])
@@ -48,7 +46,7 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
     options = immediate_inboxes()
     agent_name = job.removeprefix("run_")
     if single_recipient:
-        options["connector"]["local_codex"]["recipients"] = [agent_name]
+        options["connector"]["local_codex"]["refs"] = {"recipients": [agent_name]}
     async with make_app("default", components=options) as app:
         if job == "run_auto_project":
             assert (
@@ -156,7 +154,7 @@ async def test_sftp_full_inbox_can_be_acknowledged_after_restart(storage_workspa
         assert 1 < len(accepted) < 15
         assert result.metadata["collection"]["failed_files"] == 15 - len(accepted)
 
-    async with start(config) as app:
+    async with restart(app) as app:
         box = inbox(app)
         assert (await box.state())["ready"] == accepted
         await box.ack(accepted[:1])
@@ -307,8 +305,7 @@ async def test_partial_read_does_not_block_writes_reminders_or_ack(make_app, tmp
 
 
 async def test_long_source_parts_are_scoped_and_truncation_does_not_force_retry(make_app, tmp_path, monkeypatch):
-    options = immediate_inboxes()
-    options["connector"]["local_codex"]["max_message_chars"] = 100000
+    options = immediate_inboxes(max_message_chars=100000)
     write_session(tmp_path, "long")
     log = next((tmp_path / "codex").rglob("*.jsonl"))
     text = log.read_text(encoding="utf-8")
@@ -372,10 +369,9 @@ async def test_long_source_parts_are_scoped_and_truncation_does_not_force_retry(
 
 @pytest.mark.parametrize("budget", ["manifest", "source"])
 async def test_over_budget_session_keeps_order_and_allows_other_sessions(make_app, tmp_path, budget):
-    options = immediate_inboxes()
-    options["connector"]["local_codex"]["max_message_chars"] = 100000
-    options["file_system"] = {"default": {"limits": {"display_bytes": 1024}}}
-    options["context_agent"]["auto_memory"] = {"inbox": {"batch_max_bytes": 1024}}
+    options = immediate_inboxes(max_message_chars=100000)
+    options["file_system"] = {"default": {"settings": {"limits": {"display_bytes": 1024}}}}
+    options["context_agent"]["auto_memory"] = {"settings": {"inbox": {"batch_max_bytes": 1024}}}
     write_session(tmp_path, "long")
     log = next((tmp_path / "codex").rglob("*.jsonl"))
     log.write_text(log.read_text().replace("question", "x" * 90000))
@@ -586,7 +582,7 @@ async def test_completed_batch_without_reads_stays_acknowledged_after_restart(ma
 
 
 async def test_trigger_counts_are_per_destination(make_app, tmp_path):
-    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
+    config = connector_components("codex", start_at="beginning")
     async with make_app("default", components=config) as app:
         for name, paths in (("mail", ["/a", "/b"]), ("other", ["/c"])):
             assert (await invoke(app, "manage_project", action="bind", project_name=name, paths=paths)).success
@@ -863,7 +859,7 @@ async def test_resource_grant_alone_cannot_write_inboxes(make_app, tmp_path):
 async def test_watcher_cannot_write_outside_its_store_sources(make_app, tmp_path):
     write_session(tmp_path, "first")
     options = immediate_inboxes()
-    options["resource_store"] = {"harness": {"sources": ["hermes"]}}
+    options["resource_store"] = {"harness": {"settings": {"sources": ["hermes"]}}}
     async with make_app("default", components=options) as app:
         result = await invoke(app, "watch_codex")
         assert not result.success and "Unknown source 'codex'" in result.metadata["error"]["message"]
@@ -1055,12 +1051,8 @@ async def test_missing_turn_requires_matching_receipt(evidence_app):
 def draft_session(make_app, storage):
     from reme.core.schema.file_path import RemePath
 
-    options = immediate_inboxes()
-    options.update(storage_components(storage))
-
     def start(**limits):
-        options["file_system"]["default"]["limits"] = limits
-        return make_app("default", components=options)
+        return make_app("default", components=immediate_inboxes() | storage_components(storage, limits=limits))
 
     folder = RemePath.parse("remefs://resource/codex/draft")
     images = [folder.child("images").child(sha256(base64.b64decode(raw)).hexdigest() + ".png") for raw in IMAGES]
@@ -1257,10 +1249,9 @@ async def test_retirement_resumes_after_interrupted_metadata_write(first_collect
 
 @pytest.mark.parametrize("grow", [False, True])
 async def test_source_budget_splits_batches_and_rechecks_growth(make_app, tmp_path, storage, grow, monkeypatch):
-    options = immediate_inboxes()
-    options["connector"]["local_codex"]["max_message_chars"] = 16000
-    options["storage"] = {storage: {"backend": storage}}
-    options["file_system"] = {"default": {"storage": storage, "limits": {"max_total_read_bytes": 32500}}}
+    options = immediate_inboxes(max_message_chars=16000) | storage_components(
+        storage, limits={"max_total_read_bytes": 32500}
+    )
     for i in range(5):
         write_session(tmp_path, str(i))
     for source in (tmp_path / "codex").rglob("*.jsonl"):
@@ -1435,24 +1426,16 @@ async def test_subscription_and_pause_are_independent(make_app, tmp_path, mode):
     )
     jobs = {"run_auto_dream": {"enabled": False}} if mode == "disabled_job" else {}
 
-    def start():
-        source = {"settings": {"start_at": "beginning"}}
-        if mode == "source_denied":
-            source["refs"] = {"recipients": ["auto_memory", "auto_project"]}
-        components = {"connector": {"local_codex": source}}
-        return ReMe(
-            config=config,
-            workspace={"root": str(tmp_path / "workspace")},
-            components=components,
-            jobs=jobs,
-        )
+    components = connector_components("codex", start_at="beginning")
+    if mode == "source_denied":
+        components["connector"]["local_codex"]["refs"] = {"recipients": ["auto_memory", "auto_project"]}
 
-    async with start() as app:
+    async with make_app(config, components=components, jobs=jobs) as app:
         if mode == "paused_agent":
             assert (await app.call("manage_agent", action="disable", agent_name="auto_dream")).success
         assert (await app.call("watch_codex")).success
         assert (tmp_path / "workspace/resource/codex/sample/messages.jsonl").exists()
-    async with start() as app:
+    async with restart(app) as app:
         assert (await app.call("watch_codex")).success
         boxes = {key: (await app.component("context_agent", key)).inbox for key in app.component_names("context_agent")}
         if mode == "archive_only":

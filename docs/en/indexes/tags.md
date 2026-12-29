@@ -28,7 +28,9 @@ reme search 'tags=["mail","💡"]' tag_match=any path=remefs://project/mail-tags
 reme search 'tags=["mail","💡"]' tag_match=all path=remefs://project/mail-tags
 ```
 
-With `any` the union still includes both notes through `mail`. With `all` the intersection is empty. Overlong tags work the same way. Adding `query` still applies the filter first. Omit `tags` or pass `[]` to skip filtering. Passing `["   "]` supplies a blank condition and matches neither file in either mode.
+With `any` the union still includes both notes through `mail`. With `all` the intersection is empty. Overlong tags work the same way. Adding `query` still applies the filter first.
+
+When searching by keyword, omit `tags` or pass `[]` to skip tag filtering. ReMe trims each tag and keeps the first occurrence of each value. An empty or whitespace-only item makes the whole request invalid, even in `any` mode. For example, `["mail"," "]` returns `invalid_request`.
 
 ## Read tag counts with list_tags {#list-tags}
 

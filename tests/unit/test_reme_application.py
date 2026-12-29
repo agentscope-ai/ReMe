@@ -205,12 +205,12 @@ def test_explicit_tools_are_independent_from_exposure(make_app):
     assert "shell" in agent.agent_wrapper.job_tools
     for invalid in ("all", ["missing_tool"], None):
         with pytest.raises(ValueError, match="job_tools"):
-            make_app("default", components={"agent_wrapper": {"default": {"job_tools": invalid}}})
+            make_app("default", components={"agent_wrapper": {"default": {"settings": {"job_tools": invalid}}}})
 
 
 async def test_management_visibility_and_permissions_are_independent(make_app):
     jobs = {
-        "manage_agent": {"steps": [{"backend": "manage_agent_step", "agent_names": ["auto_memory"]}]},
+        "manage_agent": {"steps": [{"backend": "manage_agent_step", "settings": {"agent_names": ["auto_memory"]}}]},
         "manage_project": {"expose": False},
     }
     async with make_app("default", jobs=jobs) as app:

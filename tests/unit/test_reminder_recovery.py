@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
 import pytest
+from native_cases import restart, storage_components
 
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.components.storage.local import LocalStorage
@@ -37,7 +38,7 @@ async def test_full_content_verified_inbox_keeps_room_for_receipts(storage_works
                 accepted.append(row["notice_id"])
         assert len(accepted) >= 2
 
-    async with start("default") as app:
+    async with restart(app) as app:
         box = inbox(app)
         assert [row["notice_id"] for row in await box.manage()] == accepted
         for key in accepted:
@@ -47,17 +48,9 @@ async def test_full_content_verified_inbox_keeps_room_for_receipts(storage_works
         assert await box.manage() == []
 
 
-@pytest.fixture
-def components(storage):
-    if storage == "local":
-        return {}
-    return {"storage": {"db": {"backend": "sqlite"}}, "file_system": {"default": {"storage": "db"}}}
-
-
 @pytest.mark.parametrize("action", ["mark_read", "cancel"])
-async def test_batch_dedup_beyond_content_prefix(make_app, components, monkeypatch, action):
-    fs = components.setdefault("file_system", {}).setdefault("default", {})
-    fs["limits"] = {"max_total_read_bytes": 1024}
+async def test_batch_dedup_beyond_content_prefix(make_app, storage, monkeypatch, action):
+    components = storage_components(storage, limits={"max_total_read_bytes": 1024})
     async with make_app("default", components=components) as app:
         box = (await app.component("context_agent", "remy")).inbox
         now = datetime.now(UTC) - timedelta(days=21)
@@ -96,8 +89,8 @@ async def test_batch_dedup_beyond_content_prefix(make_app, components, monkeypat
 
 
 @pytest.mark.parametrize("remove", ["none", "inbox", "recent", "both"])
-async def test_recent_reads_survive_empty_inbox_removal(make_app, components, monkeypatch, remove):
-    async with make_app("default", components=components) as app:
+async def test_recent_reads_survive_empty_inbox_removal(make_app, storage, monkeypatch, remove):
+    async with make_app("default", components=storage_components(storage)) as app:
         box = (await app.component("context_agent", "remy")).inbox
         first = await box.manage("add", source="news", priority="P1", content="first")
         first = await box.manage("mark_read", notice_id=first["notice_id"])
@@ -110,7 +103,7 @@ async def test_recent_reads_survive_empty_inbox_removal(make_app, components, mo
                 recent = await files.read_blob(box.recent_path)
                 await files.unlink(box.recent_path, expected_token=recent.change_token)
 
-    async with make_app("default", components=components) as app:
+    async with restart(app) as app:
         box = (await app.component("context_agent", "remy")).inbox
         window = {"source": "news", "include_read_hours": 24}
         assert await box.manage(**window) == [first]
@@ -123,10 +116,10 @@ async def test_recent_reads_survive_empty_inbox_removal(make_app, components, mo
         assert await box.manage(source="news", status="all") == [first, second]
 
 
-async def test_failed_index_rebuild_never_publishes_empty_window(make_app, components, monkeypatch):
+async def test_failed_index_rebuild_never_publishes_empty_window(make_app, storage, monkeypatch):
     from reme.plugins.context.components.inbox import reminder_archive
 
-    async with make_app("default", components=components) as app:
+    async with make_app("default", components=storage_components(storage)) as app:
         box = (await app.component("context_agent", "remy")).inbox
         note = await box.manage("add", source="news", priority="P1", content="first")
         read = await box.manage("mark_read", notice_id=note["notice_id"])

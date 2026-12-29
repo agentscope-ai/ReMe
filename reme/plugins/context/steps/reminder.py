@@ -87,8 +87,7 @@ class ReminderInboxStep(BaseStep):
     recipient = Ref(RemyAgent)
 
     async def execute(self, ctx):
-        self.ctx = ctx
-        if self.allowed_paths is not None or current_run(ctx):
+        if self.allowed_paths(ctx) is not None or current_run(ctx):
             raise FlowError("forbidden", "No recipient bound")
         return await self.recipient.inbox.manage(**ctx.request.model_dump(exclude_none=True))
 
@@ -98,7 +97,6 @@ class ReminderOutboxStep(BaseStep):
     input_model = ReminderOutboxRequest
 
     async def execute(self, ctx):
-        self.ctx = ctx
         run = current_run(ctx)
         if not run or not run.agent.tool("app.reminder_outbox") or run.agent.personal is None:
             raise FlowError("forbidden", "No authorized reminder recipient")

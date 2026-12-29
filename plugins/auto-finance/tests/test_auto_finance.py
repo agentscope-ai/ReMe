@@ -34,16 +34,19 @@ def clock(monkeypatch, tmp_path):
     return clock
 
 
-def application(tmp_path, enabled=True, *, sqlite=False, combined=False, sources=None):
-    deployment = {"config": str(Path(__file__).resolve().parents[1] / "finance.yaml")}
-    if not enabled:
-        deployment = {}
-    elif combined:
-        deployment = {"config": "default", "plugins": ["auto-finance"]}
-    components = {"storage": {"local": {"backend": "sqlite"}}} if sqlite else {}
+def finance_plan(tmp_path, *, storage="local", combined=False, sources=None):
+    config = "default" if combined else str(Path(__file__).resolve().parents[1] / "finance.yaml")
+    components = {} if storage == "local" else {"storage": {"local": {"backend": storage}}}
     if sources is not None:
         components["connector"] = {"finance_sources": {"settings": {"feeds": sources}}}
-    return ReMe(workspace={"root": str(tmp_path)}, language="zh", components=components, **deployment)
+    settings = {"config": config, "workspace": {"root": str(tmp_path)}, "language": "zh", "components": components}
+    if combined:
+        settings["plugins"] = ["auto-finance"]
+    return ReMe.plan(settings)
+
+
+def application(tmp_path, **options):
+    return ReMe(runtime_plan=finance_plan(tmp_path, **options))
 
 
 async def call(app, job, **kwargs):
@@ -80,7 +83,7 @@ def feeds(monkeypatch):
 
 
 def reviewer(app, *, review=None, status="completed"):
-    wrapper = app.graph.items["context_agent", "auto-finance"].agent_wrapper
+    wrapper = app.loaded_component("context_agent", "auto-finance").agent_wrapper
     batches = []
 
     async def reply(query, *, injected_job_kwargs):
@@ -149,7 +152,7 @@ async def test_plugin_agents_follow_the_application(tmp_path):
             connector = await app.component("connector", name)
             assert {recipient.name for recipient in connector.recipients} == builtins
 
-    async with application(tmp_path, enabled=False) as app:
+    async with ReMe(workspace={"root": str(tmp_path)}, language="zh") as app:
         assert "finance_sources" not in app.component_names("connector")
         agents = await call(app, "manage_agent", action="list")
         assert {row["agent_name"] for row in agents} == builtins
@@ -259,7 +262,7 @@ async def test_backlog_same_second_retries_fresh_quote_and_restart(tmp_path, clo
         assert await (await app.component("context_agent", "auto-finance")).inbox.has_pending()
     clock.return_value += timedelta(days=1)
     btc.return_value = candle("94", day=clock.return_value)
-    async with application(tmp_path) as app:
+    async with ReMe(runtime_plan=app.runtime_plan) as app:
         batches = reviewer(app)
         await call(app, "run_auto_finance")
         assert news.await_count == 2
@@ -323,7 +326,7 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, feeds, monkeyp
         assert await inbox.has_pending()
         assert "最新决议\n用户备注" == note.read_text().strip()
         assert not seen[0]
-    async with application(tmp_path) as app:
+    async with ReMe(runtime_plan=app.runtime_plan) as app:
         assert task.read_text() == "涨幅超过 1% 时提醒我。"
         await call(
             app,
@@ -411,8 +414,8 @@ def bulletin(source, i=1, stamp=START):
     }
 
 
-@pytest.mark.parametrize("sqlite", [False, True])
-async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, monkeypatch, sqlite):
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, monkeypatch, storage):
     monkeypatch.chdir(tmp_path)
     alerts, btc = feeds
     # Match the provider's query range when a story leaves the overlap window.
@@ -446,7 +449,7 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
     spot = AsyncMock(return_value={"quoted_at": START, "price": 241})
     monkeypatch.setattr(prices, "daily", metals)
     monkeypatch.setattr(prices, "spot", spot)
-    async with application(tmp_path, sqlite=sqlite) as app:
+    async with application(tmp_path, storage=storage) as app:
         batch = reviewer(app)
         await call(app, "run_auto_finance")
         assert list(map(len, batch)) == [5, 4, 4, 4]
@@ -474,12 +477,12 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
         assert "test-history-token" not in str(state)
         assert len(state["market"]["minutes"]["closes"]) == 1441
     assert not (tmp_path / "resource/market").exists()
-    assert (tmp_path / "agents/auto-finance/inbox.json").is_file() is not sqlite
-    assert (tmp_path / "plugin/auto-finance/SUMMARY.md").is_file() is not sqlite
+    assert (tmp_path / "agents/auto-finance/inbox.json").is_file() == (storage == "local")
+    assert (tmp_path / "plugin/auto-finance/SUMMARY.md").is_file() == (storage == "local")
     clock.return_value += timedelta(minutes=5)
     btc.return_value = candle(107)
     polls.reset_mock()
-    async with application(tmp_path, sqlite=sqlite) as app:
+    async with ReMe(runtime_plan=app.runtime_plan) as app:
         resumed = reviewer(app)
         await call(app, "run_auto_finance")
         assert [row["change_pct"] for group in resumed for row in group if row["kind"] == "btc"] == ["7"]
@@ -513,13 +516,13 @@ async def test_news_overflow_age_revision_and_independent_errors(tmp_path, clock
         return []
 
     rolling.download.side_effect = download
-    async with application(tmp_path, sqlite=True) as app:
+    async with application(tmp_path, storage="sqlite") as app:
         batches = reviewer(app)
         await call(app, "run_auto_finance")
         assert list(map(len, batches)) == [5, 5, 5, 5, 1]
     fail = False
     clock.return_value += timedelta(minutes=5)
-    async with application(tmp_path, sqlite=True) as app:
+    async with ReMe(runtime_plan=app.runtime_plan) as app:
         batches = reviewer(app)
         await call(app, "run_auto_finance")
         assert [it["news_id"] for it in batches[0][:-1]] == ["21"]
@@ -543,8 +546,9 @@ async def test_no_false_24h_quote_and_history_quota_survives_restart(tmp_path, c
 
     monkeypatch.setattr(prices, "daily", history)
     monkeypatch.setattr(prices, "spot", AsyncMock(side_effect=TimeoutError()))
+    plan = finance_plan(tmp_path, storage="sqlite")
     for _ in range(2):
-        async with application(tmp_path, sqlite=True) as app:
+        async with ReMe(runtime_plan=plan) as app:
             batches = reviewer(app)
             for _ in range(3):
                 await call(app, "run_auto_finance")
@@ -575,18 +579,19 @@ async def test_schedule_times_and_rescheduled_events(tmp_path, clock, feeds, mon
         assert batches[-1][0]["scheduled_at"] == "2026-06-15"
 
 
-@pytest.mark.parametrize("sqlite", [False, True])
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
 @pytest.mark.parametrize("partial", [False, True])
-async def test_rolling_feed_recovers_baseline_and_revisions(tmp_path, clock, feeds, sqlite, partial):
+async def test_rolling_feed_recovers_baseline_and_revisions(tmp_path, clock, feeds, storage, partial):
     old = bulletin("fed", 99, START - timedelta(hours=2))
     a = bulletin("fed", 1)
     b = bulletin("fed", 2, START + timedelta(minutes=10))
     pages = [[old, a], [b] if partial else [old, a, b], [b, a, old], [old, a | {"content": "revision"}, b]]
     deliveries = []
+    plan = finance_plan(tmp_path, storage=storage)
     for i, page in enumerate(pages):
         clock.return_value = START + timedelta(minutes=10 * i)
-        rolling.download.side_effect = lambda source: page if source == "fed" else []
-        async with application(tmp_path, sqlite=sqlite) as app:
+        rolling.download.side_effect = lambda source, page=page: page if source == "fed" else []
+        async with ReMe(runtime_plan=plan) as app:
             batches = reviewer(app)
             await call(app, "run_auto_finance")
             deliveries.append([r["news_id"] for batch in batches for r in batch if r.get("source") == "fed"])
@@ -608,7 +613,7 @@ async def test_rolling_backlog_survives_restart_and_failed_source(tmp_path, cloc
         assert len(cursor["backlog"]) == 3
         assert len(cursor["feeds"]["fed"]["seen"]) == 4
     clock.return_value += timedelta(minutes=30)
-    async with application(tmp_path, sources=["fed", "ecb"]) as app:
+    async with ReMe(runtime_plan=app.runtime_plan) as app:
         assert len((await collect(app))["backlog"]) == 1
         assert not (await collect(app))["backlog"]
         assert rolling.download.await_count == 2

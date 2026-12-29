@@ -24,13 +24,13 @@ Create `pyproject.toml` in `status-demo/`. Select the installed plugin by `mail-
 
 ```toml
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "reme-mail-status"
 version = "0.1"
-dependencies = ["reme-ai>=0.5,<0.6", "reme-app==0.1.0", "pydantic>=2,<3"]
+dependencies = ["reme-ai", "reme-app", "pydantic"]
 
 [project.entry-points."reme.plugins"]
 mail-status = "mail_status"
