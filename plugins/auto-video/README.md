@@ -1,12 +1,24 @@
 # Auto Video
 
-安装 `python -m pip install -e ./plugins/auto-video`，确保 `ffmpeg` 在 PATH 中。设置支持图片和 Responses API 的
-`LLM_BASE_URL`、`LLM_API_KEY` 和 `LLM_MODEL_NAME`。直播语音转写使用 `DASHSCOPE_API_KEY`。
-采样帧会按任务发给模型，直播音频在开启转写时发给 DashScope。
+两门直播课同时开讲，你可以让助手分别记下考点，等老师讲到你关心的题型时再提醒你。Auto Video 是 ReMe 的可选插件包，包含两个可以独立使用的助手。用 `auto-live` 跟踪多个哔哩哔哩直播间，用 `auto-camera` 记录本机摄像头前的变化。
 
-## 多路直播
+## 先用模拟数据试一遍
 
-将以下内容保存为 `video.yaml`。新工作区没有订阅。每路独立采集，默认每 120 秒切一段，每 10 秒取一帧。
+在仓库根目录用 Python 3.11+ 安装并验证插件。测试使用模拟输入，无需模型密钥，也不会打开摄像头。
+
+```bash
+python -m pip install -e ".[core,dev]" -e ./plugins/auto-video
+reme config check 'plugins=["auto-live","auto-camera"]'
+python -m pytest plugins/auto-video/tests -q
+```
+
+[插件测试](tests/test_video.py)会检查暂停一个直播间后另一个能否继续采集，以及摄像头是否只在启用后才开始采样。笔记和提醒是否符合预期，还要看模型的实际输出。
+
+## 启动 Auto Video
+
+确保终端能找到 `ffmpeg`。在环境变量或项目 `.env` 里设置 `LLM_BASE_URL`、`LLM_API_KEY` 和 `LLM_MODEL_NAME`，选择支持图片输入和 Responses API 的模型服务。助手会按任务把采样帧发给模型。
+
+把下面的配置保存为 `video.yaml`。直播默认将音频发给 DashScope 转写，需要设置 `DASHSCOPE_API_KEY`。将 `transcribe_audio` 改为 `false` 可以关闭转写，有音轨时仍会在本地保存音频。
 
 ```yaml
 plugins: [auto-live]
@@ -18,34 +30,55 @@ components:
         transcribe_audio: true
 ```
 
-终端一运行 `reme start config=video.yaml workspace.root=./video-demo`。在终端二用实际房间链接添加订阅，
-换一个链接即可同时观看另一个房间。设为 `enabled=false` 暂停单个房间，用 `action=remove` 移除订阅。
-连接中断后自动重试三次，仍不可用时会向助手投递一条中断消息并停用该房间。重新开启时设为 `enabled=true`。
+只用摄像头时，配置只需一行 `plugins: [auto-camera]`。两者都用时，将上面的第一行改为 `plugins: [auto-live, auto-camera]`。
+
+在终端一用新工作区启动服务，保持运行。新工作区没有直播订阅，摄像头默认关闭。用同一工作区重启时，已开启的采集会自动恢复。
 
 ```bash
+reme start config=video.yaml workspace.root=./video-demo
+```
+
+## 管理直播间和任务
+
+终端二使用同一个 Python 环境。先查看[默认任务](src/reme_auto_video/live/agent.yaml)，再按需要修改。`update_task` 会替换整份任务，`{memory_dir}` 指记忆目录，`{path}` 指摘要文件。
+
+```bash
+reme manage_agent action=get_task agent_name=auto-live
+reme manage_agent action=update_task agent_name=auto-live \
+  task='在 {memory_dir} 中按课程整理考点，保留房间链接和采集时间。在 {path} 中概括进展并链接到笔记。首次讲到案例分析题时提醒我，附上直播链接。'
+```
+
+把 `<房间号>` 换成实际的数字房间号。换个链接重复执行 `set` 就能同时跟踪另一门课。每个房间独立采集，默认每 120 秒切一段，每 10 秒取一帧。
+
+```bash
+ROOM_URL='https://live.bilibili.com/<房间号>'
 reme manage_live_sources action=set url="$ROOM_URL" enabled=true
 reme manage_live_sources action=list
-reme manage_agent action=update_task agent_name=auto-live task='按房间记录课程内容到 {path}，出现新的考试日期时提醒我并附链接。'
-reme list_context type=plugin agent_name=auto-live
-reme reminder_inbox action=list
 ```
 
-## 本机摄像头
+暂停单个房间时，把 `enabled=true` 改为 `enabled=false`。移除订阅用 `reme manage_live_sources action=remove url="$ROOM_URL"`。断线后重试 3 次仍无法连接时，插件会向助手报告中断并暂停该房间。
 
-在配置中单独选择 `plugins: [auto-camera]`，也可同时加载两个插件。摄像头默认关闭。
-启用后通过 macOS AVFoundation 使用默认摄像头，不录音。默认每 10 秒采一帧，每 6 帧交给助手处理。
+## 管理本机摄像头
+
+`auto-camera` 通过 macOS 的 AVFoundation 使用默认摄像头，不录音。默认每 10 秒取一帧，每 6 帧交给助手处理。先设好提醒条件，再启用摄像头。
 
 ```bash
-reme manage_agent action=update_task agent_name=auto-camera task='把座位的空闲和占用变化记入 {path}。从空闲变为有人坐下时提醒一次。'
+reme manage_agent action=update_task agent_name=auto-camera \
+  task='把主座位的状态变化和时间记入 {memory_dir} 的主题笔记，在 {path} 中更新摘要并链接到笔记。不推断身份。按采样时间跨批次计时，离座或采样中断时重新计时。连续坐满 1 小时提醒一次。'
 reme manage_agent action=enable agent_name=auto-camera
-reme manage_agent action=disable agent_name=auto-camera
 ```
 
-开关、订阅和任务会随工作区保留。下次加载插件时会恢复已开启的采集。暂停或移除不会删除已采集的资料。
-在 `resource/<助手名>/` 下查看片段清单、采样帧和直播音频，摘要在 `plugin/<助手名>/SUMMARY.md`。
-持续采集会占用磁盘，请按需清理已处理的片段。
+要停止采集，执行 `reme manage_agent action=disable agent_name=auto-camera`。
 
-## Development
+## 查看摘要和提醒
 
-Run `python -m pytest plugins/auto-video/tests -q` after installing the plugin and ReMe's development dependencies.
-The tests simulate both inputs and do not access a device or model service.
+在终端二查看直播摘要和 `remy` 收件箱里的待处理提醒。查看摄像头摘要时，把 `auto-live` 换成 `auto-camera`。
+
+```bash
+reme list_context type=plugin agent_name=auto-live
+reme reminder_inbox action=list status=pending
+```
+
+以直播课为例，老师讲过的考点可以先写入笔记。只有讲到指定题型，才需要提醒。摘要 `SUMMARY.md` 和主题笔记都在 `plugin/<助手名>/` 下。
+
+片段清单、采样帧和直播音频保存在 `resource/<助手名>/` 下。暂停采集或移除订阅会保留已有资料。持续采集会占用磁盘，请按需清理已处理的片段。
