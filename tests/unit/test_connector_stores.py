@@ -5,7 +5,7 @@ from hashlib import sha256
 from unittest.mock import AsyncMock
 
 import pytest
-from native_cases import invoke, storage_components
+from native_cases import invoke, restart, storage_components
 
 from reme.plugins.context.components.connector import BaseConnector
 from reme.plugins.context.components.connector.screenshot import BaseSnapshotConnector, ScreenCaptureConnector
@@ -49,7 +49,7 @@ async def test_snapshot_last_observation_and_cleanup_after_capture_stops(make_ap
         now += day
         assert await sample(app) == ["left"]
 
-    async with start(True) as app:
+    async with restart(app) as app:
         now += 2 * day
         assert await sample(app) == ["left"]
         now += day + 1
@@ -114,10 +114,12 @@ async def test_snapshot_failure_does_not_acknowledge_unsaved_images(make_app, mo
 async def test_cleanup_steps_report_each_store_and_respect_disabled_retention(make_app, monkeypatch):
     monkeypatch.setattr(snapshot, "time", lambda: 1)
     stores = {
-        "archive": {"backend": "snapshot", "ttl_days": None},
-        "other": {"backend": "snapshot", "ttl_days": 1},
+        "archive": {"backend": "snapshot", "settings": {"ttl_days": None}},
+        "other": {"backend": "snapshot", "settings": {"ttl_days": 1}},
     }
-    steps = [{"backend": "cleanup_resource_step", "store": name} for name in ("screenshots", "archive", "other")]
+    steps = [
+        {"backend": "cleanup_resource_step", "refs": {"store": name}} for name in ("screenshots", "archive", "other")
+    ]
     async with make_app(
         "default", components={"resource_store": stores}, jobs={"cleanup_screenshots": {"steps": steps}}
     ) as app:
@@ -133,8 +135,8 @@ async def test_cleanup_steps_report_each_store_and_respect_disabled_retention(ma
 
 
 async def test_harness_cleanup_without_an_inbox_ignores_foreign_files(make_app, tmp_path):
-    components = {"resource_store": {"sessions": {"backend": "harness", "sources": ["codex"]}}}
-    jobs = {"cleanup_resources": {"steps": [{"backend": "cleanup_resource_step", "store": "sessions"}]}}
+    components = {"resource_store": {"sessions": {"backend": "harness", "settings": {"sources": ["codex"]}}}}
+    jobs = {"cleanup_resources": {"steps": [{"backend": "cleanup_resource_step", "refs": {"store": "sessions"}}]}}
     folder = tmp_path / "workspace/resource/codex/other"
     folder.mkdir(parents=True)
     for name in ("meta.json", "cursor.json", "messages.jsonl"):
@@ -163,7 +165,7 @@ async def test_snapshot_verifies_reused_content(make_app, monkeypatch, storage, 
                 await files.mkdir(path)
             before = await files.read_blob(target.checkpoint)
     monkeypatch.setattr(snapshot, "time", lambda: 2)
-    async with make_app("default", components=options) as app:
+    async with restart(app) as app:
         target = await app.component("resource_store", "screenshots")
         if damage in ("change", "directory"):
             from reme.core.schema.file_system_error import FileSystemError
@@ -191,7 +193,7 @@ async def test_reusing_an_existing_snapshot_does_not_claim_ownership(make_app, s
             await files.mkdir(target.folder, parents=True)
             await files.write_bytes(path, b"original")
         assert len(await target.record(target.scope, {"left": b"original", "right": b"new"})) == 2
-    async with make_app("default", components=options) as app:
+    async with restart(app) as app:
         target = await app.component("resource_store", "screenshots")
         assert await target.cleanup(target.scope) == [str(target.folder.child(sha256(b"new").hexdigest() + ".png"))]
         assert not await target.record(target.scope, {"left": b"original"})
@@ -207,7 +209,7 @@ async def test_snapshot_publication_tracks_only_its_own_images(make_app, monkeyp
     data = b"x" * 1024
     options = storage_components(storage)
     if failure == "budget":
-        options["file_system"]["default"]["limits"] = {"max_total_write_bytes": len(data) + 128}
+        options["file_system"]["default"]["settings"]["limits"] = {"max_total_write_bytes": len(data) + 128}
     monkeypatch.setattr(snapshot, "time", lambda: 1)
     write = ScopedFileOps.write_bytes
 
@@ -239,7 +241,7 @@ async def test_snapshot_publication_tracks_only_its_own_images(make_app, monkeyp
             assert await files.collect(path) == data
             assert bool(json.loads(await files.collect(target.checkpoint))["devices"]) == (failure == "concurrent")
 
-    async with make_app("default", components=options) as app:
+    async with restart(app) as app:
         target = await app.component("resource_store", "screenshots")
         assert bool(await target.record(target.scope, {"screen": data})) == (failure == "checkpoint")
         assert await target.cleanup(target.scope) == ([str(path)] if failure == "checkpoint" else [])

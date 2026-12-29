@@ -18,6 +18,10 @@ from reme_app.services.http import HttpService
 from reme_app.services.restart import RestartHandoff, record_restart
 
 
+def http_client(app):
+    return AsyncClient(transport=ASGITransport(app=HttpService(app).api), base_url="http://test")
+
+
 class Input(Request):
     text: str = "message"
 
@@ -78,10 +82,7 @@ async def test_local_job_does_not_inherit_daemon_behavior():
     plan = Local.plan(config, overrides={"jobs": {"manage_service": {"expose": False}}})
     assert not plan.config.jobs["manage_service"].expose
 
-    async with (
-        Local(**config) as app,
-        AsyncClient(transport=ASGITransport(app=HttpService(app).api), base_url="http://test") as client,
-    ):
+    async with Local(**config) as app, http_client(app) as client:
         response = await client.post("/jobs/manage_service", json={"action": "restart"})
         assert response.status_code == 200
         assert response.json()["answer"] == {"operation": "restart"}
@@ -89,10 +90,7 @@ async def test_local_job_does_not_inherit_daemon_behavior():
 
 async def test_single_token_and_hidden_job(monkeypatch):
     monkeypatch.setenv("APPLICATION_TOKEN", "test")
-    async with (
-        Service() as app,
-        AsyncClient(transport=ASGITransport(app=HttpService(app).api), base_url="http://test") as client,
-    ):
+    async with Service() as app, http_client(app) as client:
         for headers in ({}, {"Authorization": "Bearer wrong"}):
             assert (await client.post("/jobs/produce", headers=headers)).status_code == 401
         client.headers.update({"Authorization": "Bearer test"})
@@ -121,10 +119,7 @@ async def test_http_hook_and_deferred_body_keep_the_authenticated_caller(monkeyp
 
             return StreamingResponse(body())
 
-    async with (
-        Custom() as app,
-        AsyncClient(transport=ASGITransport(app=HttpService(app).api), base_url="http://test") as client,
-    ):
+    async with Custom() as app, http_client(app) as client:
         response = await client.post("/jobs/produce", headers={"Authorization": "Bearer test"})
         assert response.text == "not_found"
         assert current_caller.get() is None
@@ -134,10 +129,7 @@ async def test_http_hook_and_deferred_body_keep_the_authenticated_caller(monkeyp
 
 async def test_json_and_events(monkeypatch):
     monkeypatch.delenv("APPLICATION_TOKEN", raising=False)
-    async with (
-        Service() as app,
-        AsyncClient(transport=ASGITransport(app=HttpService(app).api), base_url="http://test") as client,
-    ):
+    async with Service() as app, http_client(app) as client:
         result = (await client.post("/jobs/produce")).json()
         assert result["answer"] == {"text": "message"}
         client.headers.update({"accept": "text/event-stream"})
@@ -191,9 +183,9 @@ async def test_disconnect(monkeypatch, cancel, accept):
         assert app.count == 1
 
 
-@pytest.mark.parametrize(("status", "body"), [(200, b"next"), (202, b"next"), (200, b"error"), (500, b"next")])
+@pytest.mark.parametrize("status, delivered", [(200, True), (202, True), (200, False), (500, True)])
 @pytest.mark.parametrize("disconnected", [False, True])
-async def test_restart_requires_a_complete_successful_reply(status, body, disconnected):
+async def test_restart_requires_a_complete_successful_reply(status, delivered, disconnected):
     daemon = AsyncMock()
     scope = {"type": "http", "method": "POST"}
     receive = AsyncMock(return_value={"type": "http.disconnect" if disconnected else "http.request"})
@@ -205,15 +197,18 @@ async def test_restart_requires_a_complete_successful_reply(status, body, discon
         )
         assert record_restart(HttpRequest(scope), receipt)
         await send({"type": "http.response.start", "status": status})
-        await send({"type": "http.response.body", "body": body, "more_body": True})
+        body = receipt.model_dump_json().encode() if delivered else b'{"error":"failed"}'
+        # Split the identifier itself across frames so neither frame alone confirms a restart.
+        split = body.index(b"next") + 2 if delivered else len(body) // 2
+        await send({"type": "http.response.body", "body": body[:split], "more_body": True})
         daemon.confirm_restart.assert_not_awaited()
-        await send({"type": "http.response.body", "body": b"last"})
+        await send({"type": "http.response.body", "body": body[split:]})
 
     async def write(message):
         daemon.confirm_restart.assert_not_awaited()
 
     await RestartHandoff(respond, daemon)(scope, receive, write)
-    if disconnected or status == 500 or body == b"error":
+    if disconnected or status == 500 or not delivered:
         daemon.confirm_restart.assert_not_awaited()
     else:
         daemon.confirm_restart.assert_awaited_once_with("next")
@@ -222,10 +217,7 @@ async def test_restart_requires_a_complete_successful_reply(status, body, discon
 @pytest.mark.parametrize("accept", ["application/json", "text/event-stream"])
 async def test_drain_still_allows_public_status_queries(monkeypatch, accept):
     monkeypatch.delenv("APPLICATION_TOKEN", raising=False)
-    async with (
-        Service() as app,
-        AsyncClient(transport=ASGITransport(app=HttpService(app).api), base_url="http://test") as client,
-    ):
+    async with Service() as app, http_client(app) as client:
         app.drained = True
         client.headers["accept"] = accept
         for name in ("version", "health_check", "help"):
@@ -261,7 +253,7 @@ async def test_restart_defaults_honor_if_match_and_confirm_delivery(monkeypatch,
         service={"mcp": {"enabled": False}},
         jobs={"manage_service": {"expose": True, "defaults": {"action": "restart"}}},
     )
-    async with app, AsyncClient(transport=ASGITransport(app=HttpService(app).api), base_url="http://test") as client:
+    async with app, http_client(app) as client:
         client.headers.update({"Accept": accept, "If-Match": '"old"'})
         stale = await client.post("/jobs/manage_service", json={})
         assert stale.status_code == 409 and stale.json()["metadata"]["error"]["code"] == "stale_worker"

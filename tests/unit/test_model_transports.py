@@ -26,7 +26,7 @@ async def test_model_connection_lifetime(make_app, monkeypatch, provider, owned)
             disconnected.set()
 
     credential = {} if provider == "ollama" else {"api_key": "test"}
-    options = {"backend": provider, "model": "test", "credential": credential}
+    options = {"backend": provider, "settings": {"model": "test", "credential": credential}}
     app = make_app("default_as", components={"as_llm": {"probe": options}})
     async with app:
         llm = await app.component("as_llm", "probe")

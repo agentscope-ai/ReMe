@@ -31,17 +31,14 @@ CUSTOM = "remefs://skills/custom/review/SKILL.md"
 
 
 def application(make_app, tools=TOOLS, *, preset="default", skills=("reme-record",), storage="local", **kwargs):
-    agent = dict(
-        backend="review",
-        agent_wrapper="default",
-        personal_agent_id="remy",
-        inbox={"min_items": 1},
-        job_tools=tools,
-        skills=list(skills),
-    )
+    agent = {
+        "backend": "review",
+        "refs": {"agent_wrapper": "default", "personal": "remy"},
+        "settings": {"inbox": {"min_items": 1}, "job_tools": tools, "skills": list(skills)},
+    }
     return make_app(
         preset,
-        plugins=["test-review"],
+        plugins=["context", "test-review"],
         components={
             "context_agent": {"review": agent},
             **storage_components(storage),
@@ -337,7 +334,7 @@ async def test_runtime_grants_can_only_narrow_configured_paths(make_app):
     allowed = "remefs://project/a"
     other = "remefs://project/b"
     settings = {"job_tools": ["shell"], "injected_job_kwargs": {"_allowed_paths": [allowed]}}
-    async with make_app("default", components={"agent_wrapper": {"default": settings}}) as app:
+    async with make_app("default", components={"agent_wrapper": {"default": {"settings": settings}}}) as app:
         patch = "*** Begin Patch\n*** Add File: " + allowed + "/note.md\n+ok\n*** End Patch"
         assert (await app.call("apply_patch", patch=patch)).success
         wrapper = await app.component("agent_wrapper")
@@ -480,7 +477,9 @@ async def test_batch_patch_and_frontmatter_use_regular_file_rules(make_app):
 @pytest.mark.parametrize("language", ["en", "zh"])
 async def test_agent_prompt_override_replaces_the_localized_default(make_app, monkeypatch, language, job_tools):
     config = {"base_system_prompt": "Test prompt", "job_tools": job_tools}
-    async with make_app("default_as", language=language, components={"agent_wrapper": {"default": config}}) as app:
+    async with make_app(
+        "default_as", language=language, components={"agent_wrapper": {"default": {"settings": config}}}
+    ) as app:
         wrapper = await app.component("agent_wrapper")
         wrapper.as_llm.model = AsyncMock(model="test", context_size=200000)
         monkeypatch.setattr(wrapper, "_create_agent", lambda **kwargs: kwargs)
@@ -714,7 +713,7 @@ async def test_replacing_catalog_rebinds_agents_and_refreshes_builtins(make_app,
 
         monkeypatch.setattr("reme.plugins.context.components.skill_catalog.local.load_skill", updated)
         assert (await first.skill_catalog.select(first.skills))[0] is previous[0]
-    async with application(make_app) as app:
+    async with restart(app) as app:
         catalog = await app.component("skill_catalog")
         agents = {key: await app.component("context_agent", key) for key in app.component_names("context_agent")}
         assert all(agent.skill_catalog is catalog for agent in agents.values() if isinstance(agent, ContextAgent))
@@ -743,7 +742,7 @@ async def test_custom_skill_invalid_header_and_removal_keep_batch_pending(make_a
 @pytest.mark.parametrize(
     "options",
     [
-        {"components": {"skill_catalog": {"default": {"skill_roots": ["remefs://skills/custom"]}}}},
+        {"components": {"skill_catalog": {"default": {"settings": {"skill_roots": ["remefs://skills/custom"]}}}}},
         {"jobs": {"shell": {"allowed_paths": ["remefs://global"]}}},
     ],
 )
@@ -758,7 +757,7 @@ async def test_explicit_path_limits_do_not_publish_unreadable_skills(make_app, o
 
 
 async def test_skill_can_be_read_without_cat(make_app):
-    shell = {"steps": [{"backend": "fs_shell_step", "commands": ["head"]}]}
+    shell = {"steps": [{"backend": "fs_shell_step", "settings": {"commands": ["head"]}}]}
     async with application(make_app, jobs={"shell": shell}) as app:
 
         async def review(call, query, options):
@@ -850,12 +849,12 @@ async def test_bad_skill_references_are_rejected(make_app, skills):
         application(make_app, skills=skills)
 
 
-@pytest.mark.parametrize("language", ["zh-CN", "en"])
+@pytest.mark.parametrize("language", ["zh", "en"])
 async def test_each_agent_inherits_the_role_and_loads_its_own_task(make_app, language):
     async with application(make_app, language=language) as app:
         agents = {key: await app.component("context_agent", key) for key in app.component_names("context_agent")}
         role = PromptHandler.for_class(ContextAgent, language).get_prompt("system_prompt")
-        assert ("后台" if language == "zh-CN" else "background") in role
+        assert ("后台" if language == "zh" else "background") in role
         assert "`read_inbox`" in role
         assert "reme_read_inbox" not in role and "mcp__reme__" not in role
         for detail in ("Context Agent", "SUMMARY.md", "reme-record", "reme-fs-mcp", "{path}", "{current_time}"):
@@ -874,14 +873,14 @@ async def test_each_agent_inherits_the_role_and_loads_its_own_task(make_app, lan
                 else f"reme.plugins.context.components.agent.{backend}"
             )
             task = agent.prompt.get_prompt("task")
-            assert (chinese if language == "zh-CN" else english) in task
+            assert (chinese if language == "zh" else english) in task
             assert agent.system_prompt == agent.agent_wrapper.base_system_prompt == role
             assert "{memory_dir}/" in task and "SUMMARY.md" in task and "xxx.md" in task
             assert "`read_inbox`" not in task and "{current_time}" not in task
             assert ("DRAFT.md" in task) == (name == "auto_dream")
             if name == "auto_dream":
                 assert "description" in task and "memory_tags" in task
-                assert ('"草稿"' if language == "zh-CN" else '"draft"') in task
+                assert ('"草稿"' if language == "zh" else '"draft"') in task
 
 
 @pytest.mark.parametrize("prompts", [None, {}, {"task": "  "}, {"task_zh": "整理消息"}])
@@ -897,7 +896,7 @@ async def test_plugin_agent_requires_its_own_default_task(make_app, monkeypatch,
             pytest.fail("A missing default task must prevent startup")
 
 
-@pytest.mark.parametrize("language,expected", [("zh-CN", "本地角色"), ("en", "Local role")])
+@pytest.mark.parametrize("language,expected", [("zh", "本地角色"), ("en", "Local role")])
 async def test_subclass_yaml_can_replace_the_inherited_role(make_app, monkeypatch, language, expected):
     parse = PromptHandler._parse_prompt_file
 
@@ -927,7 +926,7 @@ async def test_task_override_is_the_entire_query_and_renders_only_known_variable
         result = await invoke(app, "manage_agent", action="update_task", task=template, **args)
         assert result.success and result.answer["task"] == template
 
-    async with application(make_app, timezone="Asia/Kathmandu") as app:
+    async with restart(app) as app:
         saved = (await invoke(app, "manage_agent", action="get_task", **args)).answer
         assert saved["source"] == "workspace" and saved["task"] == template
 

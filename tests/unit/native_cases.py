@@ -41,11 +41,16 @@ def collector_config(tmp_path, *, subscribe=False):
     return str(path)
 
 
+def connector_components(source, **settings):
+    """Override one local collector, leaving its configured recipients intact."""
+    return {"connector": {f"local_{source}": {"settings": settings}}}
+
+
 def storage_components(storage, **settings):
     """Bind the file system to the selected store without changing its other defaults."""
     return {
         "storage": {storage: {"backend": storage}},
-        "file_system": {"default": {"storage": storage, **settings}},
+        "file_system": {"default": {"refs": {"storage": storage}, "settings": settings}},
     }
 
 

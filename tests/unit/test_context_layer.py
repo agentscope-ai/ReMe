@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from native_cases import invoke, restart, storage_components
+from native_cases import connector_components, invoke, restart, storage_components
 
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.context.schema import FetchRequest, Page
@@ -26,7 +26,7 @@ async def test_reminder_inbox_loads_only_remy_and_storage(make_app):
 
 
 async def test_default_context_agents(make_app):
-    async with make_app("default", resource_dir="assets") as app:
+    async with make_app("default", workspace={"resource_dir": "assets"}) as app:
         components = {
             kind: {key: await app.component(kind, key) for key in app.component_names(kind)}
             for kind in app.config.components
@@ -53,8 +53,12 @@ async def test_default_context_agents(make_app):
 
 @pytest.mark.parametrize("allowed", [[], ["auto_memory"]])
 async def test_manage_agent_respects_explicit_step_scope(make_app, allowed):
-    step = {"backend": "manage_agent_step", "agent_names": allowed}
-    project = {"backend": "manage_project_step", "agent_names": allowed}
+    step = {"backend": "manage_agent_step", "settings": {"agent_names": allowed}}
+    project = {
+        "backend": "manage_project_step",
+        "refs": {"agent": "auto_project"},
+        "settings": {"agent_names": allowed},
+    }
     jobs = {"manage_agent": {"steps": [step]}, "manage_project": {"steps": [project]}}
     async with make_app("default", jobs=jobs) as app:
         result = await invoke(app, "manage_agent", action="list")
@@ -84,14 +88,14 @@ async def test_manage_agent_requires_full_workspace_and_a_background_agent(make_
         assert (await app.component("context_agent", "auto_memory")).control.enabled
 
 
-@pytest.mark.parametrize("options, directory", [({}, "global"), ({"global_dir": "shared"}, "shared")])
+@pytest.mark.parametrize("workspace, directory", [({}, "global"), ({"global_dir": "shared"}, "shared")])
 @pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
-async def test_global_summary_uses_configured_directory(make_app, tmp_path, options, directory, newline):
+async def test_global_summary_uses_configured_directory(make_app, tmp_path, workspace, directory, newline):
     note = tmp_path / "workspace" / directory / "SUMMARY.md"
     note.parent.mkdir(parents=True)
     summary = f"Use Chinese.{newline}{newline}Keep the API terms in English."
     note.write_bytes(f"  {summary}{newline}".encode())
-    async with make_app("default", **options) as app:
+    async with make_app("default", workspace=workspace) as app:
         agent = await app.component("context_agent", "auto_dream")
         assert str(agent.memory_dir([])) == f"remefs://{directory}"
         result = await invoke(app, "list_context", type="global")
@@ -178,7 +182,7 @@ async def test_four_summary_roots_and_isolated_filters(make_app, storage, preset
         assert len(index.sources) == 8
         await index.rebuild()
         assert (await invoke(app, "list_context")).answer == page
-    async with make_app(preset, components=components) as app:
+    async with restart(app) as app:
         assert (await invoke(app, "list_context")).answer == page
 
 
@@ -237,7 +241,7 @@ async def test_agent_project_bindings_and_tasks(make_app, tmp_path):
         assert override.read_text() == "Track deliveries." and not (root / "TASK.md").exists()
         assert (await project("get_task", "admin")).answer["source"] == "default"
 
-    async with make_app("default") as app:
+    async with restart(app) as app:
         assert (await project("get_task")).answer["task"] == "Track deliveries."
         assert (await project("unbind", paths=["/work/mail"])).success
         assert override.exists() and not (await project("get_task")).success
@@ -259,11 +263,8 @@ async def test_agent_settings_are_separate_from_tasks_and_inbox(make_app, tmp_pa
         assert {p.name for p in root.iterdir()} == {"agent.json", "TASK.md"}
 
 
-@pytest.mark.parametrize("sqlite", [False, True])
-async def test_project_switch_and_bindings_share_settings(make_app, tmp_path, sqlite):
-    components = {}
-    if sqlite:
-        components = {"storage": {"db": {"backend": "sqlite"}}, "file_system": {"default": {"storage": "db"}}}
+async def test_project_switch_and_bindings_share_settings(make_app, tmp_path, storage):
+    components = storage_components(storage)
 
     async with make_app("default", components=components) as app:
         switch, bind = await asyncio.gather(
@@ -271,7 +272,7 @@ async def test_project_switch_and_bindings_share_settings(make_app, tmp_path, sq
             invoke(app, "manage_project", action="bind", project_name="mailer", paths=["/work/mail"]),
         )
         assert switch.success and bind.success
-        if not sqlite:
+        if storage == "local":
             root = tmp_path / "workspace/agents/auto_project"
             assert {p.name for p in root.iterdir()} == {"agent.json"}
             assert json.loads((root / "agent.json").read_text()) == {
@@ -279,12 +280,12 @@ async def test_project_switch_and_bindings_share_settings(make_app, tmp_path, sq
                 "projects": {"mailer": ["/work/mail"]},
             }
 
-    async with make_app("default", components=components) as app:
+    async with restart(app) as app:
         agent = await app.component("context_agent", "auto_project")
         assert not agent.control.enabled and agent.match_project("/work/mail/src") == "mailer"
         assert (await invoke(app, "manage_agent", action="enable", agent_name="auto_project")).success
 
-    async with make_app("default", components=components) as app:
+    async with restart(app) as app:
         agent = await app.component("context_agent", "auto_project")
         assert agent.control.enabled and agent.projects == {"mailer": ["/work/mail"]}
 
@@ -298,7 +299,7 @@ async def test_project_switch_validates_and_publishes_external_bindings(make_app
         assert (await invoke(app, "manage_agent", action="disable", agent_name="auto_project")).success
         assert agent.projects == {"demo": ["/work/x"]}
         assert agent.match_project("/work/x/src") == "demo"
-    async with make_app("default") as app:
+    async with restart(app) as app:
         agent = await app.component("context_agent", "auto_project")
         assert not agent.control.enabled and agent.match_project("/work/x") == "demo"
         invalid = json.dumps({"projects": {"demo": ["relative"]}})
@@ -330,7 +331,7 @@ async def test_summary_read_budget_requires_smaller_pages(make_app, tmp_path):
     for name in ("one", "two"):
         (root / name).mkdir(parents=True)
         (root / name / "SUMMARY.md").write_text("x" * 9000)
-    config = {"file_system": {"default": {"limits": {"max_total_read_bytes": 16000}}}}
+    config = {"file_system": {"default": {"settings": {"limits": {"max_total_read_bytes": 16000}}}}}
     async with make_app("default", components=config) as app:
         large = await invoke(app, "list_context", type="project")
         assert not large.success and "Reduce limit" in large.metadata["error"]["message"]
@@ -387,23 +388,23 @@ async def test_connector_does_not_replay_a_session_after_restart(make_app, tmp_p
         for event in events[1:]:
             event["payload"]["turn_id"] = "b"
             stream.write(json.dumps(event) + "\n")
-    async with make_app("default") as app:
+    async with restart(app) as app:
         assert (await invoke(app, "watch_codex")).success
         original = log.read_bytes()
         assert [json.loads(row)["turn_id"] for row in original.splitlines()] == ["b", "b"]
         for name in ("auto_dream", "auto_project"):
             assert await (await app.component("context_agent", name)).inbox.has_pending()
-    async with make_app("default") as app:
+    async with restart(app) as app:
         assert (await invoke(app, "watch_codex")).success
         assert log.read_bytes() == original
 
 
 async def test_unacknowledged_messages_survive_restart(make_app, tmp_path, review_plugin):
-    agent = {"backend": "review", "job_tools": ["read_inbox"], "inbox": {"min_items": 1}}
+    agent = {"backend": "review", "settings": {"job_tools": ["read_inbox"], "inbox": {"min_items": 1}}}
     config = {"context_agent": {"news": agent}}
     page = Page(items=[{"headline": "news"}], next_cursor={"id": 42})
     feed = SimpleNamespace(name="feed", fetch=AsyncMock(return_value=page))
-    async with make_app("default", components=config, plugins=["test-review"]) as app:
+    async with make_app("default", components=config, plugins=["context", "test-review"]) as app:
         box = (await app.component("context_agent", "news")).inbox
         assert await box.collect(feed) == 1
         feed.fetch.assert_awaited_once_with(FetchRequest(None, 20))
@@ -440,8 +441,7 @@ async def test_external_session_edits_invalidate_citations_and_pending_inbox(mak
         {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "a", "last_agent_message": "done"}},
     ]
     source.write_text("".join(json.dumps(event) + "\n" for event in events))
-    connector = {"local_codex": {"start_at": "beginning"}}
-    async with make_app("default", components={"connector": connector}) as app:
+    async with make_app("default", components=connector_components("codex", start_at="beginning")) as app:
         assert (await invoke(app, "watch_codex")).success
         agent = await app.component("context_agent", "auto_memory")
         inbox = agent.inbox
@@ -485,11 +485,8 @@ async def test_reminder_deduplication_and_ownership(make_app):
         assert not (await invoke(app, "reminder_inbox", _allowed_paths=["remefs://global"])).success
 
 
-@pytest.mark.parametrize("sqlite", [False, True])
-async def test_reminder_window_uses_handling_time_and_preserves_pending(make_app, monkeypatch, sqlite):
-    components = {}
-    if sqlite:
-        components = {"storage": {"db": {"backend": "sqlite"}}, "file_system": {"default": {"storage": "db"}}}
+async def test_reminder_window_uses_handling_time_and_preserves_pending(make_app, monkeypatch, storage):
+    components = storage_components(storage)
     async with make_app("default", components=components) as app:
         box = (await app.component("context_agent", "remy")).inbox
         now = datetime.now(UTC) - timedelta(days=3)
@@ -534,11 +531,8 @@ async def test_recent_reminders_recover_from_missing_or_invalid_index(make_app, 
         assert set(json.loads(index.read_text())["reads"]) == {notice["notice_id"], second["notice_id"]}
 
 
-@pytest.mark.parametrize("sqlite", [False, True])
-async def test_reminder_lookup_avoids_listing_and_respects_ownership(make_app, monkeypatch, sqlite):
-    components = {}
-    if sqlite:
-        components = {"storage": {"db": {"backend": "sqlite"}}, "file_system": {"default": {"storage": "db"}}}
+async def test_reminder_lookup_avoids_listing_and_respects_ownership(make_app, monkeypatch, storage):
+    components = storage_components(storage)
     async with make_app("default", components=components) as app:
         box = (await app.component("context_agent", "remy")).inbox
         message = {"priority": "P1", "content": "Release failed"}
@@ -575,12 +569,8 @@ async def test_reminder_lookup_avoids_listing_and_respects_ownership(make_app, m
         assert not (await invoke(app, "reminder_inbox", action="mark_read", notice_id=other["notice_id"])).success
 
 
-@pytest.mark.parametrize("sqlite", [False, True])
-async def test_pending_poll_skips_archive_after_restart(make_app, monkeypatch, sqlite):
-    components = {"file_system": {"default": {"limits": {"max_entries": 3, "max_total_read_bytes": 8192}}}}
-    if sqlite:
-        components["storage"] = {"db": {"backend": "sqlite"}}
-        components["file_system"]["default"]["storage"] = "db"
+async def test_pending_poll_skips_archive_after_restart(make_app, monkeypatch, storage):
+    components = storage_components(storage, limits={"max_entries": 3, "max_total_read_bytes": 8192})
     async with make_app("default", components=components) as app:
         box = (await app.component("context_agent", "remy")).inbox
         message = {"priority": "P1", "content": "x" * 2048}
@@ -589,7 +579,7 @@ async def test_pending_poll_skips_archive_after_restart(make_app, monkeypatch, s
             await box.manage("mark_read", notice_id=old["notice_id"])
         pending = await box.manage("add", source="news", priority="P1", content="New alert")
 
-    async with make_app("default", components=components) as app:
+    async with restart(app) as app:
         box = (await app.component("context_agent", "remy")).inbox
         storage = box.file_system.storage
         read_bytes = storage.read_bytes
@@ -633,7 +623,7 @@ async def test_recover_interrupted_reminder_archive(make_app, tmp_path, monkeypa
                 await box.manage("mark_read", notice_id=old["notice_id"])
             assert await box.manage() == [pending]
 
-    async with make_app("default") as app:
+    async with restart(app) as app:
         box = (await app.component("context_agent", "remy")).inbox
         assert await box.manage() == [pending]
         read = await box.manage("mark_read", notice_id=old["notice_id"])
@@ -643,11 +633,8 @@ async def test_recover_interrupted_reminder_archive(make_app, tmp_path, monkeypa
         assert [json.loads(p.read_text()) for p in (root / "archive").glob("*.jsonl")] == [read]
 
 
-@pytest.mark.parametrize("sqlite", [False, True])
-async def test_failed_archive_does_not_block_other_reminders(make_app, monkeypatch, sqlite):
-    components = {}
-    if sqlite:
-        components = {"storage": {"db": {"backend": "sqlite"}}, "file_system": {"default": {"storage": "db"}}}
+async def test_failed_archive_does_not_block_other_reminders(make_app, monkeypatch, storage):
+    components = storage_components(storage)
     async with make_app("default", components=components) as app:
         box = (await app.component("context_agent", "remy")).inbox
         message = {"priority": "P1", "content": "Release failed"}
@@ -686,12 +673,8 @@ async def test_failed_archive_does_not_block_other_reminders(make_app, monkeypat
         assert await box.manage(source="other", notice_id=added["notice_id"]) == [added]
 
 
-@pytest.mark.parametrize("sqlite", [False, True])
-async def test_reminder_archive_pages_with_small_read_budget(make_app, sqlite):
-    components = {"file_system": {"default": {"limits": {"max_total_read_bytes": 1024}}}}
-    if sqlite:
-        components["storage"] = {"db": {"backend": "sqlite"}}
-        components["file_system"]["default"]["storage"] = "db"
+async def test_reminder_archive_pages_with_small_read_budget(make_app, storage):
+    components = storage_components(storage, limits={"max_total_read_bytes": 1024})
     message = {"priority": "P1", "content": "x" * 232}
     async with make_app("default", components=components) as app:
         box = (await app.component("context_agent", "remy")).inbox
@@ -705,7 +688,7 @@ async def test_reminder_archive_pages_with_small_read_budget(make_app, sqlite):
         with pytest.raises(FileSystemError, match="limit"):
             await box.manage(status="all")
 
-    async with make_app("default", components=components) as app:
+    async with restart(app) as app:
         box = (await app.component("context_agent", "remy")).inbox
         added = await box.manage("add", source="news", priority="P1", content="New alert")
         assert await box.manage(source="news", notice_id=read["notice_id"]) == [read]
@@ -715,7 +698,7 @@ async def test_reminder_archive_pages_with_small_read_budget(make_app, sqlite):
 
 @pytest.mark.parametrize("limit", ["max_file_bytes", "max_total_read_bytes", "max_total_write_bytes"])
 async def test_full_inbox_reserves_room_for_receipts(make_app, limit):
-    components = {"file_system": {"default": {"limits": {limit: 1024}}}}
+    components = {"file_system": {"default": {"settings": {"limits": {limit: 1024}}}}}
     async with make_app("default", components=components) as app:
         box = (await app.component("context_agent", "remy")).inbox
         message = {"priority": "P1", "content": "x" * 580}
@@ -770,7 +753,7 @@ async def test_archived_receipts_survive_rollover_and_restart(make_app, tmp_path
             {"notice_id": key, "user_read_at": row["user_read_at"]},
         ]
 
-    async with make_app("default") as app:
+    async with restart(app) as app:
         box = (await app.component("context_agent", "remy")).inbox
         assert await box.manage() == []
         assert await box.manage(**args, include_read_hours=24) == [row]
@@ -802,7 +785,7 @@ async def test_cancel_pending_reminder_preserves_receipts(make_app, kind, late_k
         with pytest.raises(PermissionError):
             await box.manage("mark_read", notice_id=key)
 
-    async with make_app("default") as app:
+    async with restart(app) as app:
         box = (await app.component("context_agent", "remy")).inbox
         assert await box.manage() == []
         assert await box.manage(source="news", include_read_hours=24) == []

@@ -103,7 +103,7 @@ def test_unknown_component_settings_fail_before_start(make_app, group, name, opt
 
 def test_unknown_batch_settings_fail_before_start(make_app):
     with pytest.raises(ValueError, match="min_itmes"):
-        make_app("default", components={"context_agent": {"auto_memory": {"inbox": {"min_itmes": 1}}}})
+        make_app("default", components={"context_agent": {"auto_memory": {"settings": {"inbox": {"min_itmes": 1}}}}})
 
 
 @pytest.mark.parametrize("defaults", [{"limti": 1}, {"limit": 0}, {"response": {}}])

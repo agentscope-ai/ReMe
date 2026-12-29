@@ -55,7 +55,9 @@ async def test_shell_prompt_example(make_app, tmp_path, language, read_only):
     directory.mkdir(parents=True)
     (directory / "tasks.md").write_text("Title\nTODO one\nTODO two\nTODO three\nTODO four\n")
     (directory / "done.md").write_text("DONE\n")
-    async with make_app(language=language, components={"file_system": {"default": {"read_only": read_only}}}) as app:
+    async with make_app(
+        language=language, components={"file_system": {"default": {"settings": {"read_only": read_only}}}}
+    ) as app:
         description = app.job_manager.jobs["shell"].description
         assert "COMMAND --help" not in description
         for hint in ("python -c", "python3 - <<'PY'", "stat -c", "od -c", "2>&1", "$?"):
@@ -86,7 +88,9 @@ async def test_python_prompt_example(make_app, tmp_path, language, read_only):
     (directory / "mon.md").write_text("Title\nTODO trace\n")
     (directory / "tue.md").write_text("TODO retry\nTODO trace\n")
     (directory / "other.txt").write_text("TODO ignored\n")
-    async with make_app(language=language, components={"file_system": {"default": {"read_only": read_only}}}) as app:
+    async with make_app(
+        language=language, components={"file_system": {"default": {"settings": {"read_only": read_only}}}}
+    ) as app:
         description = app.job_manager.jobs["python"].description
         methods = set(re.findall(r"reme\.(\w+)\(", description))
         assert {"grep", "rg", "cat", "stat"} <= methods <= PYTHON_COMMANDS
@@ -193,7 +197,7 @@ def test_job_descriptions_can_be_overridden_but_the_input_model_owns_parameters(
 
 
 def test_read_only_and_description_fallback(make_app):
-    app = make_app(language="en", components={"file_system": {"default": {"read_only": True}}})
+    app = make_app(language="en", components={"file_system": {"default": {"settings": {"read_only": True}}}})
     for name in ("shell", "python"):
         assert "only read" in app.job_manager.jobs[name].description
     assert "set -C" not in app.job_manager.jobs["shell"].description

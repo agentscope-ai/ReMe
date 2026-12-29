@@ -1,12 +1,20 @@
 """Exercise the remote clients with bounded, in-process responses."""
 
 import json
+from contextlib import asynccontextmanager
 
 import httpx
 import pytest
 from reme_app import Application, FlowError, Response
 from reme_app.components.service_client import HttpServiceClient
 from reme_app.services.http import HttpService
+
+
+@asynccontextmanager
+async def mock_client(respond):
+    client = HttpServiceClient(settings={"url": "http://test"})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond), base_url=client.settings.url) as client.client:
+        yield client
 
 
 @pytest.mark.parametrize(
@@ -16,14 +24,15 @@ from reme_app.services.http import HttpService
         (503, {"detail": "unavailable"}),
         (503, {"success": True, "answer": "gateway"}),
         (200, {"detail": "unexpected"}),
-        (200, {"success": "false"}),
-        (200, {"success": False}),
+        (200, {"answer": "missing status"}),
+        (200, {"success": "true", "answer": "wrong status type"}),
+        (200, {"success": True}),
+        (200, {"success": False, "answer": None, "metadata": {}}),
+        (200, {"success": False, "metadata": {"error": {"code": ""}}}),
     ],
 )
 async def test_http_rejects_unrecognized_responses(status, payload):
-    client = HttpServiceClient(settings={"url": "http://test"})
-    transport = httpx.MockTransport(lambda request: httpx.Response(status, json=payload))
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client.client:
+    async with mock_client(lambda _: httpx.Response(status, json=payload)) as client:
         with pytest.raises(FlowError if status == 200 else httpx.HTTPStatusError):
             await client.call("version")
 
@@ -75,8 +84,7 @@ async def test_stream_yields_immediately_and_releases_connection_before_done(suc
         assert json.loads(request.content) == {"job": "daily"}
         return httpx.Response(200, headers={"content-type": "text/event-stream; charset=utf-8"}, stream=feed)
 
-    client = HttpServiceClient(settings={"url": "http://test"})
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond), base_url="http://test") as client.client:
+    async with mock_client(respond) as client:
         async for chunk in client.stream("report", job="daily"):
             if chunk.event == "data":
                 observed.append(chunk.data)
@@ -96,11 +104,8 @@ async def test_stream_yields_immediately_and_releases_connection_before_done(suc
     ],
 )
 async def test_stream_rejects_incomplete_or_invalid_events(body, error):
-    client = HttpServiceClient(settings={"url": "http://test"})
     reply = httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body)
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda _: reply), base_url="http://test"
-    ) as client.client:
+    async with mock_client(lambda _: reply) as client:
         with pytest.raises(FlowError, match=error):
             _ = [chunk async for chunk in client.stream("version")]
 
@@ -112,6 +117,5 @@ async def test_http_forwards_a_request_field_named_job():
         assert json.loads(request.content) == {"job": "daily"}
         return httpx.Response(200, json={"success": True, "answer": "daily"})
 
-    client = HttpServiceClient(settings={"url": "http://test"})
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond), base_url="http://test") as client.client:
+    async with mock_client(respond) as client:
         assert (await client.call("report", job="daily")).answer == "daily"

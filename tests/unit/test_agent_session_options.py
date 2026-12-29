@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from agentscope.message import TextBlock
 from agentscope.model import ChatResponse, ChatUsage, FinishedReason, StructuredResponse
-from native_cases import bind_component
+from native_cases import bind_component, restart
 from pydantic import BaseModel
 from reme_app.components.agent_wrapper.agentscope import AsAgentWrapper
 from reme_app.components.agent_wrapper.claude_code import (
@@ -94,7 +94,7 @@ async def test_agentscope_skips_persistence_only_for_background_batches(make_app
 async def test_agentscope_resume_uses_current_wrapper_settings(make_app):
     def configured(prompt, job):
         wrapper = {"base_system_prompt": prompt, "job_tools": [job]}
-        return make_app("default_as", components={"agent_wrapper": {"default": wrapper}})
+        return make_app("default_as", components={"agent_wrapper": {"default": {"settings": wrapper}}})
 
     async with configured("Initial prompt", "version") as app:
         session = await (await app.component("agent_wrapper")).create_session()
@@ -345,7 +345,7 @@ async def test_claude_wrappers_own_their_sessions(make_app, monkeypatch):
             await second.create_session(session_id=session)
         assert not first_path.samefile(await second.get_session_path(session))
 
-    async with make_app("default_cc", components=components) as app:
+    async with restart(app) as app:
         restored = await app.component("agent_wrapper")
         assert await restored.create_session(resume=session) == session
         assert await restored.get_session_path(session) == first_path
@@ -411,13 +411,7 @@ async def test_claude_session_conflicts_leave_the_original_intact(make_app, monk
 
 async def test_claude_continue_without_a_message(make_app):
     wrapper = bind_component(make_app(), CcAgentWrapper())
-
-    async def seed(options):
-        path = await wrapper.get_session_path(options.session_id)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('{"type":"user"}\n')
-
-    with patch.object(wrapper, "_seed_session", side_effect=seed):
+    with patch.object(wrapper, "_seed_session", _seed_claude_files):
         session_id = await wrapper.create_session()
     # Even a newer transcript may not be opened until ownership is verified.
     from os import utime
@@ -528,7 +522,7 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         )
 
     monkeypatch.setattr("claude_agent_sdk.query", query)
-    async with make_app("default_cc", components={"agent_wrapper": {"default": {"cwd": "notes"}}}) as app:
+    async with make_app("default_cc", components={"agent_wrapper": {"default": {"settings": {"cwd": "notes"}}}}) as app:
         wrapper = await app.component("agent_wrapper")
 
         async def check_chunk(chunk):
@@ -579,7 +573,7 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
 
 
 async def test_agentscope_iteration_limit_is_reported_only_at_reply_end(make_app):
-    components = {"agent_wrapper": {"default": {"react_config": {"max_iters": 0}}}}
+    components = {"agent_wrapper": {"default": {"settings": {"react_config": {"max_iters": 0}}}}}
     async with make_app("default_as", components=components) as app:
         wrapper = await app.component("agent_wrapper")
         model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=2))
@@ -640,7 +634,7 @@ async def test_agentscope_reply_end_keeps_the_native_snapshot(make_app, monkeypa
 
 
 async def test_agentscope_reports_save_failure_and_keeps_previous_state(make_app):
-    options = {"agent_wrapper": {"default": {"session_max_bytes": 4096}}}
+    options = {"agent_wrapper": {"default": {"settings": {"session_max_bytes": 4096}}}}
     async with make_app("default_as", components=options) as app:
         wrapper = await app.component("agent_wrapper")
         model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=100))
@@ -666,8 +660,8 @@ async def test_agentscope_reports_save_failure_and_keeps_previous_state(make_app
 
 async def test_agentscope_wrappers_own_their_sessions(make_app):
     wrappers = {
-        "default": {"session_max_bytes": 8192, "session_retention_days": 1},
-        "second": {"backend": "agentscope", "session_max_bytes": 4096},
+        "default": {"settings": {"session_max_bytes": 8192, "session_retention_days": 1}},
+        "second": {"backend": "agentscope", "settings": {"session_max_bytes": 4096}},
     }
     async with make_app("default_as", components={"agent_wrapper": wrappers}) as app:
         first = await app.component("agent_wrapper")
@@ -694,7 +688,7 @@ async def test_agentscope_wrappers_own_their_sessions(make_app):
     ("section", "key"), [("credential", "api_keey"), ("parameters", "temperaturee"), ("parameters", "temperature")]
 )
 def test_agentscope_validates_provider_fields_before_first_call(make_app, section, key):
-    options = {"as_llm": {"default": {section: {key: "sensitive-value"}}}}
+    options = {"as_llm": {"default": {"settings": {section: {key: "sensitive-value"}}}}}
     with pytest.raises(ValueError, match=key) as error:
         make_app("default_as", components=options)
     assert "sensitive-value" not in str(error.value)
@@ -702,7 +696,7 @@ def test_agentscope_validates_provider_fields_before_first_call(make_app, sectio
 
 @pytest.mark.parametrize("section", ["model_config", "context_config", "react_config"])
 def test_agentscope_validates_nested_agent_settings(make_app, section):
-    options = {"agent_wrapper": {"default": {section: {"max_iterz": 1}}}}
+    options = {"agent_wrapper": {"default": {"settings": {section: {"max_iterz": 1}}}}}
     with pytest.raises(ValueError, match="max_iterz"):
         make_app("default_as", components=options)
 
@@ -712,16 +706,10 @@ async def test_native_sessions_are_owned_by_the_creating_caller(make_app, preset
     async with make_app(preset) as app:
         wrapper = await app.component("agent_wrapper")
         if isinstance(wrapper, CcAgentWrapper):
-
-            async def seed(options):
-                path = await wrapper.get_session_path(options.session_id)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text('{"type":"user"}\n')
-
-            monkeypatch.setattr(wrapper, "_seed_session", seed)
+            monkeypatch.setattr(wrapper, "_seed_session", _seed_claude_files)
         session = await wrapper.create_session()
 
-    async with make_app(preset) as app:
+    async with restart(app) as app:
         wrapper = await app.component("agent_wrapper")
         token = current_caller.set(Caller("other", "ws"))
         try:

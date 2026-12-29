@@ -6,7 +6,7 @@ from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
-from native_cases import invoke, storage_components
+from native_cases import invoke, restart, storage_components
 
 from reme.core.schema.file_path import RemePath
 from reme.core.schema.file_system_error import FileSystemError
@@ -73,13 +73,13 @@ async def check_rebuild(app):
 async def test_nested_snapshot_directories_are_isolated(storage_workspace):
     start, project = storage_workspace
     prepare_notes(project)
-    async with start(index_dir="state/search/indexes") as app:
+    async with start(workspace={"index_dir": "state/search/indexes"}) as app:
         await run(app, "reconcile_indexes")
         keyword, tag, *_ = indexes(app)
         assert not keyword.snapshot.scope.allows("remefs://state/other", write=True)
         assert not keyword.snapshot.scope.allows(tag.snapshot.head, write=True)
 
-    async with start(index_dir="state/search/indexes") as app:
+    async with restart(app) as app:
         assert all(index.source_snapshot_valid and set(index.sources) == {A, B} for index in indexes(app))
 
 
@@ -122,7 +122,7 @@ async def test_link_never_becomes_a_source(storage_workspace, monkeypatch):
         assert (await run(app, "search", tags=["old"]))["total_files"] == 1
 
     replace_with_link(a)
-    async with start() as app:
+    async with restart(app) as app:
         monkeypatch.setattr(ScopedFileOps, "stat", no_probe)
         await run(app, "reconcile_indexes")
         await check_b(app)
@@ -218,7 +218,7 @@ async def test_unrepresentable_siblings_do_not_hide_notes(storage_workspace, mon
         await run(app, "shell", cmd=f"printf blueberry > {B}")
         await run(app, "refresh_indexes")
         await check_b(app)
-    async with start() as app:
+    async with restart(app) as app:
         await run(app, "reconcile_indexes")
         await check_b(app)
         await check_rebuild(app)
@@ -331,7 +331,7 @@ async def test_oversized_replacement_does_not_take_a_keyword_slot(make_app, tmp_
         await index.rebuild()
         assert index.document_ids == {good}
         await check_good(app)
-    async with make_app() as app:
+    async with restart(app) as app:
         app.scheduler = True
         await check_good(app)
 
@@ -476,7 +476,7 @@ async def test_indexes_recheck_same_size_and_mtime_on_sftp(storage_workspace):
         assert not await graph.get_nodes()
         await run(app, "reconcile_indexes")
         await check_updated(app)
-    async with start() as app:
+    async with restart(app) as app:
         await check_updated(app)
         for index in indexes(app):
             await index.clear()

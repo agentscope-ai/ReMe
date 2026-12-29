@@ -1,10 +1,13 @@
 use reme_engine::*;
 use serde_json::{Value, json};
+
+#[derive(Default)]
 pub struct Collected {
     pub output: Vec<u8>,
     pub events: Vec<RemeEvent>,
     pub status: i32,
 }
+
 fn consume(
     stream: &mut RemeStream,
     mut batch: RemeBatch,
@@ -19,6 +22,31 @@ fn consume(
         batch = stream.drain()?;
     }
 }
+
+fn open_stream(
+    operation: &str,
+    configuration: Value,
+    limits: RemeOperationLimits,
+) -> RemeResult<(RemeEngine, RemeStream)> {
+    let engine = RemeEngine::new(RemeEngineLimits::default())?;
+    let stream = engine.open(RemeOperation::parse(operation)?, configuration, limits)?;
+    Ok((engine, stream))
+}
+
+fn finish(
+    engine: RemeEngine,
+    mut stream: RemeStream,
+    mut result: Collected,
+) -> RemeResult<Collected> {
+    let batch = stream.finish()?;
+    let batch = consume(&mut stream, batch, &mut result)?;
+    result.status = batch.status.expect("final status");
+    stream.close();
+    assert_eq!(engine.active_streams(), 0);
+    assert_eq!(engine.allocated_bytes(), 0);
+    Ok(result)
+}
+
 pub fn run(
     operation: &str,
     configuration: Value,
@@ -33,6 +61,7 @@ pub fn run(
         RemeOperationLimits::default(),
     )
 }
+
 pub fn run_with(
     operation: &str,
     configuration: Value,
@@ -40,13 +69,8 @@ pub fn run_with(
     chunk: usize,
     limits: RemeOperationLimits,
 ) -> RemeResult<Collected> {
-    let engine = RemeEngine::new(RemeEngineLimits::default())?;
-    let mut stream = engine.open(RemeOperation::parse(operation)?, configuration, limits)?;
-    let mut result = Collected {
-        output: vec![],
-        events: vec![],
-        status: -1,
-    };
+    let (engine, mut stream) = open_stream(operation, configuration, limits)?;
+    let mut result = Collected::default();
     let first = stream.drain()?;
     let mut batch = consume(&mut stream, first, &mut result)?;
     let mut offset = 0;
@@ -59,14 +83,9 @@ pub fn run_with(
         offset += consumed;
         batch = consume(&mut stream, next, &mut result)?;
     }
-    let final_batch = stream.finish()?;
-    let final_batch = consume(&mut stream, final_batch, &mut result)?;
-    result.status = final_batch.status.expect("finished status");
-    stream.close();
-    assert_eq!(engine.active_streams(), 0);
-    assert_eq!(engine.allocated_bytes(), 0);
-    Ok(result)
+    finish(engine, stream, result)
 }
+
 pub fn text(operation: &str, configuration: Value, input: &str, chunk: usize) -> String {
     String::from_utf8(
         run(operation, configuration, input.as_bytes(), chunk)
@@ -75,23 +94,16 @@ pub fn text(operation: &str, configuration: Value, input: &str, chunk: usize) ->
     )
     .unwrap()
 }
+
 pub fn multi(
     operation: &str,
     configuration: Value,
     sources: &[&[u8]],
     chunk: usize,
 ) -> RemeResult<Collected> {
-    let engine = RemeEngine::new(RemeEngineLimits::default())?;
-    let mut stream = engine.open(
-        RemeOperation::parse(operation)?,
-        configuration,
-        RemeOperationLimits::default(),
-    )?;
-    let mut result = Collected {
-        output: vec![],
-        events: vec![],
-        status: -1,
-    };
+    let (engine, mut stream) =
+        open_stream(operation, configuration, RemeOperationLimits::default())?;
+    let mut result = Collected::default();
     let mut offsets = vec![0; sources.len()];
     let mut ended = vec![false; sources.len()];
     while let Some(index) = stream.wants()? {
@@ -110,31 +122,18 @@ pub fn multi(
         consume(&mut stream, batch, &mut result)?;
     }
     assert!(ended.iter().all(|e| *e));
-    let batch = stream.finish()?;
-    let batch = consume(&mut stream, batch, &mut result)?;
-    result.status = batch.status.expect("final status");
-    stream.close();
-    assert_eq!(engine.allocated_bytes(), 0);
-    assert_eq!(engine.active_streams(), 0);
-    Ok(result)
+    finish(engine, stream, result)
 }
+
 pub fn files(
     operation: &str,
     configuration: Value,
     sources: &[(&str, &str)],
     chunk: usize,
 ) -> RemeResult<Collected> {
-    let engine = RemeEngine::new(RemeEngineLimits::default())?;
-    let mut stream = engine.open(
-        RemeOperation::parse(operation)?,
-        configuration,
-        RemeOperationLimits::default(),
-    )?;
-    let mut result = Collected {
-        output: vec![],
-        events: vec![],
-        status: -1,
-    };
+    let (engine, mut stream) =
+        open_stream(operation, configuration, RemeOperationLimits::default())?;
+    let mut result = Collected::default();
     let initial = stream.drain()?;
     let initial = consume(&mut stream, initial, &mut result)?;
     let mut stop = initial.stop_scope == Some(RemeStopScope::Operation);
@@ -158,13 +157,9 @@ pub fn files(
         let batch = consume(&mut stream, batch, &mut result)?;
         stop |= batch.stop_scope == Some(RemeStopScope::Operation);
     }
-    let batch = stream.finish()?;
-    let batch = consume(&mut stream, batch, &mut result)?;
-    result.status = batch.status.expect("final status");
-    stream.close();
-    assert_eq!(engine.allocated_bytes(), 0);
-    Ok(result)
+    finish(engine, stream, result)
 }
+
 pub fn empty() -> Value {
     json!({})
 }
