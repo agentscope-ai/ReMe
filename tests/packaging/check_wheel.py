@@ -9,7 +9,7 @@ import yaml
 from packaging.requirements import Requirement
 
 import reme
-from reme.app import Application
+from reme_app import Application
 
 
 def read_yaml(module: str, resource: str):
@@ -28,21 +28,31 @@ def check_wheel(version: str) -> None:
 
     assert reme.__version__ == version
     assert not hasattr(reme, "Application")
-    assert "ReMe" in dir(reme)
-    assert "reme.core" not in sys.modules
+    assert set(reme.__all__) == {"ReMe", "__version__"}
+    assert vars(reme)["ReMe"] is reme.ReMe
     assert files("reme").joinpath("py.typed").is_file()
+    assert not {"reme_engine", "fastapi", "fastmcp", "httpx", "uvicorn", "reme.plugins"} & sys.modules.keys()
     assert {e.name: e.value for e in package.entry_points if e.group == "console_scripts"} == {
         "reme": "reme.__main__:main"
     }
     assert {path.parts[0] for path in package.files if path.suffix == ".py"} == {"reme"}
     assert not any(path.parts[1] in {"schema", "enumeration"} for path in package.files if path.parts[0] == "reme")
-    configs = files("reme.app").joinpath("builtin/config")
+    assert not any(str(p).startswith("reme/app/") for p in package.files)
+    assert {p.name for p in package.files if str(p.parent) == "reme/core"} == {"__init__.py"}
+    assert metadata.packages_distributions()["reme_app"] == ["reme-app"]
+    assert Application.version == metadata.version("reme-app")
+    framework = [req for req in map(Requirement, package.requires) if req.name == "reme-app"]
+    pin = f"=={Application.version}"
+    assert {str(req) for req in framework} == {f"reme-app{pin}", f'reme-app[agents]{pin}; extra == "core"'}
+    assert files("reme_app").joinpath("py.typed").is_file()
+    configs = files("reme_app").joinpath("builtin/config")
     assert {p.name for p in configs.iterdir() if p.name.endswith(".yaml")} == {"default.yaml", "managed.yaml"}
     assert not Application.plan({}).plugins.loaded
     assert not any(n.startswith("reme.plugins.") for n in sys.modules)
     entries = [e for e in package.entry_points if e.group == "reme.plugins"]
     manifests = {str(p.parent): p for p in package.files if p.name == "plugin.yaml"}
-    assert len(entries) == len(manifests) == 8
+    assert {e.name for e in entries} == {"file-system", "context"}
+    assert len(entries) == len(manifests) == 2
     for entry in entries:
         assert entry.value == "reme.plugins." + entry.name.replace("-", "_")
         root = entry.value.replace(".", "/")
@@ -52,9 +62,20 @@ def check_wheel(version: str) -> None:
             backend = manifest.parent / (module.replace(".", "/") + ".py")
             assert package.locate_file(backend).is_file(), backend
 
+    import reme.plugins as plugins
     from reme.core import schema as host
 
-    assert set(host.__all__) == {"BackendPath", "FileSystemError", "RemePath", "RemeUri", "ViewImageResult"}
+    assert plugins.__all__ == []
+    assert set(host.__all__) == {
+        "BackendPath",
+        "FileSystemError",
+        "PathGrant",
+        "PathRestrictions",
+        "RemePath",
+        "RemeUri",
+        "TransferRequest",
+        "ViewImageResult",
+    }
     assert not any(name.startswith("reme.plugins.") for name in sys.modules)
     assert "reme_engine" not in sys.modules
     import reme_engine
@@ -68,7 +89,7 @@ def check_wheel(version: str) -> None:
     builtin = files("reme").joinpath("builtin")
     assert builtin == package.locate_file("reme/builtin")
     presets = {p.stem for p in builtin.joinpath("config").iterdir() if p.suffix == ".yaml"}
-    assert presets == {"file_system", "connector", "default", "default_as", "default_cc"}, presets
+    assert presets == {"default", "default_as", "default_cc"}, presets
     skills = ("reme-cli", "reme-fs-mcp", "reme-record")
     assert {entry.name for entry in builtin.joinpath("skills").iterdir() if entry.is_dir()} == {
         name + suffix for name in skills for suffix in ("", "_zh")
@@ -86,30 +107,45 @@ def check_wheel(version: str) -> None:
     )
     transfer = read_yaml("reme.plugins.file_system.transfer", "client.yaml")
     assert transfer["grant"] and transfer["grant_zh"]
-    role = read_yaml("reme.plugins.context_agent.components.agent", "base.yaml")
+    agents = "reme.plugins.context.components.agent"
+    role = read_yaml(agents, "context.yaml")
     for key in ("system_prompt", "system_prompt_zh"):
         assert "`read_inbox`" in role[key]
     for backend in ("memory", "project", "dream"):
-        task = read_yaml(f"reme.plugins.auto_{backend}.components", "agent.yaml")
+        task = read_yaml(agents, f"{backend}.yaml")
         for key in ("task", "task_zh"):
             assert "{memory_dir}" in task[key] and "`read_inbox`" not in task[key]
-    prompts = read_yaml("reme.plugins.context_agent.components.agent_wrapper", "base.yaml")
+    prompts = read_yaml("reme_app.components.agent_wrapper", "base.yaml")
     assert prompts["base_system_prompt"] and prompts["base_system_prompt_zh"]
 
-    from reme import ReMe
+    from reme import ReMe, core
+    from reme_app import BaseComponent, BaseStep
 
+    assert core.application.ReMe is core.ReMe is ReMe
+    assert issubclass(core.BaseComponent, BaseComponent)
+    assert issubclass(core.BaseStep, BaseStep)
+    assert core.ReMeConfig is ReMe.config_model
+    assert core.StepSettings is core.BaseStep.settings_model
     assert ReMe.__module__ == "reme.core.application"
 
-    for name, count in (("file_system", 1), ("connector", 3)):
-        plan = ReMe.plan({"config": name})
-        assert "shell" in plan.config.jobs and len(plan.plugins.loaded) == count, name
-        assert "manage_service" not in plan.config.jobs
-        if name == "connector":
-            assert "connector-screenshot" in plan.plugins.loaded
+    for plugin in ("file-system", "context"):
+        plan = ReMe.plan({"plugins": [plugin]})
+        expected = ["file-system"] if plugin == "file-system" else ["file-system", "context"]
+        assert "shell" in plan.config.jobs and list(plan.plugins.loaded) == expected, plugin
+        assert {"manage_service", "watch_codex", "capture_screen"}.isdisjoint(plan.config.jobs)
+    for name, sdk in (("default", "openai_codex"), ("default_as", "agentscope"), ("default_cc", "claude_agent_sdk")):
+        try:
+            ReMe.plan({"config": name})
+        except ValueError as exc:
+            assert sdk in str(exc), exc
+        else:
+            raise AssertionError(f"{name} should require {sdk}")
+
     from reme.plugins.file_system import schema as fs
 
     assert set(fs.__all__) == {
         "BackendMutationReceipt",
+        "FileBlob",
         "FileFrontMatter",
         "FileLink",
         "FileNode",
@@ -125,14 +161,17 @@ def check_wheel(version: str) -> None:
         "TraverseGraph",
         "TraverseGraphEdge",
         "TraverseGraphNode",
+        "UnsupportedEntry",
         "ViewImageRequest",
         "WriteCondition",
+        "listed_child",
     }
     for module in (host, fs):
         assert all(hasattr(module, name) for name in module.__all__)
     assert {member.value for member in fs.LinkScopeEnum} == {"all", "real", "virtual"}
-    assert "manage_service" in ReMe.plan({"config": "file_system"}, managed=True).config.jobs
+    assert "manage_service" in ReMe.plan({"plugins": ["file-system"]}, managed=True).config.jobs
     empty = ReMe.plan({"plugins": []})
+    assert isinstance(empty.config.workspace, core.WorkspaceDirectories)
     assert set(empty.explain()["http"]) == {"version", "help", "health_check"}
 
 

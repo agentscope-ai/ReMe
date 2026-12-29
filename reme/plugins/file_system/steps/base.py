@@ -1,33 +1,21 @@
-"""Limit file access to the intersection of service, job and active agent grants."""
+"""Apply workspace and Job permissions to file operations."""
 
 from dataclasses import replace
 
 from pydantic import Field, field_validator
 
-from reme.app import FlowError, Ref
-from reme.app.core.access.policy import current_caller
-from reme.core.job_scope import current_run
+from reme_app import FlowError, Ref
 from reme.core.schema.file_system_error import FileSystemError
-from reme.core.step import BaseStep, StepSettings
+from reme.core import BaseStep, StepSettings
 
 from .. import CallScope, FileSystem
 from ..components.file_system.shell.registry import validate_commands
-
-
-class ScopedStep(BaseStep):
-    operation = ""
-
-    def request_grant(self, file_system, scope):
-        if run := current_run(self.ctx):
-            scope = run.grant(file_system, self.operation, self.ctx.request, scope)
-        return scope.with_stop_event(self.ctx.cancelled)
 
 
 class FileSettings(StepSettings):
     read_paths: list[str] = Field(default_factory=list)
     write_paths: list[str] = Field(default_factory=list)
     commands: list[str] | None = None
-    skill_roots: list[str] = Field(default_factory=list)
 
     @field_validator("commands")
     @classmethod
@@ -36,7 +24,8 @@ class FileSettings(StepSettings):
         return value
 
 
-class FileSystemStep(ScopedStep):
+class FileSystemStep(BaseStep):
+    operation = ""
     settings_model = FileSettings
     file_system = Ref(FileSystem)
 
@@ -58,7 +47,7 @@ class FileSystemStep(ScopedStep):
             scope = replace(scope, write_paths=())
         if self.operation in ("shell", "python"):
             # The remote CLI uses HTTP. Nested tools and MCP receive bounded previews.
-            caller = current_caller.get()
+            caller = self.ctx.caller
             capture = (
                 caller is not None
                 and caller.protocol in ("http", "cli")
@@ -69,18 +58,12 @@ class FileSystemStep(ScopedStep):
 
     async def request_scope(self):
         scope = await self.file_scope(self.allowed_paths)
-        return self.request_grant(self.file_system, scope)
-
-    async def invoke(self, payload, scope):
-        return await getattr(self.file_system, self.operation)(payload, scope=scope)
+        return scope.with_stop_event(self.ctx.cancelled)
 
     async def execute(self, ctx):
         self.ctx = ctx
         try:
-            scope = await self.request_scope()
-            if scope.write_paths and (run := current_run(ctx)):
-                scope = await run.prepare_write(scope)
-            return await self.execute_scoped(scope)
+            return await self.execute_scoped(await self.request_scope())
         except PermissionError as exc:
             raise FlowError("forbidden", "File operation is not permitted") from exc
         except FileSystemError as exc:
@@ -88,7 +71,7 @@ class FileSystemStep(ScopedStep):
             raise FlowError(exc.code, exc.message) from exc
 
     async def execute_scoped(self, scope):
-        result = await self.invoke(self.ctx.request, scope)
+        result = await getattr(self.file_system, self.operation)(self.ctx.request, scope=scope)
         data = result.model_dump(mode="json")
         if self.operation in ("shell", "python"):
             self.ctx.metadata["reme_" + self.operation] = data

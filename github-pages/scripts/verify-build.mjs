@@ -61,7 +61,7 @@ const requiredFiles = [
   "llms.txt",
   "llms-full.txt",
   ...languages.flatMap((lang) => [
-    "index", ...pages, "traffic", "blog/index", "blog/reme5", "prompts/skills", "prompts",
+    "index", ...pages, "traffic",
   ].map((slug) => publicPath(`${lang}/${slug.replace(/\/$/, "/index")}.md`).replace(/\.md$/, ".html"))),
   ...languages.map(lang => `${lang}/guide/configuration/llms.txt`),
 ];
@@ -85,6 +85,10 @@ function links(html) {
   return [...html.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map(([, href]) => href);
 }
 
+function bodyLinks(html) {
+  return links(html.match(/<main\b[^>]*>(.*?)<\/main>/s)?.[1] ?? "");
+}
+
 for (const lang of languages) {
   const text = messages[lang];
   const home = await readFile(path.join(outputDir, lang, "index.html"), "utf8");
@@ -98,7 +102,6 @@ for (const lang of languages) {
   for (const label of [text.home.scopes.project.action, text.home.copyQuery, text.home.filesTitle, text.demo.verify.title, text.demo.start, text.demo.notes]) {
     assert.ok(home.includes(label), `missing homepage example for ${lang}: ${label}`);
   }
-  const bodyLinks = (html) => links(html.match(/<main\b[^>]*>(.*?)<\/main>/s)?.[1] ?? "");
   const homeLinks = bodyLinks(home);
   const context = home.match(/<section id="context"[^>]*>(.*?)<\/section>/s)?.[1] ?? "";
   assert.ok(links(context).includes(`/${lang}/start/quick_start_context`), `missing context tutorial in ${lang}`);
@@ -113,9 +116,6 @@ for (const lang of languages) {
   const overview = await readFile(path.join(outputDir, lang, "developers/overview.html"), "utf8");
   assert.match(overview, /<img [^>]*data-diagram[^>]*reme-overview-animated/);
   assert.doesNotMatch(overview, /<img [^>]*data-diagram[^>]*reme_logo/);
-  const contributing = await readFile(path.join(outputDir, lang, "developers/contributing.html"), "utf8");
-  const other = nextLanguage(lang);
-  assert.ok(bodyLinks(contributing).includes(`/${other}/developers/contributing`), `missing translated guide for ${lang}`);
   assert.ok(bodyLinks(overview).includes(`/${lang}/developers/contributing`), `missing contributing link for ${lang}`);
   const performance = await readFile(path.join(outputDir, lang, "research/performance.html"), "utf8");
   const anchor = lang === "zh" ? "复现实验" : "reproduce";
@@ -123,6 +123,7 @@ for (const lang of languages) {
   assert.ok(targets.includes(`/${lang}/research/performance`));
   assert.ok(targets.includes(`/${lang}/research/performance#${anchor}`));
   assert.ok(performance.includes(`id="${anchor}"`));
+  assert.ok(bodyLinks(performance).map(decodeURI).includes(`#${anchor}`), `missing reproduction link for ${lang}`);
   for (const file of ["small.json", "run.sh", "shell/small.py", "shell/cases.py", "shell/suite.py"]) {
     assert.ok(links(performance).includes(`https://github.com${sourcePrefix}benchmark/performance/${file}`));
   }
@@ -161,8 +162,9 @@ for (const lang of languages) {
     }
     if (entry === "research") {
       const anchors = ["papers", "memory-benchmarks", "file-system-performance"];
+      const targets = bodyLinks(html).map(href => href.split("#")[0]);
       for (const slug of research.flat().slice(1)) {
-        assert.ok(bodyLinks(html).includes(`/${lang}/${tabRoute(slug)}`), `missing overview link to ${slug}`);
+        assert.ok(targets.includes(`/${lang}/${tabRoute(slug)}`), `missing overview link to ${slug}`);
       }
       for (const id of anchors) assert.ok(html.includes(`id="${id}"`), `missing research section ${id}`);
     }
@@ -193,7 +195,6 @@ for (const lang of languages) {
     }
     assert.ok(sitemap.includes(`/${lang}/${route}<`));
     assert.ok(links(panels).every(link => link.startsWith("#")), "panel links must stay on the page");
-    assert.equal((html.match(/class="language-switch"/g) ?? []).length, 1);
     const sidebar = checkSidebar(html, route);
     const headings = [...sidebar.matchAll(/<h2\b[^>]*>([^<]*)<\/h2>/g)].map(match => match[1]);
     assert.deepEqual(headings, [text.groups.agents, text.groups.skills, text.groups.tools]);
@@ -243,11 +244,15 @@ for (const lang of languages) {
   }
   const jobReference = await readFile(path.join(outputDir, lang, "guide/reference/jobs.html"), "utf8");
   assert.ok(jobReference.includes(text.jobs.title));
+  assert.match(jobReference, /<table class="fields" tabindex="0">[\s\S]+?<td data-label="[^"]+">/);
+  const scores = await readFile(path.join(outputDir, lang, "research/benchmarks/beam.html"), "utf8");
+  assert.match(scores, /<table class="comparison" tabindex="0">/);
   assert.match(jobReference, /MCP · <code[^>]*>shell<\/code>/);
 }
 assert.doesNotMatch(await readFile(path.join(outputDir, "llms-full.txt"), "utf8"), /<(HomePage|TrafficPage) /);
 
 const outputFiles = new Set(await collectFiles(outputDir));
+assert.ok(![...outputFiles].some(file => file.startsWith("plans/")), "internal review plans must stay unpublished");
 const missingLinks = [];
 const fragments = [];
 const anchors = new Map();
@@ -277,9 +282,12 @@ for (const relativePath of [...outputFiles].filter((file) => file.endsWith(".htm
       await access(path.join(outputDir, currentUrl.pathname, "llms.txt"));
     }
     const alternate = currentUrl.pathname.replace(`/${locale}/`, `/${target}/`);
+    assert.equal((html.match(/class="language-switch"/g) ?? []).length, 1, relativePath);
     const toggle = html.match(/<a [^>]*class="language-switch"[^>]*>/)?.[0] ?? "";
     assert.ok(toggle.includes(`href="${alternate}"`), `incorrect language switch on ${relativePath}`);
     assert.ok(toggle.includes(`aria-label="${messages[target].locale.switchTo}"`));
+    const duplicate = bodyLinks(html).some(href => new URL(href, currentUrl).href === currentUrl.origin + alternate);
+    assert.ok(!duplicate, `duplicate language switch in ${relativePath}`);
   }
   for (const match of html.matchAll(/<(?:a|img)\b[^>]*?\b(?:href|src)="([^"]+)"/g)) {
     const href = match[1].replaceAll("&amp;", "&");
@@ -298,15 +306,20 @@ const fullText = await readFile(path.join(outputDir, "llms-full.txt"), "utf8");
 const siteIndex = await readFile(path.join(outputDir, "llms.txt"), "utf8");
 const urls = [];
 mapMarkdownTargets(siteIndex, href => { urls.push(new URL(href)); return href; });
+const expectedOrder = languages.flatMap(lang => pages.map(slug => `/${lang}/${tabRoute(slug)}`));
+assert.deepEqual(urls.map(url => url.pathname), expectedOrder, "document index must follow the navigation");
 const exported = [...anchors.keys()].filter(route => {
   const [, locale, slug] = route.split("/");
   return languages.includes(locale) && slug && slug !== "traffic";
 });
 assert.deepEqual(urls.map(url => url.pathname).sort(), exported.sort(), "one text export per guide");
+let exportOffset = 0;
 for (const url of urls) {
   const relativePath = path.posix.join(url.pathname, "llms.txt");
   const pageText = await readFile(path.join(outputDir, relativePath), "utf8");
-  assert.ok(fullText.includes(pageText), relativePath);
+  const start = fullText.indexOf(pageText, exportOffset);
+  assert.ok(start >= 0, `out of order or missing text in llms-full.txt for ${relativePath}`);
+  exportOffset = start + pageText.length;
   const targets = [];
   mapMarkdownTargets(pageText, href => { targets.push(href); return href; });
   for (const href of targets) {

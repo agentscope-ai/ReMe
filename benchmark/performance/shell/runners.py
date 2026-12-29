@@ -9,11 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from reme import ReMe
 from reme.plugins.file_system.components.storage import LocalStorage, SQLiteStorage
 from reme.plugins.file_system.schema import WriteCondition
 
-from ..fixtures import ROOT
+from ..fixtures import ROOT, mounted_storage
 from . import NAMES
 
 BASH = ["bash", "--noprofile", "--norc"]
@@ -91,18 +90,18 @@ async def service(stack, name, options):
         port = sock.getsockname()[1]
     argv = REME + [
         "start",
-        "config=file_system",
+        'plugins=["file-system"]',
         "workspace.root=.",
         "service.host=127.0.0.1",
         f"service.port={port}",
         "service.mcp.enabled=false",
-        "jobs.file-system.refresh_indexes.enabled=false",
-        "jobs.file-system.reconcile_indexes.enabled=false",
+        "jobs.refresh_indexes.enabled=false",
+        "jobs.reconcile_indexes.enabled=false",
     ]
     if name == "sqlite":
         argv += [
             "components.storage.sqlite_default.backend=sqlite",
-            "components.file_system.file-system.default.refs.storage=sqlite_default",
+            "components.file_system.default.refs.storage=sqlite_default",
         ]
     proc = await stack.enter_async_context(process(argv, options, server=True))
     async with asyncio.timeout(90):
@@ -155,11 +154,8 @@ async def runners(mode):
             group = []
             for name in NAMES:
                 workspace = Path(base) / name
-                context = ReMe(plugins=[], workspace={"root": str(workspace)})
                 backend = SQLiteStorage if name == "sqlite" else LocalStorage
-                storage = backend()
-                storage.app = context
-                await stack.enter_async_context(storage)
+                storage = await stack.enter_async_context(mounted_storage(backend, workspace))
                 await storage.mkdir(ROOT)
                 env = {
                     "HOME": str(workspace),

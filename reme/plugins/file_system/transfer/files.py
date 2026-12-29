@@ -8,14 +8,14 @@ from hashlib import blake2b
 from os import urandom
 from pathlib import Path
 
-from reme.app.utils.concurrency import complete_in_thread
+from reme_app.utils import complete_in_thread
 from reme.core.schema.file_path import (
     RemePath,
     portable_filename_key,
     validate_portable_filename,
 )
 from reme.core.schema.file_system_error import FileSystemError
-from reme.plugins.file_system.schema.storage import WriteCondition
+from reme.plugins.file_system.schema import WriteCondition
 from reme.plugins.file_system.transfer.stream import DIRECTORY, FILE
 
 from ..components.storage import LocalStorage

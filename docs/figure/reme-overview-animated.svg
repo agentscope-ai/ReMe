@@ -1,19 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1152 480" role="img" aria-labelledby="title desc">
 <title id="title">ReMe: from memory infrastructure to a shared context layer</title>
-<desc id="desc">AI agents query summaries with reme list_context and work with files on ReMeFS using reme shell and reme python. Data connectors bring in authorized conversations, financial news and video transcripts. Context Agents compare these inputs with notes on ReMeFS, update summaries and can send reminders to a personal assistant.</desc>
+<desc id="desc">AI agents query summaries with reme list_context and work with files on ReMeFS using reme shell and reme python. Data connectors bring in authorized session logs and optional financial news. Context Agents compare these inputs with notes on ReMeFS, update summaries and can send reminders to a personal assistant.</desc>
 <defs><style>
-:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#728ba4;--hair:#bdccdb}
 @media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
-text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
-.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+text{text-rendering:geometricPrecision;font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:20px;font-weight:450;fill:var(--sub)}
 .mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
-.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.cap{font-size:17px;font-weight:700;letter-spacing:1.9px;fill:currentColor}
 .ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
 path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
 .icon{stroke-width:2.8}
-.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.wire{stroke:var(--edge);stroke-width:2.25;marker-end:url(#arr)}
 .rule{stroke:var(--hair);stroke-width:1.5}
-.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.ghost{fill:currentColor;fill-opacity:.075;stroke:currentColor;stroke-opacity:.17;stroke-width:1.5}
 .band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
 .signal{display:none}
 @media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
@@ -22,7 +22,7 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
 <style>
     /* Some Markdown views draw a light-scheme image over a dark editor. */
     :root{
-      --ink:#58738c;--sub:#657b90;--blue:#396fce;--teal:#008473;--amber:#b26a0f;
+      --ink:#38546f;--sub:#526a80;--blue:#2a5db3;--teal:#027366;--amber:#995304;
       --edge:#889eb4;--hair:#a7bacb;--context-line:#7597c6;--file-line:#539c96;
     }
     @media(prefers-color-scheme:dark){
@@ -31,7 +31,6 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
         --edge:#748ba6;--hair:#536c83;--context-line:#779ac9;--file-line:#52aaa2;
       }
     }
-    text{text-rendering:geometricPrecision}
     .band{fill:none;stroke-opacity:.43}
     .route{stroke-width:1.65;marker-end:url(#tip-blue)}
     .route.teal{marker-end:url(#tip-teal)}
@@ -134,9 +133,9 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
 <rect class="band blue" x="105" y="0.8" width="950.2" height="149.2" rx="20"/>
 <text x="580" y="26" class="layer blue" style="text-anchor:middle">Context Layer</text>
 <text x="889" y="24" class="connectors blue" style="text-anchor:middle">Data Connectors</text>
-<g class="source" style="--at:7.2s"><g class="blue" transform="translate(805 48) scale(0.45)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-19-12q0-6 6-6h26q6 0 6 6v18q0 6-6 6H-3l-11 8v-8q-5 0-5-6zM-10-7h20M-10 1H3"/></g><text x="839" y="54" class="label ink" style="text-anchor:start">Conversations</text><path class="route blue branch" d="M773 48H747C715 48 723 87 691 87"/><path class="pulse blue" pathLength="100" d="M773 48H747C715 48 723 87 691 87" style="--at:7.32s"/></g>
-<g class="source" style="--at:7.2s"><g class="blue" transform="translate(805 87) scale(0.45)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-20-17v34h40M-12 5l9-10 8 5 14-16M9-16h10v10"/></g><text x="839" y="93" class="label ink" style="text-anchor:start">Financial news</text><path class="route blue branch" d="M773 87H691"/><path class="pulse blue" pathLength="100" d="M773 87H691" style="--at:7.32s"/></g>
-<g class="source" style="--at:7.2s"><g class="blue" transform="translate(805 126) scale(0.45)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-15-16h30q6 0 6 6v20q0 6-6 6h-30q-6 0-6-6v-20q0-6 6-6zM-5-8L8 0-5 8Z"/></g><text x="839" y="132" class="label ink" style="text-anchor:start">Video transcripts</text><path class="route blue branch" d="M773 126H747C715 126 723 87 691 87"/><path class="pulse blue" pathLength="100" d="M773 126H747C715 126 723 87 691 87" style="--at:7.32s"/></g>
+<g class="source" style="--at:7.2s"><g class="blue" transform="translate(805 48) scale(0.45)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-19-12q0-6 6-6h26q6 0 6 6v18q0 6-6 6H-3l-11 8v-8q-5 0-5-6zM-10-7h20M-10 1H3"/></g><text x="839" y="54" class="label ink" style="text-anchor:start">Codex sessions</text><path class="route blue branch" d="M773 48H747C715 48 723 87 691 87"/><path class="pulse blue" pathLength="100" d="M773 48H747C715 48 723 87 691 87" style="--at:7.32s"/></g>
+<g class="source" style="--at:7.2s"><g class="blue" transform="translate(805 87) scale(0.45)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-17-19H8l9 9v29h-34z M8-19v10h9M-9-2h17M-9 6H4M-9 13H8"/></g><text x="839" y="93" class="label ink" style="text-anchor:start">Claude Code</text><path class="route blue branch" d="M773 87H691"/><path class="pulse blue" pathLength="100" d="M773 87H691" style="--at:7.32s"/></g>
+<g class="source" style="--at:7.2s"><g class="blue" transform="translate(805 126) scale(0.45)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-20-17v34h40M-12 5l9-10 8 5 14-16M9-16h10v10"/></g><text x="839" y="132" class="label ink" style="text-anchor:start">Finance plugin</text><path class="route blue branch" d="M773 126H747C715 126 723 87 691 87"/><path class="pulse blue" pathLength="100" d="M773 126H747C715 126 723 87 691 87" style="--at:7.32s"/></g>
 <path class="route blue" d="M691 87H632"/><path class="pulse blue" pathLength="100" d="M691 87H632" style="--at:8.05s"/>
 <g class="blue" transform="translate(580 87) scale(0.68)"><circle r="59" class="ghost"/>
     <circle r="59" stroke-opacity=".3"/>
@@ -144,10 +143,10 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
     <path d="M-10 26H-24Q-30 26-30 20V-28Q-30-34-24-34H4L18-20V-10M4-33V-20H17M-20-12H1M-20-1H-9M-20 10H-10"/>
     <g class="teal"><circle cx="14" cy="13" r="18"/><path d="M27 26l11 11M6 13l6 6 11-12"/></g></g>
 <path class="route blue branch" d="M528 87H469"/><path class="route blue" d="M469 87C437 87 445 55 413 55H372"/><path class="pulse blue" pathLength="100" d="M528 87H469C437 87 445 55 413 55H372" style="--at:11.7s"/><path class="route blue" d="M469 87C437 87 445 119 413 119H372"/><path class="pulse blue" pathLength="100" d="M528 87H469C437 87 445 119 413 119H372" style="--at:13.5s"/>
-<g class="shared" style="--at:12.6s"><g class="blue" transform="translate(157 55) scale(0.62)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-21-9 0-20 21-9 0 2zM-21 0 0 11 21 0M-21 9 0 20 21 9"/></g></g>
+<g class="shared" style="--at:12.6s"><g class="blue" transform="translate(157 55) scale(0.62)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-21-9 0-20 21-9 0 2zM-21 0 0 11 21 0M-21 9 0 20 21 9"/></g></g>
 <text x="196" y="52" class="label ink" style="text-anchor:start">Shared context</text>
 <text x="196" y="73" class="sub subtone" style="text-anchor:start">Notes &amp; sources</text>
-<g class="bell" style="--at:14.34s"><g class="amber" transform="translate(157 119) scale(0.62)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-17 11q4-5 4-13a13 13 0 1 1 26 0q0 8 4 13ZM-5 17q5 6 10 0M0-15v-4"/></g></g>
+<g class="bell" style="--at:14.34s"><g class="amber" transform="translate(157 119) scale(0.62)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-17 11q4-5 4-13a13 13 0 1 1 26 0q0 8 4 13ZM-5 17q5 6 10 0M0-15v-4"/></g></g>
 <text x="196" y="116" class="label ink" style="text-anchor:start">Reminders</text>
 <text x="196" y="137" class="sub subtone" style="text-anchor:start">Personal assistant</text>
 <path class="route exchange" d="M580 154V172"/>
@@ -206,11 +205,11 @@ path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:cur
 <path class="route teal" d="M1050 58H1023Q1001 58 1001 80V156Q1001 178 979 178H952"/><path class="pulse teal" pathLength="100" d="M1050 58H1023Q1001 58 1001 80V156Q1001 178 979 178H952" style="--at:0.2s"/><path class="pulse teal" pathLength="100" d="M1050 58H1023Q1001 58 1001 80V156Q1001 178 979 178H952" style="--at:3.05s"/>
 <path class="route teal branch" d="M1050 178H979"/>
 <path class="route teal branch" d="M1050 298H1023Q1001 298 1001 276V200Q1001 178 979 178"/>
-<g class="disk active" style="--at:0.2s"><g class="teal" transform="translate(1104 58) scale(0.9)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-21 14v-27q0-4 4-4h11l5 6h18q4 0 4 4v21q0 4-4 4h-34q-4 0-4-4zM-21-4h42M-5 6h10"/></g></g>
+<g class="disk active" style="--at:0.2s"><g class="teal" transform="translate(1104 58) scale(0.9)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-21 14v-27q0-4 4-4h11l5 6h18q4 0 4 4v21q0 4-4 4h-34q-4 0-4-4zM-21-4h42M-5 6h10"/></g></g>
 <text x="1104" y="114" class="backend ink" style="text-anchor:middle">Local</text>
-<g class="disk"><g class="teal" transform="translate(1104 178) scale(0.9)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-20-16h40v32h-40z M-12-6l6 6-6 6M1 6h10"/></g></g>
+<g class="disk"><g class="teal" transform="translate(1104 178) scale(0.9)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-20-16h40v32h-40z M-12-6l6 6-6 6M1 6h10"/></g></g>
 <text x="1104" y="234" class="backend ink" style="text-anchor:middle">SSH/SFTP</text>
-<g class="disk"><g class="teal" transform="translate(1104 298) scale(0.9)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="M-18-12a18 7 0 1 0 36 0 18 7 0 1 0-36 0M-18-12v24a18 7 0 0 0 36 0v-24M-18 0a18 7 0 0 0 36 0"/></g></g>
+<g class="disk"><g class="teal" transform="translate(1104 298) scale(0.9)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-18-12a18 7 0 1 0 36 0 18 7 0 1 0-36 0M-18-12v24a18 7 0 0 0 36 0v-24M-18 0a18 7 0 0 0 36 0"/></g></g>
 <text x="1104" y="354" class="backend database ink" style="text-anchor:middle">SQLite/Custom</text></g>
 </g>
 </svg>

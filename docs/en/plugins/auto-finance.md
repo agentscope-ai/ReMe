@@ -2,7 +2,7 @@
 
 A meeting moves from Wednesday to Friday. Update the date now and assess the decision when it is published. Auto Finance is an optional ReMe plugin that checks news, calendars and prices, maintains topic notes and sends reminders to the `remy` inbox.
 
-Install `reme-auto-finance` separately. Selecting only `auto-finance` loads `context-agent`, `context` and `file-system` as dependencies. It leaves local session and screenshot collectors off. The [offline setup](./index.md#start) also disables the scheduled finance Job.
+Install `reme-auto-finance` separately. Its [standalone configuration](../../../plugins/auto-finance/finance.yaml) loads the plugin and its dependencies without starting local session or screenshot collectors. The [offline setup](./index.md#start) also disables the scheduled finance Job.
 
 ## Follow a rescheduled meeting
 
@@ -10,7 +10,7 @@ Use Python 3.11+ at the repository root. Installation needs a network connection
 
 ```bash
 pip install -e ".[core,dev]" -e ./plugins/auto-finance
-reme config check 'plugins=["auto-finance"]'
+reme config check config=plugins/auto-finance/finance.yaml
 python -m pytest plugins/auto-finance/tests -q \
   -k "schedule_times_and_rescheduled_events or same_source_revision"
 ```
@@ -19,7 +19,7 @@ Look for `2 passed`. The [two tests](../../../plugins/auto-finance/tests/test_au
 
 | Where to look | What happens |
 | --- | --- |
-| [Manifest](../../../plugins/auto-finance/src/reme_auto_finance/plugin.yaml) | `run_auto_finance` collects before review. A single new message is eligible with `min_items: 1`. |
+| [Manifest](../../../plugins/auto-finance/src/reme_auto_finance/plugin.yaml) | `run_auto_finance` collects before review. The connector targets `auto-finance` through `refs.recipient`. The agent’s `settings.inbox.min_items: 1` admits a single new message. |
 | [Connector](../../../plugins/auto-finance/src/reme_auto_finance/components/connector.py) | Track progress per source. A reschedule carries a new `scheduled_at` date. |
 | [Markets](../../../plugins/auto-finance/src/reme_auto_finance/sources/market.py) and [agent](../../../plugins/auto-finance/src/reme_auto_finance/components/agent.py) | Combine available prices and events. Prices can update even without fresh news. |
 | [Default task](../../../plugins/auto-finance/src/reme_auto_finance/components/agent.yaml) | Ask the model to distinguish plans from outcomes, revise related notes and alert only when warranted. |
@@ -28,19 +28,12 @@ If you only need the packaging steps, skip to [testing and packaging](./testing.
 
 ## Start Auto Finance
 
-Stop the [practice service](./index.md#start) and keep `finance-demo.yaml`. Save the configuration below as `finance-live.yaml`. It polls live sources and sends selected material to the model. Codex and Claude Code session collection stays off.
+Stop the [practice service](./index.md#start). From the repository root, use the [standalone configuration](../../../plugins/auto-finance/finance.yaml). It polls live sources and sends selected material to the model. Local session and screen capture stay off.
 
 Set `LLM_API_KEY` and `LLM_BASE_URL` in the environment or the project `.env`. The default Codex backend needs a Responses API endpoint. Use `LLM_MODEL_NAME` to select the model.
 
-```yaml
-plugins:
-  - auto-finance
-```
-
-Start with a fresh workspace in terminal one. Leave the service running.
-
 ```bash
-reme start config=finance-live.yaml workspace.root=.reme-shell-demo/finance-live
+reme start config=plugins/auto-finance/finance.yaml workspace.root=.reme-shell-demo/finance-live
 ```
 
 For an existing configuration extending `default`, append `auto-finance` to `plugins`, check which sessions it collects and restart. See [plugin management](./index.md) to unload or uninstall it.
@@ -66,7 +59,7 @@ For the rescheduled meeting, check that the summary gives the new date and keeps
 
 | Symptom | What to check |
 | --- | --- |
-| The plugin appears in `reme plugin list` but the agent is missing | The list checks local installation. Check the server’s Python environment, plugin selection and client port. The plugin uses the model, tools and `remy` inbox supplied by `context-agent` and its dependencies |
+| The plugin appears in `reme plugin list` but the agent is missing | The list checks local installation. Check the server’s Python environment, plugin selection and client port. The plugin uses the model, tools and `remy` recipient agent configured by the application |
 | `enabled=true` and `running=false` | Normal between batches. Check logs at the next five-minute mark. The private `run_auto_finance` job stays off the public command list |
 | No pending reminders | The default list shows pending reminders only. Use `reme reminder_inbox action=list status=read` or `reme reminder_inbox action=list status=cancelled` for other states. Check `get_task` for overrides and alert conditions. A successful batch may stay silent |
 | Missing data or queued events | Check logs for `Skipping unavailable` and `Finance backlog`. Quotes can fail independently. The agent processes queued events in batches. `has_pending` indicates input awaiting acknowledgement |
@@ -82,27 +75,27 @@ Every five minutes `run_auto_finance` collects news and calendar changes, then p
 
 Collection normally queues up to 20 changes at a time. If providers return 23, the next poll takes the remaining three from `backlog` first. The inbox separately retains unacknowledged messages and admits new ones. Review batches default to at most five items, subject to a byte limit.
 
-The initial rolling feed window covers the last hour or today for date-only notices. CLS starts five minutes back and resumes from its own cursor. Other rolling feeds cannot recover articles that have left the upstream list. `remefs://agents/plugin/auto-finance/inbox.json` holds cursors, pending messages, the minute window, daily summaries and quota counters. Each scheduled run samples market data once. Up to three attempts share that snapshot. If only acknowledgement fails, the remaining attempts retry that operation alone.
+The initial rolling feed window covers the last hour or today for date-only notices. CLS starts five minutes back and resumes from its own cursor. Other rolling feeds cannot recover articles that have left the upstream list. `remefs://agents/auto-finance/inbox.json` holds cursors, pending messages, the minute window, daily summaries and quota counters. Each scheduled run samples market data once. Up to three attempts share that snapshot. If only acknowledgement fails, the remaining attempts retry that operation alone.
 
 For rolling feeds other than CLS, a partial list keeps missing IDs and content digests for an hour after their last observation, or through that Beijing day for date-only sources. This includes headlines skipped on the first poll. A revision to the same ID is delivered again. Calendar entries stay through their scheduled day. If the inbox exceeds the workspace file budget, the page and its cursor remain uncommitted for retry.
 
 ### Use SQLite
 
-To use SQLite for the entire service, create `finance.yaml` beside `finance-live.yaml` and extend that file.
+Save `finance-sqlite.yaml` at the repository root to use SQLite for the standalone service.
 
 ```yaml
-extends: finance-live.yaml
+extends: plugins/auto-finance/finance.yaml
 components:
   storage:
     finance_db:
       backend: sqlite
   file_system:
-    file-system.default:
+    default:
       refs:
         storage: finance_db
 ```
 
-Stop the previous service. Run `reme start config=finance.yaml workspace.root=.reme-shell-demo/finance-sqlite`. Existing data stays on its original backend.
+Stop the previous service. Run `reme start config=finance-sqlite.yaml workspace.root=.reme-shell-demo/finance-sqlite`. Existing data stays on its original backend.
 
 ## Customize the task
 
@@ -123,13 +116,13 @@ The [packaged task](../../../plugins/auto-finance/src/reme_auto_finance/componen
 - Confirmed events affecting markets broadly or changing the AI industry, with `0 ≤ age_seconds ≤ 3600`. The agent measures age from first publication. Edits do not reset it. Calendar entries, date-only notices, closed candles and metal quotes provide background.
 - An absolute BTCUSDT change strictly above 5% from the current Beijing day’s open. Exactly 5% does not qualify.
 
-Before sending, the model should use `reminder_inbox(action="list", include_read_hours=24)` to compare pending reminders and those handled in the last 24 hours. It should skip syndicated stories and send at most one price alert per Beijing day, even on reversals. ReMe handles identical retries. Check delivery and read receipts separately.
+Before sending, the model should use `reminder_outbox(action="list", include_read_hours=24)` to compare pending reminders and those handled in the last 24 hours. It should skip syndicated stories and send at most one price alert per Beijing day, even on reversals. ReMe handles identical retries. Check delivery and read receipts separately.
 
 | Logical path | Contents |
 | --- | --- |
 | `remefs://plugin/auto-finance/SUMMARY.md` | Markdown summary for `reme list_context type=plugin agent_name=auto-finance`. Topics sit beside it. |
-| `remefs://agents/plugin/auto-finance/TASK.md` | Optional task override |
-| `remefs://agents/plugin/auto-finance/agent.json` | Stores `enabled` after the first change |
-| `remefs://agents/plugin/auto-finance/inbox.json` | Cursors, queued events, market history and request counters |
+| `remefs://agents/auto-finance/TASK.md` | Optional task override |
+| `remefs://agents/auto-finance/agent.json` | Stores `enabled` after the first change |
+| `remefs://agents/auto-finance/inbox.json` | Cursors, queued events, market history and request counters |
 | `remefs://agents/remy/inbox.json` | Pending reminders |
 | `remefs://agents/remy/archive/*.jsonl` | Handled and cancelled reminders and subsequent receipts |

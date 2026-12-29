@@ -4,7 +4,7 @@
 
 ## Who is running and who is waiting? {#status}
 
-[Start the context service](./quick_start_context.md#start). In a second terminal, list all agents or narrow the check to session memory.
+[Start the context service](./quick_start_context.md#start). In a second terminal, list all background agents or narrow the check to session memory. [Remy](./reminder.md) receives reminders outside this list. An external assistant handles them through `reminder_inbox`.
 
 ```bash
 reme manage_agent action=list
@@ -15,34 +15,33 @@ reme manage_agent action=list agent_name=auto_memory
 [{"agent_name":"auto_memory","enabled":true,"running":false,"has_pending":false}]
 ```
 
-The session agent is enabled, idle and has no pending input. `enabled` is the switch, `running` shows current execution and `has_pending` indicates whether any input is pending. Copy names from the first command, including underscores and hyphens.
+The example shows `auto_memory` enabled and idle with an empty queue. Copy the exact agent name from the full list, then follow its state.
 
-| Default agent | Responsibility | When it becomes eligible |
-| --- | --- | --- |
-| `auto_memory` | Progress, evidence and next steps per session | One complete turn |
-| `auto-project` | Decisions across sessions in one project | [Bind a directory](./project_memory.md), then five inputs per project or one hour for the oldest |
-| `auto-dream` | Lasting preferences and cross-project lessons | Five inputs or one hour for the oldest |
-
-For `has_pending=true` with `running=false`, check the switch and the thresholds above. If the wait continues, look for model errors in the service terminal and check [retry scheduling](./inbox_scheduling.md). [Query summaries](./context.md) to see the result.
+| Observation | Next check |
+| --- | --- |
+| `enabled=false` | [Enable it](#pause) to resume collection for this agent, then test a new conversation |
+| `running=true` | Wait for the batch to finish, then [query summaries](./context.md) |
+| `has_pending=true` while idle | Check [the group size and wait time](./inbox_scheduling.md#check). If eligible, inspect service logs and [retry rules](./context_agent.md#retry) |
+| Empty queue and no new summary | Check [collection progress](./connector.md). For `auto_project`, check the [directory binding](./project_memory.md#bind). The task may also have found no change worth recording |
 
 ## Pause and resume {#pause}
 
 To pause global preference updates while keeping session notes, check `running` first. **Disabling cancels an active run.**
 
 ```bash
-reme manage_agent action=disable agent_name=auto-dream
-reme manage_agent action=list agent_name=auto-dream
+reme manage_agent action=disable agent_name=auto_dream
+reme manage_agent action=list agent_name=auto_dream
 ```
 
 While disabled, this agent stops accepting new input. Capture and other agents continue, and existing notes remain. To stop reading conversations, stop the service or adjust [capture settings](./connector.md). Resume with the following command. Conversations during the pause may be missing.
 
 ```bash
-reme manage_agent action=enable agent_name=auto-dream
+reme manage_agent action=enable agent_name=auto_dream
 ```
 
 Check `reme health_check --json` for worker readiness. Review service logs if pending work never progresses.
 
-Switching `auto-project` affects every project. To change how one project is handled, leave the agent enabled and follow the steps below.
+Switching `auto_project` affects every project. To change how one project is handled, leave the agent enabled and follow the steps below.
 
 ## Edit only the mailer task {#task}
 
@@ -84,7 +83,7 @@ reme manage_project action=update_task project_name=mailer < "$dir/task.md"
 reme manage_project action=get_task project_name=mailer
 ```
 
-All directories bound to `mailer` share this rule from the next batch. It lives in `remefs://agents/auto-project/mailer/TASK.md`. After new input, run `reme list_context type=project project_name=mailer` and check how proposals are recorded. Editing the task does not rewrite old notes immediately.
+All directories bound to `mailer` share this rule from the next batch. It lives in `remefs://agents/auto_project/mailer/TASK.md`. After new input, run `reme list_context type=project project_name=mailer` and check how proposals are recorded. Editing the task does not rewrite old notes immediately.
 
 ## Undo the edit
 
@@ -100,6 +99,6 @@ For `default`, remove the override to use the current built-in task. `reset_task
 reme manage_project action=reset_task project_name=mailer
 ```
 
-For session or global templates, use `reme manage_agent action=get_task agent_name=auto_memory` or specify `agent_name=auto-dream`. Only `manage_project action=list` is available for restricted project reads. Each Job can be exposed separately.
+For session or global templates, use `reme manage_agent action=get_task agent_name=auto_memory` or specify `agent_name=auto_dream`. Only `manage_project action=list` is available for restricted project reads. Each Job can be exposed separately.
 
-The task defines what to record. See [Skill configuration](./skill_config.md) for instructions available to the agent and [Context Agent](./context_agent.md) for tool access. See the [command schema](../../reme/plugins/context_agent/steps/manage.py) and [task implementation](../../reme/plugins/context_agent/components/agent/base.py).
+The task defines what to record. See [Skill configuration](./skill_config.md) for instructions available to the agent and [Context Agent](./context_agent.md) for tool access. See the [command schema](../../reme/plugins/context/steps/manage_agent.py) and [task implementation](../../reme/plugins/context/components/agent/context.py).

@@ -7,7 +7,7 @@ import pytest
 from native_cases import invoke, storage_components
 
 from reme import ReMe
-from reme.app.core import Caller
+from reme_app.core import Caller
 from reme.plugins.file_system import CallScope
 
 ROOT = "remefs://project"
@@ -38,12 +38,12 @@ async def test_stat_text_and_formats(make_app, storage):
 
 @pytest.mark.parametrize("absent", [True, False])
 async def test_only_shell_is_published(tmp_path, absent):
-    jobs = {"file-system.python": {"expose": False}}
+    jobs = {"python": {"expose": False}}
     if not absent:
-        jobs["file-system.python"]["steps"] = [
+        jobs["python"]["steps"] = [
             {"backend": "fs_python_step", "settings": {"commands": ["cat"], "read_paths": ["project_dir"]}}
         ]
-    async with ReMe(config="file_system", workspace={"root": str(tmp_path)}, jobs=jobs) as app:
+    async with ReMe(plugins=["file-system"], workspace={"root": str(tmp_path)}, jobs=jobs) as app:
         assert "python" not in app.job_manager.public(Caller(protocol="http"))
         await shell(app, f"echo note > {NOTE}")
         for name in ("python", "python3"):

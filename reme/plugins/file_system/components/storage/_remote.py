@@ -32,8 +32,8 @@ class RemoteStorage(BaseStorage):
         condition_check="optimistic",
     )
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def _init(self):
+        super()._init()
         self._connection = None
         self._mutation_lock = asyncio.Lock()
         self._uploads: dict[str, BackendPath] = {}

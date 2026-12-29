@@ -20,34 +20,23 @@ classifiers = [
 
 dependencies = [
     "charset-normalizer>=3.4,<4",
-    "croniter>=8.0.0",
     "fastapi>=0.168.1",
     "fastmcp>=4.2.9,<5",
     "httpx[socks]>=0.29.0",
     "mcp>=2.3.0,<3",
     "mistletoe>=1.6.0",
-    "packaging>=24.0",
-    "psutil>=7.2.2",
     "pydantic>=2.14.4,<3",
     "pydantic-core",
     "pyyaml>=6.0.5",
+    "reme-app==0.1.0",
     "reme-engine==0.1.4",
-    "starlette>=1.6.0",
-    "typing-extensions",
-    "tzdata>=2025.2",
-    "tzlocal>=5.4.5",
-    "uvicorn>=0.57.0",
 ]
 
 [project.optional-dependencies]
 core = [
-    "agentscope[model-ollama]==2.0.13",
-    "anthropic>=0.40",
     "asyncssh>=2.21,<3",
-    "claude-agent-sdk==0.2.205",
-    "dashscope>=1.26.0",
     "mss>=10.2.0",
-    "openai-codex==0.180.0",
+    "reme-app[agents]==0.1.0",
     "wasi-python==0.1.8",
     "zstandard>=0.23,<1",
 ]
@@ -70,12 +59,6 @@ reme = "reme.__main__:main"
 [project.entry-points."reme.plugins"]
 file-system = "reme.plugins.file_system"
 context = "reme.plugins.context"
-context-agent = "reme.plugins.context_agent"
-connector-harness = "reme.plugins.connector_harness"
-connector-screenshot = "reme.plugins.connector_screenshot"
-auto-memory = "reme.plugins.auto_memory"
-auto-dream = "reme.plugins.auto_dream"
-auto-project = "reme.plugins.auto_project"
 
 [tool.setuptools.packages.find]
 include = ["reme", "reme.*"]

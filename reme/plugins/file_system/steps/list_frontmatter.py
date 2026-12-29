@@ -4,7 +4,7 @@ from contextlib import aclosing
 
 from pydantic import Field
 
-from reme.app import Request, register
+from reme_app import Request, register
 from reme.core.schema.file_path import RemeUri
 from reme.core.schema.file_system_error import FileSystemError
 

@@ -5,9 +5,9 @@ from contextlib import aclosing
 from dataclasses import replace
 from hashlib import sha256
 
-from reme.core.schema.file_path import BackendPath, RemePath
+from reme.core.schema.file_path import BackendPath, RemePath, portable_filename_key
 from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
-from reme.plugins.file_system.schema.file_system import FileBlob, MutationReceipt
+from reme.plugins.file_system.schema import FileBlob, MutationReceipt
 from reme.plugins.file_system.schema.storage import (
     MUTATION_KINDS,
     FileStat,
@@ -40,25 +40,45 @@ class _StorageStream:
 
 
 class ReadOnlyTree:
-    """Serve a pinned subtree alongside ordinary storage, behind the same scope and limits."""
+    """Serve pinned directories alongside ordinary storage under the same file grants."""
 
-    def __init__(self, storage, root, blobs):
+    def __init__(self, storage, trees, *, sources=None):
         self.storage = storage
-        self.root = BackendPath(root.parts)
+        self._sources = {root: tuple(paths) for root, paths in (sources or {}).items()}
+        self._trees = {root: dict(blobs) for root, blobs in trees.items()}
+        self.roots = frozenset(BackendPath(root.parts) for root in trees)
         self.entries = {}
         self.contents = {}
-        for path, blob in blobs.items():
-            if not path.is_within(root) or path == root:
-                raise ValueError(f"Invalid snapshot path: {path}")
-            key = BackendPath(path.parts)
-            self.contents[key] = blob.data
-            self.entries[key] = replace(blob.stat, path=key)
-            for depth in range(len(root.parts), len(key.parts)):
-                parent = BackendPath(key.parts[:depth])
-                self.entries[parent] = FileStat(parent, "directory")
+        for root, blobs in trees.items():
+            for path, blob in blobs.items():
+                if not path.is_within(root) or path == root:
+                    raise ValueError(f"Invalid snapshot path: {path}")
+                key = BackendPath(path.parts)
+                self.contents[key] = blob.data
+                self.entries[key] = replace(blob.stat, path=key)
+                for depth in range(len(root.parts), len(key.parts)):
+                    parent = BackendPath(key.parts[:depth])
+                    self.entries[parent] = FileStat(parent, "directory")
+
+    def for_scope(self, scope):
+        """Hide copies of unreadable sources while keeping independent directories pinned."""
+        blocked = {root for root, paths in self._sources.items() if any(not scope.allows(path) for path in paths)}
+        if not blocked:
+            return self
+        trees = {root: {} if root in blocked else blobs for root, blobs in self._trees.items()}
+        return ReadOnlyTree(self.storage, trees, sources=self._sources)
+
+    def overlaps(self, path):
+        """Protect pinned entries and their ancestors even on case-insensitive storage."""
+        parts = tuple(map(portable_filename_key, path.parts))
+        for root in self.roots:
+            depth = min(len(parts), len(root.parts))
+            if parts[:depth] == tuple(map(portable_filename_key, root.parts[:depth])):
+                return True
+        return False
 
     def _contains(self, path):
-        return path.parts[: len(self.root.parts)] == self.root.parts
+        return any(path.parts[: len(root.parts)] == root.parts for root in self.roots)
 
     async def stat(self, path):
         if not self._contains(path):
@@ -71,7 +91,7 @@ class ReadOnlyTree:
         if not self._contains(path):
             async with _StorageStream(self.storage.iterdir(path)) as children:
                 async for child in children:
-                    if isinstance(child, UnsupportedEntry) or child.path != self.root:
+                    if isinstance(child, UnsupportedEntry) or child.path not in self.roots:
                         yield child
         elif (await self.stat(path)).kind != "directory":
             raise FileSystemError("not_directory", "Expected a directory")
@@ -97,9 +117,8 @@ class ReadOnlyTree:
 
 
 class ScopedFileOps:
-    def __init__(self, call, *, patch=False):
+    def __init__(self, call):
         self.call, self.fs, self.scope = call, call.fs, call.scope
-        self.summary = None if patch else self.scope.summary
         if self.scope.snapshot and self.scope.snapshot.storage is not self.fs.storage:
             raise FileSystemError("invalid_scope", "snapshot belongs to a different storage")
         self.reader = self.scope.snapshot or self.fs.storage
@@ -109,13 +128,6 @@ class ScopedFileOps:
         path = self.scope.require(raw, write=write, navigation=navigation)
         if write and self.fs.read_only:
             raise FileSystemError("permission_denied", f"filesystem is read-only: {path}")
-        if (
-            write
-            and self.summary
-            and path.parent == self.summary.parent
-            and path.name.casefold() == self.summary.name.casefold()
-        ):
-            raise FileSystemError("permission_denied", "Use apply_patch to edit SUMMARY.md in place")
         return path, BackendPath(path.parts)
 
     def capabilities(self, path):
@@ -318,7 +330,7 @@ class ScopedFileOps:
     async def mutate(self, path, method, *args, subtree=False, **kwargs):
         path = RemePath.parse(path)
         paths = (path, args[0]) if method == "rename" else (path,)
-        async with self.fs.mutation_guard(self.call, *paths):
+        async with self.fs.mutation_guard(*paths):
             self.call.check_write()
             return await self.call.mutate(
                 self._mutation(path, method, *args, **kwargs), MUTATION_KINDS[method], subtree=subtree
@@ -368,7 +380,7 @@ class ScopedFileOps:
 
     async def mkdir(self, raw, *, parents=False):
         path = self.resolve(raw, write=True)[0]
-        self.protect_root(path, creating=True)
+        self.protect_root(path)
         targets = [RemePath(path.parts[:i]) for i in range(1, len(path.parts) + 1)] if parents else [path]
         changed = []
         for target in targets:
@@ -401,11 +413,10 @@ class ScopedFileOps:
         self.protect_root(path)
         return await self.mutate(path, "rmdir")
 
-    def protect_root(self, path, *, creating=False):
+    @staticmethod
+    def protect_root(path):
         if path.is_root:
             raise FileSystemError("permission_denied", "cannot mutate a file-system root")
-        if self.summary and not creating and path == self.summary.parent:
-            raise FileSystemError("permission_denied", "Cannot remove or move the assigned directory")
 
     async def rename(self, raw_source, raw_target, *, overwrite=False):
         source, _ = self.resolve(raw_source, write=True)

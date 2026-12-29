@@ -22,13 +22,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-auto-mail"
 version = "0.1"
-dependencies = ["reme-ai[core]>=0.5,<0.6"]
+dependencies = ["reme-ai[core]>=0.5,<0.6", "reme-app==0.1.0"]
 
 [project.entry-points."reme.plugins"]
 auto-mail = "reme_auto_mail"
 
 [tool.setuptools.package-data]
 reme_auto_mail = ["plugin.yaml", "components/*.yaml"]
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
 ```
 
 ## 2. Collect one page
@@ -36,9 +39,9 @@ reme_auto_mail = ["plugin.yaml", "components/*.yaml"]
 Save as `src/reme_auto_mail/components/connector.py`. Resume at `request.cursor` and return at most `request.limit` items. Return `None` for no change, or empty `items` with a new `next_cursor` to advance only the cursor.
 
 ```python
-from reme.app import register
+from reme_app import register
 from reme.plugins.context.components.connector import BaseMessageConnector
-from reme.plugins.context.schema.message import FetchRequest, Page
+from reme.plugins.context.schema import FetchRequest, Page
 
 
 @register("mail_events")
@@ -52,15 +55,15 @@ class MailConnector(BaseMessageConnector):
 
 The [inbox](../../../reme/plugins/context/components/inbox/message.py) saves events and the collection cursor together. Acknowledgement is separate, so collection can continue with work pending. Page by event sequence and use the mail ID to connect failures and recoveries.
 
-Before acknowledging a batch, ReMe checks that each queue ID still holds the message the agent read. If a plugin corrects a message under the same ID, the batch stays queued for a fresh read. New arrivals and changes to queue timestamps do not interfere with acknowledgement.
+Before acknowledging a batch, ReMe checks that each queue ID still holds the message selected for this batch. If a plugin corrects a message under the same ID, the batch stays queued for a fresh read. New arrivals and changes to queue timestamps do not interfere with acknowledgement.
 
 ## 3. Define the agent and its task
 
-Save as `src/reme_auto_mail/components/agent.py`. Every Context Agent must read its inputs with `read_inbox` and return `completed` before acknowledgement.
+Save as `src/reme_auto_mail/components/agent.py`. ReMe acknowledges the whole batch when the model returns `completed` and access and input checks pass.
 
 ```python
-from reme.app import register
-from reme.plugins.context_agent.components.agent.plugin import PluginContextAgent
+from reme_app import register
+from reme.plugins.context.components.agent import PluginContextAgent
 
 
 @register("auto-mail")
@@ -68,7 +71,7 @@ class MailAgent(PluginContextAgent):
     """Review duplicate mail deliveries."""
 ```
 
-Place `agent.yaml` beside `agent.py`. Each plugin agent must supply its own non-empty `task` in its prompt YAML. Chinese configurations prefer the module’s optional `task_zh` and fall back to its `task`. The instance name selects the memory directory, here `remefs://plugin/auto-mail/`. Its inbox, configuration and task override automatically use `remefs://agents/plugin/auto-mail/`.
+Place `agent.yaml` beside `agent.py`. Each plugin agent must supply its own non-empty `task` in its prompt YAML. Chinese configurations prefer the module’s optional `task_zh` and fall back to its `task`. The instance name selects the memory directory, here `remefs://plugin/auto-mail/`. Its inbox, configuration and task override automatically use `remefs://agents/auto-mail/`.
 
 `MailAgent` inherits the background role from `ContextAgent` through `PluginContextAgent`. The role already requires reading the batch and treating its contents as evidence. The task only needs the delivery rules.
 
@@ -85,15 +88,17 @@ task_zh: |-
   单纯超时不提醒。
 ```
 
-To replace the entire role, define `system_prompt` in the same file, optionally with `system_prompt_zh`. If you supply only `system_prompt`, Chinese sessions use that text too. Include the required Inbox read in the new role. ReMe still checks the read before acknowledging the batch and appends the configured Skill list to the role.
+To replace the entire role, define `system_prompt` in the same file, optionally with `system_prompt_zh`. If you supply only `system_prompt`, Chinese sessions use that text too. Keep the instruction to read the whole batch with `read_inbox`. The runtime does not track read progress or automatically resend missed messages after acknowledgement. The `read_inbox` tool description lists the skills for the current batch.
 
 ## 4. How often to poll and when to process {#schedule}
 
-Save as `src/reme_auto_mail/plugin.yaml`. Every five minutes `cron` starts collection followed by processing. With `min_items: 1`, a single event qualifies. The agent uses `agent_wrapper.default` unless you specify another wrapper. See [Messages and scheduling](../inbox_scheduling.md).
+Save as `src/reme_auto_mail/plugin.yaml`. Every five minutes `cron` starts collection followed by processing. The connector sends events to the `auto-mail` agent named in `refs.recipient`. The agent creates its own inbox. With `settings.inbox.min_items: 1`, a single event qualifies. `refs.agent_wrapper: default` selects the default backend configuration. ReMe configures a separate wrapper for `auto-mail` with the mail agent’s role and the tools listed below. See [Messages and scheduling](../inbox_scheduling.md).
+
+The [message connector](../../../reme/plugins/context/components/connector/base.py) targets one recipient through `refs.recipient`. To send a conversation turn to several agents, use the [harness connector](./harness_connector.md#watch) and its `refs.recipients` list.
 
 ```yaml
 requires:
-  - context-agent
+  - context
 backends:
   - components.connector
   - components.agent
@@ -103,16 +108,13 @@ defaults:
       mail_events:
         backend: mail_events
         refs:
-          store: auto-mail
-    inbox:
-      auto-mail:
-        backend: message
-        settings:
-          min_items: 1
+          recipient: auto-mail
     context_agent:
       auto-mail:
         backend: auto-mail
         settings:
+          inbox:
+            min_items: 1
           job_tools:
             - read_inbox
             - shell
@@ -129,7 +131,8 @@ defaults:
             - reme-fs-mcp
             - reme-record
         refs:
-          inbox: auto-mail
+          agent_wrapper: default
+          skill_catalog: default
           personal: remy
   jobs:
     run_auto_mail:
@@ -142,14 +145,16 @@ defaults:
           refs:
             context_agent: auto-mail
   schedules:
-    record:
+    record_mail:
       job: run_auto_mail
       cron: "*/5 * * * *"
 ```
 
 ## 5. Test retries and deduplication offline {#verify}
 
-In `tests/test_mail.py`, replace the model reply while exercising the real job, tools and file writes. Check for duplicate content over three runs.
+For a test that only checks retries and acknowledgement, mock the status returned by `agent.agent_wrapper.reply()`.
+
+The example in `tests/test_mail.py` also checks reminder deduplication. It uses `default_as` and patches AgentScope’s public `Agent.reply_stream()` with pytest. The simulated agent uses the tools granted for each call to read the message, check history and send a reminder. Only the second call emits a completion event. After each run, the inbox must contain exactly one reminder. The plugin itself can still use `default`.
 
 | Call | Simulated action | Reason |
 | --- | --- | --- |
@@ -158,55 +163,61 @@ In `tests/test_mail.py`, replace the model reply while exercising the real job, 
 | `skipped` | No model call | No work left |
 
 ```python
-import asyncio
+import json
+
+import pytest
+from agentscope.agent import Agent
+from agentscope.event import ReplyEndEvent
+from agentscope.message import AssistantMsg, Usage
 
 from reme import ReMe
-from reme.plugins.context_agent.runtime.tools import invoke_tool
 
 
-def test_delivery(tmp_path, monkeypatch):
+@pytest.mark.asyncio
+async def test_delivery(tmp_path, monkeypatch):
     monkeypatch.setenv("REME_CODEX_SESSIONS", str(tmp_path / "codex"))
     monkeypatch.setenv("REME_CLAUDE_PROJECTS", str(tmp_path / "claude"))
     monkeypatch.setenv("LLM_API_KEY", "offline")
-    asyncio.run(replay(tmp_path))
-
-
-async def replay(root):
-    app = ReMe(plugins=["auto-mail"], workspace={"root": str(root / "workspace")})
     seen = []
 
-    async def reply(query, **options):
-        args = wrapper._session_options(options)["injected_job_kwargs"]
-
+    async def offline_reply(self, inputs, *, yield_final_msg):
         async def tool(name, **params):
-            result = await invoke_tool(app.job_manager.jobs[name], params, args, {name})
-            assert result.success, result.metadata
-            return result.answer
+            job = await self.toolkit.get_tool(f"reme_{name}")
+            assert job is not None, name
+            result = await job.call(**params)
+            return json.loads(result.content[0].text)
 
-        event, = (await tool("read_inbox"))["items"]
+        (event,) = (await tool("read_inbox"))["items"]
         seen.append(event["id"])
         history = await tool("reminder_outbox", action="list", include_read_hours=24)
         content = f"Message {event['id']} was delivered twice. Pause retries?"
         if not any(row["content"] == content for row in history):
             await tool("reminder_outbox", action="add", priority="P1", content=content)
-        return {"status": "waiting" if len(seen) == 1 else "completed"}
 
+        if len(seen) == 2:
+            yield ReplyEndEvent(session_id=self.state.session_id, reply_id="mail", finished_reason="completed")
+        if yield_final_msg:
+            yield AssistantMsg(name="mail", content=[], usage=Usage(input_tokens=0, output_tokens=0))
+
+    monkeypatch.setattr(Agent, "reply_stream", offline_reply)
+
+    app = ReMe(config="default_as", plugins=["auto-mail"], workspace={"root": str(tmp_path / "workspace")})
     async with app:
-        wrapper = await app.component("agent_wrapper")
-        wrapper.reply = reply
         for expected in ("waiting", "completed", "skipped"):
             result = await app.call("run_auto_mail")
             assert result.success and result.answer["status"] == expected
-        assert seen == ["mail-42", "mail-42"]
-        notices = await app.call("reminder_inbox", action="list", status="pending")
-        assert len(notices.answer) == 1 and notices.answer[0]["source"] == "auto-mail"
+            notices = await app.call("reminder_inbox", action="list", status="pending")
+            assert notices.success
+            (notice,) = notices.answer
+            assert notice["source"] == "auto-mail" and "mail-42" in notice["content"]
+    assert seen == ["mail-42", "mail-42"]
 ```
 
 ```bash
 pip install -e .
-reme config check 'plugins=["auto-mail"]'
+reme config check config=default 'plugins=["auto-mail"]'
 python -m pytest tests -q
-reme run 'plugins=["auto-mail"]' workspace.root=./offline manage_agent action=get_task agent_name=auto-mail
+reme run config=default 'plugins=["auto-mail"]' workspace.root=./offline manage_agent action=get_task agent_name=auto-mail
 ```
 
 Expect `1 passed` and a task with `source` set to `default`. The last command runs one local job with scheduling off. This tests retries and deduplication. Evaluate the model’s decisions separately.
@@ -216,8 +227,14 @@ Expect `1 passed` and a task with `source` set to `default`. The last command ru
 Optional. [Configure a model](../model_config.md) and save the following as `mail-demo.yaml`. Built-in session capture is disabled. **The model will receive the simulated mail event.**
 
 ```yaml
+extends: default
 plugins:
   - auto-mail
+jobs:
+  watch_codex:
+    enabled: false
+  watch_claude:
+    enabled: false
 ```
 
 ```bash

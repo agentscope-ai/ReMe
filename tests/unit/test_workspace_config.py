@@ -3,9 +3,9 @@
 import pytest
 
 from reme import ReMe
-from reme.app import FlowError, RuntimePlan
-from reme.app.daemon import Supervisor
-from reme.app.services.cli import cli
+from reme_app import FlowError, RuntimePlan
+from reme_app.daemon.supervisor import Supervisor
+from reme_app.services.cli import cli
 
 
 async def test_directory_override_reaches_agent_and_summary_reader(tmp_path):
@@ -17,10 +17,13 @@ async def test_directory_override_reaches_agent_and_summary_reader(tmp_path):
     assert restored.config.timezone == "UTC"
     assert restored.config.environment == {"EDITOR": "vi"}
     assert "app" not in restored.config.model_dump()
-    assert restored.snapshot("test") == plan.snapshot("test")
-    assert restored.snapshot("test") != ReMe.plan(
-        {"config": str(config), "workspace": {**workspace, "session_dir": "other"}, "environment": {"EDITOR": "vi"}}
-    ).snapshot("test")
+    assert restored.config.workspace.session_dir == plan.config.workspace.session_dir == "daily"
+    assert (
+        restored.config.workspace
+        != ReMe.plan(
+            {"config": str(config), "workspace": {**workspace, "session_dir": "other"}, "environment": {"EDITOR": "vi"}}
+        ).config.workspace
+    )
     async with ReMe(runtime_plan=restored) as app:
         agent = await app.component("context_agent", "auto_memory")
         path = agent.memory_dir({"session_key": "codex/demo"})
@@ -37,14 +40,15 @@ async def test_directory_override_reaches_agent_and_summary_reader(tmp_path):
 
 
 async def test_cli_and_supervisor_share_workspace_schema(tmp_path):
-    args = ["config=file_system", f"workspace.root={tmp_path}", "workspace.session_dir=daily", "timezone=UTC"]
+    args = ['plugins=["file-system"]', f"workspace.root={tmp_path}", "workspace.session_dir=daily", "timezone=UTC"]
     info = await cli(ReMe, ["config", "explain", *args, "--path", "workspace.session_dir"])
     assert info["source"] == "CLI"
-    server = Supervisor(ReMe, {"config": "file_system", "workspace": {"root": str(tmp_path), "session_dir": "daily"}})
+    workspace = {"root": str(tmp_path), "session_dir": "daily"}
+    server = Supervisor(ReMe, {"plugins": ["file-system"], "workspace": workspace})
     with pytest.raises(FlowError, match="change workspace"):
-        server.preflight({}, {"workspace": {"session_dir": "sessions"}})
+        server.preflight(cli_args={"plugins": ["file-system"], "workspace": {**workspace, "session_dir": "sessions"}})
     with pytest.raises(ValueError, match="Unknown configuration path"):
-        server.plan.explain("app.session_dir")
+        server.current.plan.explain("app.session_dir")
 
 
 @pytest.mark.parametrize(
@@ -62,7 +66,7 @@ async def test_cli_and_supervisor_share_workspace_schema(tmp_path):
 )
 def test_public_settings_reject_misplaced_or_unsafe_values(invalid):
     with pytest.raises(ValueError):
-        ReMe.plan({"config": "file_system", **invalid})
+        ReMe.plan({"plugins": ["file-system"], **invalid})
 
 
 @pytest.mark.parametrize("preset", ["default", "default_as"])
@@ -70,13 +74,18 @@ def test_only_project_uses_its_own_model(preset):
     components = {
         "as_llm": {"project_llm": {"backend": "openai", "settings": {"model": "project-model"}}},
         "agent_wrapper": {"project_wrapper": {"backend": "agentscope", "refs": {"as_llm": "project_llm"}}},
-        "context_agent": {"auto-project.auto-project": {"refs": {"agent_wrapper": "project_wrapper"}}},
+        "context_agent": {"auto_project": {"refs": {"agent_wrapper": "project_wrapper"}}},
     }
     plan = ReMe.plan({"config": preset, "components": components})
     bindings = RuntimePlan.restore(ReMe, plan.payload).config.components
-    assert bindings["context_agent"]["auto-project"].refs["agent_wrapper"] == "project_wrapper"
-    assert bindings["context_agent"]["auto_memory"].refs.get("agent_wrapper", "default") == "default"
-    assert bindings["agent_wrapper"]["project_wrapper"].refs["as_llm"] == "project_llm"
+    # Each role owns a wrapper, but must retain the dependencies of its selected template.
+    for role, template in (("auto_project", "project_wrapper"), ("auto_memory", "default"), ("auto_dream", "default")):
+        wrapper = bindings["context_agent"][role].refs["agent_wrapper"]
+        assert wrapper == f"context_{role}"
+        actual = bindings["agent_wrapper"][f"context_{role}"]
+        source = bindings["agent_wrapper"][template]
+        assert (actual.backend, actual.refs) == (source.backend, source.refs)
+    assert bindings["agent_wrapper"]["context_auto_project"].refs["as_llm"] == "project_llm"
     assert bindings["as_llm"]["project_llm"].settings["model"] == "project-model"
 
 
@@ -86,12 +95,12 @@ def test_notes_cannot_overlap_runtime_state(tmp_path, path):
     if path == "daily/daemon":
         workspace["state_root"] = str(tmp_path / "daily")
     with pytest.raises(ValueError, match="overlaps"):
-        ReMe.plan({"config": "file_system", "workspace": workspace})
+        ReMe.plan({"plugins": ["file-system"], "workspace": workspace})
 
 
 def test_external_state_does_not_reserve_note_names(tmp_path):
     workspace = {"root": str(tmp_path / "notes"), "state_root": str(tmp_path / "state"), "session_dir": "logs"}
-    assert ReMe.plan({"config": "file_system", "workspace": workspace}).config.workspace.session_dir == "logs"
+    assert ReMe.plan({"plugins": ["file-system"], "workspace": workspace}).config.workspace.session_dir == "logs"
 
 
 async def test_local_storage_keeps_nested_runtime_state_private(tmp_path):
@@ -99,7 +108,7 @@ async def test_local_storage_keeps_nested_runtime_state_private(tmp_path):
     from reme.core.schema.file_system_error import FileSystemError
 
     workspace = {"root": str(tmp_path), "state_root": str(tmp_path / "runtime")}
-    async with ReMe(config="file_system", workspace=workspace) as app:
+    async with ReMe(plugins=["file-system"], workspace=workspace) as app:
         storage = (await app.component("file_system")).storage
         root = BackendPath(("runtime",))
         for path in (root.child("logs"), root.child("daemon"), BackendPath(("tasks",))):
@@ -123,7 +132,7 @@ async def test_local_storage_keeps_nested_runtime_state_private(tmp_path):
 )
 def test_internal_directories_have_separate_owners(workspace):
     with pytest.raises(ValueError, match="overlaps"):
-        ReMe.plan({"config": "file_system", "workspace": workspace})
+        ReMe.plan({"plugins": ["file-system"], "workspace": workspace})
 
 
 async def test_daemon_location_does_not_depend_on_note_settings(tmp_path, monkeypatch):
@@ -139,7 +148,7 @@ async def test_daemon_location_does_not_depend_on_note_settings(tmp_path, monkey
         assert address == {"port": 12345} and source == "local"
         return request["action"]
 
-    monkeypatch.setattr("reme.app.daemon.channel.send", send)
+    monkeypatch.setattr("reme_app.daemon.channel.send", send)
     for action in ("status", "stop"):
         assert await cli(ReMe, ["daemon", action, f"config={config}"]) == action
     with pytest.raises(ValueError, match="instnace"):
@@ -150,21 +159,24 @@ async def test_daemon_location_does_not_depend_on_note_settings(tmp_path, monkey
 
 def test_explain_reports_only_current_backend_options():
     plan = ReMe.plan({"config": "default_as"})
-    for name in ("default", "context-agent.default"):
-        path = f"components.agent_wrapper.{name}"
-        assert plan.explain(path)["source"].endswith("default_as.yaml")
-        assert plan.explain(path + ".settings.session_max_bytes")["source"] == "schema default"
-        assert plan.explain(path + ".refs.as_llm")["source"] == "schema default"
-        with pytest.raises(ValueError, match="Unknown configuration path"):
-            plan.explain(path + ".settings.model")
-    for removed in ("components.codex_app_server.context-agent.default.backend", "timezone.name", "workspace."):
+    path = "components.agent_wrapper.default"
+    assert plan.explain(path)["source"].endswith("default_as.yaml")
+    assert plan.explain(path + ".settings.session_max_bytes")["source"] == "schema default"
+    assert plan.explain(path + ".refs.as_llm")["source"].endswith("default_as.yaml")
+    for removed in (
+        path + ".settings.model",
+        "components.agent_wrapper.app.default",
+        "components.codex_app_server.default.backend",
+        "timezone.name",
+        "workspace.",
+    ):
         with pytest.raises(ValueError, match="Unknown configuration path"):
             plan.explain(removed)
 
 
 def test_explain_checks_step_fields_before_reporting_the_list_source():
-    plan = ReMe.plan({"config": "file_system"})
-    path = "jobs.file-system.shell.steps.0"
+    plan = ReMe.plan({"plugins": ["file-system"]})
+    path = "jobs.shell.steps.0"
     assert plan.explain(path + ".backend")["source"] == "plugin:file-system"
     with pytest.raises(ValueError, match="Unknown configuration path"):
         plan.explain(path + ".not_a_field")

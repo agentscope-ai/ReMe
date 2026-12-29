@@ -32,7 +32,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Validate native code and crate package
-        working-directory: rust
+        working-directory: engine
         run: |
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets --features python -- -D warnings
@@ -42,12 +42,12 @@ jobs:
         if: inputs.build_python
         run: |
           python -m pip install build twine
-          python -m build rust --sdist --outdir dist/engine
+          python -m build engine --sdist --outdir dist/engine
           python -m twine check dist/engine/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: engine-crate
-          path: rust/target/package/*.crate
+          path: engine/target/package/*.crate
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: inputs.build_python
@@ -102,7 +102,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install pytest wheelhouse/*.whl
-          python -I -m pytest -c rust/pyproject.toml rust/tests/python -q
+          python -I -m pytest -c engine/pyproject.toml engine/tests/python -q
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: engine-python-${{ matrix.platform }}

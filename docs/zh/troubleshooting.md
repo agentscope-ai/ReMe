@@ -4,6 +4,7 @@
 
 | 看到什么 | 先查哪里 |
 | --- | --- |
+| 启动时报 `engine_dependency` | [检查引擎能力](#engine) |
 | 连不上、端口占用、令牌错误 | [连接和身份验证](#connection) |
 | Docker 显示运行中，外面却连不上 | [容器和端口](#docker) |
 | 重启后像是一个空工作区 | [工作区和存储](#workspace) |
@@ -49,7 +50,7 @@ reme help
 - 宿主机返回 401 时，核对两边的 `REME_TOKEN`。改动宿主机变量不会更新运行中的容器。
 - `/data` 读写失败时，核对挂载目录和 `REME_UID`、`REME_GID`。
 
-## 启动时提示引擎缺少能力
+## 启动时提示引擎缺少能力 {#engine}
 
 在启动服务的 Python 环境中核对实际导入的模块、版本和特性。
 
@@ -57,7 +58,7 @@ reme help
 python -c "import reme_engine as e; print(e.__file__, e.__version__, e.engine_info().supported_features)"
 ```
 
-文件计算需要 `file_computation` 和 `resolved_limits`，会话采集还需要 `file_watching`。如果版本号相同但特性缺失，检查路径是否指向另一份安装。在干净环境按[安装指南](./installation.md)安装项目锁定的引擎，再启动服务。
+[文件计算驱动](../../reme/plugins/file_system/components/file_system/engine.py)检查已配置的操作以及 `file_computation`、`resolved_limits`、`search_only_matching` 和 `jq_slurp`。即使版本号相同，也要确认加载路径。按[安装指南](./installation.md)在干净环境安装锁定的引擎，再验证[最小流式示例](./native_engine.md#head)。
 
 ## 重启后，笔记怎么全没了？ {#workspace}
 
@@ -90,7 +91,7 @@ reme search query=timeout path=remefs://project/mailer
 
 ## 会话还没有概览
 
-`file_system` 能查已有摘要。要自动整理新对话，请[启动上下文服务](./quick_start_context.md#start)。
+`file-system` 能查已有摘要。要自动整理新对话，请[启动上下文服务](./quick_start_context.md#start)。
 
 ```bash
 reme manage_agent action=list

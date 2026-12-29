@@ -55,12 +55,14 @@ async def test_model_connection_lifetime(make_app, monkeypatch, provider, owned)
 
 
 async def test_failed_start_closes_only_owned_client(monkeypatch):
-    from reme.plugins.context_agent.components.as_llm.dashscope import DashScopeAsLLM
+    from reme_app.components.as_llm.dashscope import DashScopeAsLLM
 
     async with httpx.AsyncClient() as shared:
         for owned in (True, False):
             options = {} if owned else {"http_client": shared}
-            llm = DashScopeAsLLM(model="test", credential={"api_key": "test"}, client_kwargs=options)
+            llm = DashScopeAsLLM(
+                settings={"model": "test", "credential": {"api_key": "test"}, "client_kwargs": options}
+            )
             client = llm.model.client
 
             async def fail():

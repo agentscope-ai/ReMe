@@ -89,7 +89,7 @@ Find `draft.md` in `items`. Its `frontmatter` should contain these values.
 
 [This command](../../reme/plugins/file_system/steps/list_frontmatter.py) reads files directly. It lists readable Markdown in this directory only, sorted by path, without bodies. Supply a file path to inspect just one note. An empty `frontmatter` object can indicate a missing or malformed header. Use `cat` to inspect the full file.
 
-New tags appear here immediately. [Tag search](./memory_search.md#tags) needs an index refresh. Keep the project’s `SUMMARY.md` free of frontmatter and tag sibling notes instead.
+New tags appear here immediately. [Tag search](./memory_search.md#tags) needs an index refresh.
 
 ## 5. Rename and delete
 
@@ -164,4 +164,4 @@ PATCH
 
 [Patches run in order](../../reme/plugins/file_system/components/file_system/operations.py). If the second edit fails, the first may already be saved. Inspect `changed_paths`, reread the files, merge edits and retry only unfinished changes. See [editing from Python](./python.md#edits).
 
-A background [Context Agent](./context_agent.md) patches Markdown bodies only. It can update an existing `SUMMARY.md`. New or moved topic notes require an unused destination.
+Use `update_frontmatter` for a topic note’s fields. At a [canonical summary path](./indexes/context.md), [this command](../../reme/plugins/file_system/steps/update_frontmatter.py) rejects header updates. Edit the summary body in place with `apply_patch` and keep tags on topic notes.

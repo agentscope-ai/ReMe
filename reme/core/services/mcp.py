@@ -1,23 +1,18 @@
-"""ReMe tool visibility and native MCP content."""
+"""Render ReMe results as native MCP content."""
 
-from ..constants import FILE_TRANSFER_JOBS
-
-
-def enabled(full_name: str) -> bool:
-    return full_name not in FILE_TRANSFER_JOBS
+from .output import file_tool_content
 
 
 def result(job, response):
-    name = job.full_name
-    if name not in {"file-system.view_image", "file-system.shell", "file-system.python"}:
+    content = file_tool_content(job, response)
+    if content is None:
         return None
     from fastmcp.tools import ToolResult
-    from mcp.types import TextContent
+    from mcp.types import ContentBlock, TextContent
 
-    from ..job_scope import tool_content
-    from .images import image_content
+    from reme_app.utils import image_content
 
-    text, images = tool_content(response, "image" if name.endswith(".view_image") else "auto")
-    blocks = [] if text is None else [TextContent(type="text", text=text)]
+    text, images = content
+    blocks: list[ContentBlock] = [] if text is None else [TextContent(type="text", text=text)]
     blocks.extend(image_content(image) for image in images)
     return ToolResult(content=blocks, is_error=not response.success)

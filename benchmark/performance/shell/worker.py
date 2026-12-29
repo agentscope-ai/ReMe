@@ -2,23 +2,16 @@
 
 import asyncio
 import sys
-from pathlib import Path
 
-from reme import ReMe
 from reme.plugins.file_system import CallScope, FileSystem
 from reme.plugins.file_system.components.storage import LocalStorage, SQLiteStorage
 from reme.plugins.file_system.schema import ShellRequest
 
 
 async def serve(name):
-    context = ReMe(plugins=[], workspace={"root": str(Path.cwd())})
     backend = {"local": LocalStorage, "sqlite": SQLiteStorage}[name]
     scope = CallScope(read_paths=["remefs://project"], write_paths=["remefs://project"])
-    storage = backend()
-    storage.app = context
-    fs = FileSystem(storage=storage)
-    fs.app = context
-    async with storage, fs:
+    async with backend() as storage, FileSystem(refs={"storage": storage}) as fs:
         for line in sys.stdin:
             result = await fs.shell(ShellRequest(cmd=line.rstrip("\n")), scope=scope)
             diagnostic = result.stderr

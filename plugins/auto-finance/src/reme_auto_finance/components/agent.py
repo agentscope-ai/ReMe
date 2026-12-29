@@ -2,11 +2,11 @@
 
 from datetime import datetime
 
-from reme.app import register
-from reme.plugins.context.components.inbox.batch import encoded_items
-from reme.plugins.context.schema.inbox import Delivery
-from reme.plugins.context_agent.components.agent.base import ContextAgentSettings
-from reme.plugins.context_agent.components.agent.plugin import PluginContextAgent
+from reme_app import register
+
+from reme.plugins.context.components.agent import ContextAgentSettings, PluginContextAgent
+from reme.plugins.context.components.inbox import encoded_items
+from reme.plugins.context.schema import Delivery
 
 from ..sources.market import MarketSampler
 from ..sources.time import now
@@ -20,10 +20,6 @@ class FinanceAgentSettings(ContextAgentSettings):
 class FinanceAgent(PluginContextAgent):
     settings_model = FinanceAgentSettings
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.metals = self.settings.metals
-
     async def snapshot(self):
         # Poll prices on schedule even when the feeds have no news.
         groups = await super().snapshot()
@@ -31,7 +27,7 @@ class FinanceAgent(PluginContextAgent):
         return groups
 
     async def deliveries(self, refs):
-        sampler = MarketSampler(now, self.inbox.state, self.inbox.update_state, self.logger, self.metals)
+        sampler = MarketSampler(now, self.inbox.state, self.inbox.update_state, self.logger, self.settings.metals)
         quotes = await sampler.sample(pending=bool(refs))
         for ref in refs:
             item = ref["item"]

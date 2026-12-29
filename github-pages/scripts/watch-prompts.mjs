@@ -14,7 +14,9 @@ const live = path.join(site, ".generated/prompts");
 const inputs = [
   "docs/.vitepress/i18n", ...languages.map(lang => `docs/${lang}`),
   "reme",
+  "app/src",
   "plugins/auto-finance/src/reme_auto_finance",
+  "github-pages/scripts",
 ];
 
 function generate() {
@@ -44,7 +46,7 @@ function refresh() {
   }
   const changed = languages.map(lang => `.vitepress/i18n/${lang}.json`).filter(file =>
     !readFileSync(path.join(next, file)).equals(readFileSync(path.join(live, file))));
-  // A YAML-only edit still needs a reload for sidebar entries and cached page data.
+  // Changed source files still need a reload for sidebar entries and cached page data.
   if (!changed.length) changed.push(".vitepress/config.mts");
   for (const file of changed) copyFileSync(path.join(next, file), path.join(live, file));
   console.log("Updated prompt preview.");
@@ -127,16 +129,18 @@ server.stdout.on("data", chunk => {
   const base = stripVTControlCharacters(chunk.toString()).match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
   if (base && !url) {
     url = base + defaultLanguage + "/prompts";
-    console.log(`Watching prompt YAML and Skills at ${url}`);
+    console.log(`Watching prompt and Skill sources at ${url}`);
   }
 });
 server.on("exit", code => control.close(() => process.exit(code ?? 0)));
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => server.kill(signal));
 
+const referenceScripts = new Set(["agent-reference.mjs", "generate-content.mjs"]);
+const sourceFile = /^(quick_start|installation)\.md$|\.py$|\.ya?ml$|SKILL\.md$|\.json$/;
 let timer;
 for (const dir of inputs) {
   watch(path.join(root, dir), { recursive: true }, (_, file) => {
-    if (file && !/^(quick_start|installation)\.md$|\.py$|\.ya?ml$|SKILL\.md$|\.json$/.test(file)) return;
+    if (file && !referenceScripts.has(file) && !sourceFile.test(file)) return;
     clearTimeout(timer);
     timer = setTimeout(refresh, 200);
   });

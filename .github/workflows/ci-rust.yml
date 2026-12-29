@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths: &sources
-      - 'rust/**'
+      - 'engine/**'
       - '.github/workflows/ci-rust.yml'
       - '.github/workflows/_build-engine.yml'
       - '.github/workflows/release-engine.yml'

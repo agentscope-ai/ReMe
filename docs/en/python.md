@@ -176,3 +176,4 @@ PY
 - **A variable is missing.** Each `reme python` starts fresh. Put related code in one script and save persistent results to a file.
 - **Too much output.** Print counts and a few sources. Put `--json` between `reme python` and `<<'PY'` to inspect `metadata.reme_python`.
 - **Memory or time limit reached.** Narrow the directory or file pattern and process smaller batches. The detailed report stores every source. Use counters if you need only totals. [Default limits](../../reme/plugins/file_system/schema/file_system_config.py) include 256 MiB memory. Check for completed writes before retrying.
+See [Python execution](./python_engine.md) for how a script calls file commands and receives exit codes and errors.

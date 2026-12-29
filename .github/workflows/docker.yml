@@ -77,7 +77,7 @@ jobs:
           printf '\nREME_TOKEN=stub\nREME_PORT=3456\nREME_PUBLISHED_PORT=3123\n' >> "$REME_ENV_FILE"
           docker compose --env-file "$REME_ENV_FILE" config --format json | jq -e '
             .services.reme |
-            .environment.REME_TOKEN == "stub" and .environment.REME_CONFIG == "file_system" and
+            .environment.REME_TOKEN == "stub" and .environment.REME_CONFIG == "" and
             .environment.REME_WORKSPACE_DIR == "/data" and .environment.REME_PORT == "3456" and
             .ports[0].target == 3456 and .ports[0].published == "3123" and .ports[0].host_ip == "127.0.0.1" and
             .volumes[0].target == "/data"'

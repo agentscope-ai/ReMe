@@ -2,7 +2,6 @@
 export const figures = new Map();
 const icons = {
   chart: "M-20-17v34h40M-12 5l9-10 8 5 14-16M9-16h10v10",
-  video: "M-15-16h30q6 0 6 6v20q0 6-6 6h-30q-6 0-6-6v-20q0-6 6-6zM-5-8L8 0-5 8Z",
   bell: "M-17 11q4-5 4-13a13 13 0 1 1 26 0q0 8 4 13ZM-5 17q5 6 10 0M0-15v-4",
   terminal: "M-20-16h40v32h-40z M-12-6l6 6-6 6M1 6h10",
   logs: "M-17-19H8l9 9v29h-34z M8-19v10h9M-9-2h17M-9 6H4M-9 13H8",
@@ -23,18 +22,18 @@ const icons = {
   check: "M19 0a19 19 0 1 1-38 0 19 19 0 1 1 38 0M-9 0l6 6L10-7",
 };
 const css = `
-:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#91a6b7;--hair:#bccad7}
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#728ba4;--hair:#bdccdb}
 @media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
-text{font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
-.sub{font-size:19px;font-weight:450;fill:var(--sub)}
+text{text-rendering:geometricPrecision;font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:20px;font-weight:450;fill:var(--sub)}
 .mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
-.cap{font-size:16px;font-weight:700;letter-spacing:2.2px;fill:currentColor}
+.cap{font-size:17px;font-weight:700;letter-spacing:1.9px;fill:currentColor}
 .ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
 path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
 .icon{stroke-width:2.8}
-.wire{stroke:var(--edge);stroke-width:2;marker-end:url(#arr)}
+.wire{stroke:var(--edge);stroke-width:2.25;marker-end:url(#arr)}
 .rule{stroke:var(--hair);stroke-width:1.5}
-.ghost{fill:currentColor;fill-opacity:.065;stroke:none}
+.ghost{fill:currentColor;fill-opacity:.075;stroke:currentColor;stroke-opacity:.17;stroke-width:1.5}
 .band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
 .signal{display:none}
 @media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
@@ -51,7 +50,7 @@ const sym = (x, y, n, c = "blue", s = 1) =>
   at(
     x,
     y,
-    `<rect class="ghost" x="-36" y="-36" width="72" height="72" rx="21"/><path class="icon" d="${icons[n]}"/>`,
+    `<rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="${icons[n]}"/>`,
     c,
     s,
   );
@@ -143,12 +142,12 @@ const pythonPanel = toolPanel("python", 154, "CodeAct", "M28 19L20 27 28 35M44 1
 draw(
   "reme-overview-animated",
   "ReMe: from memory infrastructure to a shared context layer",
-  "AI agents query summaries with reme list_context and work with files on ReMeFS using reme shell and reme python. Data connectors bring in authorized conversations, financial news and video transcripts. Context Agents compare these inputs with notes on ReMeFS, update summaries and can send reminders to a personal assistant.",
+  "AI agents query summaries with reme list_context and work with files on ReMeFS using reme shell and reme python. Data connectors bring in authorized session logs and optional financial news. Context Agents compare these inputs with notes on ReMeFS, update summaries and can send reminders to a personal assistant.",
   [1152, 480],
   `<style>
     /* Some Markdown views draw a light-scheme image over a dark editor. */
     :root{
-      --ink:#58738c;--sub:#657b90;--blue:#396fce;--teal:#008473;--amber:#b26a0f;
+      --ink:#38546f;--sub:#526a80;--blue:#2a5db3;--teal:#027366;--amber:#995304;
       --edge:#889eb4;--hair:#a7bacb;--context-line:#7597c6;--file-line:#539c96;
     }
     @media(prefers-color-scheme:dark){
@@ -157,7 +156,6 @@ draw(
         --edge:#748ba6;--hair:#536c83;--context-line:#779ac9;--file-line:#52aaa2;
       }
     }
-    text{text-rendering:geometricPrecision}
     .band{fill:none;stroke-opacity:.43}
     .route{stroke-width:1.65;marker-end:url(#tip-blue)}
     .route.teal{marker-end:url(#tip-teal)}
@@ -259,9 +257,9 @@ draw(
   band(105, 0.8, 950.2, 149.2, "blue"),
   t(580, 26, "Context Layer", "layer", "blue"),
   t(889, 24, "Data Connectors", "connectors", "blue"),
-  source(48, "chat", "Conversations"),
-  source(87, "chart", "Financial news"),
-  source(126, "video", "Video transcripts"),
+  source(48, "chat", "Codex sessions"),
+  source(87, "logs", "Claude Code"),
+  source(126, "chart", "Finance plugin"),
   flow("M691 87H632", "blue", timeline.merge),
 
   at(
@@ -391,23 +389,29 @@ draw(
 draw(
   "reme5/index",
   "Three note indexes and a context index",
-  "Keyword search uses the Rust index. Tags and links are derived from notes. Both presets support context lookup from Markdown summaries.",
-  403,
-  cap(25, 37, "NOTES   /   BOTH PRESETS", "teal"),
-  cap(662, 37, "CONTEXT   /   BOTH PRESETS", "blue"),
-  rule("M643 19V380"),
-  node(107, 116, "search", "Full text", "Rust · BM25", "teal"),
-  node(321, 116, "tag", "Tags", "memory_tags", "teal", "mono"),
-  node(532, 116, "graph", "Links", "Backlinks", "teal"),
-  line("M107 245v20q0 14 14 14H254q14 0 14 14v9", "teal"),
-  line("M321 245V302", "teal"),
-  line("M532 245v20q0 14-14 14H388q-14 0-14 14v9", "teal"),
-  node(797, 116, "chat", "Context", "list_context", "blue", "mono"),
-  line("M797 245V302"),
-  t(321, 340, "Markdown notes"),
-  t(321, 372, "Body · frontmatter · references", "sub"),
-  t(797, 340, "Overviews"),
-  t(797, 372, "SUMMARY.md", "sub"),
+  "Keyword search uses the Rust index. Tags and links are derived from notes. The file system plugin reads context from Markdown summaries.",
+  404,
+  cap(27, 37, "SOURCE FILES", "teal"),
+  cap(490, 37, "DERIVED INDEXES", "blue"),
+  cap(774, 37, "QUERY", "blue"),
+  rule("M24 57H936"),
+  pair(67, 173, "logs", "Markdown notes", "Body · tags · links", "teal"),
+  pair(67, 342, "folder", "Saved summaries", "SUMMARY.md", "teal", "mono"),
+  line("M332 173H359Q379 173 379 153V122Q379 102 399 102H436", "teal"),
+  line("M332 173H436", "teal"),
+  line("M332 173H359Q379 173 379 193V224Q379 244 399 244H436", "teal"),
+  line("M332 342H436", "teal"),
+  rule("M24 292H936"),
+  ...[
+    [102, "search", "Full text", "search"],
+    [173, "tag", "Tags", "list_tags"],
+    [244, "graph", "Links", "traverse"],
+    [342, "chat", "Context", "list_context"],
+  ].flatMap(([y, icon, name, query]) => [
+    sym(480, y, icon, "blue", 0.7), t(530, y + 8, name, "", "ink", "start"),
+    line(`M660 ${y}H740`, "blue"),
+    t(774, y + 7, query, "mono", "blue", "start"),
+  ]),
 );
 
 draw(
@@ -446,8 +450,8 @@ draw(
   cap(745, 34, "EXECUTION", "teal", "middle"),
   pair(57, 105, "terminal", "CLI / HTTP", "POST /jobs/shell", "blue", "mono"),
   pair(57, 245, "link", "MCP", "shell", "blue", "mono"),
-  line("M266 105H284q18 0 18 18v35q0 17 17 17h56"),
-  line("M266 245H284q18 0 18-18v-35q0-17 17-17h56"),
+  line("M306 105H316q18 0 18 18v35q0 17 17 17h24"),
+  line("M306 245H316q18 0 18-18v-35q0-17 17-17h24"),
   node(429, 175, "stack", "Job", "shell", "blue", "mono"),
   node(639, 175, "shield", "Step", "fs_shell_step", "teal", "mono"),
   node(852, 175, "folder", "Component", "FileSystem", "teal", "mono"),
@@ -492,7 +496,7 @@ draw(
   line("M555 68H729", "teal"),
   node(805, 68, "logs", "list_frontmatter", "Browse topics", "teal"),
   band(100, 218, 760, 72, "teal"),
-  t(480, 261, "remefs://project/mailer/", "mono", "teal"),
+  t(480, 261, "remefs://project/mailer", "mono", "teal"),
 );
 
 draw(
@@ -523,17 +527,17 @@ draw(
   pair(58, 195, "link", "HTTP", "POST /jobs/list_context", "blue", "mono"),
   pair(58, 320, "graph", "MCP", "list_context", "blue", "mono"),
   line("M345 70H381Q402 70 402 91V174Q402 195 423 195H464"),
-  line("M345 195H464"),
+  line("M386 195H464"),
   line("M345 320H381Q402 320 402 299V216Q402 195 423 195H464"),
   node(531, 195, "shield", "list_context", "Scope checks"),
   line("M595 195H750", "teal"),
-  node(819, 195, "logs", "Overviews", "When available", "teal"),
+  node(819, 195, "logs", "Summaries", "When available", "teal"),
 );
 
 draw(
   "reme5/layers",
   "Two ways to write memory",
-  "Ordinary agents work with project notes. When capture is enabled, a Context Agent reads references from its inbox and maintains an overview in the same workspace.",
+  "Ordinary agents work with project notes. When capture is enabled, a Context Agent reads references from its inbox and maintains a summary in the same workspace.",
   382,
   cap(25, 39, "DIRECT ACCESS"),
   cap(25, 232, "WITH CAPTURE ENABLED", "teal"),
@@ -562,7 +566,7 @@ draw(
   line("M249 110H327"),
   pair(376, 110, "link", "Connector", "Normalize turns"),
   line("M608 110H654"),
-  pair(701, 110, "agent", "Built-in agents", "Update overviews"),
+  pair(701, 110, "agent", "Built-in agents", "Update summaries"),
   pair(56, 305, "stack", "Data source", "Business events", "teal"),
   line("M249 305H327", "teal"),
   pair(376, 305, "inbox", "Message inbox", "Queued items", "teal"),
@@ -597,8 +601,8 @@ draw(
   line("M480 117V122Q480 139 462 139H161Q143 139 143 157V184"),
   line("M480 117V122Q480 139 498 139H800Q818 139 818 157V184"),
   node(143, 232, "logs", "Session", "auto_memory", "teal", "mono"),
-  node(480, 232, "folder", "Project", "auto-project", "teal", "mono"),
-  node(818, 232, "stack", "Global", "auto-dream", "teal", "mono"),
+  node(480, 232, "folder", "Project", "auto_project", "teal", "mono"),
+  node(818, 232, "stack", "Global", "auto_dream", "teal", "mono"),
 );
 
 // Each index illustration follows one query from the mailer workspace.
@@ -697,4 +701,80 @@ draw(
   t(706, 153, "path", "mono", "amber", "start"),
   t(706, 259, "Markdown body", "", "ink", "start"),
   t(706, 294, "summary", "mono", "teal", "start"),
+);
+
+// The two lines total thirteen bytes. The cursor stops immediately after the first newline.
+draw(
+  "reme5/stream",
+  "Where head stops reading",
+  "The Python driver feeds thirteen bytes to head. Rust consumes the first six including the newline. The rest remain unconsumed. Finish returns exit status zero.",
+  398,
+  cap(30, 38, "PYTHON   /   FEED", "blue"),
+  t(930, 39, "13 input bytes", "sub", "ink", "end"),
+  ...Array.from("first↵second↵", (char, i) => {
+    const x = 30 + i * 70;
+    const color = i < 6 ? "teal" : "subtone";
+    return band(x, 67, 60, 65, color, 12) + t(x + 30, 108, char, "", color);
+  }),
+  '<path class="teal" d="M30 149v8q0 6 6 6h398q6 0 6-6v-8"/>',
+  t(235, 196, "6 consumed", "mono", "teal"),
+  '<path class="rule" d="M450 149v8q0 6 6 6h468q6 0 6-6v-8"/>',
+  t(690, 196, "7 unread", "mono", "subtone"),
+  rule("M30 227H930"),
+  cap(30, 268, "RUST   /   HEAD", "teal"),
+  cap(700, 268, "FINISH", "blue"),
+  pair(65, 332, "head", "One line", "count = 1", "teal", "mono"),
+  line("M258 332H328", "teal"),
+  pair(386, 332, "logs", "First line", 'b"first\\n"', "teal", "mono"),
+  line("M600 332H666", "teal"),
+  pair(725, 332, "check", "Complete", "status = 0", "blue", "mono"),
+);
+
+draw(
+  "reme5/packages",
+  "Three packages behind a Shell request",
+  "The application framework dispatches the shell Job. ReMe checks scope and reads storage. Its driver gives the Rust engine authorized bytes to process.",
+  468,
+  cap(26, 36, "PACKAGE", "blue"),
+  cap(350, 36, "RESPONSIBILITY", "blue"),
+  cap(700, 36, "SHELL EXAMPLE", "blue"),
+  rule("M26 58H934"),
+  ...[
+    [121, "blue", "stack", "reme-app", "app/src", "Dispatch a Job", "Caller and lifecycle", "shell"],
+    [254, "teal", "shield", "reme-ai", "reme/", "Check file access", "Steps and storage", "fs_shell_step"],
+    [387, "amber", "head", "reme-engine", "engine/src", "Process bytes", "Bounded streams", "head"],
+  ].flatMap(([y, color, icon, pkg, path, heading, detail, example]) => [
+    pair(61, y, icon, pkg, path, color, "mono"),
+    t(350, y - 4, heading, "", "ink", "start"),
+    t(350, y + 27, detail, "sub", "subtone", "start"),
+    band(696, y - 27, 235, 54, color, 13),
+    t(814, y + 7, example, "mono", color),
+  ]),
+  line("M61 164V211"),
+  line("M61 297V344", "teal"),
+);
+
+draw(
+  "reme5/batch",
+  "Two ways for a project inbox to become eligible",
+  "Five references for one project qualify at 10:25. With only four references, an oldest arrival at 10:00 reaches the one-hour threshold at 11:00. These times mark eligibility, not publication.",
+  380,
+  cap(25, 36, "PROJECT INBOX", "teal"),
+  t(935, 37, "Default thresholds", "sub", "ink", "end"),
+  ...[[118, "By count", 5, "10:25", "teal"], [237, "By age", 4, "11:00", "blue"]].flatMap(
+    ([y, label, count, atTime, c]) => [
+      t(25, y + 7, label, "", "ink", "start"),
+      rule(`M207 ${y}H${count === 5 ? 452 : 844}`),
+      ...Array.from({ length: 4 }, (_, i) => {
+        const x = 208 + [0, 5, 12, 18][i] * 11.2;
+        return `<circle cx="${x}" cy="${y}" r="8.5" class="${c}" style="fill:currentColor"/>`;
+      }),
+      t(208, y - 26, "10:00", "mono", "subtone"),
+      sym(count === 5 ? 488 : 880, y, "check", c, 0.9),
+      t(count === 5 ? 488 : 880, y + 57, atTime, "mono", c),
+      t(count === 5 ? 546 : 822, y - 25, count === 5 ? "5 references" : "1 hour", "sub", "ink", count === 5 ? "start" : "end"),
+    ],
+  ),
+  rule("M25 316H935"),
+  t(480, 355, "Eligible for processing   →   Agent review   →   Optional update", "sub"),
 );

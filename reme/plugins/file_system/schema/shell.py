@@ -4,10 +4,9 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 
-from reme.core.execution import tool_text
 from reme.core.schema.file_path import RemeUri
-from reme.core.schema.image import ViewImageResult
-from reme.core.schema.validation import StrictModel, Timeout
+from reme.core.services.output import tool_text
+from reme_app.schema import StrictModel, Timeout, ViewImageResult
 
 
 def command_name(name: str) -> str:

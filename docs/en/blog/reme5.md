@@ -7,8 +7,6 @@ sidebar: false
 
 # ReMe 5 — From Memory Infrastructure to a Context Layer
 
-[ReMe Blog](./index.md) · [简体中文](https://reme.agentscope.io/zh/blog/reme5)
-
 On Tuesday you send the same email twice with the same message ID. One copy arrives. On Wednesday you restart the mail service between attempts. This time two copies arrive.
 
 A teammate asks during code review.
@@ -17,7 +15,7 @@ A teammate asks during code review.
 
 An agent has both test reports. What should it change in the project notes to help you answer?
 
-## Both test reports are accurate. The summary needs work.
+## Both test reports are accurate. The summary needs work. {#finding}
 
 In this fictional incident, a customer received two identical emails on Monday. The server had accepted the request, but the client timed out and retried. The team tested whether reusing a message ID would prevent duplicates. Tuesday’s note read as follows.
 
@@ -29,7 +27,7 @@ Changing “one copy” to “two copies” would lose Tuesday’s result. Keep 
 
 This is the job of the context layer in ReMe 5. Keep the evidence so readers can check what happened, and update the conclusion they need for today’s decision.
 
-## Why keep the original notes?
+## Why keep the original notes? {#evidence}
 
 Did we restart the client or the mail service? That detail changes where an engineer should look.
 
@@ -39,19 +37,19 @@ The Markdown notes in the [quick start](../quick_start.md#notes) describe the si
 
 This confirms that the server accepted the message before the client timed out. Testing ID reuse is still a to-do. **A plan and a result can contain the same keywords.**
 
-[Search](../memory_search.md) for the note and use [Shell](../shell.md) to read the surrounding lines. For dozens of tests, use [Python CodeAct](../python.md) to count deliveries by message ID. The `file_system` preset supports all three without a model.
+[Search](../memory_search.md) for the note and use [Shell](../shell.md) to read the surrounding lines. For dozens of tests, use [Python CodeAct](../python.md) to count deliveries by message ID. The `file-system` plugin supports all three without a model.
 
 ::: details What can an agent read, and where do search results come from?
 Python runs in a sandbox. Code accesses files through the built-in `reme` object. ReMe checks the requested operation and path before accessing storage.
 
 ![A sandboxed Python call passes through operation and path checks before it reaches storage](../../figure/reme5/files.svg)
 
-Full-text, tag and link indexes offer three ways to find notes. A separate context index tracks summaries in memory directories. Both presets support these queries.
+Full-text, tag and link indexes offer three ways to find notes. A separate context index tracks summaries in memory directories. These queries work with the file system plugin alone.
 
 ![Notes supply the full-text, tag and link indexes. Summaries supply the context index.](../../figure/reme5/index.svg)
 :::
 
-## Who revisits the summary?
+## Who revisits the summary? {#update}
 
 Wednesday’s tester may never have read Tuesday’s note. Asking every reviewer to reconstruct the timeline is slow. A **Context Agent** in ReMe 5 can use new evidence to update the shared summary in the background.
 
@@ -69,7 +67,7 @@ The connector tracks how far it has read in the log. Each Context Agent tracks w
 ![The connector saves its read position and each Context Agent acknowledges its own batch](../../figure/reme5/pipeline.svg)
 :::
 
-## How far should this decision travel?
+## How far should this decision travel? {#scope}
 
 You said “hold off on more retries” while working on email. Should your agent bring that up the next time you’re writing a file downloader?
 
@@ -99,7 +97,7 @@ CLI, MCP and HTTP clients can use the same ReMe service. Each caller sees only t
 ![Follow a project summary to its directory and browse the topics for supporting notes](../../figure/reme5/cover.svg)
 :::
 
-## When does an update deserve a notification?
+## When does an update deserve a notification? {#reminder}
 
 A meeting moves from Wednesday to Friday. Three outlets report the change. If you care about the decision, one calendar update is enough. Wait for the official statement before deciding whether to send an alert.
 
@@ -113,7 +111,7 @@ For conversations from another coding tool, build a [Harness Connector](../plugi
 ![Harness connectors bring in session logs. Domain plugins connect external events to specialized agents.](../../figure/reme5/plugins.svg)
 :::
 
-## One day later
+## One day later {#decision}
 
 On Thursday the team ships a fix and the restart test passes. Can the agent finally raise the retry limit to three?
 

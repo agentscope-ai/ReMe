@@ -19,25 +19,16 @@ tue.md → mail, retry   retry → tue.md
 
 空白合并为下划线后、大小写折叠后，标签都要满足长度上限。例如上限为 6 时，`Straße` 折叠为 7 个字符的 `strasse`，不会进入索引。`list_tags` 返回的每个标签都可以直接用于搜索。
 
-## 比较任一命中和全部命中
+## 标签不能入库时，交集和并集有何不同？
 
-先完成[搜索笔记中的标签练习](../memory_search.md#tags)，在 `mail-tags` 副本上比较两种条件。
+先在[搜索练习](../memory_search.md#tags)中给副本加标签。`mail` 命中两篇，`retry` 只命中周二。现在把第二个条件换成不含字母或数字的标签。
 
 ```bash
-reme list_tags path=remefs://project/mail-tags
-reme search 'tags=["mail","retry"]' tag_match=any path=remefs://project/mail-tags
-reme search 'tags=["mail","retry"]' tag_match=all path=remefs://project/mail-tags
+reme search 'tags=["mail","💡"]' tag_match=any path=remefs://project/mail-tags
+reme search 'tags=["mail","💡"]' tag_match=all path=remefs://project/mail-tags
 ```
 
-| 查询 | 两份示例文件的结果 |
-| --- | --- |
-| `list_tags` | `mail` 有 2 份文件，`retry` 有 1 份 |
-| `any`，默认值 | 带其中一个标签就行，返回 `mon.md` 和 `tue.md` |
-| `all` | 两个标签都要有，只返回 `tue.md` |
-
-使用 `tag_match=all` 时，只要有一个标签超过长度上限，或不含任何字母、汉字或数字，查询就会返回空结果。例如，查询 `["mail","💡"]` 时，`all` 找不到任何笔记，`any` 则会返回两篇笔记。加上关键词查询时也遵循这条规则。
-
-按关键词搜索时，省略 `tags` 或传入 `tags=[]` 都会取消标签限制。传入 `tags=["   "]` 时，唯一的标签只含空格，`all` 和 `any` 都找不到文件。
+`any` 取并集，`mail` 仍选出两篇。`all` 取交集，第二个条件无法命中，结果为空。超长标签同理。加上 `query` 后也先应用这个规则。省略 `tags` 或传 `[]` 才会跳过标签过滤。`["   "]` 含有一个空白条件，两种模式都查不到。
 
 ## 用 list_tags 查看标签和文件数 {#list-tags}
 
@@ -88,4 +79,4 @@ reme search query=mail 'tags=["retry"]' path=remefs://project/mail-tags limit=1 
 
 ## 两个人同时改标签怎么办
 
-先用 `list_frontmatter` 读取现有标签，合并修改，再将 `path`、`key=tags` 和完整数组 `value` 传给 [`update_frontmatter`](../memory_files.md)。它会保护本次读改写。两次命令之间不会锁定文件，多人协作时请核对保存结果。
+先用 `list_frontmatter` 读取现有标签，合并修改，再将 `path`、`key=memory_tags` 和完整数组 `value` 传给 [`update_frontmatter`](../memory_files.md)。它会保护本次读改写。两次命令之间不会锁定文件，多人协作时请核对保存结果。

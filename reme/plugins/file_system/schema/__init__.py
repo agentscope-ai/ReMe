@@ -3,7 +3,7 @@
 from .file_front_matter import FileFrontMatter
 from .file_link import FileLink, LinkScopeEnum
 from .file_node import FileNode
-from .file_system import MutationReceipt
+from .file_system import FileBlob, MutationReceipt
 from .python_execution import PythonRequest
 from .shell import (
     MutationResult,
@@ -12,11 +12,12 @@ from .shell import (
     ShellResult,
     ViewImageRequest,
 )
-from .storage import BackendMutationReceipt, FileStat, StorageOperations, WriteCondition
+from .storage import BackendMutationReceipt, FileStat, StorageOperations, UnsupportedEntry, WriteCondition, listed_child
 from .traverse_graph import TraverseGraph, TraverseGraphEdge, TraverseGraphNode
 
 __all__ = [
     "BackendMutationReceipt",
+    "FileBlob",
     "FileFrontMatter",
     "FileLink",
     "FileNode",
@@ -32,6 +33,8 @@ __all__ = [
     "TraverseGraph",
     "TraverseGraphEdge",
     "TraverseGraphNode",
+    "UnsupportedEntry",
     "ViewImageRequest",
     "WriteCondition",
+    "listed_child",
 ]

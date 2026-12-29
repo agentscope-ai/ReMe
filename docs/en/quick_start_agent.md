@@ -10,7 +10,7 @@ If your service is running, [verify the CLI](#cli). For a first run, use Python 
 
 ```bash
 pip install "reme-ai[core]"
-reme start config=file_system
+reme start 'plugins=["file-system"]'
 ```
 
 Start in the same directory to reuse your [tutorial notes](./quick_start.md). See [other storage backends](./installation.md#storage) for additional options.
@@ -120,10 +120,4 @@ To let ReMe maintain summaries of new conversations, continue with [Explore cont
 | The command runs but cannot connect | Check access to the service. For a custom port, tell the assistant to include the actual port on every call, for example `--url http://127.0.0.1:2444`. |
 | The service responds but the notes are missing | Verify the service launch directory, `workspace.root` and permissions. Inside a container or remote terminal, `127.0.0.1` refers to that environment. |
 
-## Connecting a different client
-
-- For a terminal-capable assistant, use the [CLI](./integration.md). Ask it to run `reme health_check` and verify the service address.
-- If the client offers an MCP server setting, [connect over MCP](./mcp.md) and ask it to list available tools.
-- From an application, follow the [HTTP example](./http_api.md) to request a summary and inspect `success` and `answer`.
-
-Keep the workspace when switching clients. For authenticated services, check [where to supply the token](./runtime.md#token).
+For the service address or token, see [Services and permissions](./runtime.md#token). Clients without terminal access can [choose another connection](./guide.md#choose).

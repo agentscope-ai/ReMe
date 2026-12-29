@@ -4,31 +4,17 @@
 
 ![工作区 URI 经权限校验后变成根目录相对路径。只读访问需要三个方法，发布索引快照还需要写入保证](../../figure/reme5/storage.svg)
 
-准备好[开发环境](../developers.md#next)。可以先试 SQLite 配置，也可[直接实现只读插件](#readonly)。
-
 ## 先分清三个名字 {#binding}
 
-将以下配置保存为 `notes.yaml`。
+准备好[开发环境](../developers.md#next)。下面将[配置示例](../configuration.md#storage)里的 SQLite 换成只读目录。先看要连接的三个对象。
 
-```yaml
-extends: file_system
-components:
-  storage:
-    notes:
-      backend: sqlite
-  file_system:
-    file-system.default:
-      refs:
-        storage: notes
-```
+| 名字 | 在哪里使用 | 含义 |
+| --- | --- | --- |
+| `catalog_demo` | `storage.notes.backend` | 本文注册的 Python 实现 |
+| `notes` | `file_system.default.refs.storage` | 由这个实现创建的存储实例 |
+| `default` | `components.file_system` 下的实例名 | 文件工具共用的文件系统 |
 
-文件系统实例 `default` 引用存储实例 `notes`，后者使用 `sqlite` 实现。重命名 `notes` 时同步修改引用。切换配置不会搬迁旧数据。
-
-```bash
-reme start config=notes.yaml workspace.root=.reme-demo-sqlite
-```
-
-用新工作区在另一终端重放[写入示例](../quick_start.md#notes)。路径仍为 `remefs://project/mailer/mon.md`。完成后停止演示服务。
+这次只改 `notes` 的后端。Shell 和 Python 沿用同一个 URI，切换不会复制之前的文件。
 
 ## 先让一份文件能被读到 {#readonly}
 
@@ -49,7 +35,7 @@ touch catalog_demo/__init__.py catalog_demo/components/__init__.py
 | `cat remefs://project/hello.md` | `read_bytes` | 按顺序读出文件内容 |
 
 ```python
-from reme.app import register
+from reme_app import register
 from reme.core.schema import BackendPath, FileSystemError
 from reme.plugins.file_system.components.storage import BaseStorage
 from reme.plugins.file_system.schema import FileStat
@@ -82,7 +68,7 @@ class CatalogStorage(BaseStorage):
 
 `FileStat[BackendPath]` 使用相对于存储根目录的路径。时间用整数纳秒，未知属性留为 `None`。只有能可靠识别变化时才提供 `change_token`，否则调用方会读取内容。读取期间检测到文件被替换时报告 `file_conflict`。限制符号链接和对象键映射的范围，取消时释放连接和游标。
 
-在 `iterdir` 中处理外部存储的名称时，可使用 `reme.plugins.file_system.schema.storage` 的 `listed_child(parent, name)`。如果返回 `UnsupportedEntry`，用 `yield` 交出该项后继续枚举。这样索引扫描可以跳过单个名称，普通目录访问仍会报告路径错误。读取目录本身的错误应向上报告。
+在 `iterdir` 中处理外部存储的名称时，可使用 `reme.plugins.file_system.schema` 的 `listed_child(parent, name)`。如果返回 `UnsupportedEntry`，用 `yield` 交出该项后继续枚举。这样索引扫描可以跳过单个名称，普通目录访问仍会报告路径错误。读取目录本身的错误应向上报告。
 
 ## 注册并验证 {#verify}
 
@@ -105,7 +91,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-catalog-demo"
 version = "0.1"
-dependencies = ["reme-ai>=0.5,<0.6"]
+dependencies = ["reme-ai>=0.5,<0.6", "reme-app==0.1.0"]
 
 [project.entry-points."reme.plugins"]
 catalog-demo = "catalog_demo"
@@ -120,23 +106,23 @@ catalog_demo = ["plugin.yaml"]
 在旁边保存 `catalog.yaml`。这里启用只读存储并停用索引维护。
 
 ```yaml
-extends: file_system
 plugins:
+  - file-system
   - catalog-demo
 components:
   storage:
     notes:
       backend: catalog_demo
   file_system:
-    file-system.default:
+    default:
       refs:
         storage: notes
       settings:
         read_only: true
 jobs:
-  file-system.refresh_indexes:
+  refresh_indexes:
     enabled: false
-  file-system.reconcile_indexes:
+  reconcile_indexes:
     enabled: false
 ```
 

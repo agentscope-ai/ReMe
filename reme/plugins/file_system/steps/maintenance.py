@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from reme.app import BaseStep, FlowError, Settings, register
+from reme_app import BaseStep, FlowError, Settings, register
 
 
 class IndexSettings(Settings):

@@ -1,9 +1,9 @@
 """Delegate retention to the configured workspace store."""
 
-from reme.app import Ref, register
-from reme.plugins.file_system.steps.base import FileSystemStep
+from reme_app import Ref, register
+from reme.plugins.file_system.steps import FileSystemStep
 
-from ..components.store import BaseResourceStore
+from ..components.resource_store.base import BaseResourceStore
 
 
 @register("cleanup_resource_step")

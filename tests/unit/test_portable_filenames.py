@@ -12,12 +12,10 @@ from reme.core.schema.file_path import (
     portable_filename_key,
     validate_portable_filename,
 )
-from reme.plugins.connector_harness.components.inbox import HarnessInbox
-from reme.plugins.connector_harness.sessions.identity import Session
-from reme.plugins.connector_screenshot.components.snapshot import (
-    SnapshotStore as CaptureStore,
-)
-from reme.plugins.context_agent.components.agent.plugin import PluginContextAgent
+from reme.plugins.context.components.agent import PluginContextAgent
+from reme.plugins.context.components.agent.remy import RemyAgent
+from reme.plugins.context.components.resource_store.snapshot import SnapshotStore as CaptureStore
+from reme.plugins.context.schema.session import Session
 from reme.plugins.file_system import FileSystem
 from reme.plugins.file_system.components.index.snapshot import SnapshotStore
 from reme.plugins.file_system.components.storage import SQLiteStorage
@@ -87,32 +85,36 @@ def test_component_directories_match_application_defaults_or_overrides(make_app,
     app = make_app(**overrides)
     context = None if standalone else app
     storage = bind_component(context, SQLiteStorage(name="main"))
-    fs = bind_component(context, FileSystem(storage=storage))
-    inbox = bind_component(context, HarnessInbox())
+    fs = bind_component(context, FileSystem(refs={"storage": storage}))
 
-    assert fs.agent_root == fs.paths.workspace / app.config.workspace.agent_dir
+    from reme_app.core.agent_sessions import agent_root
+    from reme_app.components.agent_wrapper.codex import CodexAgentWrapper
+
+    wrapper = bind_component(context, CodexAgentWrapper())
+    if standalone:
+        assert agent_root(wrapper) == wrapper.paths.workspace / "agents"
+    else:
+        assert agent_root(wrapper) == fs.paths.workspace / app.config.workspace.agent_dir
     assert str(storage.database) == f"{app.config.workspace.storage_dir}/sqlite/main.db"
     assert fs.index_dir.relative == app.config.workspace.index_dir
-    assert inbox.resource.relative == app.config.workspace.resource_dir
 
 
-@pytest.mark.parametrize("name", ["auto_memory", "AUTO_MEMORY"])
-def test_inbox_aliases_cannot_redirect_saved_progress(tmp_path, name):
+@pytest.mark.parametrize("name", ["AUTO_MEMORY", "Remy"])
+def test_agent_aliases_cannot_redirect_saved_progress(tmp_path, name):
     from reme import ReMe
 
-    with pytest.raises(ValueError, match="Inbox directory conflict"):
+    with pytest.raises(ValueError, match="Agent directory conflict"):
         ReMe.plan(
             dict(
-                plugins=["auto-memory"],
                 workspace={"root": str(tmp_path)},
-                components={"inbox": {name: {"backend": "message"}}},
+                components={"context_agent": {name: {"backend": "remy"}}},
             )
         )
     assert not (tmp_path / "agents").exists()
 
 
 def test_managed_components_validate_paths(make_app):
-    for component in (SQLiteStorage, HarnessInbox):
+    for component in (SQLiteStorage, RemyAgent):
         with pytest.raises(ValueError):
             component(name="NUL.txt")
     with pytest.raises(ValueError):
@@ -120,14 +122,11 @@ def test_managed_components_validate_paths(make_app):
     with pytest.raises(ValueError):
         SnapshotStore(None, "tag", "bad:name", {})
     with pytest.raises(ValueError):
-        bind_component(make_app(), PluginContextAgent(name="LPT1", job_tools=[]))
+        bind_component(make_app(), PluginContextAgent(name="LPT1", settings={"job_tools": []}))
     with pytest.raises(ValueError):
         Session("codex", "id*")
     with pytest.raises(ValueError):
         Session("con", "abc")
-
-    with pytest.raises(ValueError, match="Reserved inbox name"):
-        HarnessInbox(name="Plugin")
 
 
 @pytest.mark.parametrize("names", [("a?b",), ("a*/ok",), ("dir/aux.txt",), ("CAFÉ/one", "cafe\u0301/two")])
@@ -157,7 +156,7 @@ async def test_project_binding_rejects_aliases_before_writing(make_app, sqlite):
         assert (await bind("项目 1", r"C:\work\c")).success
 
     async with make_app("default", components=components) as app:
-        agent = await app.component("context_agent", "auto-project")
+        agent = await app.component("context_agent", "auto_project")
         assert agent.projects == {"Café": ["/work/a", "/work/b"], "项目 1": [r"C:\work\c"]}
         assert (await invoke(app, "manage_project", action="update_task", project_name="Café", task="Keep")).success
         assert (
@@ -165,7 +164,7 @@ async def test_project_binding_rejects_aliases_before_writing(make_app, sqlite):
         ).success
 
     async with make_app("default", components=components) as app:
-        assert "Café" not in (await app.component("context_agent", "auto-project")).projects
+        assert "Café" not in (await app.component("context_agent", "auto_project")).projects
         assert not (await invoke(app, "manage_project", action="replace", project_name="Café", paths=["/new"])).success
         assert (await bind("Other", "/other")).success
         assert not (await bind("CAFÉ", "/work/new")).success
@@ -183,7 +182,7 @@ async def test_project_binding_checks_only_target_paths(make_app, tmp_path, monk
 
     async with make_app("default") as app:
         notes = tmp_path / "workspace/project"
-        tasks = tmp_path / "workspace/agents/auto-project"
+        tasks = tmp_path / "workspace/agents/auto_project"
         (notes / "Mailer").mkdir(parents=True)
         tasks.mkdir(parents=True, exist_ok=True)
         (notes / "blocked").touch()
@@ -199,7 +198,7 @@ async def test_project_binding_checks_only_target_paths(make_app, tmp_path, monk
 
 @pytest.mark.parametrize("alias", ["AUX", "mailer"])
 async def test_invalid_persisted_projects_fail_at_startup(make_app, tmp_path, alias):
-    settings = tmp_path / "workspace/agents/auto-project/agent.json"
+    settings = tmp_path / "workspace/agents/auto_project/agent.json"
     settings.parent.mkdir(parents=True)
     settings.write_text(json.dumps({"projects": {"Mailer": ["/a"], alias: ["/b"]}}))
     with pytest.raises(ValueError, match="filename|project name"):

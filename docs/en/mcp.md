@@ -18,11 +18,11 @@ Refresh the tools and call `shell` with `{"cmd":"echo hello"}`. After the [memor
 {"cmd":"cat remefs://project/mailer/tue.md"}
 ```
 
-The [MCP adapter](../../reme/app/services/mcp.py) publishes exposed Jobs under their names by default. Set `service.mcp.prefix=reme_` to prefix names when connecting several servers. `service.mcp.enabled=false` disables the endpoint. File transfers use the [CLI](./integration.md#file-transfers) or [HTTP](./http_api.md#transfer).
+The [adapter](../../app/src/services/mcp.py) lists enabled, exposed Jobs included in the service’s MCP tool mapping. By default, tool names match Job names. With `service.mcp.prefix=reme_`, refresh the client’s tools and call `reme_shell`. The CLI name stays `shell`. Setting `service.mcp.enabled=false` disables the endpoint.
 
 ## Local files {#stdio}
 
-A remote tool cannot select a path on your computer. Run `reme upload` or `reme download` locally to transfer files before calling an MCP tool.
+`upload` and `download` require the client to select a local path. ReMe [excludes them from MCP](../../reme/core/application/host.py). Transfer a file with the [CLI](./integration.md#file-transfers) or [HTTP](./http_api.md#transfer), then ask the assistant to read its `remefs://` path.
 
 ## Compare two clients {#compare}
 

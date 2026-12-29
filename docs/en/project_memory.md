@@ -16,7 +16,7 @@ These locations can be on different machines. Use the full path in the second ro
 
 [Start the context service](./quick_start_context.md#start) and run these commands in another terminal. Replace `/work/mailer` with **the working directory recorded in the session**. For remote sessions, use the absolute path recorded on the remote machine.
 
-Codex, Claude Code and the [opt-in OpenClaw and Hermes watchers](./connector.md#sqlite) all use the working directory to match a project. OpenClaw reads `cwd` from the session header. Hermes reads `sessions.cwd`. The log or database directory is only used for capture. If the session lacks a valid absolute working directory, `auto-project` skips that turn.
+Codex, Claude Code and the [opt-in OpenClaw and Hermes watchers](./connector.md#sqlite) all use the working directory to match a project. OpenClaw reads `cwd` from the session header. Hermes reads `sessions.cwd`. The log or database directory is only used for capture. If the session lacks a valid absolute working directory, `auto_project` skips that turn.
 
 ```bash
 reme manage_project action=bind project_name=mailer paths='["/work/mailer"]'
@@ -47,12 +47,7 @@ reme manage_project action=list
 
 An exact directory can belong to only one project. **The closest matching directory wins** when both a parent and a child match.
 
-| Session directory | Project | Why |
-| --- | --- | --- |
-| `/work/mailer/src` | `mailer` | Inside the backend repo |
-| `/work/mailer-ui` | `mailer` | The frontend shares this project |
-| `/work/mailer/admin/src` | `admin` | The child has its own binding |
-| `/work/mailer-old` | None | Similar name, outside both repos |
+The list should contain two directories for `mailer` and one for `admin`. Conversations in `/work/mailer/admin/src` belong to `admin`. The similar prefix `/work/mailer-old` falls outside the binding. See [directory matching](./memory.md#match).
 
 ## Check for an updated summary {#verify}
 
@@ -60,12 +55,12 @@ After binding, finish a real conversation in that directory. For example, tell y
 
 ```bash
 reme list_context type=session limit=3
-reme manage_agent action=list agent_name=auto-project
+reme manage_agent action=list agent_name=auto_project
 reme list_context type=project project_name=mailer
 ```
 
 1. **Did the conversation arrive?** Look for its session summary. If missing, [check capture](./connector.md#check). The two agents process input independently. Project work can start before a session summary appears.
-2. **Is the agent waiting?** By default a project becomes eligible at five inputs or when its oldest input has waited one hour. Both repos contribute. `has_pending` covers the whole agent and cannot identify a queued project.
+2. **Is the agent waiting?** Both repositories count toward [the same project threshold](./inbox_scheduling.md#check). `has_pending` covers the whole agent and cannot identify a queued project.
 3. **What did it record?** Read `summary` in `project.items`. Check that a possible increase after testing stayed conditional. A directory or a few notes alone may yield no summary. Inspect files with `reme shell cmd="ls remefs://project/mailer"`.
 
 Bind before the conversations you want to include. The agent skips unmatched input when processing it. Binding later does not replay it. Restate an earlier decision and its evidence in a new conversation to bring it forward.
@@ -92,4 +87,4 @@ reme manage_project action=unbind project_name=mailer paths='["/work/mailer-ui"]
 
 A batch in progress keeps its original project. ReMe checks bindings before starting each subsequent batch. Moved or detached inputs wait for the next selection without being written to or acknowledged by the old project. Removing the last directory keeps project notes and [custom task instructions](./manage_agent.md#task). After detaching a child, check whether a parent binding now picks up its conversations.
 
-With restricted access, use `list` to see visible bindings. Changes require full workspace access. See the [command schema](../../reme/plugins/context_agent/steps/manage.py) and [project agent](../../reme/plugins/auto_project/components/agent.py).
+With restricted access, use `list` to see visible bindings. Changes require full workspace access. See the [command schema](../../reme/plugins/context/steps/manage_project.py) and [project agent](../../reme/plugins/context/components/agent/project.py).

@@ -16,7 +16,7 @@ from reme.plugins.file_system.runtime.text import (
     snapshot,
     source,
 )
-from reme.plugins.file_system.schema.storage import WriteCondition
+from reme.plugins.file_system.schema import WriteCondition
 
 from ..engine import consumes_all
 from ..operations import OperandErrors

@@ -24,7 +24,7 @@ cd ReMe
 pip install -e ".[core]"
 ```
 
-If you already have a checkout or [downloaded the source ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip), run just the last command in the directory containing `pyproject.toml`. For engine changes, see the [Rust guide](../../rust/README.md).
+If you already have a checkout or [downloaded the source ZIP](https://github.com/agentscope-ai/ReMe/archive/main.zip), run just the last command in the directory containing `pyproject.toml`. For engine changes, see the [Rust guide](../../engine/README.md).
 
 ## 2. Start ReMe {#start}
 
@@ -35,12 +35,12 @@ In **terminal 1**, open the directory where you want to keep your workspace. Cho
 Start here to read, write and search notes with Shell and Python. The file service needs no model or API key.
 
 ```bash
-reme start config=file_system
+reme start 'plugins=["file-system"]'
 ```
 
 ### Context Agent (default) {#context-agent}
 
-With no `config` argument, ReMe loads `default.yaml`. It runs the file service and automatically summarizes new conversations.
+With neither `config` nor `plugins`, `reme start` loads `default.yaml` for file access and conversation summaries. Passing only `plugins=["context"]` registers the Context implementations. A [preset](./configuration.md) or custom configuration supplies the collectors and agents.
 
 The command below uses the Codex backend. First, [configure a model that supports tool calling](./quick_start_context.md#model) in the `.env` file in your launch directory.
 
@@ -78,75 +78,35 @@ Stop the file service with Ctrl+C and choose one of the commands below. SSH and 
 ::: code-group
 
 ```bash [SQLite]
-reme start config=file_system workspace.root=.reme-shell-demo/db \
+reme start 'plugins=["file-system"]' workspace.root=.reme-shell-demo/db \
   components.storage.notes.backend=sqlite \
-  components.file_system.file-system.default.refs.storage=notes
+  components.file_system.default.refs.storage=notes
 ```
 
 ```bash [SSH]
-reme start config=file_system workspace.root=.reme-shell-demo/ssh \
+reme start 'plugins=["file-system"]' workspace.root=.reme-shell-demo/ssh \
   components.storage.remote.backend=ssh \
   components.storage.remote.settings.host=user@example.com \
   components.storage.remote.settings.path=/srv/notes \
-  components.file_system.file-system.default.refs.storage=remote
+  components.file_system.default.refs.storage=remote
 ```
 
 ```bash [SFTP]
-reme start config=file_system workspace.root=.reme-shell-demo/sftp \
+reme start 'plugins=["file-system"]' workspace.root=.reme-shell-demo/sftp \
   components.storage.remote.backend=sftp \
   components.storage.remote.settings.host=user@example.com \
   components.storage.remote.settings.path=/srv/notes \
-  components.file_system.file-system.default.refs.storage=remote
+  components.file_system.default.refs.storage=remote
 ```
 
 :::
 
 SQLite saves notes in a database inside the workspace. SSH requires a remote shell and standard Unix tools. SFTP requires only the SFTP subsystem. Replace `user@example.com` and `/srv/notes` with your login and an existing, empty, writable directory. Each storage backend uses its configured location. See [Workspaces and storage](./file_system.md).
 
-## Service management and troubleshooting
+## Stop and restart {#restart}
 
-Press Ctrl+C in terminal 1 to stop the service. To restart, return to the original directory and repeat the same [start command](#start). From another directory, pass the original workspace’s absolute path as `workspace.root`.
+Press Ctrl+C in terminal 1. Start again in the same directory with the same options to reuse your notes. If you change directories, pass the original absolute `workspace.root` and check relative paths and `.env`.
 
-::: details Check the installed package and connected service
-
-`reme version` reports the version of the **connected service**. Use the following commands to check your local environment and the service separately.
-
-| What to check | Command |
-| --- | --- |
-| Package in the current Python environment | `pip show reme-ai` |
-| Daemon and service address for this workspace | `reme daemon status` |
-| Version of the connected service | `reme version` |
-| Commands available to this client | `reme help` |
-
-:::
-
-::: details The service is already running or the port is busy
-
-`ERROR already_running` means the same instance is already active in this workspace. Run `reme daemon status` in the launch directory and check `url` and `ready`. If you set `workspace.root` at startup, pass it here too.
-
-If `state` is `failed`, [check the service log](./troubleshooting.md#connection). If the port is busy, press Ctrl+C to stop this attempt and retry on a free port. To run a second service alongside the first, give it a separate port and workspace. For example, run this in terminal 1.
-
-```bash
-reme start config=file_system service.port=2444 workspace.root=.reme-shell-demo/second
-```
-
-In terminal 2, use `workspace.root` from the same directory to check the local daemon. Use `--url` to connect to the service on the chosen port. Include that address in later client commands too.
-
-```bash
-reme daemon status workspace.root=.reme-shell-demo/second
-reme health_check --url http://127.0.0.1:2444
-reme version --url http://127.0.0.1:2444
-```
-
-:::
-
-::: details Why is search empty when the service is healthy?
-
-A `"ready": true` response means the components have started. Indexes may still be rebuilding. Inspect the detailed status with this command.
-
-```bash
-reme health_check --json
-```
-
-`answer.ready` indicates worker readiness. Use Shell to read files directly while the indexes rebuild. See [troubleshooting](./troubleshooting.md).
-:::
+- Use `pip show reme-ai` for the local package, `reme version` for the connected service and `reme help` for its public commands.
+- For a busy port or `already_running`, [check the service and port](./troubleshooting.md#connection).
+- Index refreshes may continue after startup. Read the file with Shell, then [check search results](./troubleshooting.md#search-check).

@@ -2,6 +2,9 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
+# The caller selects disk paths. These Jobs only receive a scoped byte channel.
+FILE_TRANSFER_JOBS = {"file-system.upload": "upload", "file-system.download": "download"}
+
 
 class TransferRequest(BaseModel):
     """The client owns the disk path and the server owns the ReMe URI."""

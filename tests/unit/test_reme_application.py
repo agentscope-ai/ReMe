@@ -6,18 +6,17 @@ import sys
 from importlib.metadata import PackageNotFoundError
 
 import pytest
+from native_cases import bound_tool
 
 from reme import ReMe
-from reme.app.core.access.policy import Caller
-from reme.core.application import HOST_WARNING
-from reme.core.job_scope import tool_limits
+from reme_app.core import Caller
+from reme.core.application.host import HOST_WARNING
 
 
 def test_builtin_registration_is_independent_of_package_exports(tmp_path):
-    from reme.app import Application, Registry, RuntimePlan
-    from reme.app.components.daemon_client import LocalDaemonClient
-    from reme.app.components.service_client import HttpServiceClient, MCPServiceClient
-    from reme.app.steps import system
+    from reme_app import Application, Registry, RuntimePlan
+    from reme_app.components.service_client import HttpServiceClient, MCPServiceClient
+    from reme_app.steps import system
 
     # Re-exported classes belong to their defining modules.
     with pytest.raises(ValueError, match="no directly declared"):
@@ -29,12 +28,11 @@ def test_builtin_registration_is_independent_of_package_exports(tmp_path):
     }
     plan = Application.plan(config, launch=tmp_path)
     for current in (plan, RuntimePlan.restore(Application, plan.payload)):
-        assert current.config.jobs["timers"].steps[0]["backend"] == "builtin.schedule_status_step"
-        assert current.registry.get("step", "builtin.schedule_status_step") is system.ScheduleStatusStep
-        assert current.config.components["service_client"]["other"].backend == "builtin.http"
-        assert current.registry.get("daemon_client", "builtin.local") is LocalDaemonClient
-        assert current.registry.get("service_client", "builtin.http") is HttpServiceClient
-        assert current.registry.get("service_client", "builtin.mcp") is MCPServiceClient
+        assert current.config.jobs["timers"].steps[0]["backend"] == "schedule_status_step"
+        assert current.registry.get("step", "schedule_status_step") is system.ScheduleStatusStep
+        assert current.config.components["service_client"]["other"].backend == "http"
+        assert current.registry.get("service_client", "http") is HttpServiceClient
+        assert current.registry.get("service_client", "mcp") is MCPServiceClient
 
 
 @pytest.mark.parametrize("managed", [False, True])
@@ -48,17 +46,17 @@ def test_framework_jobs_without_plugins(tmp_path, managed):
     assert set(cfg.jobs) == public | internal | supervised
     assert all(job.enabled for job in cfg.jobs.values())
     assert set(plan.explain()["http"]) == set(plan.mcp_tools) == public
-    assert ("daemon_client" in cfg.components) is managed
+    assert "daemon_client" not in cfg.components
     for name in public | internal:
-        assert plan.explain(f"jobs.builtin.{name}.steps")["source"] == "framework"
+        assert plan.explain(f"jobs.{name}.steps")["source"] == "framework"
     for name in supervised:
-        assert plan.explain(f"jobs.builtin.{name}.steps")["source"] == "managed"
+        assert plan.explain(f"jobs.{name}.steps")["source"] == "managed"
 
 
 def test_managed_overrides_do_not_enable_daemon_jobs_locally(tmp_path):
     config = {
-        "config": "file_system",
-        "jobs": {"builtin.manage_service": {"expose": True}, "builtin.manage_plugins": {"enabled": False}},
+        "plugins": ["file-system"],
+        "jobs": {"manage_service": {"expose": True}, "manage_plugins": {"enabled": False}},
     }
     local = ReMe.plan(config, launch=tmp_path).config
     service = ReMe.plan(config, managed=True, launch=tmp_path).config
@@ -69,72 +67,74 @@ def test_managed_overrides_do_not_enable_daemon_jobs_locally(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "plugins,expected,imports",
+    "selection,expected,sdk",
     [
-        ([], [], []),
-        (["file-system"], ["file-system"], []),
-        (["context"], ["file-system", "context"], []),
-        (["connector-screenshot"], ["file-system", "context", "connector-screenshot"], ["snapshot"]),
-        (["connector-harness"], ["file-system", "context", "connector-harness"], ["harness"]),
-        (["context-agent"], ["file-system", "context", "context-agent"], ["agent"]),
-        (
-            ["auto-memory"],
-            ["file-system", "context", "context-agent", "connector-harness", "auto-memory"],
-            ["agent", "harness"],
-        ),
-        (
-            ["auto-dream"],
-            ["file-system", "context", "context-agent", "connector-harness", "auto-dream"],
-            ["agent", "harness"],
-        ),
-        (
-            ["auto-project"],
-            ["file-system", "context", "context-agent", "connector-harness", "auto-project"],
-            ["agent", "harness", "project"],
-        ),
+        ({"plugins": []}, [], None),
+        ({"plugins": ["file-system"]}, ["file-system"], None),
+        ({"plugins": ["context"]}, ["file-system", "context"], None),
+        ({"config": "default"}, ["file-system", "context"], "openai_codex"),
+        ({"config": "default_as"}, ["file-system", "context"], "agentscope"),
+        ({"config": "default_cc"}, ["file-system", "context"], "claude_agent_sdk"),
     ],
 )
-def test_fresh_interpreter_selects_only_requested_plugins(tmp_path, plugins, expected, imports):
+def test_fresh_interpreter_selects_only_requested_plugins(tmp_path, monkeypatch, selection, expected, sdk):
+    for variable in ("REME_CODEX_SESSIONS", "REME_CLAUDE_PROJECTS", "REME_OPENCLAW_AGENTS", "REME_HERMES_HOME"):
+        monkeypatch.setenv(variable, str(tmp_path / variable))
     script = """
-import sys,asyncio,json
+import asyncio, json, sys
+import reme
 from reme import ReMe
-from reme.app import builtin
-builtin_modules = {f"reme.app.{path}" for path in builtin.backends}
-assert len(builtin_modules) == len(builtin.backends)
-assert builtin_modules.isdisjoint(sys.modules)
+
+assert vars(reme)["ReMe"] is ReMe
+transports = {f"reme.core.services.{name}" for name in ("cli", "http", "mcp")}
+extensions = transports | {"reme.core.tools", "reme.core.services.output"}
+assert not (loaded := extensions & sys.modules.keys()), loaded
+
+builtin_steps = {"reme_app.steps.system", "reme_app.steps.management"}
+clients = {"reme_app.components.service_client", "reme_app.components.daemon_client"}
+sdks = {"openai_codex", "claude_agent_sdk", "agentscope", "mss"}
+assert (builtin_steps | clients).isdisjoint(sys.modules)
+assert sdks.isdisjoint(sys.modules)
+
 async def run():
-    app=ReMe(plugins=json.loads(sys.argv[1]),workspace={"root":sys.argv[2]})
+    app = ReMe(**json.loads(sys.argv[1]), workspace={"root": sys.argv[2]})
     async with app:
-        assert builtin_modules <= sys.modules.keys()
+        assert builtin_steps <= sys.modules.keys()
+        assert clients.isdisjoint(sys.modules)
         assert (await app.call("version")).success
+        deferred = transports if app.config.plugins else extensions
+        assert not (loaded := deferred & sys.modules.keys()), loaded
         if app.config.plugins == ["file-system"]:
             assert (await app.call("shell", cmd="echo plain > remefs://global/SUMMARY.md")).success
             assert (await app.call("list_context", type="global")).answer["global"]["total"] == 1
-        # Include every imported submodule, including schemas and helper modules.
         packages = {m.split(".")[2].replace("_", "-") for m in sys.modules if m.startswith("reme.plugins.")}
         assert packages == set(app.config.plugins), (packages, app.config.plugins)
-        modules={"agent":"reme.plugins.context_agent","snapshot":"reme.plugins.connector_screenshot.components.snapshot",
-                 "harness":"reme.plugins.connector_harness","project":"reme.plugins.auto_project.components.agent"}
-        selected=[name for name,path in modules.items() if path in sys.modules]
-        print(json.dumps([app.config.plugins,selected,list(app.job_manager.jobs)]))
+        wrappers = app.config.components.get("agent_wrapper", {})
+        configured = {binding.backend for binding in wrappers.values()}
+        loaded = {
+            name for name in ("agentscope", "claude_code", "codex")
+            if f"reme_app.components.agent_wrapper.{name}.wrapper" in sys.modules
+        }
+        assert loaded == configured, (loaded, configured)
+        print(json.dumps([app.config.plugins, sorted(sdks & sys.modules.keys()), list(app.job_manager.jobs)]))
 asyncio.run(run())
 """
     output = subprocess.check_output(
-        [sys.executable, "-c", script, json.dumps(plugins), str(tmp_path)], text=True, timeout=30
+        [sys.executable, "-c", script, json.dumps(selection), str(tmp_path)], text=True, timeout=45
     )
     loaded, modules, jobs = json.loads(output)
     assert loaded == expected
-    assert set(modules) == set(imports)
-    assert ("shell" in jobs) == bool(plugins)
-    assert ("manage_project" in jobs) == ("project" in modules)
-    assert ("manage_agent" in jobs) == ("agent" in modules)
+    assert modules == ([sdk] if sdk else [])
+    assert ("shell" in jobs) == bool(expected)
+    for name in ("manage_agent", "capture_screen", "watch_codex"):
+        assert (name in jobs) == bool(sdk)
 
 
 async def test_independent_file_index_and_request_boundary(tmp_path, storage):
     async with ReMe(
-        config="file_system",
+        plugins=["file-system"],
         workspace={"root": str(tmp_path)},
-        components={"storage": {"file-system.local": {"backend": storage}}},
+        components={"storage": {"local": {"backend": storage}}},
     ) as app:
         assert app.config.plugins == ["file-system"]
         assert app.config.service.port == 2333
@@ -145,11 +145,9 @@ async def test_independent_file_index_and_request_boundary(tmp_path, storage):
         for key in ("expected_generation", "session_sources", "_context_agent", "_context_run_id"):
             result = await app.call("shell", cmd=f"echo forged > {path}", **{key: "invalid"})
             assert not result.success and result.metadata["error"]["code"] == "invalid_request"
-        token = tool_limits.set({"_context_agent": "auto_memory", "_context_run_id": "stale"})
-        try:
-            assert not (await app.call("shell", cmd=f"echo stale > {path}")).success
-        finally:
-            tool_limits.reset(token)
+        stale = {"_context_agent": "auto_memory", "_context_run_id": "stale"}
+        with pytest.raises(PermissionError, match="Inactive context task"), bound_tool(app, "shell", **stale):
+            pytest.fail("an inactive context task was authorized")
         assert (await app.call("shell", cmd=f"cat {path}")).answer == "evidence\n"
 
 
@@ -157,8 +155,8 @@ def without_wasi(monkeypatch):
     def missing(name):
         raise PackageNotFoundError(name)
 
-    monkeypatch.setattr("reme.core.application.find_spec", lambda _: None)
-    monkeypatch.setattr("reme.core.application.version", missing)
+    monkeypatch.setattr("reme.core.application.host.find_spec", lambda _: None)
+    monkeypatch.setattr("reme.core.application.host.version", missing)
 
 
 @pytest.mark.parametrize("host,disabled", [(False, False), (False, True), (True, True), (True, False)])
@@ -189,21 +187,22 @@ def test_unavailable_and_broken_python_fail_closed(make_app, monkeypatch):
     without_wasi(monkeypatch)
     with pytest.raises(ValueError, match=r"reme-ai\[core\]"):
         make_app(jobs={"python": {"enabled": True}})
-    monkeypatch.setattr("reme.core.application.version", lambda _: "installed")
+    monkeypatch.setattr("reme.core.application.host.version", lambda _: "installed")
     with pytest.raises(ValueError, match=r"broken.*reme-ai\[core\]"):
         make_app(allow_host_python=True)
     assert not make_app(jobs={"python": {"enabled": False}}, allow_host_python=True).host_python
-    monkeypatch.setattr("reme.core.application.find_spec", lambda _: object())
+    monkeypatch.setattr("reme.core.application.host.find_spec", lambda _: object())
     assert not make_app(allow_host_python=True).host_python
 
 
 def test_explicit_tools_are_independent_from_exposure(make_app):
     app = make_app("default", jobs={"python": {"enabled": False}, "shell": {"expose": False}})
-    agent = app.graph.items["context_agent", "auto_memory"]
+    agent = app.loaded_component("context_agent", "auto_memory")
     assert "python" in app.config.components["context_agent"]["auto_memory"].settings["job_tools"]
     assert "shell" in agent.job_tools and "python" not in agent.job_tools
     assert "version" not in agent.job_tools
-    assert not agent.agent_wrapper._session_options({})["job_tools"]
+    assert not app.loaded_component("agent_wrapper").job_tools
+    assert "shell" in agent.agent_wrapper.job_tools
     for invalid in ("all", ["missing_tool"], None):
         with pytest.raises(ValueError, match="job_tools"):
             make_app("default", components={"agent_wrapper": {"default": {"job_tools": invalid}}})
@@ -217,11 +216,11 @@ async def test_management_visibility_and_permissions_are_independent(make_app):
     async with make_app("default", jobs=jobs) as app:
         listing = await app.call("manage_agent", action="list")
         assert [entry["agent_name"] for entry in listing.answer] == ["auto_memory"]
-        for name in ("auto-project", "unconfigured"):
+        for name in ("auto_project", "unconfigured"):
             result = await app.call("manage_agent", action="disable", agent_name=name)
             assert not result.success
             assert result.metadata["error"]["code"] == "not_found"
-        assert (await app.component("context_agent", "auto-project")).inbox.control.enabled
+        assert (await app.component("context_agent", "auto_project")).control.enabled
         for name in ("read_inbox", "reminder_outbox"):
             result = await app.call(name, **({"action": "list"} if name == "reminder_outbox" else {}))
             assert not result.success
@@ -234,11 +233,14 @@ async def test_management_visibility_and_permissions_are_independent(make_app):
         assert "manage_agent" not in externally_visible and "manage_project" in externally_visible
 
 
-def test_remote_transfer_route_uses_only_the_qualified_job_name(tmp_path):
-    app = ReMe(plugins=[], workspace={"root": str(tmp_path)}, jobs={"upload": {"steps": [{"backend": "version_step"}]}})
-    job = app.job_manager.jobs["upload"]
-    assert app.job_manager.full_name(job.name) == "app.upload"
-    assert app.mcp_enabled(job.full_name)
+async def test_transfer_privileges_are_bound_to_the_job_owner(tmp_path):
+    jobs = {"upload": {"steps": [{"backend": "version_step"}]}}
+    async with ReMe(plugins=[], workspace={"root": str(tmp_path)}, jobs=jobs) as app:
+        job = app.job_manager.jobs["upload"]
+        assert job.full_name == "app.upload"
+        with bound_tool(app, "upload") as bound:
+            assert bound.job is job
+        assert app.mcp_enabled(job.full_name)
     assert ReMe.stdin_field("app.shell", {}) is None
     assert ReMe.stdin_field("file-system.shell", {}) == "cmd"
 
@@ -249,37 +251,40 @@ def test_model_preflight_rejects_invalid_effort_before_start_or_restart(monkeypa
     monkeypatch.setenv("REME_MODEL_EFFORT", "invalid")
     with pytest.raises(ValueError, match="effort"):
         ReMe.plan({"config": preset}, managed=managed)
-    assert ReMe.plan({"config": "file_system"}, managed=managed).config.plugins == ["file-system"]
+    assert ReMe.plan({"plugins": ["file-system"]}, managed=managed).config.plugins == ["file-system"]
 
 
 @pytest.mark.parametrize("field", ["approval_mode", "sandbox", "personality", "session_start_source", "summary"])
 def test_codex_rejects_invalid_session_settings_before_start(field):
-    components = {"agent_wrapper": {"context-agent.default": {"settings": {field: "invalid"}}}}
+    components = {"agent_wrapper": {"default": {"settings": {field: "invalid"}}}}
     with pytest.raises(ValueError, match=rf"agent_wrapper\.default\.settings\.{field}"):
-        ReMe.plan({"plugins": ["context-agent"], "components": components}, managed=True)
+        ReMe.plan({"components": components}, managed=True)
+
+
+def test_app_cannot_replace_plugin_job_implementation():
+    jobs = {"shell": {"steps": [{"backend": "version_step"}]}}
+    with pytest.raises(ValueError, match=r"duplicate.*shell"):
+        ReMe.plan({"plugins": ["file-system"], "jobs": jobs})
 
 
 async def test_agent_tools_preserve_the_job_owner(tmp_path):
-    names = ["context-agent.read_inbox", "file-system.shell", "context-agent.reminder_outbox"]
-    jobs = {key: {"steps": [{"backend": "version_step"}]} for key in ("read_inbox", "shell", "upload")}
+    names = ["read_inbox", "shell", "reminder_outbox"]
     async with ReMe(
-        plugins=["auto-memory"],
         workspace={"root": str(tmp_path)},
-        jobs=jobs,
-        components={"context_agent": {"auto-memory.auto_memory": {"settings": {"job_tools": names}}}},
+        components={"context_agent": {"auto_memory": {"settings": {"job_tools": names}}}},
     ) as app:
         agent = await app.component("context_agent", "auto_memory")
-        assert [agent.tool(name).full_name for name in names] == names
+        assert agent.job_tools == names
+        for full_name in ("app.read_inbox", "file-system.shell", "app.reminder_outbox"):
+            assert agent.tool(full_name).full_name == full_name
         assert agent.tool("app.shell") is None
-        wrapper = agent.agent_wrapper
-        assert wrapper._bound_tools({"job_tools": ["app.upload"]}) == [app.job_manager.jobs["app.upload"]]
-        with pytest.raises(ValueError, match="Transfer tool unavailable"):
-            wrapper._bound_tools({"job_tools": ["file-system.upload"]})
+        with pytest.raises(ValueError, match="Transfer tool unavailable"), bound_tool(app, "upload"):
+            pytest.fail("an unconfigured transfer was authorized")
 
 
 def test_application_identity_and_outbound_credentials(tmp_path, monkeypatch):
-    from reme.app import Application
-    from reme.app.components.service_client import ServiceClientSettings
+    from reme_app import Application
+    from reme_app.components.service_client import ServiceClientSettings
 
     class CustomApp(Application):
         app_name = "my-app"
@@ -303,16 +308,16 @@ def test_application_identity_and_outbound_credentials(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "plugin,kind,name,field,value",
+    "kind,name,field,value",
     [
-        ("connector-screenshot", "resource_store", "screenshots", "ttl_day", 3),
-        ("connector-screenshot", "resource_store", "screenshots", "ttl_days", 0),
-        ("connector-screenshot", "resource_store", "screenshots", "ttl_days", True),
-        ("connector-screenshot", "resource_store", "screenshots", "ttl_days", "3"),
-        ("context-agent", "agent_wrapper", "default", "effrot", "high"),
+        ("resource_store", "screenshots", "ttl_day", 3),
+        ("resource_store", "screenshots", "ttl_days", 0),
+        ("resource_store", "screenshots", "ttl_days", True),
+        ("resource_store", "screenshots", "ttl_days", "3"),
+        ("agent_wrapper", "default", "effrot", "high"),
     ],
 )
-def test_settings_preflight_rejects_invalid_backend_options(plugin, kind, name, field, value):
-    config = {"plugins": [plugin], "components": {kind: {f"{plugin}.{name}": {"settings": {field: value}}}}}
+def test_settings_preflight_rejects_invalid_backend_options(kind, name, field, value):
+    config = {"components": {kind: {name: {"settings": {field: value}}}}}
     with pytest.raises(ValueError, match=rf"components\.{kind}\.{name}\.settings\.{field}"):
         ReMe.plan(config, managed=True)

@@ -154,7 +154,7 @@ async def test_competing_creates_and_stale_update(tmp_path, backend):
     import asyncio
 
     from reme.core.schema.file_system_error import FileSystemError
-    from reme.plugins.file_system.schema.storage import WriteCondition
+    from reme.plugins.file_system.schema import WriteCondition
 
     async with project(backend, tmp_path) as (fs, scope):
         writes = await asyncio.gather(*(run(fs, scope, f"set -C && echo {n} > @/a") for n in range(2)))

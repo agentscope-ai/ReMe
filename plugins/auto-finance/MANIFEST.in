@@ -1,0 +1,2 @@
+include finance.yaml
+recursive-include tests *.py

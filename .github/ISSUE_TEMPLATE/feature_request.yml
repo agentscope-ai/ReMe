@@ -25,7 +25,8 @@ body:
       label: Area
       options:
         - CLI or configuration
-        - Jobs or steps
+        - App framework, Jobs or Steps (reme-app)
+        - Native engine (reme-engine)
         - Memory or workspace files
         - Search, catalog, graph, or index
         - Service or client

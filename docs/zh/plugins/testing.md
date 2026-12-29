@@ -8,7 +8,7 @@
 
 ```bash
 python -m pip show reme-auto-finance
-reme config check 'plugins=["auto-finance"]'
+reme config check config=default 'plugins=["auto-finance"]'
 ```
 
 对照[发现的插件入口](./index.md#verify)核对安装位置。配置检查会加载插件，但不会启动定时任务。
@@ -43,6 +43,8 @@ python -m pip wheel --no-deps -w "$out" . ./plugins/auto-finance
 python -m zipfile -l "$out"/reme_auto_finance-*.whl
 ```
 
+检查两个 wheel。主包提供 ReMe，插件包提供插件入口和资源。`reme-app` 与 `reme-engine` 是[主包声明的独立依赖](../../../pyproject.toml)，下一步安装时由 pip 解析。
+
 `--no-deps` 只跳过依赖打包。除了代码，还需确认以下文件存在。
 
 - `*.dist-info/entry_points.txt` 让 ReMe 能按名字找到插件。
@@ -66,9 +68,9 @@ python -m zipfile -l "$out"/reme_auto_finance-*.whl
   source check/bin/activate
   python -m pip install "reme-ai[core]" ./reme_ai-*.whl ./reme_auto_finance-*.whl
   python -m pip check
-  reme config check 'plugins=["auto-finance"]'
+  reme config check config=default 'plugins=["auto-finance"]'
   reme plugin list name=auto-finance
-  reme run 'plugins=["auto-finance"]' workspace.root=./workspace \
+  reme run config=default 'plugins=["auto-finance"]' workspace.root=./workspace \
     manage_agent action=get_task agent_name=auto-finance
 )
 ```

@@ -1,6 +1,8 @@
 # Python 执行原理
 
 <a id="python-codeact"></a>
+
+这里的 Python 运行在文件工具内部。要在自己的服务进程里发起 Job 调用，请看[嵌入 Python 应用](./embedding.md)。
 [Shell 管道](./shell_engine.md)能数出两项不同的待办。要找出**哪一项连续两天出现**，还要保留文件名和行号。
 
 ## 一次调用，保留两处证据

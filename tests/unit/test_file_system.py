@@ -17,15 +17,15 @@ import httpx
 import pytest
 import yaml
 from fastmcp import Client
-from native_cases import invoke, storage_components
+from native_cases import bound_tool, invoke, storage_components
 
-from reme.app.schema import FlowError
-from reme.app.services import HttpService
+from reme_app.schema import FlowError
+from reme_app.services.http import HttpService
 from reme.core.schema.file_path import BackendPath
 from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.runtime.files import ScopedFileOps
-from reme.plugins.file_system.transfer.client import TransferTool, local_files
+from reme.plugins.file_system.transfer.client import local_files
 from reme.plugins.file_system.transfer.stream import DIRECTORY, FILE, run_transfer
 
 
@@ -35,8 +35,8 @@ async def mcp_client(app):
 
     from fastmcp import FastMCP
 
-    from reme.app.core.access.policy import Caller
-    from reme.app.services.mcp import make_tool
+    from reme_app.core import Caller
+    from reme_app.services.mcp import make_tool
 
     server = FastMCP("reme")
     caller = Caller(protocol="mcp")
@@ -59,7 +59,7 @@ def test_cli_patch_from_stdin(tmp_path):
             "-m",
             "reme.__main__",
             "run",
-            "config=file_system",
+            'plugins=["file-system"]',
             f"workspace.root={tmp_path}",
             "apply_patch",
             "--json",
@@ -561,7 +561,7 @@ async def test_single_workspace_owner(make_app, tmp_path):
                 "-m",
                 "reme",
                 "run",
-                "config=file_system",
+                'plugins=["file-system"]',
                 f"workspace.root={first.paths.workspace}",
                 "shell",
                 "cmd=echo lost > remefs://project/note.md",
@@ -589,6 +589,7 @@ async def test_local_mounts_share_concurrent_appends(make_app, tmp_path):
     async with make_app(components=components) as app:
         first = await app.component("file_system")
         second = await app.component("file_system", "other")
+        assert first.storage.workspace is second.storage.workspace
         path = RemePath.parse("remefs://project/note.md")
         results = await asyncio.gather(
             first.shell(ShellRequest(cmd=f"echo A >> {path}"), scope=writable(path)),
@@ -642,7 +643,7 @@ async def test_local_mutation_serializes_parent_rename(make_app, tmp_path, monke
 
         def verify(info, expected):
             token = guard(info, expected)
-            assert storage._publish_lock.locked()
+            assert storage.workspace.publish.locked()
             if os.name != "nt":
                 # A local editor can still rename a directory outside ReMe.
                 (project / "live").rename(project / "old")
@@ -691,10 +692,12 @@ async def test_client_disk_transfer_round_trip(make_app, tmp_path):
     source = disk / "note.md"
     source.write_bytes(b"evidence")
     target = disk / "copies/note.md"
-    async with make_app() as app:
+
+    async with make_app(transfer_dirs={"test": str(disk)}) as app:
         for name, path in (("upload", source), ("download", target)):
-            tool = TransferTool(app.job_manager.jobs[name], disk)
-            result = await tool(local_path=str(path), remefs_path="remefs://project/note.md")
+            arguments = {"local_path": str(path), "remefs_path": "remefs://project/note.md"}
+            with bound_tool(app, name) as tool:
+                result = await tool.invoke(arguments)
             assert result.success, result.answer
     assert target.read_bytes() == source.read_bytes()
 
@@ -711,7 +714,7 @@ def test_local_storage_cannot_mount_the_workspace_lock():
 def test_directory_errors_identify_the_config_field(path):
     from pydantic import ValidationError
 
-    from reme.core.settings import WorkspaceDirectories
+    from reme.core import WorkspaceDirectories
     from reme.plugins.file_system.schema.storage_config import (
         LocalStorageConfig,
         SSHStorageConfig,
@@ -771,7 +774,7 @@ async def test_python_reads_shell_output_without_a_model(make_app):
         assert matches.success and matches.answer == "remefs://project/mailer/a.md:1:hello\n"
 
 
-@pytest.mark.parametrize("preset", ["file_system", "default"])
+@pytest.mark.parametrize("preset", [None, "default"], ids=["file-system", "default"])
 async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset):
     workspace = tmp_path / "workspace"
     async with make_app(preset, project_dir="notes/projects") as app:
@@ -798,7 +801,7 @@ async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset
             assert not (workspace / root / "note.md").exists()
 
 
-@pytest.mark.parametrize("preset", ["file_system", "default"])
+@pytest.mark.parametrize("preset", [None, "default"], ids=["file-system", "default"])
 async def test_resource_transfer_and_preview_follow_configured_roots(make_app, preset):
     png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGMQaPgHQQxwFgBXyAlV9mmW3QAAAABJRU5ErkJggg=="

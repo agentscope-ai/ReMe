@@ -4,7 +4,7 @@
 
 ## 开始之前
 
-如果做过 [README 练习](../../README_ZH.md)，可以继续用原来的文件服务。那份待办保存在会话里，这次会另建 `mailer` 项目，记录判断和依据。
+如果做过 [README 练习](../../README_ZH.md)，可以继续用原来的文件服务。那份待办保存在会话里，这次会在 `project/mailer/` 写入文件。手写项目摘要无需绑定代码仓库。
 
 首次使用时，在空目录中[启动文件服务](./installation.md)，保持终端一运行。在终端二执行以下命令。多行命令请整段复制，包括最后单独一行的 `SH` 或 `PY`。
 
@@ -65,7 +65,7 @@ remefs://project/mailer/tue.md
 
 `tue.md` 的第 1 行给出了关键证据。客户端超时时，服务端已经接收了邮件。再次发送可能导致重复投递。
 
-## 3. 用 Shell 找出所有待办
+## 3. 用 Shell 找出所有待办 {#tasks}
 
 两份笔记里有哪些待办？用 [Shell](./shell.md) 找出以 `TODO ` 开头的行，保留文件名和行号。
 
@@ -89,7 +89,7 @@ tue.md:3:TODO test retry with the same message ID
 
 `mon.md:2` 和 `tue.md:2` 都提到 `trace message 42`。如果拿整行比较，文件名不同，同一项任务就会被算两次。
 
-## 4. 用 Python 按任务内容去重
+## 4. 用 Python 按任务内容去重 {#distinct}
 
 用 [Python CodeAct](./python.md) 逐份读取匹配的正文，去掉两端空白，再用 `set` 合并相同的文字。原笔记保持不变。
 

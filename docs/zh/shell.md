@@ -234,6 +234,6 @@ reme shell cmd="rg -n TODO remefs://project/mailer" --json
 - **输出很长。** CLI 和直接 HTTP 调用默认最多返回 8 MiB，超限会报错。Agent 和 SDK 的[预览上限](../../reme/plugins/file_system/schema/file_system_config.py)默认为 64 KiB，截断时 `metadata.reme_shell.truncated` 为真。用 `head` 查看开头，或交给 [Python](./python.md) 汇总。
 - **脚本中途失败。** 先查 `exit_code`、`stderr` 和 `changed_paths`，再打开改过的文件。前面成功的写入可能还在，重跑前尤其要检查追加操作。
 
-## 用补丁改一行
+## 从命令到文件操作
 
-找到原文后，如果只想把一行待办改成已完成，按[修改草稿](./memory_files.md#patch)的例子做。补丁会先找旧文字，适合核对后再改。
+[执行流程](./shell_engine.md)解释管道何时停止读取、每个命令如何共享限额。要把找到的待办标记为完成，用[补丁](./memory_files.md#patch)匹配原文再替换。

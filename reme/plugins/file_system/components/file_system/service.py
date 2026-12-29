@@ -3,9 +3,9 @@
 import asyncio
 from contextlib import asynccontextmanager, nullcontext
 
-from reme.app import Ref, register
-from reme.app.utils.concurrency import finish_cleanup
-from reme.core.component import BaseComponent
+from reme_app import Ref, register
+from reme_app.utils import finish_cleanup
+from reme.core import BaseComponent
 from reme.core.schema.file_path import BackendPath, PathGrant, PathRestrictions, RemePath, portable_filename_key
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.schema.file_system_config import FileSystemConfig
@@ -32,12 +32,12 @@ from .shell.registry import CommandRegistry
 class FileSystem(BaseComponent):
     """Default file operations, execution engines and active call lifecycle."""
 
+    component_type = "file_system"
+    default_backend = "base"
     settings_model = FileSystemConfig
     storage = Ref(BaseStorage, default_factory=LocalStorage)
-    component_type = "file_system"
 
-    def __init__(self, *, backend="base", **kwargs):
-        super().__init__(backend=backend, **kwargs)
+    def _init(self):
         config = self.config = self.settings
         self.python_config = config.python
         self.limits = config.limits
@@ -59,12 +59,10 @@ class FileSystem(BaseComponent):
         depth = min(len(path.parts), len(self._resource_parts))
         return tuple(map(portable_filename_key, path.parts[:depth])) == self._resource_parts[:depth]
 
-    def mutation_guard(self, call, *paths):
-        """Protect ordinary resource writes, moves in either direction and derived writes."""
+    def mutation_guard(self, *paths):
+        """Serialize resource writes and moves with other resource operations."""
         if self._resource_owner is asyncio.current_task():
             return nullcontext()
-        if call.scope.write_guard:
-            return call.scope.write_guard(call)
         if any(map(self._overlaps_resources, paths)):
             return self.guard_resources()
         return nullcontext()
@@ -147,7 +145,7 @@ class FileSystem(BaseComponent):
         await self.engine.start(self.registry.native_operations)
         self._python_runner = PythonRunner(self, host=bool(self.app and getattr(self.app, "host_python", False)))
         self._closing = False
-        if self.app and self.app.graph.items.get((self.component_type, self.name)) is self:
+        if self.app and self.app.loaded_component(self.component_type, self.name) is self:
             await self.prepare_workspace()
 
     async def _close(self):
@@ -269,15 +267,8 @@ class FileSystem(BaseComponent):
         return call.invocation.failure(error) if error is not None else result
 
     @asynccontextmanager
-    async def files(self, *, scope: CallScope, parent=None):
-        """Open a bounded binary session, sharing a parent call's budget for internal checks."""
-        if parent is not None:
-            if parent.fs is not self or scope.write_paths:
-                raise FileSystemError("invalid_scope", "nested checks require a read-only view on this file system")
-            with parent.invocation_scope(scope):
-                parent.check()
-                yield ScopedFileOps(parent)
-            return
+    async def files(self, *, scope: CallScope):
+        """Open a bounded binary session."""
         timeout = self.limits.default_timeout
         call = self._open_call(scope, timeout)
         try:

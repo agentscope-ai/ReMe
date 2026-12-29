@@ -9,23 +9,31 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import yaml
+from reme_app.config.yaml_loader import load_mapping
+from reme_app.core import Caller
+from reme_app.services.cli import parse, split_call
 
 from reme import ReMe
-from reme.app.config import parse
-from reme.app.core import Caller
-from reme.app.services.cli.commands import split_call
-from reme.core.schema.file_transfer import TransferRequest
+from reme.core.schema import TransferRequest
 
+PACKAGES = {"reme", "reme_app", "reme_engine"}
 SITE = Path(__file__).resolve().parents[1] / ".generated" / "site"
 
 
 def check_imports(page, source):
     for snippet in re.findall(r"^```python\n(.*?)^```", source, flags=re.MULTILINE | re.DOTALL):
         for node in ast.walk(ast.parse(snippet, filename=str(page))):
-            if isinstance(node, ast.ImportFrom) and node.module and node.module.partition(".")[0] == "reme":
-                module = import_module(node.module)
+            if isinstance(node, ast.Import):
                 for name in node.names:
-                    assert hasattr(module, name.name), f"{page}: cannot import {name.name} from {node.module}"
+                    if name.name.partition(".")[0] in PACKAGES:
+                        import_module(name.name)
+            if not isinstance(node, ast.ImportFrom) or not node.module or node.level:
+                continue
+            if node.module.partition(".")[0] not in PACKAGES:
+                continue
+            module = import_module(node.module)
+            for name in node.names:
+                assert hasattr(module, name.name), f"{page}: cannot import {name.name} from {node.module}"
 
 
 def check_plugin_packages(source):
@@ -37,7 +45,7 @@ def check_plugin_packages(source):
             continue
         entries = project["project"]["entry-points"]["reme.plugins"]
         for block in re.findall(r"^```yaml\n(.*?)^```", source, flags=re.MULTILINE | re.DOTALL):
-            for module in yaml.safe_load(block).get("backends", ()):
+            for module in load_mapping(block).get("backends", ()):
                 for root in entries.values():
                     package = f"{root}.{module}".rpartition(".")[0]
                     assert package in packages, f"Missing {package} in tool.setuptools.packages"
@@ -80,6 +88,13 @@ def check_calls(source, app, *, tutorial=False):
 def check(page, folder, app):
     source = page.read_text(encoding="utf-8")
     check_imports(page, source)
+    if page.name in {"memory_files.md", "memory_search.md", "tags.md"}:
+        # The field written by update_frontmatter differs from the search filter named tags.
+        tag_key = app.loaded_component("tag_index", "default").settings.tag_key
+        keys = re.findall(r"\bkey=(\w+)", source)
+        assert tag_key in keys, f"{page}: expected key={tag_key}"
+        if page.name == "tags.md":
+            assert set(keys) == {tag_key}, f"{page}: incorrect tag field in {keys}"
     tutorial = page.parent.name == "plugins"
     check_calls(source, app, tutorial=tutorial)
     if tutorial:
@@ -87,20 +102,19 @@ def check(page, folder, app):
         check_plugin_packages(source)
         return
     for snippet in re.findall(r"^```yaml\n(.*?)^```", source, flags=re.MULTILINE | re.DOTALL):
-        settings = yaml.safe_load(snippet)
-        if not isinstance(settings, dict):
-            continue
+        settings = load_mapping(snippet)
         if not set(settings).intersection({"jobs", "components", "schedules", "extends", "service", "plugins"}):
             continue
-        # A fragment in the command-limits guide extends the preceding file example.
-        settings.setdefault("extends", "file_system")
+        # Partial file examples use the same plugin as the preceding setup.
+        if "plugins" not in settings and "extends" not in settings:
+            settings["plugins"] = ["file-system"]
         example = folder / page.with_suffix(".yaml").name
         example.write_text(yaml.safe_dump(settings), encoding="utf-8")
         ReMe.plan({"config": str(example)}, managed=True, launch=folder)
 
     for command in re.findall(r"^reme start(?: .*)?$", source.replace("\\\n", ""), flags=re.MULTILINE):
         if ".yaml" not in command:
-            ReMe.plan(parse(shlex.split(command)[2:], deployment=True), managed=True, launch=folder)
+            ReMe.plan(parse(shlex.split(command)[2:]), managed=True, launch=folder)
 
 
 if __name__ == "__main__":

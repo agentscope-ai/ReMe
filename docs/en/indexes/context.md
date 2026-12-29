@@ -4,25 +4,15 @@
 
 ![The directory identifies the session and the Markdown body supplies the summary](../../figure/reme5/context.svg)
 
-## From two notes to one project decision
+## Inspect the identity of a record
 
-With only the [two notes](../quick_start.md#notes), `project.items` is empty. [Save the project summary](../quick_start.md#summary), wait for the [refresh](./overview.md) and repeat the query. If the summary already exists, query it directly.
+After [writing the project summary](../quick_start.md#summary), request the full response to distinguish matched items from pagination metadata.
 
 ```bash
-reme list_context type=project project_name=mailer
+reme list_context type=project project_name=mailer --json
 ```
 
-The returned item contains the directory and summary body.
-
-```json
-{
-  "project_name": "mailer",
-  "path": "remefs://project/mailer",
-  "summary": "Keep one retry until we test deduplication. See [evidence](tue.md)."
-}
-```
-
-The `path` field points to a directory. Resolve the relative `tue.md` link against it to [read the original record](../shell.md). A [backlink query](./links.md#traverse) on `tue.md` now also finds `SUMMARY.md` as a source.
+Read `answer.project`. Its `total` counts matching summaries visible to this caller. In the example, `items[0].project_name` comes from the folder name `mailer`, `path` points to the directory `remefs://project/mailer`, and `summary` comes from the body. The relative link `tue.md` resolves from that directory and contributes an edge to the [link graph](./links.md#traverse).
 
 ## Which files qualify as summaries?
 

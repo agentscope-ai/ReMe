@@ -22,7 +22,7 @@ The [README](../../README.md) saves two tasks in `session/demo/mail-42/SUMMARY.m
 
 ## Start with three recent sessions {#recent}
 
-Both `file_system` and `default` read saved summaries without calling a model. To find a recent conversation, start with the three latest summaries.
+The `file-system` plugin reads saved summaries without calling a model. To find a recent conversation, start with the three latest summaries.
 
 ```bash
 reme list_context type=session limit=3
@@ -75,7 +75,7 @@ Read the current copy with [Shell](./shell.md) using the note’s `resource_path
 reme shell cmd="sed -n '8,10p' remefs://resource/codex/mail-42/messages.jsonl"
 ```
 
-Shell reads the current authorized contents. Line numbers may have changed, so check the original log before quoting a historical statement. Context Agents verify the session version and turn internally for their active Inbox batch. Report inaccessible or expired evidence.
+Shell reads the current authorized contents. Line numbers may have changed, so check the original log before quoting a historical statement. Context Agents recheck the selected session versions and turns at batch acknowledgement. Report inaccessible or expired evidence.
 
 ## Counts and pagination
 
@@ -95,9 +95,6 @@ With 12 Codex summaries and three Claude Code summaries, grouping yields `sessio
 | A new turn is missing | [Check capture](./connector.md#check) and confirm the turn finished. Logs, notes and summaries can appear at different times. |
 | Files exist without a result | Check the [directory layout](./indexes/context.md). `SUMMARY.md` needs a nonempty body and no YAML frontmatter. For topic notes try `reme search query=retry path=remefs://project/mailer`. |
 | A filter hides results | Remove filters, start at page one and copy the exact identifiers, such as `claude_code`. Check access and [index refresh](./memory_search.md#refresh). |
+| Session updated but project missing | Check [directory bindings](./project_memory.md#bind), then [project processing](./project_memory.md#verify). |
 
-## Optional project mapping
-
-Session queries work without bindings. To combine decisions across repos, see [Bind project directories](./project_memory.md). For a bound project without a summary, [check processing](./project_memory.md#verify).
-
-See the [query implementation](../../reme/plugins/file_system/steps/list_context.py), [generation checks](../../reme/plugins/connector_harness/sessions/transcript.py) and [Shell reader](../../reme/plugins/file_system/steps/execution.py).
+See the [query implementation](../../reme/plugins/file_system/steps/list_context.py), [generation checks](../../reme/plugins/context/components/resource_store/harness/transcript.py) and [Shell reader](../../reme/plugins/file_system/steps/execution.py).
