@@ -20,6 +20,8 @@
 
 在 [LongMemEval](../benchmarks/longmemeval.md) 同一组 250 道留出题上，答对题数从 222 道增至 229 道。作答阶段每题平均用量从 4.39 万降至 1.79 万个 token，未计入整理记忆和筛选方案的开销。
 
+更长对话上的结果见 [HoMe 在 BEAM 上的评测](../benchmarks/beam.md)。
+
 ## 原文与引用
 
 [HoMe: Toward Practical Harness Optimization of Memory Systems for Personal Assistants](https://arxiv.org/abs/2611.34624) · [BibTeX](https://arxiv.org/bibtex/2611.34624)
@@ -32,5 +34,3 @@
 - 准备实验 · [prepare.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/home/examples/prepare.py)
 - 诊断错误 · [diagnostic.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/home/src/reme_home/agent/diagnostic.py)
 - 筛选改动 · [candidate_gate.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/home/src/reme_home/agent/candidate_gate.py)
-
-[BEAM](../benchmarks/beam.md) · [回到总览](../research.md)

@@ -33,5 +33,3 @@ python benchmark/beam/run.py --config benchmark/beam/config.yaml
 - 选择优化用题 · [config_home.yaml](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam/config_home.yaml)
 - 选择评测用题 · [config_home_eval.yaml](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/beam/config_home_eval.yaml)
 - 给答案打分 · [llm_judge.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/beam-judge/src/judge_beam/llm_judge.py)
-
-[HoMe](../papers/home.md) · [回到总览](../research.md)

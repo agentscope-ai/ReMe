@@ -3,8 +3,8 @@ defineProps<{ name: string; group?: string; compact?: boolean }>();
 
 const icons: Record<string, string> = {
   auto_memory: "M3 7l9-4 9 4-9 4z M3 12l9 4 9-4 M3 17l9 4 9-4",
-  "auto-dream": "M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z M17 3v6 M14 6h6",
-  "auto-project": "M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 10h18",
+  auto_dream: "M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z M17 3v6 M14 6h6",
+  auto_project: "M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 10h18",
   "auto-finance": "M3 17l7-7 4 4 7-8 M15 6h6v6",
   "reme-cli": "M3 4h18v16H3z M7 9l3 3-3 3m6 0h4",
   "reme-fs-mcp": "M3 4h7v6H3zM14 14h7v6h-7zM6.5 10v7H14M17.5 14V7H10",
@@ -51,13 +51,13 @@ const icons: Record<string, string> = {
 }
 .files, .reme-cli, .reme-fs-mcp, .auto_memory { background: linear-gradient(140deg, #139cc6, #1665d8 72%, #3f53d2); }
 .retrieval, .auto-finance { background: linear-gradient(140deg, #0eaa9a, #05706e); }
-.agent, .reme-record, .auto-dream { background: linear-gradient(140deg, #9471e5, #5b42c9); }
+.agent, .reme-record, .auto_dream { background: linear-gradient(140deg, #9471e5, #5b42c9); }
 @media (max-width: 850px) {
   .tool-icon { width: 36px; height: 36px; border-radius: 10px; padding: 7px; }
 }
-.auto-project { background: linear-gradient(140deg, #da9733, #b15c16); }
+.auto_project { background: linear-gradient(140deg, #da9733, #b15c16); }
 .compact { width: 16px; height: 16px; padding: 0; background: none; border-radius: 0; box-shadow: none; color: var(--vp-c-brand-1); }
-.compact:is(.auto-dream, .reme-record) { color: var(--vp-c-purple-1); }
-.compact.auto-project { color: var(--vp-c-yellow-1); }
+.compact:is(.auto_dream, .reme-record) { color: var(--vp-c-purple-1); }
+.compact.auto_project { color: var(--vp-c-yellow-1); }
 .compact.auto-finance { color: var(--vp-c-green-1); }
 </style>

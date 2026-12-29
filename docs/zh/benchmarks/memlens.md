@@ -38,5 +38,3 @@ python -m benchmark.memlens.run --model qwen3.8-max --context-length 256k --limi
 - 查看中间结果 · [artifacts.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/memlens/artifacts.py)
 - 核对评分规则 · [protocol.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/memlens-judge/src/judge_memlens/protocol.py)
 - 核对样本范围 · [evaluation.md](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/memlens/docs/zh/evaluation.md)
-
-[MobileMem-Omni](../benchmarks/mobilemem.md) · [回到总览](../research.md)

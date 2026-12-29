@@ -15,12 +15,13 @@ Set `REME_TOKEN` in the service and CLI environments to require a token. [HTTP](
 Save `reader.yaml`. This example removes write access across the file system, disables Python, and restricts Shell to reading project files. Other enabled Jobs keep their default visibility.
 
 ```yaml
-extends: file_system
+plugins:
+  - file-system
 service:
   port: 2444
 components:
   file_system:
-    file-system.default:
+    default:
       settings:
         read_only: true
         commands:
@@ -28,13 +29,13 @@ components:
           - ls
           - rg
 jobs:
-  file-system.refresh_indexes:
+  refresh_indexes:
     enabled: false
-  file-system.reconcile_indexes:
+  reconcile_indexes:
     enabled: false
-  file-system.python:
+  python:
     enabled: false
-  file-system.shell:
+  shell:
     steps:
       - backend: fs_shell_step
         settings:
@@ -45,7 +46,7 @@ jobs:
 
 Start with an existing project directory. [FileSystem](../../reme/plugins/file_system/components/file_system/service.py) honors `read_only` even when a Step requests a writable path. Restricting the command list also removes `python` and `python3` from Shell.
 
-Set `jobs.file-system.shell.allowed_paths` to `["remefs://project/team"]` to limit the whole Job to one subtree. For different limits per Step, set `steps[].settings.allowed_paths` on each Step. Choose one form per Job. Configuring both prevents startup.
+Set `jobs.shell.allowed_paths` to `["remefs://project/team"]` to limit the whole Job to one subtree. For different limits per Step, set `steps[].settings.allowed_paths` on each Step. Choose one form per Job. Configuring both prevents startup.
 
 Local, SQLite and SFTP all use ReMeFS URIs. Each operation must satisfy the global `allowed_paths`, the Job or Step `allowed_paths`, the agent’s injected `_allowed_paths` and the Step’s read and write permissions. An omitted limit adds no restriction. An empty list denies access. An existing file grants access only to that file for the duration of the call. A directory or a path that does not yet exist covers its subtree.
 
@@ -68,22 +69,6 @@ reme shell cmd="echo test > remefs://project/check.md"
 
 `enabled: false` disables execution, including scheduled runs. `expose: false` hides an enabled Job from the CLI, HTTP and MCP while retaining internal calls and schedules. For example, `read_inbox` is available only inside a processing batch. A Step can grant less file access than the service.
 
-## Embedded applications
+<a id="embedded-applications"></a>
 
-```python
-import asyncio
-
-from reme import ReMe
-
-
-async def main():
-    async with ReMe(config="file_system", workspace={"root": ".reme-sdk"}) as app:
-        result = await app.call("version")
-        assert result.success, result.metadata
-        print(result.answer)
-
-
-asyncio.run(main())
-```
-
-The [application](../../reme/app/core/application.py) closes components in reverse dependency order. Scheduling is off in this embedded example. A [supervised service](./configuration.md#framework-jobs) runs schedules and supports [worker replacement](./http_api.md#restart).
+For a workspace owned by a Python process, see [Embed ReMe in Python](./embedding.md).

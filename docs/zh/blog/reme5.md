@@ -7,8 +7,6 @@ sidebar: false
 
 # ReMe 5：从记忆基础设施到上下文层
 
-[ReMe 博客](./index.md) · [English](https://reme.agentscope.io/en/blog/reme5)
-
 周二，你用同一个消息 ID 连发两次邮件，收件箱里只有一封。周三，你在两次发送之间重启了邮件服务，这回收到了两封。
 
 评审时，同事问你一个问题。
@@ -39,14 +37,14 @@ sidebar: false
 
 这只证明服务端在客户端超时前接收了邮件。下面的“复用 ID 测试”还是待办。**待办和测试结果可能命中同一组关键词。**
 
-用[搜索](../memory_search.md)定位笔记，再用 [Shell](../shell.md) 读前后几行。测试多了，还可以用 [Python CodeAct](../python.md) 按消息 ID 统计投递数。`file_system` 预设就能完成这些操作，无需模型。
+用[搜索](../memory_search.md)定位笔记，再用 [Shell](../shell.md) 读前后几行。测试多了，还可以用 [Python CodeAct](../python.md) 按消息 ID 统计投递数。`file-system` 插件就能完成这些操作，无需模型。
 
 ::: details 助手能读哪些文件？搜索结果从哪来？
 Python 代码在沙箱里运行，通过内置的 `reme` 对象访问文件。ReMe 会检查允许执行的操作和路径。
 
 ![Python 在沙箱中请求读取文件，ReMe 核对操作和路径后再访问存储](../../figure/reme5/files.svg)
 
-全文、标签和链接索引帮你从不同线索找到笔记。上下文索引单独收录各个记忆目录里的摘要，两个预设都能查询。
+全文、标签和链接索引帮你从不同线索找到笔记。上下文索引单独收录各个记忆目录里的摘要，只启用文件系统插件也能查询。
 
 ![全文、标签和链接来自笔记，上下文索引来自摘要](../../figure/reme5/index.svg)
 :::

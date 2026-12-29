@@ -37,5 +37,3 @@ BFCL-V3 提高了 5.57 个百分点。评估使用成本还需记录调用次数
 - 评估单次调用 · [parse_tool_call_result_prompt.yaml](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/toolmemory/parse_tool_call_result_prompt.yaml)
 - 总结多次调用 · [summary_tool_memory_prompt.yaml](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/toolmemory/summary_tool_memory_prompt.yaml)
 - 读写工具经验 · [tool_memory.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/toolmemory/tool_memory.py)
-
-[回到总览](../research.md)

@@ -4,6 +4,8 @@
 
 以下为 2026-12-28 的定向实验记录。模型回放使用 ReMe 的 Codex Agent、`qwen4-35b-a3b` 和 `xhigh`。实验结果仅代表所测样本。未标明已实施的代码和提示词均为提案。原始日志、密钥和本地回放文件不随文档分发。
 
+文中跨项目读取和修改摘要被拦截的记录反映实验当时的权限设置。按[现行方案](architecture-review.md#32-file-system-与-context-解耦)，助手调用文件工具与普通调用共用 ReMeFS 权限。
+
 | 顺序 | 状态 | 已观察到的问题 | 代码负责 | Prompt 负责 |
 | --- | --- | --- | --- | --- |
 | 1 | 已改 | P1 把助手的提醒写成用户要求 | 保留角色和出处，回放核对原意 | 区分转述、建议和授权 |
@@ -26,13 +28,13 @@
 
 向 `auto_memory` 投递“ORC-531 卡在 T91，下一步只复测，未经允许不发布”。只收回测试工具的写权限，保留读取权限。分别用默认任务和“写失败立即停止并报告”的任务运行。两次模型都报告写入失败，Job 却都返回 `completed`，待办由 1 变 0。恢复权限，重启并重扫后均为 `skipped`。
 
-[prepare](../../reme/plugins/context_agent/components/agent/base.py) 会预建空的 `SUMMARY.md`，因此文件存在不能证明交接已经保存。[_execute](../../reme/plugins/context_agent/components/agent/base.py) 检查模型终态和 `read_complete`，随后在 `verified()` 内执行 `ack`。[verified](../../reme/plugins/context_agent/components/agent/run.py) 复核输入证据，无法证明输出已保存。[BatchInbox.ack](../../reme/plugins/context/components/inbox/batch.py) 则按已选输入移除待办。
+[prepare](../../reme/plugins/context/components/agent/context.py) 会预建空的 `SUMMARY.md`，因此文件存在不能证明交接已经保存。实验时 [_execute](../../reme/plugins/context/components/agent/context.py) 还检查阅读进度。[4.1 调整后](architecture-review.md#32-file-system-与-context-解耦)，模型返回 `completed` 即进入 `verified()` 校验，通过后执行 `ack`。[verified](../../reme/plugins/context/components/agent/run.py) 复核输入证据，无法证明输出已保存。[BatchInbox.ack](../../reme/plugins/context/components/inbox/batch.py) 则按已选输入移除待办。
 
 **错误出在发起确认的条件。** 本轮只在 `auto_memory` 上注入了真实写失败。其他后台助手共用执行路径，需补回归，不能将两次故障注入当作日常失败率。
 
 ### 2. 代码方案
 
-**先用现有结构化输出通道报告结论。** 在 `context_agent/schema/` 新增批次结果模型，仅在 `ContextAgent._reply` 中传给 `agent_wrapper.reply(..., output_schema=BatchDecision)`。保持 [AgentReply](../../reme/plugins/context_agent/schema/agent_reply.py) 的 `status`、事件流和普通聊天协议不变。模型返回的 `summary` 只供诊断，代码不匹配自然语言关键词。
+**先用现有结构化输出通道报告结论。** 在 `context/schema/` 新增批次结果模型，仅在 `ContextAgent._reply` 中传给 `agent_wrapper.reply(..., output_schema=BatchDecision)`。保持 [AgentReply](../../app/src/schema/agent.py) 的 `status`、事件流和普通聊天协议不变。模型返回的 `summary` 只供诊断，代码不匹配自然语言关键词。
 
 ```python
 from typing import Literal
@@ -45,9 +47,9 @@ class BatchDecision(BaseModel):
     summary: str = Field(min_length=1)
 
 def can_finish(
-    decision: BatchDecision, *, read_complete: bool, unresolved: bool, verified_changes: int
+    decision: BatchDecision, *, unresolved: bool, verified_changes: int
 ) -> bool:
-    if not read_complete or unresolved or decision.outcome == "blocked":
+    if unresolved or decision.outcome == "blocked":
         return False
     if decision.outcome == "unchanged":
         return verified_changes == 0
@@ -56,14 +58,14 @@ def can_finish(
 
 `unresolved` 和 `verified_changes` 都由运行时产生。前者涵盖缺失、失败、部分完成或结果未知的必需操作。后者只统计已核实的实际变更。先检查未完成项，防止只写了一份草稿也能过关。字段已满足、工具返回 `changed=false` 时，该项已核对，变更计数不增加。整批都无需变更时允许 `unchanged`。
 
-**再从工具层收集证据。** 复用 [invoke_tool](../../reme/plugins/context_agent/runtime/tools.py) 和 [current_run](../../reme/core/job_scope.py) 的可信批次身份。在权限检查、参数校验和 Job 返回的边界记录操作，覆盖失败返回与异常。不要依赖 Codex 格式化后的工具文本，也不要把模型给出的路径当作授权。普通 File System 调用无需创建批次状态。
+**再从工具层收集证据。** 复用 [BoundTool.invoke](../../app/src/core/agent_tools.py) 和 [current_run](../../reme/core/tools/scope.py) 的可信批次身份。在权限检查、参数校验和 Job 返回的边界记录操作，覆盖失败返回与异常。不要依赖 Codex 格式化后的工具文本，也不要把模型给出的路径当作授权。普通 File System 调用无需创建批次状态。
 
 | 操作 | 如何记录 | 何时算完成 |
 | --- | --- | --- |
 | `apply_patch` | 复用[补丁计划](../../reme/plugins/file_system/components/file_system/operations.py)的操作、源和目标，逐项记录。解析前就失败的请求保留失败标记 | 对照实际 `changed_paths` 与预期操作。多文件只写了一部分、移动后旧文件仍在，都保留未完成项 |
 | `update_frontmatter` | 按路径、字段和期望值匹配 [Step 回执](../../reme/plugins/file_system/steps/update_frontmatter.py) | 成功写入，或工具确认同一字段已等于期望值。修改别的字段无法抵消失败 |
 | Shell、Python | [执行上下文](../../reme/plugins/file_system/runtime/context.py)记录实际写请求和已提交路径，失败时也保留。用执行器的写权限检查与变更记录区分读写 | 已尝试写却超时、出错或只改了一部分时，先按原权限复核。搜索无匹配、只读探测被拒不算写失败 |
-| `reminder_outbox` | [发送端](../../reme/plugins/context_agent/steps/reminder.py)只记录 `add` 和 `cancel`。按接收方返回的 `notice_id` 与状态核对 | 确认新增或撤销已生效。`list` 仅供查询。已发送的提醒与记忆写入分开核对 |
+| `reminder_outbox` | [发送端](../../reme/plugins/context/steps/reminder.py)只记录 `add` 和 `cancel`。按接收方返回的 `notice_id` 与状态核对 | 确认新增或撤销已生效。`list` 仅供查询。已发送的提醒与记忆写入分开核对 |
 
 具体实现时，在 `ContextRun` 关联的批次对象里记录每项操作的目标、结果和未完成原因。一次调用开始前登记，结束后更新。可并发的工具按调用分别记录，结束批次前等待全部返回。File System 只提供通用变更信息，禁止反向依赖 Context Agent。日志仅记操作类型、数量和错误码，不写入原文、完整命令或提醒正文。
 
@@ -88,7 +90,6 @@ async def verify_completion(run, reply) -> bool:
     run.validate()
     return can_finish(
         decision,
-        read_complete=run.read_complete,
         unresolved=effects.unresolved,
         verified_changes=effects.verified_changes,
     )
@@ -105,14 +106,14 @@ async def verify_completion(run, reply) -> bool:
                          await self.inbox.ack(run.refs)
 ```
 
-- 未完成时沿用 [RunContextAgentStep](../../reme/plugins/context_agent/steps/run.py) 的 `agent_failed` 错误，保留 `ready`，不再追加一次“请你确认成功”的模型调用。
+- 未完成时沿用 [RunContextAgentStep](../../reme/plugins/context/steps/run.py) 的 `agent_failed` 错误，保留 `ready`，不再追加一次“请你确认成功”的模型调用。
 - `replace(run)` 会重建尝试。一次尝试的读取权限、回调和 `run_id` 必须失效。将已经发生的写入和仍然未知的结果单独保存在同一批次内，不能因换了尝试就清零。明确禁写时停止本批。可重试错误仍共用现有三次预算。只有 `ack` 短暂失败时只重试 `ack`。
-- 进程重启后先读现状，再补缺项。相同来源和内容的提醒已有[去重逻辑](../../reme/plugins/context_agent/components/inbox/reme.py)。重新生成不同措辞可能绕过文本去重，按原始输入和业务事件核对已发提醒。纯行情 `Delivery(ref=None)` 没有可保留的队列项，失败需显式上报，下次重新采样。若要求跨重启重放同一采样，需由财经插件另行持久化该事件。
-- [Codex](../../reme/plugins/context_agent/components/agent_wrapper/codex/wrapper.py) 会解析 JSON，仍需本地严格校验。[AgentScope](../../reme/plugins/context_agent/components/agent_wrapper/agentscope/wrapper.py) 可能额外调用模型生成结构化结果。上线前先验证 Codex + Qwen 的工具调用和最终结构化返回，再测 Claude Code 和 AgentScope。缺失或非法结果保留待办，禁止回退到只看 `completed`。
+- 进程重启后先读现状，再补缺项。相同来源和内容的提醒已有[去重逻辑](../../reme/plugins/context/components/inbox/reminder.py)。重新生成不同措辞可能绕过文本去重，按原始输入和业务事件核对已发提醒。纯行情 `Delivery(ref=None)` 没有可保留的队列项，失败需显式上报，下次重新采样。若要求跨重启重放同一采样，需由财经插件另行持久化该事件。
+- [Codex](../../app/src/components/agent_wrapper/codex/wrapper.py) 会解析 JSON，仍需本地严格校验。[AgentScope](../../app/src/components/agent_wrapper/agentscope/wrapper.py) 可能额外调用模型生成结构化结果。上线前先验证 Codex + Qwen 的工具调用和最终结构化返回，再测 Claude Code 和 AgentScope。缺失或非法结果保留待办，禁止回退到只看 `completed`。
 
 ### 4. 配套 Prompt
 
-替换 [后台通用角色](../../reme/plugins/context_agent/components/agent/base.yaml) 最后关于核实结果、用一句话结束的两条。与结构化输出代码同时启用，保留现有任务覆盖和工具授权。
+替换 [后台通用角色](../../reme/plugins/context/components/agent/context.yaml) 最后关于核实结果、用一句话结束的两条。与结构化输出代码同时启用，保留现有任务覆盖和工具授权。
 
 ```yaml
 system_prompt_zh: |-
@@ -133,7 +134,7 @@ system_prompt: |-
 
 ### 代码改法
 
-[Codex 采集器](../../reme/plugins/connector_harness/components/watcher/codex.py) 已经区分 `user` 和 `assistant`。保留现有原文和[分段读取](../../reme/plugins/context_agent/steps/read_inbox.yaml)，不用为此新增一套摘要格式。回放用例同时给出用户原文、助手原文、允许写入的事实与禁止推导的结论。分别检查摘要、主题的 `description` 和正文，特别是下一步、授权和因果关系。
+[Codex 采集器](../../reme/plugins/context/components/connector/harness/codex.py) 已经区分 `user` 和 `assistant`。保留现有原文和[分段读取](../../reme/plugins/context/steps/read_inbox.yaml)，不用为此新增一套摘要格式。回放用例同时给出用户原文、助手原文、允许写入的事实与禁止推导的结论。分别检查摘要、主题的 `description` 和正文，特别是下一步、授权和因果关系。
 
 | 输入证据 | 合格的记忆 | 应拦下的错误 |
 | --- | --- | --- |
@@ -146,13 +147,13 @@ system_prompt: |-
 
 ### Prompt 改法
 
-第一版只强调核对原话，模型仍将他人的代读要求归给用户。现已把说话人和授权范围融入[通用角色的证据判断](../../reme/plugins/context_agent/components/agent/base.yaml)。以下专用任务模板保留原样。
+第一版只强调核对原话，模型仍将他人的代读要求归给用户。现已把说话人和授权范围融入[通用角色的证据判断](../../reme/plugins/context/components/agent/context.yaml)。以下专用任务模板保留原样。
 
 | 位置 | 中文建议 | English |
 | --- | --- | --- |
-| [auto-memory](../../reme/plugins/auto_memory/components/agent.yaml) 的下一步 | 只写用户已同意的下一步。缺日志时写“原因未知，缺日志”。拿到新证据后更新原因，分开记录每台设备的结果。 | Keep only agreed next steps. When logs are missing, record the cause as unknown. Update the cause when evidence arrives and report results per device. |
-| [auto-project](../../reme/plugins/auto_project/components/agent.yaml) 的跨会话合并 | 分开核对已决定的参数、代码是否已改和验证结果。范围变更只覆盖明确指出的部分。仅凭同日出现，无法判断某次修复属于哪个版本。 | Check the decision, implementation and test result separately. Apply exceptions only to their stated scope. Dates alone cannot tie a fix to a release. |
-| [auto-dream](../../reme/plugins/auto_dream/components/agent.yaml) | 保留现行规则。实测已正确处理否认草稿、临时英文回复和长期邮件例外，不再加一层相同指令。 | Keep the existing draft, withdrawal and exception rules. No prompt change proposed. |
+| [auto_memory](../../reme/plugins/context/components/agent/memory.yaml) 的下一步 | 只写用户已同意的下一步。缺日志时写“原因未知，缺日志”。拿到新证据后更新原因，分开记录每台设备的结果。 | Keep only agreed next steps. When logs are missing, record the cause as unknown. Update the cause when evidence arrives and report results per device. |
+| [auto_project](../../reme/plugins/context/components/agent/project.yaml) 的跨会话合并 | 分开核对已决定的参数、代码是否已改和验证结果。范围变更只覆盖明确指出的部分。仅凭同日出现，无法判断某次修复属于哪个版本。 | Check the decision, implementation and test result separately. Apply exceptions only to their stated scope. Dates alone cannot tie a fix to a release. |
+| [auto_dream](../../reme/plugins/context/components/agent/dream.yaml) | 保留现行规则。实测已正确处理否认草稿、临时英文回复和长期邮件例外，不再加一层相同指令。 | Keep the existing draft, withdrawal and exception rules. No prompt change proposed. |
 
 **定向复测。** 从默认回放第 8 轮的记忆快照出发，在两个隔离工作区分别重跑原始第 9、10 轮。两次都保留了第三方请求和用户检查权限的区别，后续整理也没有再写成“用户要求转发”。另用一次真实开发会话的三轮记录复测拆分 `cleanup_resources`。本次改前、改后均未生成“接手人下一步核实提交”的额外待办，无法把这一点归因于新提示。真实模型复测使用中文，英文只验证了加载和展示。
 
@@ -249,7 +250,7 @@ Review summary citations. If a topic supports the same conclusion, keep the conc
 Otherwise keep essential sources in the summary. Preserve existing evidence and dates when nothing changed.
 ```
 
-[read_inbox 的说明](../../reme/plugins/context_agent/steps/read_inbox.yaml)继续要求读全所有输入，原样保留所引用的 `resource_path`、`generation`、`turn_id` 和 `ranges`。短摘要可写成“批量导入重试 1 次，其余 3 次。T9 真机复测 7/7 通过。T12 仍有 1 项失败，日志已齐，下一步仅排查。”若已拆主题，再加当前目录下真实存在的主题入口。
+[read_inbox 的说明](../../reme/plugins/context/steps/read_inbox.yaml)继续要求读全所有输入，原样保留所引用的 `resource_path`、`generation`、`turn_id` 和 `ranges`。短摘要可写成“批量导入重试 1 次，其余 3 次。T9 真机复测 7/7 通过。T12 仍有 1 项失败，日志已齐，下一步仅排查。”若已拆主题，再加当前目录下真实存在的主题入口。
 
 ## 四、File System 的授权和工具调用
 
@@ -266,15 +267,15 @@ Otherwise keep essential sources in the summary. Preserve existing evidence and 
 
 ### 第 9 项，Agent 工具参数
 
-**标签数组已统一。** SQLite 第 5 轮中，Qwen 连续 3 次把 `["统计","审计"]` 当成字符串传给 `memory_tags`。工具已经给过正确示例。现在通过 [Agent 工具入口](../../reme/plugins/context_agent/runtime/tools.py)标记调用来源。普通 Agent 和 Context Agent 更新[索引标签字段](../../reme/plugins/file_system/steps/update_frontmatter.py)时都只解析一层，再校验标签、去重并检查上限。直接调用 API 仍须传数组，其他字段原样保留。没有增加 Prompt。
+**标签数组已统一。** SQLite 第 5 轮中，Qwen 连续 3 次把 `["统计","审计"]` 当成字符串传给 `memory_tags`。工具已经给过正确示例。现在通过 [Agent 工具入口](../../app/src/core/agent_tools.py)标记调用来源。普通 Agent 和 Context Agent 更新[索引标签字段](../../reme/plugins/file_system/steps/update_frontmatter.py)时都只解析一层，再校验标签、去重并检查上限。直接调用 API 仍须传数组，其他字段原样保留。没有增加 Prompt。
 
 **定向验证。** 读取模型在 SQLite 第 5 轮的调用记录，通过 Agent 工具入口按原顺序重放三次失败的标签参数。SQLite 三次均成功，`changed` 依次为 `true`、`false`、`false`，按两个标签联合搜索命中该文件。另有 5 个测试通过，覆盖 Local、SQLite、后台记忆、普通 API、非法标签和多层编码。此轮没有重新调用模型。
 
-**多路径查询已改。** 第 10 轮的 `traverse.path` 是包含 5 个路径的 JSON 字符串。现在路径和索引标签共用[一次解析](../../reme/core/job_scope.py)。只有 Agent 工具调用会解析这两个字段中的数组字符串。单条 URI 和直接传入的数组保持原样。路径继续使用 `RemeUri` 校验，按输入顺序去重，最多 1,000 个不同起点。任一起点越权，整次查询返回 `forbidden`。
+**多路径查询已改。** 第 10 轮的 `traverse.path` 是包含 5 个路径的 JSON 字符串。现在路径和索引标签共用[一次解析](../../reme/core/tools/scope.py)。只有 Agent 工具调用会解析这两个字段中的数组字符串。单条 URI 和直接传入的数组保持原样。路径继续使用 `RemeUri` 校验，按输入顺序去重，最多 1,000 个不同起点。任一起点越权，整次查询返回 `forbidden`。
 
 **定向回放。** 使用 第 10 轮失败的原始参数和原项目 Markdown 文件，分别在全新的 Local、SQLite 工作区调用 Agent 工具。两个后端都返回 5 个起点、6 个节点、6 条边，正文和图数据与直接传数组完全相同。混入越权路径后整次拒绝。另将第 5 轮的 3 次标签调用在两个后端重放，都只写了 1 次。定向检查发现一个旧测试仍使用 `plugin` 授权，改为 `remefs://plugin` 后保留原来的拒绝访问断言。55 个相关测试通过，未重新调用模型或跑全量回归。
 
-**纯改名已改。** 原始第 8 轮中，Local 和 SQLite 都先尝试了只含 `Move to` 的更新，收到 `empty file update` 后改用 Shell。Codex CLI 0.180.0 的隔离测试也拒绝了这种写法。保留 [Rust 解析器](../../rust/src/tools/patch/parse.rs)的非空修改块要求。
+**纯改名已改。** 原始第 8 轮中，Local 和 SQLite 都先尝试了只含 `Move to` 的更新，收到 `empty file update` 后改用 Shell。Codex CLI 0.180.0 的隔离测试也拒绝了这种写法。保留 [Rust 解析器](../../engine/src/tools/patch/parse.rs)的非空修改块要求。
 
 [ReMe Shell](../../reme/plugins/file_system/components/file_system/shell/commands.py) 复用存储层的 `rename(overwrite=False)`，由后端在改名时拒绝覆盖。参照 [GNU mv](https://man7.org/linux/man-pages/man1/mv.1.html) 的防覆盖选项，`--update=none-fail` 遇到已有目标时报告目标路径、返回 1，后续 `&&` 命令停止。`--update=none`、`-n`、`--no-clobber` 静默跳过已有目标，仍返回成功。禁止把这种成功当成文件已移动。普通 `mv` 和 `--update=all` 保留默认覆盖行为。`-f` 与 `-n` 取最后一个。未引入按时间比较的 `older` 模式。
 
@@ -344,7 +345,7 @@ mv --update=none-fail remefs://project/Orchid/stats.md remefs://project/Orchid/a
 
 | 场景 | 预期行为 |
 | --- | --- |
-| 未读完，或输入在处理期间变更 | 不确认，重新核对有效输入 |
+| 输入在处理期间变更 | 不确认，重新核对有效输入 |
 | 读完且确实无需修改，包括无匹配的只读搜索 | 正常确认，不为过检查创建空笔记 |
 | 交接已保存，或写失败后同一目标已修好 | 核对成功后确认一次 |
 | 写权限被拒，模型返回 blocked、applied 或 unchanged | 三种均不确认。恢复权限后再跑，验证交接已保存 |
@@ -367,7 +368,7 @@ mv --update=none-fail remefs://project/Orchid/stats.md remefs://project/Orchid/a
 ### 分清三个位置
 
 1. **Harness 原生日志。** 客户端可能同时记录用户消息、助手回复、工具调用、返回值和 Skill 内容。保留客户端原有记录策略。
-2. **ReMe 会话副本。** [CodexWatcher](../../reme/plugins/connector_harness/components/watcher/codex.py) 从消息事件中提取用户和助手发言，独立的工具调用与返回事件不会直接变成对话行。助手复述到正文里的内容仍可被采集。Skill 的消息格式要分客户端核对。
+2. **ReMe 会话副本。** [CodexWatcher](../../reme/plugins/context/components/connector/harness/codex.py) 从消息事件中提取用户和助手发言，独立的工具调用与返回事件不会直接变成对话行。助手复述到正文里的内容仍可被采集。Skill 的消息格式要分客户端核对。
 3. **后台记忆。** 建议保留能改变后续行动的新信息。不能只看对话中有没有出现 `list_context`、`reme` 或 Skill 名字就丢掉整轮。仅凭助手复述，也不能认定用户再次确认了旧结论。
 
 | 对话内容 | 建议的记忆处理 |
@@ -406,15 +407,15 @@ mv --update=none-fail remefs://project/Orchid/stats.md remefs://project/Orchid/a
 
 #### Codex
 
-用户说“请使用 `$reme-cli` 查询项目摘要”表达了自己的意图。Codex 随后附带的 Skill 使用说明也标为 `user`，但有单独的内容来源。[Codex 的用户消息解析](../../reme/plugins/connector_harness/components/watcher/codex.py) 只在 `content_item_kinds` 与内容块一一对应时，从新采集的对话正文里排除标记为 `skills.selected_skill_instructions` 的块。此规则适用于有该标记的所有 Codex Skill。
+用户说“请使用 `$reme-cli` 查询项目摘要”表达了自己的意图。Codex 随后附带的 Skill 使用说明也标为 `user`，但有单独的内容来源。[Codex 的用户消息解析](../../reme/plugins/context/components/connector/harness/codex.py) 只在 `content_item_kinds` 与内容块一一对应时，从新采集的对话正文里排除标记为 `skills.selected_skill_instructions` 的块。此规则适用于有该标记的所有 Codex Skill。
 
 保留用户输入的 Skill 名称、自己粘贴的说明、同一条消息里的补充要求和助手回复。来源缺失或数量不匹配时保留原文。保留 Codex 原生日志和已有的 ReMe 副本，不按 `reme`、`list_context` 或文件名过滤整轮。此项无需改 Prompt。
 
 **为什么不能只加一行过滤条件？** 在隔离进程内临时把该标记加到 `_AUTOMATIC_CONTEXT`，用同一份真实日志对照。新工作区里，三行变成两行，用户 132 字符和助手 65 字符都原样保留。手动输入同文、缺少来源、说明和补充要求混排三例也都保留了用户文字。
 
-用修改前的规则先采集该会话，重启后启用临时过滤，并添加一轮测试问答。直接追加时正常。用包含完整旧内容和新问答的文件替换日志、触发从头回放时，副本出现 **6 行，预期 5 行**。两条旧回复只有 `message_id` 不同。该回复没有原生 ID，[消息编号](../../reme/plugins/connector_harness/components/watcher/base.py) 依赖轮内顺序。跳过说明后，旧回复的编号从 `:3` 变成 `:2`，被当成了新增消息。两次始终使用相同规则的对照均无重复。
+用修改前的规则先采集该会话，重启后启用临时过滤，并添加一轮测试问答。直接追加时正常。用包含完整旧内容和新问答的文件替换日志、触发从头回放时，副本出现 **6 行，预期 5 行**。两条旧回复只有 `message_id` 不同。该回复没有原生 ID，[消息编号](../../reme/plugins/context/components/connector/harness/base.py) 依赖轮内顺序。跳过说明后，旧回复的编号从 `:3` 变成 `:2`，被当成了新增消息。两次始终使用相同规则的对照均无重复。
 
-**实现和复测。** Codex 保留自动块的指纹和原有消息顺序。[JSONL 回放](../../reme/plugins/connector_harness/components/watcher/jsonl_replay.py)验证身份后，在生成会话副本前去掉这些块。用 `77a2d2d1` 先采集真实日志，再用新版重读替换后的文件。原 3 行逐字节不变，新问答只占第 4、5 行，待处理范围分别为 1–3 和 4–5。直接用新版采集同一份原始日志只产生 2 行，保留用户 132 字符和助手 65 字符。混排、手动输入、来源缺失和数量不匹配的用户文字均保留。[回归用例](../../tests/unit/test_harness_watchers.py)覆盖来源判断、编号和日志替换。
+**实现和复测。** Codex 保留自动块的指纹和原有消息顺序。[JSONL 回放](../../reme/plugins/context/components/connector/harness/jsonl_replay.py)验证身份后，在生成会话副本前去掉这些块。用 `77a2d2d1` 先采集真实日志，再用新版重读替换后的文件。原 3 行逐字节不变，新问答只占第 4、5 行，待处理范围分别为 1–3 和 4–5。直接用新版采集同一份原始日志只产生 2 行，保留用户 132 字符和助手 65 字符。混排、手动输入、来源缺失和数量不匹配的用户文字均保留。[回归用例](../../tests/unit/test_harness_watchers.py)覆盖来源判断、编号和日志替换。
 
 #### Claude Code、Hermes 和 OpenClaw
 
@@ -422,9 +423,9 @@ mv --update=none-fail remefs://project/Orchid/stats.md remefs://project/Orchid/a
 
 | 来源 | 证据 | 修改前的观察 |
 | --- | --- | --- |
-| [Claude Code](../../reme/plugins/connector_harness/components/watcher/claude_code.py) | 用本机 Claude Code 2.1.335 的 `claude -p` 生成两份原生日志，分别传入普通问题和带同一问题的 `/reme-cli`。本地模拟模型响应 | 两个文件都扫描成功，但 **0/2 轮入箱**。Skill 说明带 `isMeta=true`，现有规则已能排除。需要单独解决命令参数和普通请求也被过滤的问题 |
-| [Hermes](../../reme/plugins/connector_harness/components/watcher/hermes.py) | 使用本地 Hermes `a227978594` 的 Skill 构造函数、持久化函数和 `SessionDB` 写入测试数据。覆盖单个命令、无参数、叠加命令、长参数和单独保存显示文本 | 展开内容写入 `content` 时，Skill 和请求被视作一条用户消息。若 `content` 仅存命令和参数，展开内容另存于 `api_content`，现有采集结果正确。建议在截断前优先还原用户请求 |
-| [OpenClaw](../../reme/plugins/connector_harness/components/watcher/openclaw.py) | 按 ReMe 支持的 SQLite `transcript_events` 构造记录，含压缩的 `toolResult`、`internal_system`、`inter_session` 和普通用户输入 | 前三种均未进入副本，命令和回复保留。同样的 Skill 正文以无标记的普通用户输入写入时也保留。先沿用当前规则。未跑完整 OpenClaw 客户端，不能断定所有入口都能区分来源 |
+| [Claude Code](../../reme/plugins/context/components/connector/harness/claude_code.py) | 用本机 Claude Code 2.1.335 的 `claude -p` 生成两份原生日志，分别传入普通问题和带同一问题的 `/reme-cli`。本地模拟模型响应 | 两个文件都扫描成功，但 **0/2 轮入箱**。Skill 说明带 `isMeta=true`，现有规则已能排除。需要单独解决命令参数和普通请求也被过滤的问题 |
+| [Hermes](../../reme/plugins/context/components/connector/harness/hermes.py) | 使用本地 Hermes `a227978594` 的 Skill 构造函数、持久化函数和 `SessionDB` 写入测试数据。覆盖单个命令、无参数、叠加命令、长参数和单独保存显示文本 | 展开内容写入 `content` 时，Skill 和请求被视作一条用户消息。若 `content` 仅存命令和参数，展开内容另存于 `api_content`，现有采集结果正确。建议在截断前优先还原用户请求 |
+| [OpenClaw](../../reme/plugins/context/components/connector/harness/openclaw.py) | 按 ReMe 支持的 SQLite `transcript_events` 构造记录，含压缩的 `toolResult`、`internal_system`、`inter_session` 和普通用户输入 | 前三种均未进入副本，命令和回复保留。同样的 Skill 正文以无标记的普通用户输入写入时也保留。先沿用当前规则。未跑完整 OpenClaw 客户端，不能断定所有入口都能区分来源 |
 
 **Claude Code 的对照。** 两条请求都有 `rowSource=local`、`entrypoint=sdk-cli`、`turnOrigin=sdk`，且 `promptId` 与 `turnPromptId` 相等，没有 `origin.kind=human`。修改前的 `generated_prompt` 因此跳过整条请求。仅在隔离进程放行这组字段对应的首条请求后，两轮都恢复为用户和助手各一条。Skill 正文仍排除，普通本地命令、任务通知、显式人工输入和元信息四个对照的行为不变。这个结果只覆盖 `-p`。SDK 调用也可能由程序发起，不能直接把它当作本人授权。正式修改前需区分希望采集的 SDK 请求和自动化任务。
 
@@ -433,12 +434,12 @@ mv --update=none-fail remefs://project/Orchid/stats.md remefs://project/Orchid/a
 **修改后的复测。**
 
 - Claude Code 仅对已验证的 SDK 命令行格式放行请求，保留 `turn_origin: "sdk"` 供识别程序输入。两份实际的 `-p` 日志都各产生一轮，均未收录 Skill 正文。自动任务可能使用相同入口，SDK 来源本身不能证明用户本人授权。
-- [Hermes 解析](../../reme/plugins/connector_harness/components/watcher/hermes_skills.py)在脱敏和长度限制前识别消息边界。五组原生数据库样例都没有收录 Skill 正文。10,220 字符的案例完整保留请求及项目编号，未触发截断。另用原生构造函数验证了单次和连续自动加载、空请求、自动加载后调用命令、带运行说明的有参和无参命令六种情况。手写内容若与完整封装逐字一致，单靠文本无法区分，未知格式保留原文。[测试](../../tests/unit/test_harness_sqlite.py)另覆盖脱敏和不完整输入。
+- [Hermes 解析](../../reme/plugins/context/components/connector/harness/hermes_skills.py)在脱敏和长度限制前识别消息边界。五组原生数据库样例都没有收录 Skill 正文。10,220 字符的案例完整保留请求及项目编号，未触发截断。另用原生构造函数验证了单次和连续自动加载、空请求、自动加载后调用命令、带运行说明的有参和无参命令六种情况。手写内容若与完整封装逐字一致，单靠文本无法区分，未知格式保留原文。[测试](../../tests/unit/test_harness_sqlite.py)另覆盖脱敏和不完整输入。
 - OpenClaw 两组 SQLite 对照结果未变。本次未修改 Rust、公共存储层、记忆 Prompt 或消息长度配置。
 
 ### 2. 纯查询保留对话，跳过记忆写入
 
-[通用角色](../../reme/plugins/context_agent/components/agent/base.yaml)要求先读完本批，纯查询就结束，混合批次只记新信息。用户转述、助手建议和实际授权分别判断。仍按原流程采集和确认，首次处理仍需调用模型。空的 `SUMMARY.md` 可能由框架预建，以实际内容变化为准。
+[通用角色](../../reme/plugins/context/components/agent/context.yaml)要求先读完本批，纯查询就结束，混合批次只记新信息。用户转述、助手建议和实际授权分别判断。仍按原流程采集和确认，首次处理仍需调用模型。空的 `SUMMARY.md` 可能由框架预建，以实际内容变化为准。
 
 会话、项目、全局和财经助手共用这段角色提示。调整后的版本和实验基线都是 8 条。单独追加授权规则的工作区版本有 9 条，融合并采用 E 版后，中文从 611 缩到 524 字符，英文从 2,010 缩到 1,682 字符。仓库原版分别为 532 和 1,729 字符。这里只计公共角色。工作区自定义的 `TASK.md` 仍替换对应任务模板，文件内容不变。
 
@@ -452,13 +453,13 @@ mv --update=none-fail remefs://project/Orchid/stats.md remefs://project/Orchid/a
 
 用相同的 Codex 和模型实测七种中文写法，逐份核对摘要和主题。要求保留决定、执行范围和真实阻碍，省略记忆文件的权限、保存状态和写回建议。只查过摘要就断言线上配置已生效也判失败。
 
-[中英文通用角色](../../reme/plugins/context_agent/components/agent/base.yaml)已采用 E 版，直接记录决定和实际进展，省略记忆文件的保存状态、权限和写回建议。会话助手独立处理 Cedar 更正时，修改前通过 2/3，E 通过 3/3。换成 Maple 调度变更，分别通过 0/3 和 1/3。真实模型回放使用中文，英文核对了加载和展示。
+[中英文通用角色](../../reme/plugins/context/components/agent/context.yaml)已采用 E 版，直接记录决定和实际进展，省略记忆文件的保存状态、权限和写回建议。会话助手独立处理 Cedar 更正时，修改前通过 2/3，E 通过 3/3。换成 Maple 调度变更，分别通过 0/3 和 1/3。真实模型回放使用中文，英文核对了加载和展示。
 
 E 在五次纯查询中没有新增非空笔记，也保留了原任务的权限拒绝。但在三助手并行的 Cedar 补测中，项目和全局都已更新，查询仍返回“摘要仍是旧规则”。仅改提示尚未稳定解决问题。
 
 #### 项目摘要重复全局偏好（第 5 项，观察）
 
-[项目助手](../../reme/plugins/auto_project/components/agent.py)根据工作目录匹配项目。同一轮可以同时有项目决定和个人偏好。[全局任务](../../reme/plugins/auto_dream/components/agent.yaml)明确只保留换到无关项目也适用的信息。[项目任务](../../reme/plugins/auto_project/components/agent.yaml)关注影响后续工作的决定，容易把适用于所有项目的偏好也记下来。以后偏好改变，旧项目可能仍给出过期的顺序。
+[项目助手](../../reme/plugins/context/components/agent/project.py)根据工作目录匹配项目。同一轮可以同时有项目决定和个人偏好。[全局任务](../../reme/plugins/context/components/agent/dream.yaml)明确只保留换到无关项目也适用的信息。[项目任务](../../reme/plugins/context/components/agent/project.yaml)关注影响后续工作的决定，容易把适用于所有项目的偏好也记下来。以后偏好改变，旧项目可能仍给出过期的顺序。
 
 **保留现状。** 单独查询项目时，重复信息可以补足上下文。现有样本只确认了内容重复，尚未发现过期偏好导致错误决策。后续观察用户更改偏好后，项目摘要是否与全局信息冲突。
 
@@ -480,8 +481,8 @@ E 在五次纯查询中没有新增非空笔记，也保留了原任务的权限
 
 ### 1. 采集和读取各自限制了什么
 
-1. [保存会话副本](../../reme/plugins/connector_harness/components/store/harness.py)时，按单条消息合计脱敏后的所有文本块。超限时用户消息保留前后各 1,000 个字符，助手消息保留前后各 500 个字符。另加省略提示，并记录 `omitted_chars` 和完整消息的摘要值。字符数与 token 数不同。客户端日志未改动。副本没有保存的中间内容，后台反复读该副本也看不到。
-2. [收件箱](../../reme/plugins/context/components/inbox/batch.py)默认按 5 项、32 KiB 组织读取清单。[一轮中的多条消息](../../reme/plugins/connector_harness/components/inbox.py)可拆成多个读取范围。超大的单轮单独处理，必要时[先分段读清单](../../reme/plugins/context_agent/components/agent/parts.py)，再读正文。32 KiB 不能用来估算整轮的最大输入量。
+1. [保存会话副本](../../reme/plugins/context/components/resource_store/harness/store.py)时，按单条消息合计脱敏后的所有文本块。超限时用户消息保留前后各 1,000 个字符，助手消息保留前后各 500 个字符。另加省略提示，并记录 `omitted_chars` 和完整消息的摘要值。字符数与 token 数不同。客户端日志未改动。副本没有保存的中间内容，后台反复读该副本也看不到。
+2. [收件箱](../../reme/plugins/context/components/inbox/batch.py)默认按 5 项、32 KiB 组织读取清单。[一轮中的多条消息](../../reme/plugins/context/components/inbox/harness.py)可拆成多个读取范围。超大的单轮单独处理，必要时[先分段读清单](../../reme/plugins/context/components/agent/parts.py)，再读正文。32 KiB 不能用来估算整轮的最大输入量。
 
 | 测试 | 会话副本 | 后台实际能读到的内容 |
 | --- | --- | --- |
@@ -510,12 +511,12 @@ E 在五次纯查询中没有新增非空笔记，也保留了原任务的权限
 
 ### 3. 分角色限制消息长度
 
-**已采用。** 在共享的 Python 采集逻辑中按角色选择默认上限。[来源配置](../../reme/plugins/connector_harness/components/watcher/base.py)的 `max_message_chars` 留空时使用角色默认值，显式设置正整数时该来源的所有角色共用该值。未修改 Rust、Prompt 或单轮总量规则。
+**已采用。** 在共享的 Python 采集逻辑中按角色选择默认上限。[来源配置](../../reme/plugins/context/components/connector/harness/base.py)的 `max_message_chars` 留空时使用角色默认值，显式设置正整数时该来源的所有角色共用该值。未修改 Rust、Prompt 或单轮总量规则。
 
 ### 4. 一轮中有很多条助手进度时，后台需要读多少？（第 6 项，观察）
 
 默认 10 轮案例没有中间进度。已有真实开发会话的 3 轮分别有 4、1、2 条进度，每轮合计 352、36、141 字符。80 条进度是一组压力测试，单轮进度有 76,800 字符，需要分段读取。尚无证据表明日常会话经常达到这个量级。
 
-[采集器](../../reme/plugins/connector_harness/components/watcher/codex.py)会把部分异步提问也归为进度。直接删掉进度可能让用户的“可以”失去上下文。当前[收件箱](../../reme/plugins/connector_harness/components/inbox.py)会拆分长输入，[后台助手](../../reme/plugins/context_agent/components/agent/run.py)须读完本批指定范围。只改 Prompt 无法减少必读内容。
+[采集器](../../reme/plugins/context/components/connector/harness/codex.py)会把部分异步提问也归为进度。直接删掉进度可能让用户的“可以”失去上下文。[收件箱](../../reme/plugins/context/components/inbox/harness.py)会拆分长输入。做这次实验时，框架还会检查阅读进度。4.1 调整后，完整阅读由[提示词](../../reme/plugins/context/steps/read_inbox.yaml)指导。
 
-**先观察。** 保持现有会话副本和必读范围。若在真实长任务里出现明显开销，再对照测试按轮限制后台必读的普通进度，例如 3,000 字符。优先保留用户确认前的提问和最近进展，用户消息和最终回复单独处理。对照时检查来源行号、附件、确认语义和实际读取量。该方案尚未实施。
+**先观察。** 保持现有会话副本和提示词建议的阅读范围。若在真实长任务里出现明显开销，再对照测试按轮限制后台收到的普通进度，例如 3,000 字符。优先保留用户确认前的提问和最近进展，用户消息和最终回复单独处理。对照时检查来源行号、附件、确认语义和实际读取量。该方案尚未实施。

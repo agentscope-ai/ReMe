@@ -82,7 +82,7 @@ In **terminal 1**, choose one mode and leave the service running.
 **File System** lets you read, write and search notes without a model or API key. Start here for the demo below.
 
 ```bash
-reme start config=file_system
+reme start 'plugins=["file-system"]'
 ```
 
 **Context Agent (default)** loads `default.yaml` and includes the file service. By default, ReMe sends new Codex and Claude Code conversations to your model for summarization. [Configure the model](https://reme.agentscope.io/en/start/quick_start_context#model) first. You can also [limit collection to one client](https://reme.agentscope.io/en/start/quick_start_context#start).
@@ -198,28 +198,28 @@ On Tuesday, you test email retries with Codex. Retrying the same message ID deli
 2. **Update the summary.** A [Context Agent](https://reme.agentscope.io/en/principles/context_agent) records “Deduplication fails after a restart” in `SUMMARY.md` and cites both tests in the notes.
 3. **Resume in another session.** Claude Code reads the summary with [`reme list_context`](https://reme.agentscope.io/en/guide/context), checks the cited tests and investigates the cause.
 
-`reme start` selects the file system and three memory agents. Their dependencies add context, agent tools and session collection. Inspect installed plugins with `reme plugin list` and the resolved selection and exposed Jobs with `reme config explain`.
+ReMe ships two plugins. `file-system` owns storage and indexes. `context` adds collectors and agents with their own inboxes. The [default preset](reme/builtin/config/default.yaml) enables local session capture, three memory agents and [Remy](https://reme.agentscope.io/en/guide/reminder) for reminders. For files alone, run `reme start 'plugins=["file-system"]'`. Check installed plugins with `reme plugin list` and active Jobs with `reme config explain`.
 
 | Data Connector | What it collects | Availability |
 | --- | --- | --- |
 | [Harness watcher (JSONL)](https://reme.agentscope.io/en/guide/connector#start) | Codex and Claude Code sessions | Enabled in `default` |
 | [Harness watcher (SQLite)](https://reme.agentscope.io/en/guide/connector#sqlite) | OpenClaw and Hermes sessions | Off by default. Enable each source separately. |
-| [Screen capture](reme/builtin/config/connector.yaml) | PNG snapshots of changed screens | Off by default in `connector` |
+| [Screen capture](reme/builtin/config/default.yaml) | PNG snapshots of changed screens | Off in all three presets by default |
 | [Auto Finance](https://reme.agentscope.io/en/developers/plugins/auto-finance) | Financial news and release calendars | Optional plugin |
 
-With screen recording permission, run `reme start config=connector jobs.connector-screenshot.capture_screen.enabled=true` to sample the screen every five minutes. ReMe saves changed screens in `remefs://resource/screenshots/`. This preset keeps screenshots out of Context Agent inboxes and expires them three days after the last observation by default.
+With screen recording permission, add `jobs.capture_screen.enabled=true` to `reme start` to sample the screen every five minutes alongside session capture. ReMe saves changed screens in `remefs://resource/screenshots/`. ReMe keeps screenshots out of Context Agent inboxes and expires them three days after the last observation by default.
 
 | Built-in Context Agent | Scope | Example of what to remember |
 | --- | --- | --- |
 | `auto_memory` | Session | Reproduced duplicate delivery after a restart. Check the deduplication records next. |
-| `auto-project` | [Mapped project](https://reme.agentscope.io/en/guide/project_memory) | The team decided to fix duplicate delivery before increasing the retry limit. |
-| `auto-dream` | Global | The user asked for all future test reports to start with the conclusion. |
+| `auto_project` | [Mapped project](https://reme.agentscope.io/en/guide/project_memory) | The team decided to fix duplicate delivery before increasing the retry limit. |
+| `auto_dream` | Global | The user asked for all future test reports to start with the conclusion. |
 
 [Summarize conversations automatically](https://reme.agentscope.io/en/start/quick_start_context) · [Check agent progress](https://reme.agentscope.io/en/guide/manage_agent#status) · [View pending reminders](https://reme.agentscope.io/en/guide/reminder) · [Troubleshoot capture](https://reme.agentscope.io/en/guide/connector#check)
 
 ## 🤝 Community and Contributing
 
-Use `from reme import ReMe` for the file system and context layer. To build an application with its own CLI, plugins and credentials, start with `from reme.app import Application` and the [FlowLLM guide](https://flowllm-ai.github.io/flowllm/).
+Use `from reme import ReMe` for the file system and context layer. To build an application with its own CLI, plugins and credentials, install `reme-app` and import `Application` from `reme_app`. For the FlowLLM API see the [FlowLLM guide](https://flowllm-ai.github.io/flowllm/).
 
 We welcome plugins, core features, performance improvements, tests and documentation.
 

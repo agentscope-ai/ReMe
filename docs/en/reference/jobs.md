@@ -26,8 +26,8 @@ Supervised services keep [`manage_service`](../http_api.md#restart) internal by 
 
 ## Read a parameter table
 
-1. **Preset.** `file_system · default` means both presets include the job. A job marked only `default` is absent from the file preset. Your service may [limit jobs](../runtime.md) further.
+1. **Availability.** `plugins=["file-system"]` · `default` means the job works in both the file-only service and the default service. A job marked only `default` needs the full service. Your service may [limit jobs](../runtime.md) further.
 2. **Required fields.** Listing agents with `manage_agent` needs no task text. Selecting `action=update_task` requires `task`. An action name in the requirement column identifies when the condition applies.
 3. **Type.** A project’s `paths` is an array, even for one directory such as `["/work/mailer"]`. Quote the whole array with single quotes in a shell. Send a JSON array over HTTP.
 
-The [generator](../../../github-pages/scripts/generate-content.mjs) reads the [file preset](../../../reme/builtin/config/file_system.yaml), [default preset](../../../reme/builtin/config/default.yaml) and [action parameters](../../../reme/plugins/context_agent/steps/manage.py). Run `reme help` for the commands available on your service.
+The [generator](../../../github-pages/scripts/generate-content.mjs) reads the [file system manifest](../../../reme/plugins/file_system/plugin.yaml), [default preset](../../../reme/builtin/config/default.yaml) and [action parameters](../../../reme/plugins/context/steps/manage_agent.py). Run `reme help` for the commands available on your service.

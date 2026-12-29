@@ -9,7 +9,7 @@ The optional [Auto Finance plugin](./plugins/auto-finance.md) illustrates this p
 1. The [connector](../../plugins/auto-finance/src/reme_auto_finance/components/connector.py) collects news and calendar events from configured sources and queues messages in the `auto-finance` inbox.
 2. [FinanceAgent](../../plugins/auto-finance/src/reme_auto_finance/components/agent.py) also invokes a [market sampler](../../plugins/auto-finance/src/reme_auto_finance/sources/market.py) while preparing inputs. A quiet news cycle still allows sampling. Quotes and messages can enter the same run, with input limits determining individual batches.
 
-The [domain agent](../../reme/plugins/context_agent/components/agent/plugin.py) can maintain summaries and topics under `plugin/auto-finance/`. The base service alone leaves this plugin inactive. See [Domain Context Agent](./plugins/domain_context_agent.md) for custom sources.
+The [domain agent](../../reme/plugins/context/components/agent/plugin.py) can maintain summaries and topics under `plugin/auto-finance/`. The base service alone leaves this plugin inactive. See [Domain Context Agent](./plugins/domain_context_agent.md) for custom sources.
 
 ## Which changes deserve attention?
 
@@ -22,33 +22,46 @@ Consider this example task. Agent instructions and evidence determine the actual
 | Official postponement affects Friday’s report | Revise the date and conditions | Explain the change, impact and decision needed |
 | Friday’s report is cancelled | Keep the new release date | Check whether to cancel the pending reminder |
 
-Two inboxes participate. `auto-finance` receives evidence for analysis. `remy` receives reminders for a personal assistant. Consuming evidence in the first inbox does not automatically create a reminder in the second.
+`auto-finance` and `remy` each own an inbox. The former receives news and market data. The latter receives reminders submitted by background agents. After `auto-finance` acknowledges its input, each submitted reminder stays pending until an external assistant marks it read through `reminder_inbox` or the sender cancels it.
 
 <a id="dedup"></a>
 
-## Who can submit, cancel and acknowledge?
+## Check for duplicates and send a reminder
 
-The [reminder Jobs](../../reme/plugins/context_agent/steps/reminder.py) separate `reminder_outbox` for senders from `reminder_inbox` for recipients. A sender needs a bound recipient and tool access, and must finish reading the batch before adding or cancelling a reminder.
+An [authorized sender](./reminder.md#roles) uses [`reminder_outbox`](https://reme.agentscope.io/en/prompts#tool/reminder_outbox). [Adding or cancelling](../../reme/plugins/context/steps/reminder.py) checks the recipient and the active batch.
 
-| Action | Sender | Recipient |
-| --- | --- | --- |
-| `list` | Inspect reminders it sent | Inspect the bound inbox |
-| `add` | Submit a reminder | — |
-| `cancel` | Cancel its own pending reminder | — |
-| `mark_read` | — | Acknowledge processing |
+| Scenario | Arguments |
+| --- | --- |
+| Check before submitting or after a timeout | `{"action":"list","include_read_hours":24}` |
+| Check pending reminders only | `{"action":"list"}` |
+| Send a new reminder | `{"action":"add","priority":"P1","content":"Mail service release 42 failed. The previous version is still running. Retry the release?"}` |
+| Check the state and receipts by ID | `{"action":"list","notice_id":"NOTICE_ID"}` |
+| Withdraw an obsolete reminder when the task permits | `{"action":"cancel","notice_id":"NOTICE_ID"}` |
 
-The [inbox](../../reme/plugins/context_agent/components/inbox/reme.py) reuses a pending item from the same sender with identical text. The 24-hour [archive window](../../reme/plugins/context_agent/components/inbox/reminder_archive.py) starts at handling for read items and receipt for cancelled items. The agent checks for reworded duplicates.
+- **Check for duplicates.** `include_read_hours` accepts 1–24 and returns pending items plus recent reads by `agent_read_at`. Omit `status` and `notice_id`. Compare the event, impact and next step even when the wording differs.
+- **Pick a priority.** Follow the task instructions. Use P0 for urgent items, P1 for decisions that can wait and P2 for requested digests.
+- **Handle timeouts.** `add` commits immediately. Check the records before retrying missing items verbatim.
 
-For retries, ordered reference IDs identify the batch. Without references the tool uses the current run ID.
+### Which duplicates does ReMe catch?
 
-## Has the notification reached the user?
+The [inbox](../../reme/plugins/context/components/inbox/reminder.py) matches the sender and exact content. A pending item is always reused. Retries of the same batch also keep the ID. The ordered reference IDs identify the batch, falling back to the current run ID for an empty list.
 
-A new entry starts as `pending`. The receiving agent can mark it `read` or the original sender can cancel it (`cancelled`). Either outcome [archives the item](../../reme/plugins/context_agent/components/inbox/reminder_archive.py).
+Across batches, the [archive](../../reme/plugins/context/components/inbox/reminder_archive.py) reuses a record for 24 hours after processing a read item or receiving a cancelled one. The agent still needs to recognize reworded duplicates.
 
-On a `default` service, inspect the full response with history to compare each status with its receipts.
+## Merge, replace or withdraw reminders
+
+Suppose both a release and a retry failed on the same database timeout. The user needs to decide only once.
+
+1. Keep an existing item if it covers both failures. Otherwise, submit the combined message first.
+2. Verify its `notice_id`, content and status. Cancel superseded pending items one at a time only after confirming the retained item is complete and `pending` or `read`. Check the list after a timeout.
+3. Cancel resolved items directly. If a delivered message could mislead the user, send a correction. Recipients can relay a single update and mark each handled ID read separately.
+
+## Verify the final state
+
+Inspect the recipient’s full response on a `default` service.
 
 ```bash
 reme reminder_inbox action=list status=all --json
 ```
 
-Desktop and chat notifications require client integration. Check the channel’s [delivery and user-read receipts](./reminder.md#receipts) independently.
+A `pending` reminder awaits action. Both `read` and `cancelled` are final. Check the channel’s [delivery and user-read receipts](./reminder.md#receipts) independently.

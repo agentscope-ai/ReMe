@@ -49,12 +49,12 @@ for (const lang of ["zh", "en"]) {
   test(lang + " read-only example also disables Python inside Shell", async () => {
     const yaml = (await guide("runtime")).match(/^```yaml\n([\s\S]*?)^```/m);
     const { service, components, jobs } = parse(yaml[1]);
-    assert.equal(components.file_system["file-system.default"].settings.read_only, true);
-    assert.equal(jobs["file-system.python"].enabled, false);
+    assert.equal(components.file_system.default.settings.read_only, true);
+    assert.equal(jobs.python.enabled, false);
     assert.equal(service.port, 2444);
-    assert.deepEqual(components.file_system["file-system.default"].settings.commands, ["cat", "ls", "rg"]);
-    assert.deepEqual(jobs["file-system.shell"].steps[0].settings.read_paths, ["project_dir"]);
-    assert.deepEqual(jobs["file-system.shell"].steps[0].settings.write_paths, []);
+    assert.deepEqual(components.file_system.default.settings.commands, ["cat", "ls", "rg"]);
+    assert.deepEqual(jobs.shell.steps[0].settings.read_paths, ["project_dir"]);
+    assert.deepEqual(jobs.shell.steps[0].settings.write_paths, []);
   });
 
   test(lang + " generated queries use the same paths and IDs as the exercises", async () => {

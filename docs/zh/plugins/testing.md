@@ -8,7 +8,7 @@
 
 ```bash
 python -m pip show reme-auto-finance
-reme config check 'plugins=["auto-finance"]'
+reme config check config=default 'plugins=["auto-finance"]'
 ```
 
 对照[发现的插件入口](./index.md#verify)核对安装位置。配置检查会加载插件，但不会启动定时任务。
@@ -66,9 +66,9 @@ python -m zipfile -l "$out"/reme_auto_finance-*.whl
   source check/bin/activate
   python -m pip install "reme-ai[core]" ./reme_ai-*.whl ./reme_auto_finance-*.whl
   python -m pip check
-  reme config check 'plugins=["auto-finance"]'
+  reme config check config=default 'plugins=["auto-finance"]'
   reme plugin list name=auto-finance
-  reme run 'plugins=["auto-finance"]' workspace.root=./workspace \
+  reme run config=default 'plugins=["auto-finance"]' workspace.root=./workspace \
     manage_agent action=get_task agent_name=auto-finance
 )
 ```

@@ -22,7 +22,7 @@ reme list_context type=project project_name=mailer
 
 ## 先看最近的三次会话 {#recent}
 
-`file_system` 和 `default` 都能查已有摘要，无需调用模型。要找刚聊完的会话，先查最近三份摘要。
+`file-system` 插件能查已有摘要，无需调用模型。要找刚聊完的会话，先查最近三份摘要。
 
 ```bash
 reme list_context type=session limit=3
@@ -75,7 +75,7 @@ reme shell cmd="cat remefs://session/codex/mail-42/retry-checks.md"
 reme shell cmd="sed -n '8,10p' remefs://resource/codex/mail-42/messages.jsonl"
 ```
 
-普通 Shell 只读取获准查看的当前内容。行号可能已变化，不能将当前内容直接当作历史原话。整理 Agent 会根据当前 Inbox 批次在内部核验会话版本和轮次。原文失效或无权访问时，请说明可用证据的范围。
+Shell 读取授权范围内文件的当前内容。行号可能已变化，引用历史原话前请核对原始日志。整理助手在确认批次时复核本批所选的会话版本和轮次。原文失效或无权访问时，请说明可用证据的范围。
 
 ## 统计和翻页
 
@@ -95,9 +95,6 @@ reme list_context harness=codex limit=5 page=2
 | 刚聊完就查不到 | [检查采集进度](./connector.md#check)，确认本轮已经结束。日志、笔记、摘要可能在不同时间出现。 |
 | 能看到文件却查不到摘要 | 对照[目录层级](./indexes/context.md)，检查 `SUMMARY.md` 是否有正文、没有 YAML 文件头。只有主题笔记时可用 `reme search query=retry path=remefs://project/mailer`。 |
 | 加了条件才查不到 | 先去掉过滤条件，从第 1 页查。复制实际返回的名字，例如 Claude Code 用 `claude_code`。再检查调用方的可见范围和[索引刷新](./memory_search.md#refresh)。 |
+| 会话已更新，项目没有结果 | 先[确认目录绑定](./project_memory.md#bind)，再[检查项目助手](./project_memory.md#verify)。 |
 
-## 可选的项目目录绑定
-
-只看会话不需要绑定项目。要把几个仓库里的决定汇总到一起，见[绑定项目目录](./project_memory.md)。绑定后没有摘要时，按[项目检查步骤](./project_memory.md#verify)定位。
-
-参数见[查询实现](../../reme/plugins/file_system/steps/list_context.py)，引用如何校验见[会话版本检查](../../reme/plugins/connector_harness/sessions/transcript.py)和 [Shell 读取逻辑](../../reme/plugins/file_system/steps/execution.py)。
+参数见[查询实现](../../reme/plugins/file_system/steps/list_context.py)，引用如何校验见[会话版本检查](../../reme/plugins/context/components/resource_store/harness/transcript.py)和 [Shell 读取逻辑](../../reme/plugins/file_system/steps/execution.py)。

@@ -7,8 +7,6 @@ sidebar: false
 
 # ReMe 5 — From Memory Infrastructure to a Context Layer
 
-[ReMe Blog](./index.md) · [简体中文](https://reme.agentscope.io/zh/blog/reme5)
-
 On Tuesday you send the same email twice with the same message ID. One copy arrives. On Wednesday you restart the mail service between attempts. This time two copies arrive.
 
 A teammate asks during code review.
@@ -39,14 +37,14 @@ The Markdown notes in the [quick start](../quick_start.md#notes) describe the si
 
 This confirms that the server accepted the message before the client timed out. Testing ID reuse is still a to-do. **A plan and a result can contain the same keywords.**
 
-[Search](../memory_search.md) for the note and use [Shell](../shell.md) to read the surrounding lines. For dozens of tests, use [Python CodeAct](../python.md) to count deliveries by message ID. The `file_system` preset supports all three without a model.
+[Search](../memory_search.md) for the note and use [Shell](../shell.md) to read the surrounding lines. For dozens of tests, use [Python CodeAct](../python.md) to count deliveries by message ID. The `file-system` plugin supports all three without a model.
 
 ::: details What can an agent read, and where do search results come from?
 Python runs in a sandbox. Code accesses files through the built-in `reme` object. ReMe checks the requested operation and path before accessing storage.
 
 ![A sandboxed Python call passes through operation and path checks before it reaches storage](../../figure/reme5/files.svg)
 
-Full-text, tag and link indexes offer three ways to find notes. A separate context index tracks summaries in memory directories. Both presets support these queries.
+Full-text, tag and link indexes offer three ways to find notes. A separate context index tracks summaries in memory directories. These queries work with the file system plugin alone.
 
 ![Notes supply the full-text, tag and link indexes. Summaries supply the context index.](../../figure/reme5/index.svg)
 :::

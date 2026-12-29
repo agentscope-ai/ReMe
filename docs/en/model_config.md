@@ -46,26 +46,30 @@ components:
         as_llm: project_llm
 
   context_agent:
-    auto-project.auto-project:
+    auto_project:
       refs:
         agent_wrapper: project_wrapper
 ```
 
-Run `reme config check config=project.yaml` to check the bindings, then `reme start config=project.yaml`. To run all agents on AgentScope with a separate project model, change the first line to `extends: default_as`. AgentScope instances share session storage and must use the same `session_max_bytes`.
+Run `reme config check config=project.yaml` to check the bindings, then `reme start config=project.yaml`. To run all agents on AgentScope with a separate project model, change the first line to `extends: default_as`.
 
-## Verify an actual model call
+## Verify the project model {#verify}
 
-1. By default, ReMe reads new conversations in `~/.codex/sessions` and `~/.claude/projects` and sends selected content to the model. Confirm those directories or [choose other roots](./quick_start_context.md#start), then start the selected preset.
-2. Start a fresh conversation. Tell the assistant to keep one retry for now and test for duplicates after a restart. Wait for the final reply.
-3. Run the commands below in another terminal. Allow a minute for polling and more time for processing and indexing.
+First confirm the [approved log directories](./connector.md#start). This example changes only the project agent. A session summary alone cannot validate its model.
+
+1. From the launch directory, inspect the resolved model and backend, then check service readiness. The configuration commands read files on disk. Restart after edits.
+2. Complete a conversation in a [bound directory](./project_memory.md#verify) and wait for that project to [qualify for processing](./inbox_scheduling.md#check).
+3. Check the model name and call time in the provider’s logs, then inspect `project.items`. The agent may decide to keep the summary unchanged.
 
 ```bash
+reme config explain config=project.yaml --path components.agent_wrapper.project_wrapper.backend
+reme config explain config=project.yaml --path components.as_llm.project_llm.settings.model
 reme health_check
-reme manage_agent action=list agent_name=auto_memory
-reme list_context type=session limit=3
+reme manage_agent action=list agent_name=auto_project
+reme list_context type=project project_name=mailer
 ```
 
-[`"ready": true`](../../reme/app/steps/system/health_check.py) confirms component startup only. Find the new session and check its `summary` for both the retry decision and the outstanding test. An agent may decide no update is needed. If you see nothing, check the following.
+[`"ready": true`](../../app/src/steps/system/health_check.py) confirms component startup. For a first conversation with the default model, follow the [session exercise](./quick_start_context.md#chat).
 
 | Symptom | First check |
 | --- | --- |

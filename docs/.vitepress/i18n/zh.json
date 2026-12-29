@@ -58,6 +58,7 @@
     "context": "摘要与提醒",
     "connect": "导览与接入",
     "developerStart": "开发入门",
+    "application": "应用开发",
     "plugins": "扩展能力",
     "pluginChecks": "测试与打包",
     "examples": "领域示例",
@@ -85,6 +86,10 @@
     "quick_start_agent": "接入你的 Agent",
     "configuration": "配置文件",
     "architecture": "设计与架构",
+    "embedding": "嵌入 Python 应用",
+    "native_engine": "Rust 引擎与 Python 接口",
+    "agent_wrapper": "AgentWrapper 会话与回复",
+    "routes": "HTTP 与 WebSocket 路由",
     "memory_fs": "记忆文件系统",
     "python_engine": "Python 执行原理",
     "indexes/overview": "索引架构",
@@ -284,7 +289,7 @@
     "guide": {
       "title": "怎么用这份说明？",
       "agent": "任务模板决定整理什么，系统提示词说明如何处理证据和使用工具。这里展示内置模板。用 manage_agent 的 get_task 查看当前工作区实际使用的任务。",
-      "skill": "先看 description，判断助手何时需要这份 Skill。后台助手的系统提示词只列名称、描述和路径，需要时才读取 SKILL.md 正文。",
+      "skill": "先看 description，判断助手何时需要这份 Skill。后台助手从 read_inbox 工具说明中看到名称、描述和路径，需要时才读取 SKILL.md 正文。",
       "tool": "先读工具说明，再在参数页查看所选操作接受的字段。",
       "batch": "这项工具只在后台助手处理一批输入时可用。会话记录和业务消息的格式不同，按来源选择说明。",
       "verify": {
@@ -321,8 +326,8 @@
     },
     "purpose": {
       "auto_memory": "会话摘要",
-      "auto-project": "项目约定与进展",
-      "auto-dream": "长期偏好与提醒",
+      "auto_project": "项目约定与进展",
+      "auto_dream": "长期偏好与提醒",
       "auto-finance": "金融观察 · 可选插件"
     },
     "builtinSkills": "内置 Skills",
@@ -380,8 +385,7 @@
   "jobs": {
     "title": "Job API 参考",
     "description": "从内置配置自动生成的可调用 Job、参数和服务边界。",
-    "intro": "先运行 `reme help` 查看当前服务的命令。下面的 CLI 示例使用默认 HTTP 服务。需要 MCP 时，使用示例下方列出的工具名。本页根据 `file_system.yaml` 和 `default.yaml` 生成。",
-    "visibility": "> 以下仅列出内置预设对外开放的 Job。后台任务和默认私有的定时任务不在此列。",
+    "visibility": "> 以下仅列出对外开放的 Job。后台任务和私有的定时任务不在此列。",
     "transfer": "参数表适用于 [CLI 文件传输](../integration.md#file-transfers)。HTTP 使用工作区 URI 传输文件内容。",
     "empty": "无参数。",
     "guides": {

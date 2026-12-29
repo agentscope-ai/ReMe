@@ -15,12 +15,13 @@
 保存为 `reader.yaml`。这里关闭整个文件系统的写权限和 Python，将 Shell 限制在项目目录内。其他启用的 Job 保持默认可见性。
 
 ```yaml
-extends: file_system
+plugins:
+  - file-system
 service:
   port: 2444
 components:
   file_system:
-    file-system.default:
+    default:
       settings:
         read_only: true
         commands:
@@ -28,13 +29,13 @@ components:
           - ls
           - rg
 jobs:
-  file-system.refresh_indexes:
+  refresh_indexes:
     enabled: false
-  file-system.reconcile_indexes:
+  reconcile_indexes:
     enabled: false
-  file-system.python:
+  python:
     enabled: false
-  file-system.shell:
+  shell:
     steps:
       - backend: fs_shell_step
         settings:
@@ -45,7 +46,7 @@ jobs:
 
 先创建项目目录。即使 Step 请求写权限，[FileSystem](../../reme/plugins/file_system/components/file_system/service.py) 也会遵守 `read_only`。命令列表同时排除了 Shell 中的 `python` 和 `python3`。
 
-将 `jobs.file-system.shell.allowed_paths` 设为 `["remefs://project/team"]`，可把整个 Job 限制在同一个子目录内。各 Step 需要不同范围时，分别设置 `steps[].settings.allowed_paths`。同一个 Job 只能选一种写法，同时设置会在启动时报错。
+将 `jobs.shell.allowed_paths` 设为 `["remefs://project/team"]`，可把整个 Job 限制在同一个子目录内。各 Step 需要不同范围时，分别设置 `steps[].settings.allowed_paths`。同一个 Job 只能选一种写法，同时设置会在启动时报错。
 
 Local、SQLite 和 SFTP 都使用 ReMeFS URI。实际权限取全局 `allowed_paths`、Job 或 Step 的 `allowed_paths`、Agent 注入的 `_allowed_paths` 以及 Step 读写权限的交集。未设置时不额外限制，空列表禁止访问。已有文件在本次调用内只授权该文件本身，目录或尚不存在的路径覆盖其子树。
 
@@ -68,22 +69,6 @@ reme shell cmd="echo test > remefs://project/check.md"
 
 `enabled: false` 停止 Job 执行，包括定时触发。`expose: false` 让启用的 Job 对 CLI、HTTP 和 MCP 隐藏，内部仍可调用或定时触发。例如 `read_inbox` 只能在处理批次内使用。Step 可以进一步收窄文件权限。
 
-## 在程序中使用
+<a id="在程序中使用"></a>
 
-```python
-import asyncio
-
-from reme import ReMe
-
-
-async def main():
-    async with ReMe(config="file_system", workspace={"root": ".reme-sdk"}) as app:
-        result = await app.call("version")
-        assert result.success, result.metadata
-        print(result.answer)
-
-
-asyncio.run(main())
-```
-
-[应用](../../reme/app/core/application.py)按依赖逆序关闭组件。这个嵌入示例不会运行定时任务。[由守护进程托管的服务](./configuration.md#framework-jobs)运行定时任务，并支持[替换工作进程](./http_api.md#restart)。
+在 Python 进程里持有工作区时，按[嵌入示例](./embedding.md)管理启动与关闭。

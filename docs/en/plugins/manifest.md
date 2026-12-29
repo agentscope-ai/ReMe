@@ -15,11 +15,13 @@ auto-finance = "reme_auto_finance"
 
 ### Register implementations {#backends}
 
-Put registered implementations in `components/`, `steps/` or `tasks/`. Keep component base classes with their backends and private helpers beside the backend that uses them. List only modules that define registered classes in `backends`.
+Put registered implementations in `components/`, `steps/` or `tasks/` as needed. Keep shared data contracts in `schema/`. List only modules that define registered classes in `backends`.
+
+For a new component type, put `base.py` and at least one concrete subclass under `components/<type>/`. See the [Skill catalog interface](../../../reme/plugins/context/components/skill_catalog/base.py) and its [local implementation](../../../reme/plugins/context/components/skill_catalog/local.py). When extending an existing type, inherit from the provider’s base class directly.
 
 ```yaml
 requires:
-  - context-agent
+  - context
 backends:
   - components.agent
   - components.connector
@@ -27,7 +29,7 @@ backends:
 
 The two names resolve relative to `reme_auto_finance`. List each module once and mark its implementations with `@register("name")`. A package can re-export classes with `import` and `__all__` in `__init__.py`. The registry collects each class from its defining module. See [a complete Step](./job_step.md#step).
 
-When building or restoring a plan, the framework collects implementations from [`builtin.backends`](../../../reme/app/builtin/manifest.py), `Application.backends` and the selected plugins’ `backends`. The framework and plugin manifests list module paths. The application supplies Python module objects. A Job can reference any registered Step, even if the framework has no default Job for it.
+When building or restoring a plan, the framework collects implementations from [`config.assembly.BACKENDS`](../../../app/src/config/assembly.py), `Application.backends` and the selected plugins’ `backends`. The framework and plugin manifests list module paths. The application supplies Python module objects. A Job can reference any registered Step, even if the framework has no default Job for it.
 
 ### Where do the files go? {#layout}
 
@@ -72,28 +74,31 @@ defaults:
 
 ## Override a setting {#override}
 
-Save `finance-demo.yaml`. Keep the exercise offline while checking the schedule.
+Create [the offline configuration](./index.md#start) at the repository root. Save `finance-interval.yaml` alongside `finance-demo.yaml` to change only the interval.
 
 ```yaml
-plugins:
-  - auto-finance
-jobs:
-  auto-finance.run_auto_finance:
-    enabled: false
+extends: finance-demo.yaml
 schedules:
-  auto-finance.record:
+  record:
     cron: "*/15 * * * *"
 ```
 
 ```bash
-reme config check config=finance-demo.yaml
-reme config explain config=finance-demo.yaml --path schedules.auto-finance.record.cron
+reme config check config=finance-interval.yaml
+reme config explain config=finance-interval.yaml --path schedules.record.cron
+reme config explain config=finance-interval.yaml --path jobs.run_auto_finance.enabled
 ```
+
+The interval resolves to `*/15 * * * *`. The inherited `false` still keeps the collection Job disabled.
 
 ## Selection and precedence {#priority}
 
-`reme start` reads the packaged `default` preset. `config=finance-demo.yaml` selects that file. Use `extends: default` in a file to include the default plugins, or pass `config=default,finance-demo.yaml`. Plugin lists from YAML files combine in order. An explicit CLI `plugins` list replaces the selection. Use fully qualified names such as `auto-finance.record` when names collide.
+`reme start` reads the packaged `default` preset. `config=finance-demo.yaml` selects that file. Here `extends` resolves the standalone configuration relative to the demo file. It inherits shared tools from `default` and removes the local collectors and memory agents. Omit `config=` and pass only `plugins` to skip the presets. Plugin lists from YAML files combine in order. An explicit CLI `plugins` list replaces the selection.
+
+You can change the settings of a plugin Job’s Steps in your deployment. To use a different sequence of Step backends, give the new Job its own name.
 
 ## Startup errors {#errors}
 
-[Discovery](../../../reme/app/plugin/discovery.py) checks installed entry points. The [plugin manager](../../../reme/app/plugin/manager.py) reports missing or circular dependencies with the dependency chain. [Plan validation](../../../reme/app/config/plan.py) checks registered names, settings and references. Check the selected configuration with `reme config check` before starting a worker.
+Within an application, short names must be unique among Jobs, among schedules and within each type of backend or component instance. For example, if two plugins declare a schedule called `record`, startup fails. Rename the schedule in one plugin. To change the interval of an existing schedule, override `schedules.record.cron` as shown above.
+
+[Discovery](../../../app/src/plugin/discovery.py) checks installed entry points. The [plugin manager](../../../app/src/plugin/manager.py) reports missing or circular dependencies with the dependency chain. [Plan validation](../../../app/src/config/compiler.py) checks registered names, settings and references. Check the selected configuration with `reme config check` before starting a worker.

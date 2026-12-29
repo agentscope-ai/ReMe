@@ -8,7 +8,7 @@ Use Auto Finance to check source and installed copies, repeated events and a cle
 
 ```bash
 python -m pip show reme-auto-finance
-reme config check 'plugins=["auto-finance"]'
+reme config check config=default 'plugins=["auto-finance"]'
 ```
 
 Check the package location against the [discovered entry point](./index.md#verify). Plan validation loads the plugin without running its schedules.
@@ -35,7 +35,7 @@ For a smaller starting point, adapt the [mail agent test](./domain_context_agent
 
 ## 3. Inspect the wheel for missing files {#wheel}
 
-An editable installation reads the source tree, so a missing YAML resource can go unnoticed. Build both wheels and inspect the plugin archive.
+An editable installation reads the source tree, so a missing YAML resource can go unnoticed. Build the ReMe and plugin wheels and inspect the plugin archive.
 
 ```bash
 out="$(mktemp -d)"
@@ -66,9 +66,9 @@ Stay in the same terminal to keep `out`. The subshell moves to the temporary dir
   source check/bin/activate
   python -m pip install "reme-ai[core]" ./reme_ai-*.whl ./reme_auto_finance-*.whl
   python -m pip check
-  reme config check 'plugins=["auto-finance"]'
+  reme config check config=default 'plugins=["auto-finance"]'
   reme plugin list name=auto-finance
-  reme run 'plugins=["auto-finance"]' workspace.root=./workspace \
+  reme run config=default 'plugins=["auto-finance"]' workspace.root=./workspace \
     manage_agent action=get_task agent_name=auto-finance
 )
 ```

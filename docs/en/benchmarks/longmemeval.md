@@ -35,5 +35,3 @@ This runs the standard evaluation. For a wrong answer, check ingestion, retrieva
 - Retrieve evidence · [search_v2.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/lme/src/reme_lme/search_v2.py)
 - Judge answers · [llm_judge.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/lme-judge/src/judge_lme/llm_judge.py)
 - Check the evaluation split · [config_home_eval.yaml](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/longmemeval/config_home_eval.yaml)
-
-[HoMe](../papers/home.md) · [Overview](../research.md)

@@ -20,6 +20,8 @@ Here **harness** means the code, prompts and configuration for writing, maintain
 
 On the same 250 held-out [LongMemEval](../benchmarks/longmemeval.md) questions, correct answers rose from 222 to 229. Average token use per answer fell from 43,900 to 17,900. These figures exclude building memory and evaluating candidate changes.
 
+For results on longer conversations, see [HoMe’s BEAM evaluation](../benchmarks/beam.md).
+
 ## Paper and citation
 
 [HoMe: Toward Practical Harness Optimization of Memory Systems for Personal Assistants](https://arxiv.org/abs/2611.34624) · [BibTeX](https://arxiv.org/bibtex/2611.34624)
@@ -32,5 +34,3 @@ Code at `02256ff1`. See the paper for the experimental setup.
 - Prepare a run · [prepare.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/home/examples/prepare.py)
 - Diagnose errors · [diagnostic.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/home/src/reme_home/agent/diagnostic.py)
 - Screen candidates · [candidate_gate.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/home/src/reme_home/agent/candidate_gate.py)
-
-[BEAM](../benchmarks/beam.md) · [Overview](../research.md)

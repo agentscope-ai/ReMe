@@ -1,6 +1,6 @@
 # 部署服务
 
-临时使用可以在本机启动，长期运行可选 Docker Compose。两种方式都用 `file_system`，无需模型。**同一个工作区只启动一个服务。** 已有数据时先[确认存储位置](./file_system.md)。
+临时使用可以在本机启动，长期运行可选 Docker Compose。两个示例都只启动 `file-system`，无需模型。容器默认使用这种方式，`REME_CONFIG` 留空即可。**同一个工作区只启动一个服务。** 已有数据时先[确认存储位置](./file_system.md)。
 
 <a id="本地服务"></a>
 
@@ -34,7 +34,7 @@ export REME_ENV_FILE="$HOME/.config/reme/compose.env"
   python - <<'PY'
 import os, secrets
 with open(os.environ["REME_ENV_FILE"], "x") as f:
-    print("REME_CONFIG=file_system", file=f)
+    print("REME_CONFIG=", file=f)
     print("REME_TOKEN=" + secrets.token_urlsafe(32), file=f)
 PY
 )
@@ -93,7 +93,7 @@ REME_TOKEN="$(sed -n 's/^REME_TOKEN=//p' "$REME_ENV_FILE")" \
 
 本机直接[配置模型和采集目录](./quick_start_context.md)。容器默认只挂载工作区。要采集 Codex 会话，保留 `/data`，在 `volumes` 中追加 `/host/approved/sessions:/logs/codex:ro`，把左侧路径换成获准读取的目录。
 
-在环境文件中设 `REME_CODEX_SESSIONS=/logs/codex`，选择相应的 `REME_CONFIG` 和模型凭据。按[采集指南](./connector.md#start)关闭不需要的来源，重启后[检查新会话](./connector.md#check)。[容器入口](../../scripts/reme_container.py)负责把环境设置传给服务。
+在环境文件中设 `REME_CODEX_SESSIONS=/logs/codex`，设置 `REME_CONFIG=default` 和模型凭据。按[采集指南](./connector.md#start)关闭不需要的来源，重启后[检查新会话](./connector.md#check)。[容器入口](../../scripts/reme_container.py)负责把环境设置传给服务。
 
 ## 重启后检查工作区
 

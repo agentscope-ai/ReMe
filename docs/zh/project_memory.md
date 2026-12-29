@@ -16,7 +16,7 @@
 
 按[体验上下文](./quick_start_context.md#start)启动服务，在另一个终端执行下面的命令。把 `/work/mailer` 换成**会话记录的工作目录**。如果你在远程机器上写代码，就用会话记录里的远程绝对路径。
 
-Codex、Claude Code 和[单独开启的 OpenClaw、Hermes](./connector.md#sqlite) 都按工作目录匹配项目。OpenClaw 从会话头读取 `cwd`，Hermes 从 `sessions.cwd` 读取。日志或数据库所在的目录只用于采集。如果会话没有记录有效的绝对路径，`auto-project` 会跳过这一轮。
+Codex、Claude Code 和[单独开启的 OpenClaw、Hermes](./connector.md#sqlite) 都按工作目录匹配项目。OpenClaw 从会话头读取 `cwd`，Hermes 从 `sessions.cwd` 读取。日志或数据库所在的目录只用于采集。如果会话没有记录有效的绝对路径，`auto_project` 会跳过这一轮。
 
 ```bash
 reme manage_project action=bind project_name=mailer paths='["/work/mailer"]'
@@ -47,12 +47,7 @@ reme manage_project action=list
 
 同一个目录只能绑定一个项目。父目录和子目录都能匹配时，**离当前工作目录最近的那一层优先**。
 
-| 对话时所在的目录 | 归属 | 原因 |
-| --- | --- | --- |
-| `/work/mailer/src` | `mailer` | 在后端目录里 |
-| `/work/mailer-ui` | `mailer` | 前端也绑到同一项目 |
-| `/work/mailer/admin/src` | `admin` | 更近的子目录有自己的绑定 |
-| `/work/mailer-old` | 无 | 名字相似，但不在绑定目录下 |
+上面的 `list` 应当能查到 `mailer` 的两个目录和 `admin` 的一个目录。在 `/work/mailer/admin/src` 发起的对话归 `admin`。相似前缀 `/work/mailer-old` 不会命中。详见[目录匹配规则](./memory.md#match)。
 
 ## 怎么知道项目记忆更新了？ {#verify}
 
@@ -60,12 +55,12 @@ reme manage_project action=list
 
 ```bash
 reme list_context type=session limit=3
-reme manage_agent action=list agent_name=auto-project
+reme manage_agent action=list agent_name=auto_project
 reme list_context type=project project_name=mailer
 ```
 
 1. **新对话进来了吗？** 先看有没有对应的会话摘要。如果没有，先查[会话采集](./connector.md#check)。两个助手各自处理输入，项目助手不用等会话摘要写完。
-2. **项目助手在等什么？** 默认同一项目攒够 5 条输入，或最早一条等满 1 小时，就可以开始整理。两边仓库的输入可以一起算。`has_pending` 是整个助手的状态，无法说明具体哪个项目在排队。
+2. **项目助手在等什么？** 两个仓库的输入合并计入[同一项目的处理条件](./inbox_scheduling.md#check)。`has_pending` 是整个助手的状态，无法说明具体哪个项目在排队。
 3. **项目有结论了吗？** 在 `project.items` 里读 `summary`，核对它有没有把“等测试通过再讨论”写成“已决定增加重试”。只有目录或零散笔记时，查询可能为空。可以直接执行 `reme shell cmd="ls remefs://project/mailer"` 查看文件。
 
 先绑定，再开始需要归入项目的对话。助手处理时没匹配到项目的输入会被跳过，之后补绑不会自动重放。要补上以前的决定，可以在新对话里说明当时的依据和现在的结论。
@@ -92,4 +87,4 @@ reme manage_project action=unbind project_name=mailer paths='["/work/mailer-ui"]
 
 正在整理的一批沿用开始时的项目。每批开始前都会重新核对绑定。改绑或解绑的输入会留到下次选批，旧项目不会接收或确认这些输入。解绑最后一个目录也会保留项目笔记和[自定义整理规则](./manage_agent.md#task)。如果解绑了子项目，记得检查父目录是否仍会接收它的新对话。
 
-受限权限下可以用 `list` 查看可见的绑定。修改绑定需要完整工作区权限。参数见[管理命令](../../reme/plugins/context_agent/steps/manage.py)，目录归属见[项目助手](../../reme/plugins/auto_project/components/agent.py)。
+受限权限下可以用 `list` 查看可见的绑定。修改绑定需要完整工作区权限。参数见[管理命令](../../reme/plugins/context/steps/manage_project.py)，目录归属见[项目助手](../../reme/plugins/context/components/agent/project.py)。

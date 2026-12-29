@@ -17,7 +17,7 @@ reme plugin list
 reme plugin list name=auto-finance
 ```
 
-The [manifest](./manifest.md) declares one direct dependency, `context-agent`. The CLI shows `selected` for plugins listed explicitly in the chosen configuration. A dependency can be active with `selected=false`. Use `reme config explain` on the same configuration to inspect the resolved plan.
+The [manifest](./manifest.md) declares one direct dependency, `context`. The CLI shows `selected` for plugins listed explicitly in the chosen configuration. A dependency can be active with `selected=false`. Use `reme config explain` on the same configuration to inspect the resolved plan.
 
 ## Run the offline tests {#test}
 
@@ -25,13 +25,12 @@ Run the [offline test suite](./testing.md#tests) to verify corrections, retries 
 
 ## Load a plugin {#start}
 
-Save `finance-demo.yaml` alongside the repository README. This selection starts the file system, context, agent framework and finance plugin. The finance Job is off, so no feed is contacted. The demo excludes session capture and screenshots.
+Save `finance-demo.yaml` alongside the repository README. The demo extends the [standalone configuration](../../../plugins/auto-finance/finance.yaml) and disables financial polling. Only the finance agent appears in `manage_agent`. Local session and screen capture stay off. Use a fresh workspace for this offline check.
 
 ```yaml
-plugins:
-  - auto-finance
+extends: plugins/auto-finance/finance.yaml
 jobs:
-  auto-finance.run_auto_finance:
+  run_auto_finance:
     enabled: false
 ```
 
@@ -53,7 +52,7 @@ reme manage_agent action=get_task agent_name=auto-finance
 
 ## Stop and remove {#stop}
 
-Stop with Ctrl+C. Start with `config=file_system` to leave the plugin unloaded. To remove the distribution from the current environment, run `python -m pip uninstall reme-auto-finance`. Workspace files stay in place.
+Stop with Ctrl+C. Run `reme start 'plugins=["file-system"]'` to start a file service without Auto Finance. To remove the distribution from the current environment, run `python -m pip uninstall reme-auto-finance`. Workspace files stay in place.
 
 ## Troubleshooting {#troubleshooting}
 

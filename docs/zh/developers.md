@@ -2,7 +2,7 @@
 
 要让现有助手读写笔记，先看[接入方式](#choose)。要支持新的日志格式、事件、存储或命令，选择[相应的插件示例](#extensions)。
 
-使用文件系统和上下文层时，直接 `from reme import ReMe`。要开发有独立命令行、插件和访问凭据的应用，请用 `from reme.app import Application`，参考 [FlowLLM 开发指南](https://flowllm-ai.github.io/flowllm/zh/)。
+在 [Python 程序中嵌入 ReMe](./embedding.md) 时，直接 `from reme import ReMe`。要开发有独立命令行、插件和访问凭据的应用，可单独安装 `reme-app` 并使用 `from reme_app import Application`。使用 FlowLLM 接口时请参考 [FlowLLM 开发指南](https://flowllm-ai.github.io/flowllm/zh/)。
 
 ## 选一条开发路线 {#route}
 
@@ -17,8 +17,13 @@
 
 | 要改什么 | 由谁负责 |
 | --- | --- |
-| 所有应用都需要的行为 | [`reme.app`](../../reme/app/__init__.py) 随 `reme-ai` 发布。它可以不加载任何 ReMe 插件运行，也不引用 ReMe 的应用代码。 |
-| ReMe 的工作目录或协议输出 | [`reme.core`](../../reme/core/application.py) 负责组装 ReMe。它的[组件基类](../../reme/core/component.py)在 `reme.app.BaseComponent` 上增加了 `workspace_dirs` 和 `agent_root`。 |
+| 模型事件、会话恢复或工具授权 | 从 [AgentWrapper 会话与回复](./agent_wrapper.md)区分框架协议与后端行为。 |
+| 应用需要双向通信或自定义地址 | 在 `Application` 中声明 [HTTP 和 WebSocket 路由](./routes.md)，业务操作交给 Job 执行。 |
+| 所有应用都需要的行为 | [`reme_app`](../../app/src/__init__.py) 由 `reme-app` 独立发布。它可以独立运行，无需安装 ReMe 应用、插件和 Rust 引擎。 |
+| ReMe 需要新增工作区目录 | 在 [WorkspaceDirectories](../../reme/core/workspace/directories.py) 中定义目录。ReMe [组件基类](../../reme/core/application/component.py)通过 `workspace_dirs` 提供这些设置。 |
+| ReMe 需要调整工具权限或输出 | [ReMe](../../reme/core/application/host.py) 为每个工具绑定[本次调用的权限](../../reme/core/tools/binding.py)。CLI、MCP 和助手原生工具共用[结果格式化逻辑](../../reme/core/services/output.py)。 |
+| 多个本地挂载需要协调文件写入 | [LocalStorage](../../reme/plugins/file_system/components/storage/local.py) 通过 `Ref` 共享同一个 `LocalWorkspace`。组件图负责创建和关闭它，无需添加配置。 |
+| Context 要增加一种 Skill 来源 | [components/skill_catalog/base.py](../../reme/plugins/context/components/skill_catalog/base.py) 定义公共接口。在[本地实现](../../reme/plugins/context/components/skill_catalog/local.py)旁边新增子类，并把模块写入 [plugin.yaml](../../reme/plugins/context/plugin.yaml)。 |
 | 某个功能需要新后端、Step 或 Task | 代码和资源跟着插件的[清单](./plugins/manifest.md)放。只有一个后端用的辅助代码就放在该后端的包里。 |
 | 只想换一组插件或修改参数 | 选择[预设](./configuration.md)，或用自己的 YAML 文件覆盖配置。 |
 
@@ -48,21 +53,7 @@ ReMe 包含内置插件。独立安装的 Python 包也可声明自己的 `reme.
 
 ## 想看源码，先看一条命令怎么执行 {#trace}
 
-[启动文件服务](./installation.md#start)，在终端二查参数，再执行一次返回 `hello` 的命令。
-
-```bash
-reme help name=shell
-reme shell cmd="echo hello"
-```
-
-| 你想知道什么 | 在代码里找什么 |
-| --- | --- |
-| 终端里的命令发到哪儿了？ | [CLI 入口](../../reme/__main__.py)识别命令，[客户端](../../reme/app/services/cli/commands.py)把请求发给正在运行的服务 |
-| 谁安排这件事？ | 在[内置配置](../../reme/plugins/file_system/plugin.yaml)里找 `defaults.jobs.shell`。一个 Job 就是一项任务，里面列出要按顺序执行的步骤 |
-| 哪一步处理 `cmd`？ | 找到 `fs_shell_step`，打开 [Shell 步骤](../../reme/plugins/file_system/steps/execution.py)，看它怎样检查权限并调用文件系统 |
-| 它用哪个文件系统？ | [文件步骤](../../reme/plugins/file_system/steps/base.py)用 `Ref` 声明依赖。`shell` 省略实例名，[依赖解析](../../reme/app/core/dependencies.py)选用 `components.file_system.file-system.default` |
-
-切换到 SQLite 只需[改存储配置](./file_system.md)，客户端仍用 `shell`。
+从[一次 Shell 请求](./architecture.md#request)开始，沿清单找到 Step、组件和存储。结果有误时，先分清是[应用框架](../../app/README_ZH.md)、[文件访问](./memory_fs.md)还是 [Rust 字节处理](./native_engine.md#source)的问题。
 
 ## 导入数据类型 {#schemas}
 

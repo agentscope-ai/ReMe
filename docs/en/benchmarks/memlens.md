@@ -38,5 +38,3 @@ Check `memory_complete` in `status.json` and inspect `diagnostics/` for failed r
 - Inspect run artifacts · [artifacts.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/memlens/artifacts.py)
 - Check judging protocol · [protocol.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/memlens-judge/src/judge_memlens/protocol.py)
 - Check sample coverage · [evaluation.md](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/memlens/docs/en/evaluation.md)
-
-[MobileMem-Omni](../benchmarks/mobilemem.md) · [Overview](../research.md)

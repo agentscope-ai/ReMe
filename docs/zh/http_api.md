@@ -14,6 +14,8 @@ curl -sS "$base/jobs/list_context" -H 'Content-Type: application/json' \
 
 先检查 `answer.ready`，再到 `answer.project.items` 中查看[项目摘要](./quick_start.md#summary)。新工作区可能返回空列表。
 
+查询单个 Job 时，`help` 返回可直接调用的短名 `name` 和标明来源的 `full_name`。例如，`shell` 的来源标识是 `file-system.shell`，请求路径为 `/jobs/shell`。
+
 ## 口令验证 {#token}
 
 如果服务端配置了 `REME_TOKEN`，每个请求都要携带这个请求头，包括文件传输。
@@ -34,11 +36,17 @@ reme daemon restart
 reme health_check --json
 ```
 
-守护进程沿用上次成功启动的 CLI 参数和环境变量。每次重启或故障恢复时，应用都会重新读取指定的 YAML。预检失败时，原工作进程继续服务。
+不带参数重启时，守护进程沿用上次成功启动的参数。每次重启或故障恢复时，应用都会重新读取指定的 YAML。预检失败时，原工作进程继续服务。
 
-如果原工作进程停止后才发现新端口被占用，恢复时会丢弃这次失败的 CLI 覆盖参数。如果端口写在 YAML 里，每次重试仍会读取该端口。重试耗尽后服务保持离线。释放端口或修正 YAML 后，在同一工作区运行 `reme daemon restart`。
+只对受信任的管理员启用 `jobs.manage_service.expose=true`。向 `POST /jobs/manage_service` 发送 `{"action":"get_launch"}`，获取 `env`、`cli_args` 和 `worker_id`。如果只想改一项，先修改返回值，再把**修改后的整组参数**和 `"action":"restart"` 一起提交。将返回的 `worker_id` 填入 `expected_worker_id`，可以避免重启已更新的工作进程。
 
-只对受信任的管理员启用 `jobs.builtin.manage_service.expose=true`。向 `POST /jobs/manage_service` 发送 `{"action":"get_launch"}` 检查启动配置，发送 `{"action":"restart"}` 申请重启。带上 `expected_worker_id` 可以避免重启已更新的工作进程。HTTP 202 表示请求已受理。等到 `"ready": true` 且 `worker_id` 已改变，再确认切换成功。
+- 两组参数分别处理。省略就沿用，传入就整组替换，传入 `{}` 就清空这一组。
+- `cli_args` 包含所选的 `config` 和命令行指定的工作区参数。需要继续使用的参数要一并传回。更换工作区需要先停止守护进程再启动。
+- `env` 只包含允许修改的环境变量。`PATH` 等其他进程变量保持不变。要保留已脱敏的值，原样传回 `{"keep":true}`。重启时不能关闭认证。
+
+HTTP 202 表示请求已受理。新工作进程就绪后，守护进程才会记住这次的参数。等到 `"ready":true` 且 `worker_id` 已改变，再确认切换成功。
+
+如果原工作进程停止后才发现新端口被占用，恢复时会丢弃这次失败的启动参数。如果端口写在 YAML 里，每次重试仍会读取该端口。重试耗尽后服务保持离线。释放端口或修正 YAML 后，在同一工作区运行 `reme daemon restart`。
 
 ## 检查执行结果 {#response}
 
@@ -52,6 +60,10 @@ curl -N "$base/jobs/version" -H 'Accept: text/event-stream' \
 ```
 
 每个 SSE `data:` 行携带一个事件对象。最后的 `done` 事件在 `data` 中给出完整响应。忽略心跳注释。连接在 `done` 前断开时，结果未知。普通 JSON 请求也调用同一个 Job。
+
+## 增加 HTTP 和 WebSocket 路由 {#routes}
+
+要为自己的应用提供 `GET /api/ready` 或双向消息，见[自定义 HTTP 和 WebSocket 路由](./routes.md)。这些地址由应用注册，调用 ReMe 默认服务时使用上面的 Job 接口。
 
 ## 上传一份笔记，再下载核对 {#transfer}
 

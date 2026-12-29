@@ -7,7 +7,7 @@ VitePress builds the English and Chinese guides from [`docs/`](../docs/) and the
 Use Python 3.11+ and Node.js 22.13 or later. From the repository root, run the following commands.
 
 ```bash
-python -m pip install -e ".[core]"
+python -m pip install -e ".[core]" -e ./plugins/auto-finance
 cd github-pages
 npm ci
 npm run dev
@@ -27,7 +27,9 @@ For technical illustrations, edit [figures.mjs](./scripts/figures.mjs), run `npm
 
 ## Preview generated references
 
-[generate-content.mjs](./scripts/generate-content.mjs) runs [reference.py](./scripts/reference.py) to read resolved input models and visibility from the `file_system` and `default` presets. [agent-reference.mjs](./scripts/agent-reference.mjs) reads the agent, tool and plugin definitions and localized Skills. Auto Finance reads its manifest from [plugin.yaml](../plugins/auto-finance/src/reme_auto_finance/plugin.yaml) and its task from [components/agent.yaml](../plugins/auto-finance/src/reme_auto_finance/components/agent.yaml). The tool catalog includes private batch tools that the public Job API omits. The task templates keep their placeholders until runtime.
+[generate-content.mjs](./scripts/generate-content.mjs) runs [reference.py](./scripts/reference.py) to export localized prompts, packaged Skills, tool descriptions and input schemas from the same Python code that ReMe uses at runtime. The site build needs the separately installed [Auto Finance plugin](../plugins/auto-finance/README.md) to include its agent. The exporter reads the configuration without starting collectors or calling a model.
+
+[agent-reference.mjs](./scripts/agent-reference.mjs) renders the exported text as HTML and Markdown. The tool catalog includes private batch tools that the public Job API omits. Task templates keep their placeholders until runtime.
 
 For live edits, run one of these commands from `github-pages/`.
 
@@ -37,7 +39,7 @@ For live edits, run one of these commands from `github-pages/`.
 | `npm run restart:prompts` | Rebuild the preview and start it in this terminal. |
 | `npm run stop:prompts` | Stop the watcher for this checkout. |
 
-The [watcher](./scripts/watch-prompts.mjs) tries port 4187 first. It watches the quick start examples, translation dictionaries, Python and YAML under `reme/`, the packaged Skills and the Auto Finance source. If generation fails, the last valid preview stays available. Restart for changes to the theme, routes or generator.
+The [watcher](./scripts/watch-prompts.mjs) tries port 4187 first. It watches the installation and quick start examples, translation dictionaries, packaged Skills, Python and YAML in ReMe and Auto Finance, and the reference scripts. If generation fails, the last valid preview stays available. Restart for changes to the theme or routes.
 
 ## Validate and publish
 

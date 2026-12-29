@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 380" role="img" aria-labelledby="title desc">
+<title id="title">Two ways for a project inbox to become eligible</title>
+<desc id="desc">Five references for one project qualify at 10:25. With only four references, an oldest arrival at 10:00 reaches the one-hour threshold at 11:00. These times mark eligibility, not publication.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#728ba4;--hair:#bdccdb}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{text-rendering:geometricPrecision;font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:20px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:17px;font-weight:700;letter-spacing:1.9px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2.25;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.075;stroke:currentColor;stroke-opacity:.17;stroke-width:1.5}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<text x="25" y="36" class="cap teal" style="text-anchor:start">PROJECT INBOX</text>
+<text x="935" y="37" class="sub ink" style="text-anchor:end">Default thresholds</text>
+<text x="25" y="125" class=" ink" style="text-anchor:start">By count</text>
+<path d="M207 118H452" class="rule"/>
+<circle cx="208" cy="118" r="8.5" class="teal" style="fill:currentColor"/>
+<circle cx="264" cy="118" r="8.5" class="teal" style="fill:currentColor"/>
+<circle cx="342.4" cy="118" r="8.5" class="teal" style="fill:currentColor"/>
+<circle cx="409.6" cy="118" r="8.5" class="teal" style="fill:currentColor"/>
+<text x="208" y="92" class="mono subtone" style="text-anchor:middle">10:00</text>
+<g class="teal" transform="translate(488 118) scale(0.9)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M19 0a19 19 0 1 1-38 0 19 19 0 1 1 38 0M-9 0l6 6L10-7"/></g>
+<text x="488" y="175" class="mono teal" style="text-anchor:middle">10:25</text>
+<text x="546" y="93" class="sub ink" style="text-anchor:start">5 references</text>
+<text x="25" y="244" class=" ink" style="text-anchor:start">By age</text>
+<path d="M207 237H844" class="rule"/>
+<circle cx="208" cy="237" r="8.5" class="blue" style="fill:currentColor"/>
+<circle cx="264" cy="237" r="8.5" class="blue" style="fill:currentColor"/>
+<circle cx="342.4" cy="237" r="8.5" class="blue" style="fill:currentColor"/>
+<circle cx="409.6" cy="237" r="8.5" class="blue" style="fill:currentColor"/>
+<text x="208" y="211" class="mono subtone" style="text-anchor:middle">10:00</text>
+<g class="blue" transform="translate(880 237) scale(0.9)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M19 0a19 19 0 1 1-38 0 19 19 0 1 1 38 0M-9 0l6 6L10-7"/></g>
+<text x="880" y="294" class="mono blue" style="text-anchor:middle">11:00</text>
+<text x="822" y="212" class="sub ink" style="text-anchor:end">1 hour</text>
+<path d="M25 316H935" class="rule"/>
+<text x="480" y="355" class="sub ink" style="text-anchor:middle">Eligible for processing   →   Agent review   →   Optional update</text>
+</svg>

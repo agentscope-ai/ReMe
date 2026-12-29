@@ -26,8 +26,8 @@ reme list_context type=project project_name=mailer
 
 ## 读参数表时看这三点
 
-1. **在哪种服务上能用？** `file_system · default` 表示两份内置配置都有这个命令。只有 `default` 时，文件服务上找不到它。你自己的服务还可能[限制命令](../runtime.md)。
+1. **在哪种服务上能用？** `plugins=["file-system"]` · `default` 表示文件服务和默认服务都有这个命令。只有 `default` 时，文件服务上找不到它。你自己的服务还可能[限制命令](../runtime.md)。
 2. **什么时候必填？** 比如 `manage_agent` 只是列出助手时不需要任务正文，选 `action=update_task` 时就要提供 `task`。表里的操作名说明该条件在什么时候生效。
 3. **参数是什么类型？** 比如绑定目录的 `paths` 是数组，只有一个目录也写成 `["/work/mailer"]`。CLI 用单引号把整个数组包起来，HTTP 直接传 JSON 数组。
 
-本页由[生成脚本](../../../github-pages/scripts/generate-content.mjs)根据[文件配置](../../../reme/builtin/config/file_system.yaml)、[默认配置](../../../reme/builtin/config/default.yaml)和[操作参数](../../../reme/plugins/context_agent/steps/manage.py)生成。实际可用的命令以当前服务的 `reme help` 为准。
+本页由[生成脚本](../../../github-pages/scripts/generate-content.mjs)根据[文件系统插件清单](../../../reme/plugins/file_system/plugin.yaml)、[默认配置](../../../reme/builtin/config/default.yaml)和[操作参数](../../../reme/plugins/context/steps/manage_agent.py)生成。实际可用的命令以当前服务的 `reme help` 为准。

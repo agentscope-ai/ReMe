@@ -36,5 +36,3 @@ python -m benchmark.mobilemem.run --dataset /path/to/omni --output /path/to/exp-
 - 检查样本 · [_audit.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/mobilemem/_audit.py)
 - 给答案打分 · [llm_judge.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/mobilemem-judge/src/judge_mobilemem/llm_judge.py)
 - 核对题目范围 · [evaluation.md](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/mobilemem/docs/zh/evaluation.md)
-
-[MemLens](../benchmarks/memlens.md) · [回到总览](../research.md)

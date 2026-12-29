@@ -46,26 +46,30 @@ components:
         as_llm: project_llm
 
   context_agent:
-    auto-project.auto-project:
+    auto_project:
       refs:
         agent_wrapper: project_wrapper
 ```
 
-运行 `reme config check config=project.yaml` 检查引用关系，然后用 `reme start config=project.yaml` 启动。若所有助手都用 AgentScope，只想让项目助手换一个模型，将第一行改为 `extends: default_as`。多个 AgentScope 实例共用会话存储，`session_max_bytes` 必须一致。
+运行 `reme config check config=project.yaml` 检查引用关系，然后用 `reme start config=project.yaml` 启动。若所有助手都用 AgentScope，只想让项目助手换一个模型，将第一行改为 `extends: default_as`。
 
-## 验证模型真的工作了
+## 验证项目助手使用的模型 {#verify}
 
-1. 默认会读取 `~/.codex/sessions` 和 `~/.claude/projects` 的新对话，并把选中的内容发给配置的模型。确认这些目录可以处理，或先[指定允许的目录](./quick_start_context.md#start)，再用上表的命令启动。
-2. 在客户端开一次新对话，告诉助手“邮件服务先保留一次重试，下一步测试重启后会不会重复发信”。等它完整回复。
-3. 在另一个终端运行下面的命令。首次检查可能要等一分钟，整理和更新索引还需要额外时间。
+先核对[允许采集的日志目录](./connector.md#start)。上面的例子只改了项目助手。会话摘要正常，仍不能说明项目模型已经接到请求。
+
+1. 在启动目录检查解析后的模型和后端，再确认正在运行的服务已就绪。检查命令使用磁盘上的配置，改过文件后需要重启服务。
+2. 在[已绑定的目录](./project_memory.md#verify)完成对话，等同一项目满足[处理条件](./inbox_scheduling.md#check)。
+3. 在模型服务的调用记录中核对模型名和时间，再读 `project.items`。助手可能判断无需改动摘要。
 
 ```bash
+reme config explain config=project.yaml --path components.agent_wrapper.project_wrapper.backend
+reme config explain config=project.yaml --path components.as_llm.project_llm.settings.model
 reme health_check
-reme manage_agent action=list agent_name=auto_memory
-reme list_context type=session limit=3
+reme manage_agent action=list agent_name=auto_project
+reme list_context type=project project_name=mailer
 ```
 
-[`"ready": true`](../../reme/app/steps/system/health_check.py) 只能说明组件启动了。找到刚才那次会话，核对 `summary` 里是否写明“先重试一次”和“重启后还要测”。助手也可能判断无需更新，所以没看到摘要时，再检查以下几项。
+[`"ready": true`](../../app/src/steps/system/health_check.py) 表示组件已就绪。用默认模型跑第一轮对话，见[会话练习](./quick_start_context.md#chat)。
 
 | 现象 | 先检查什么 |
 | --- | --- |

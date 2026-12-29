@@ -4,31 +4,17 @@ For [SQLite, SSH or SFTP](../file_system.md), change the configuration. For anot
 
 ![The file system checks the URI and passes a root-relative path to Storage. Reading takes three methods. Index snapshots require additional write guarantees.](../../figure/reme5/storage.svg)
 
-Use the [development environment](../developers.md#next). Try the SQLite configuration first or [skip to the read-only plugin](#readonly).
-
 ## What do the three names mean? {#binding}
 
-Save this as `notes.yaml`.
+Use the [development environment](../developers.md#next). Replace SQLite in the [configuration example](../configuration.md#storage) with a read-only catalog. Three names connect the plugin to the tools.
 
-```yaml
-extends: file_system
-components:
-  storage:
-    notes:
-      backend: sqlite
-  file_system:
-    file-system.default:
-      refs:
-        storage: notes
-```
+| Name | Where to find it | Meaning |
+| --- | --- | --- |
+| `catalog_demo` | `storage.notes.backend` | Python implementation registered below |
+| `notes` | `file_system.default.refs.storage` | Instance of that storage implementation |
+| `default` | Instance under `components.file_system` | File system shared by the tools |
 
-The `default` file system uses storage instance `notes`, backed by `sqlite`. Rename `notes` in both places. Switching configuration leaves old data in place.
-
-```bash
-reme start config=notes.yaml workspace.root=.reme-demo-sqlite
-```
-
-In another terminal, [create the sample notes](../quick_start.md#notes) in this fresh workspace. The path remains `remefs://project/mailer/mon.md`. Stop this demo service before continuing.
+Only the backend of `notes` changes. Shell and Python keep the same URI. Switching backends leaves previous files in place.
 
 ## Serve one read-only file {#readonly}
 
@@ -49,7 +35,7 @@ Implement these three methods in `catalog_demo/components/catalog.py`.
 | `cat remefs://project/hello.md` | `read_bytes` | File bytes, in order |
 
 ```python
-from reme.app import register
+from reme_app import register
 from reme.core.schema import BackendPath, FileSystemError
 from reme.plugins.file_system.components.storage import BaseStorage
 from reme.plugins.file_system.schema import FileStat
@@ -82,7 +68,7 @@ class CatalogStorage(BaseStorage):
 
 `FileStat[BackendPath]` uses a storage-relative path. Use integer nanoseconds for times and `None` for unknown attributes. Provide `change_token` only if it reliably detects changes. Otherwise readers compare content. Report `file_conflict` if the file changes during a read. Contain symlinks and object keys within the root and release connections and cursors on cancellation.
 
-For names from external storage, use `listed_child(parent, name)` from `reme.plugins.file_system.schema.storage` in `iterdir`. If it returns an `UnsupportedEntry`, yield that item and continue. This lets index scans skip a single name while ordinary listings report a path error. Let directory read errors propagate.
+For names from external storage, use `listed_child(parent, name)` from `reme.plugins.file_system.schema` in `iterdir`. If it returns an `UnsupportedEntry`, yield that item and continue. This lets index scans skip a single name while ordinary listings report a path error. Let directory read errors propagate.
 
 ## Register and verify {#verify}
 
@@ -105,7 +91,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "reme-catalog-demo"
 version = "0.1"
-dependencies = ["reme-ai>=0.5,<0.6"]
+dependencies = ["reme-ai>=0.5,<0.6", "reme-app>=0.1,<0.2"]
 
 [project.entry-points."reme.plugins"]
 catalog-demo = "catalog_demo"
@@ -120,23 +106,23 @@ catalog_demo = ["plugin.yaml"]
 Save `catalog.yaml` alongside it. The example uses read-only storage and disables index maintenance.
 
 ```yaml
-extends: file_system
 plugins:
+  - file-system
   - catalog-demo
 components:
   storage:
     notes:
       backend: catalog_demo
   file_system:
-    file-system.default:
+    default:
       refs:
         storage: notes
       settings:
         read_only: true
 jobs:
-  file-system.refresh_indexes:
+  refresh_indexes:
     enabled: false
-  file-system.reconcile_indexes:
+  reconcile_indexes:
     enabled: false
 ```
 

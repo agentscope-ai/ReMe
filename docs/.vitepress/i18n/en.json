@@ -58,6 +58,7 @@
     "context": "Summaries and reminders",
     "connect": "Overview and clients",
     "developerStart": "Getting started",
+    "application": "Application development",
     "plugins": "Extensions",
     "pluginChecks": "Testing and packaging",
     "examples": "Domain examples",
@@ -85,6 +86,10 @@
     "quick_start_agent": "Connect your agent",
     "configuration": "Configuration files",
     "architecture": "Architecture",
+    "embedding": "Embed ReMe in Python",
+    "native_engine": "Rust engine and Python bindings",
+    "agent_wrapper": "AgentWrapper sessions and replies",
+    "routes": "HTTP and WebSocket routes",
     "memory_fs": "Memory file system",
     "python_engine": "Python execution",
     "indexes/overview": "Index architecture",
@@ -284,7 +289,7 @@
     "guide": {
       "title": "How to use this reference",
       "agent": "The task template says what to record. The system prompt sets rules for evidence and tools. These are the built-in templates. Check the active task with get_task in manage_agent.",
-      "skill": "Start with the description to see when the Skill applies. Background agents receive the name, description and path in the system prompt and read SKILL.md on demand.",
+      "skill": "Start with the description to see when the Skill applies. Background agents see the name, description and path in the read_inbox tool description and read SKILL.md on demand.",
       "tool": "Read the tool description, then open Parameters to see the fields for each action.",
       "batch": "This tool is available only during a background batch. Select the description that matches the source of its input.",
       "verify": {
@@ -321,8 +326,8 @@
     },
     "purpose": {
       "auto_memory": "Session summaries",
-      "auto-project": "Project conventions and progress",
-      "auto-dream": "Lasting preferences and reminders",
+      "auto_project": "Project conventions and progress",
+      "auto_dream": "Lasting preferences and reminders",
       "auto-finance": "Market watch · optional plugin"
     },
     "builtinSkills": "Built-in Skills",
@@ -380,8 +385,7 @@
   "jobs": {
     "title": "Job API Reference",
     "description": "Callable jobs, parameters, and service boundaries generated from the built-in configurations.",
-    "intro": "Run `reme help` to list commands on your service. The CLI examples use the default HTTP service. For MCP, use the tool name below each applicable example. This page is generated from `file_system.yaml` and `default.yaml`.",
-    "visibility": "> These presets keep background and scheduled jobs private. Only public jobs are listed.",
+    "visibility": "> Only public Jobs are listed. Background and private scheduled Jobs are omitted.",
     "transfer": "These parameters apply to [CLI transfers](../integration.md#file-transfers). HTTP streams content using the workspace URI.",
     "empty": "No parameters.",
     "guides": {

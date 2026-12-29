@@ -10,7 +10,7 @@
 
 ```bash
 pip install "reme-ai[core]"
-reme start config=file_system
+reme start 'plugins=["file-system"]'
 ```
 
 要继续使用[体验记忆](./quick_start.md)中的笔记，请在原目录启动。其他存储后端见[启动示例](./installation.md#storage)。
@@ -120,10 +120,4 @@ reme shell cmd="cat remefs://project/mailer/release.md"
 | 命令存在，但连接失败 | 确认客户端可以访问服务地址。使用自定义端口时，告诉助手每条命令都带上实际端口，例如 `--url http://127.0.0.1:2444`。 |
 | 服务正常，却找不到笔记 | 核对服务启动目录、`workspace.root` 和读取权限。使用容器或远程终端时，`127.0.0.1` 指向客户端所在的环境。 |
 
-## 换一个客户端怎么接？
-
-- 能在终端里跑命令，就用 [CLI](./integration.md)。先让助手运行 `reme health_check`，确认它和你连到同一个服务。
-- 客户端设置里有「添加 MCP 服务」，按 [MCP 接入](./mcp.md)填写地址，再让助手列出可用工具。
-- 想从自己的应用里查询摘要，照 [HTTP 示例](./http_api.md)发请求，检查返回的 `success` 和 `answer`。
-
-换入口时可以继续用原工作区。需要令牌时，看[客户端该把令牌放在哪里](./runtime.md#token)。
+需要给客户端配置服务地址或令牌时，见[服务与权限](./runtime.md#token)。不支持终端的客户端可以[选择其他接入方式](./guide.md#choose)。

@@ -20,14 +20,18 @@ pip install -e ".[core,dev]"
 pip check
 ```
 
-This installs the published `reme-engine` pinned in [pyproject.toml](pyproject.toml). Python development needs no local Rust build. For changes to the engine itself, follow the [Rust guide](rust/README.md) and [engine checks](.github/workflows/_build-engine.yml).
+The root project builds `reme-ai`. The [framework](app/README.md) has its own version and [release workflow](.github/workflows/release-app.yml). Run it manually to check the package. Push a matching `app-vX.Y.Z` tag to publish it.
+
+ReMe, CI and Docker install the published `reme-app` version allowed by [pyproject.toml](pyproject.toml). Release framework changes before requiring them in ReMe. For framework work, use a separate environment and follow the [framework development guide](app/README.md#development).
+
+This installs the published `reme-engine` pinned in [pyproject.toml](pyproject.toml). Python development needs no local Rust build. For changes to the engine itself, follow the [Rust guide](engine/README.md) and [engine checks](.github/workflows/_build-engine.yml).
 
 ### Try a change without a model
 
-Start a file service in the first terminal. Use a fresh workspace. The `file_system` preset leaves personal session collection off. A plain `reme start` selects `default` and can read local Codex and Claude logs.
+Start a file service in the first terminal. Use a fresh workspace. The `file-system` plugin leaves personal session collection off. A plain `reme start` selects `default` and can read local Codex and Claude logs.
 
 ```bash
-reme start config=file_system workspace.root=.reme-shell-demo/contributing
+reme start 'plugins=["file-system"]' workspace.root=.reme-shell-demo/contributing
 ```
 
 Open terminal two in the same checkout.
@@ -47,8 +51,8 @@ Trace the `cat` command above. The [file system manifest](reme/plugins/file_syst
 
 | Change | Where to look | What to test |
 | --- | --- | --- |
-| Shared CLI, HTTP, MCP or Job execution | [Application framework](reme/app/) | Test with an empty plugin list in [the framework suite](tests/unit/framework/). Keep imports inside `reme.app` except for the distribution version. |
-| ReMe presets, file transfers or rendering | [ReMe](reme/core/application.py) and [protocol adapters](reme/core/services/) | Compare HTTP and MCP access in [test_file_system.py](tests/unit/test_file_system.py). Check error reporting and final events in [test_stream_response.py](tests/unit/test_stream_response.py). |
+| Shared CLI, HTTP, WebSocket, MCP or Job execution | [Application framework](app/src/) | Test with an empty plugin list in [the framework suite](app/tests/unit/). Keep the framework, version and tests self-contained in `app/`. |
+| ReMe presets, file transfers or rendering | [ReMe](reme/core/application/host.py) and [protocol adapters](reme/core/services/) | Compare HTTP and MCP access in [test_file_system.py](tests/unit/test_file_system.py). Check error reporting and final events in [test_agent_events.py](app/tests/unit/test_agent_events.py). |
 | Storage and file operations | [Storage contract](reme/plugins/file_system/components/storage/base.py) and `reme/plugins/file_system/steps/` | Try a stale write and an unauthorized path. Check that the original file survives. |
 | Shell and Python | [Shell](docs/en/shell.md) and [Python](docs/en/python.md) | Check early pipeline termination on Local and SQLite in [test_shell_batching.py](tests/unit/test_shell_batching.py). Verify nested Python calls retain the caller’s limits. Compare output, status and files in [Linux command tests](tests/unit/test_shell_linux.py). |
 | [Memory search](docs/en/memory_search.md) | `reme/plugins/file_system/components/index/` | Reproduce a missed match with two notes. Verify text and line numbers after restarting and rebuilding. Workspace files remain the source of truth. |
@@ -91,13 +95,13 @@ Start with an existing note and one new event. For example, a team relies on a p
 | A revision overturns a conclusion the team relies on | Update the conclusion and send one reminder with evidence. |
 | Processing stops after sending, before acknowledgement | Replay the same input and verify that only one reminder exists. |
 
-The [Auto Finance manifest](plugins/auto-finance/src/reme_auto_finance/plugin.yaml) pairs an agent with a same-name inbox. The default `manage_agent` job discovers loaded agents automatically. Follow its [tests](plugins/auto-finance/tests/test_auto_finance.py) to check pending messages and retries.
+The [Auto Finance manifest](plugins/auto-finance/src/reme_auto_finance/plugin.yaml) routes messages to the agent named in `refs.recipient`. The agent owns its inbox and configures batching under `settings.inbox`. Extend the `default` preset to include the shared `manage_agent` Job. It lists the loaded background agents. Follow its [tests](plugins/auto-finance/tests/test_auto_finance.py) to check pending messages and retries.
 
 Follow the [installation](docs/en/plugins/index.md#install) and [offline tests](docs/en/plugins/testing.md#tests) before running a live collector.
 
 ### Harness Connector
 
-Compare the [Codex](reme/plugins/connector_harness/components/watcher/codex.py) and [Claude Code](reme/plugins/connector_harness/components/watcher/claude_code.py) parsers. Reuse the restart case above, simulate a failed write and check recovery, redaction and permissions. Verify delivery to the inboxes selected by `settings.subscriptions`.
+Compare the [Codex](reme/plugins/context/components/connector/harness/codex.py) and [Claude Code](reme/plugins/context/components/connector/harness/claude_code.py) parsers. Reuse the restart case above, simulate a failed write and check recovery, redaction and permissions. Verify delivery to each agent selected by `refs.recipients`.
 
 ```bash
 python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inbox.py -q
@@ -113,8 +117,8 @@ Edit the source that owns the page. The site regenerates `github-pages/.generate
 | Overview and contributing | `README.md`, `README_ZH.md`, `CONTRIBUTING.md` and `CONTRIBUTING_ZH.md` |
 | Auto Finance | `plugins/auto-finance/README.md` (Chinese) and `docs/en/plugins/auto-finance.md` (English) |
 | Shell benchmarks | `benchmark/performance/README.md` and `benchmark/performance/README_ZH.md` |
-| Agents and tools | Agent templates and tool definitions read by the [reference generator](github-pages/scripts/agent-reference.mjs) |
-| Job and Skill references | `reme/app/builtin/`, `reme/plugins/` and `reme/builtin/skills/` |
+| Agents and tools | The [Python exporter](github-pages/scripts/reference.py) loads the packaged templates and tool schemas. The [site renderer](github-pages/scripts/agent-reference.mjs) formats the exported text. |
+| Job and Skill references | `app/src/builtin/`, `reme/plugins/`, `reme/builtin/config/` and `reme/builtin/skills/` |
 
 Follow the [local site guide](github-pages/README.md#validate-and-publish) for installation, checks and preview. Run example commands in a fresh workspace and compare the output.
 

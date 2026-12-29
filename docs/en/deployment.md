@@ -1,6 +1,6 @@
 # Deploy the service
 
-Use a terminal for a local session or Docker Compose to keep the service running. Both examples use `file_system` without a model. **Run one service per workspace.** [Locate existing data](./file_system.md) first.
+Use a terminal for a local session or Docker Compose to keep the service running. Both examples run only `file-system` without a model. Leave `REME_CONFIG` empty for this container default. **Run one service per workspace.** [Locate existing data](./file_system.md) first.
 
 <a id="local-service"></a>
 
@@ -34,7 +34,7 @@ export REME_ENV_FILE="$HOME/.config/reme/compose.env"
   python - <<'PY'
 import os, secrets
 with open(os.environ["REME_ENV_FILE"], "x") as f:
-    print("REME_CONFIG=file_system", file=f)
+    print("REME_CONFIG=", file=f)
     print("REME_TOKEN=" + secrets.token_urlsafe(32), file=f)
 PY
 )
@@ -93,7 +93,7 @@ Apply configuration changes with `up -d`. The published port defaults to host lo
 
 On the host, [configure a model and log roots](./quick_start_context.md). Compose mounts only the workspace by default. For Codex, keep `/data` and add `/host/approved/sessions:/logs/codex:ro` to `volumes`. Replace the host path with the approved directory.
 
-In the environment file, set `REME_CODEX_SESSIONS=/logs/codex`, `REME_CONFIG` and the model credentials. [Disable unused sources](./connector.md#start), restart and [check a new session](./connector.md#check). The [container entrypoint](../../scripts/reme_container.py) passes the settings to the service.
+In the environment file, set `REME_CODEX_SESSIONS=/logs/codex`, `REME_CONFIG=default` and the model credentials. [Disable unused sources](./connector.md#start), restart and [check a new session](./connector.md#check). The [container entrypoint](../../scripts/reme_container.py) passes the settings to the service.
 
 ## Check the workspace after a restart
 

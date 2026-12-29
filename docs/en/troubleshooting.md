@@ -4,6 +4,7 @@ Start with the first failing step. If search misses a note, open it directly bef
 
 | Symptom | Start here |
 | --- | --- |
+| `engine_dependency` at startup | [Check engine capabilities](#engine) |
 | Connection refused, port busy or invalid token | [Connection and authentication](#connection) |
 | The container runs but the host cannot connect | [Container and ports](#docker) |
 | Workspace appears empty after restart | [Workspace and storage](#workspace) |
@@ -49,7 +50,7 @@ Follow the [deployment checks](./deployment.md#docker-compose) for `ps`, the in-
 - For a host-side 401, check `REME_TOKEN` on both sides. Changing a host variable leaves a running container unchanged.
 - For `/data` errors, check the mount, `REME_UID` and `REME_GID`.
 
-## The engine reports missing capabilities at startup
+## The engine reports missing capabilities at startup {#engine}
 
 Check the imported module, version and features in the Python environment that starts the service.
 
@@ -57,7 +58,7 @@ Check the imported module, version and features in the Python environment that s
 python -c "import reme_engine as e; print(e.__file__, e.__version__, e.engine_info().supported_features)"
 ```
 
-File computation requires `file_computation` and `resolved_limits`. Session capture also needs `file_watching`. If the version matches but features are missing, check for another installation on the import path. Follow the [installation guide](./installation.md) in a clean environment to get the pinned engine, then restart.
+The [file computation driver](../../reme/plugins/file_system/components/file_system/engine.py) checks configured operations and the features `file_computation`, `resolved_limits`, `search_only_matching` and `jq_slurp`. Check the import path even if the version matches. [Install the pinned engine](./installation.md) in a clean environment, then run the [minimal stream example](./native_engine.md#head).
 
 ## Why does the workspace look empty after restart? {#workspace}
 
@@ -90,7 +91,7 @@ reme search query=timeout path=remefs://project/mailer
 
 ## My session has no overview yet
 
-`file_system` can read existing summaries. [Start the context service](./quick_start_context.md#start) to process new conversations.
+`file-system` can read existing summaries. [Start the context service](./quick_start_context.md#start) to process new conversations.
 
 ```bash
 reme manage_agent action=list
