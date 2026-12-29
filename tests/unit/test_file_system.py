@@ -1352,3 +1352,45 @@ def test_windows_file_change_uses_handle_change_time(tmp_path, monkeypatch):
         assert observe().change_token != first.change_token
         change = 10_000_000
         assert observe().change_token is None
+
+
+async def test_mcp_list_frontmatter_returns_readable_scoped_paths(make_app, tmp_path, monkeypatch):
+    from fastmcp.exceptions import ToolError
+
+    directory = tmp_path / "workspace/project/team"
+    directory.mkdir(parents=True)
+    (directory / "a b.md").write_text("---\nname: Visible\n---\nReadable body\n")
+    (directory / "private.md").write_text("---\nname: Private\n---\nSecret body\n")
+    async with make_app(allowed_paths=["remefs://project/team/a%20b.md"]) as app:
+        reconcile = AsyncMock(side_effect=RuntimeError("index unavailable"))
+        for kind in ("tag_index", "keyword_index"):
+            monkeypatch.setattr(await app.component(kind), "reconcile", reconcile)
+        async with mcp_client(app) as mcp:
+            result = await mcp.call_tool("list_frontmatter", {"path": "remefs://project/team"})
+            items = result.structured_content["answer"]["items"]
+            assert items == [
+                {"filename": "a b.md", "path": "remefs://project/team/a%20b.md", "frontmatter": {"name": "Visible"}}
+            ]
+            result = await mcp.call_tool("shell", {"cmd": f"cat '{items[0]['path']}'"})
+            assert result.content[0].text == "---\nname: Visible\n---\nReadable body\n"
+            with pytest.raises(ToolError):
+                await mcp.call_tool("list_frontmatter", {"path": "remefs://project/team/private.md"})
+            with pytest.raises(ToolError):
+                await mcp.call_tool("shell", {"cmd": "cat remefs://project/team/private.md"})
+        reconcile.assert_not_awaited()
+
+
+async def test_mcp_search_result_can_be_read_without_metadata_lookup(make_app, tmp_path):
+    directory = tmp_path / "workspace/project/team"
+    directory.mkdir(parents=True)
+    (directory / "a b.md").write_text("A distinctive quokka rehearsal note.\n")
+    (directory / "private.md").write_text("A private quokka rehearsal note.\n")
+    async with make_app("default", allowed_paths=["remefs://project/team/a%20b.md"]) as app:
+        async with mcp_client(app) as mcp:
+            result = await mcp.call_tool("search", {"query": "quokka", "path": "remefs://project/team"})
+            answer = result.structured_content["answer"]
+            assert "private.md" not in answer
+            path = answer.splitlines()[0]
+            assert path == "remefs://project/team/a%20b.md"
+            result = await mcp.call_tool("python", {"code": f"print(reme.cat({path!r}), end='')"})
+            assert result.content[0].text == "A distinctive quokka rehearsal note.\n"
