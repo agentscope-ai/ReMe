@@ -28,7 +28,9 @@ reme search 'tags=["mail","💡"]' tag_match=any path=remefs://project/mail-tags
 reme search 'tags=["mail","💡"]' tag_match=all path=remefs://project/mail-tags
 ```
 
-`any` 取并集，`mail` 仍选出两篇。`all` 取交集，第二个条件无法命中，结果为空。超长标签同理。加上 `query` 后也先应用这个规则。省略 `tags` 或传 `[]` 才会跳过标签过滤。`["   "]` 含有一个空白条件，两种模式都查不到。
+`any` 取并集，`mail` 仍选出两篇。`all` 取交集，第二个条件无法命中，结果为空。超长标签同理。加上 `query` 后也先应用这个规则。
+
+按关键词搜索时，省略 `tags` 或传 `[]` 可跳过标签过滤。ReMe 会去掉标签两端的空白，重复的标签只保留第一次出现的值。只要有一项为空或只含空白，整个请求就会失败。例如，传入 `["mail"," "]` 时，即使使用 `any` 也会返回 `invalid_request`。
 
 ## 用 list_tags 查看标签和文件数 {#list-tags}
 

@@ -17,6 +17,7 @@ import httpx
 import pytest
 import yaml
 from fastmcp import Client
+from jsonschema import Draft202012Validator
 from native_cases import bound_tool, invoke, restart, storage_components
 
 from reme_app.schema import FlowError
@@ -908,7 +909,7 @@ async def test_tools_reject_relative_paths_before_mutation(make_app):
 
 @pytest.mark.parametrize(
     ("other", "matches_all"),
-    [("x" * 65, False), ("💡", False), ("   ", False), (" MAIL ", True)],
+    [("x" * 65, False), ("💡", False), (" MAIL ", True)],
 )
 async def test_search_tag_matching_after_normalization(make_app, tmp_path, other, matches_all):
     note = tmp_path / "workspace/project/mail.md"
@@ -924,15 +925,33 @@ async def test_search_tag_matching_after_normalization(make_app, tmp_path, other
             assert hits.success and [hit["path"] for hit in hits.metadata["results"]] == expected
 
 
-@pytest.mark.parametrize("mode", ["all", "any"])
-async def test_keyword_search_distinguishes_empty_and_blank_tags(make_app, mode):
+def test_search_normalizes_tags_once_in_input_order():
+    from reme.plugins.file_system.steps.search import SearchRequest
+
+    request = SearchRequest(tags=[" retry ", "mail", "retry", "two words", " mail "])
+    assert request.tags == ["retry", "mail", "two words"]
+
+
+async def test_search_schema_and_job_reject_blank_tags(make_app):
     async with make_app() as app:
+        schema = Draft202012Validator(app.job_manager.jobs["search"].schema())
+        for params in (
+            {"tags": [""]},
+            {"tags": [" \t"]},
+            {"query": "quasar", "tags": ["   "]},
+            {"tags": ["mail", " "], "tag_match": "all"},
+            {"query": "quasar", "tags": [" ", "mail"], "tag_match": "any"},
+        ):
+            assert not schema.is_valid(params), params
+            result = await invoke(app, "search", **params)
+            assert not result.success and result.metadata["error"]["code"] == "invalid_request"
+
         path = "remefs://project/mail.md"
         assert (await invoke(app, "shell", cmd=f"echo quasar > {path}")).success
-        for tags, expected in [([], [path]), (["   "], [])]:
-            result = await invoke(app, "search", query="quasar", tags=tags, tag_match=mode)
-            assert result.success
-            assert [hit["path"] for hit in result.metadata["results"]] == expected
+        params = {"query": "quasar", "tags": []}
+        schema.validate(params)
+        result = await invoke(app, "search", **params)
+        assert result.success and [hit["path"] for hit in result.metadata["results"]] == [path]
 
 
 @pytest.mark.parametrize(

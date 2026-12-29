@@ -1,9 +1,9 @@
 """Find matching files within the caller's readable workspace."""
 
 from dataclasses import asdict
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from reme_app import FlowError, Ref, register
 from reme.core.schema.file_path import RemePath, RemeUri
@@ -31,15 +31,15 @@ class SearchRequest(BaseModel):
             ],
         },
     )
-    query: str = Field(
+    query: Annotated[str, StringConstraints(strip_whitespace=True)] = Field(
         default="",
         description="Keywords from the body. Use Shell for regex searches or custom YAML fields.",
         json_schema_extra={"description_zh": "一个或多个正文关键词。查正则表达式或自定义 YAML 字段时用 Shell。"},
     )
-    tags: list[str] = Field(
+    tags: list[Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"\S")]] = Field(
         default_factory=list,
-        description="One array element per tag. Supply at least one tag if query is omitted.",
-        json_schema_extra={"description_zh": "数组中每项是一个完整标签。省略 query 时至少传一个标签。"},
+        description="One nonblank tag per array item. Supply at least one tag if query is omitted.",
+        json_schema_extra={"description_zh": "数组中的标签不能为空或只含空白。省略 query 时至少传一个标签。"},
     )
     tag_match: Literal["any", "all"] = Field(
         default="any",
@@ -87,15 +87,18 @@ class SearchRequest(BaseModel):
         },
     )
 
+    @field_validator("tags")
+    @classmethod
+    def unique_tags(cls, tags):
+        return list(dict.fromkeys(tags))
+
     @model_validator(mode="after")
     def validate_filters(self):
-        query = self.query.strip()
-        tags = [tag.strip() for tag in self.tags]
-        if not query and not any(tags):
+        if not self.query and not self.tags:
             raise ValueError("Provide a query or at least one tag")
-        if query and "page" in self.model_fields_set:
+        if self.query and "page" in self.model_fields_set:
             raise ValueError("page is only valid for tag-only searches")
-        if not query and ("context_lines" in self.model_fields_set or self.limit > 1000):
+        if not self.query and ("context_lines" in self.model_fields_set or self.limit > 1000):
             raise ValueError("Tag-only search allows up to 1000 files per page and no context_lines")
         return self
 
@@ -131,8 +134,8 @@ class SearchStep(IndexQueryStep):
     async def execute(self, ctx):
         self.ctx = ctx
         request = ctx.request
-        query = request.query.strip()
-        tags = list(dict.fromkeys(t.strip() for t in request.tags))
+        query = request.query
+        tags = request.tags
         indexes = {}
         if query:
             indexes["keyword_index"] = self.keyword_index
