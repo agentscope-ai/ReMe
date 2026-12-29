@@ -144,7 +144,7 @@ class Journal:
         # replays the same input, even if the transcript write already succeeded.
         if batch.reset:
             batch.reset_state(progress)
-        state = progress.setdefault("parser", {"session_id": batch.session_id})
+        state = self.watcher.parser_state(batch, progress)
         messages = progress.pop("pending", [])
         boundary = progress.pop("boundary", batch.boundary)
         position = None

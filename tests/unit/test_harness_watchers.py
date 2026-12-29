@@ -8,6 +8,7 @@ from native_cases import connector_components, invoke, restart, storage_componen
 
 from reme.plugins.context.components.connector.harness.base import InvalidRecord, decode_event
 from reme.plugins.context.components.connector.harness import BaseJsonlWatcher
+from reme.plugins.context.components.connector.harness.codex import CodexWatcher, duplicate
 from reme.plugins.context.components.resource_store.harness import cleanup
 
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -983,6 +984,90 @@ async def test_reconcile_replaced_history_by_turn(make_app, tmp_path, start, cha
         assert await watch(app, "watch_codex") == expected
         codex_turn(root, "a", "live")
         assert [key for key, _ in await watch(app, "watch_codex")] == [*(key for key, _ in expected), "live"]
+
+
+def test_codex_image_order_distinguishes_structured_prompts():
+    local = {"type": "local_image", "path": "/private/native.png"}
+    inline = {"type": "data", "data": PNG}
+    state = {}
+    assert not duplicate(state, "message", "first", "user", None, [local, inline])
+    assert not duplicate(state, "item_completed", "second", "user", None, [inline, local])
+
+    # Both inputs have the same flat representation. Match each one only once.
+    flat = [inline, local]
+    assert duplicate(state, "user_message", None, "user", None, flat)
+    assert duplicate(state, "user_message", None, "user", None, flat)
+    assert not duplicate(state, "user_message", None, "user", None, flat)
+
+
+def codex_mixed_images(turn, flat_path="/private/native.png"):
+    image = "data:image/png;base64," + PNG
+    item = codex_item("UserMessage", "event", "compare")
+    item["payload"]["item"]["content"].extend(
+        [dict(type="local_image", path="/private/native.png"), dict(type="image", image_url=image)]
+    )
+    flat = codex_event("user_message", message="compare", images=[image], local_images=[flat_path])
+    events = [item, flat, codex_event("task_complete", last_agent_message="done")]
+    for event in events:
+        event["payload"]["turn_id"] = turn
+    return events
+
+
+def test_codex_replay_switches_image_matching_between_turns(tmp_path):
+    watcher = CodexWatcher(name="test", backend="codex", settings={"root": str(tmp_path)})
+    # Only the first copy was processed before the upgrade.
+    state = {"session_id": "abc", "ungrouped_remaining": 1}
+    item, _, answer = codex_mixed_images("old")
+    response = codex_user("response")
+    response["payload"]["content"] = item["payload"]["item"]["content"]
+    assert watcher.parse_record(item, state)
+    assert watcher.parse_record(response, state) is None
+    assert watcher.parse_record(answer, state)["message_id"] == "old:2"
+
+    item, flat, _ = codex_mixed_images("new")
+    assert watcher.parse_record(item, state)
+    assert watcher.parse_record(flat, state) is None
+
+
+async def test_codex_flat_event_groups_inline_and_local_images_across_restart(make_app, tmp_path):
+    path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+    item, flat, answer = codex_mixed_images("turn")
+    append(path, {"type": "session_meta", "payload": {"id": "abc"}}, item)
+    async with make_app("default", components=connector_components("codex", start_at="beginning")) as app:
+        assert await watch(app, "watch_codex") == []
+
+    append(path, flat, answer)
+    async with restart(app) as app:
+        assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
+    folder = tmp_path / "workspace/resource/codex/abc"
+    data = (folder / "messages.jsonl").read_bytes()
+    assert b"/private/native.png" not in data + (folder / "cursor.json").read_bytes()
+    text, missing, inline = json.loads(data.splitlines()[0])["content"]
+    assert text["text"] == "compare" and missing["missing"] and inline["path"].endswith(".png")
+
+
+async def test_codex_mixed_images_keep_existing_replay_ids(make_app, tmp_path):
+    path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
+    folder = tmp_path / "workspace/resource/codex/abc"
+    header = {"type": "session_meta", "payload": {"id": "abc"}}
+    # Distinct local paths reproduce the old two-row history. The paths
+    # themselves are absent from both message fingerprints and stored text.
+    append(path, header, *codex_mixed_images("old", "/private/other.png"))
+    async with make_app("default", components=connector_components("codex", start_at="beginning")) as app:
+        assert await watch(app, "watch_codex") == [("old", [[1, 3]])]
+    cursor = folder / "cursor.json"
+    saved = json.loads(cursor.read_text())
+    saved["cursor"].pop("image_grouping_start", None)
+    cursor.write_text(json.dumps(saved))
+    before = (folder / "messages.jsonl").read_bytes()
+
+    for _ in range(2):
+        replacement = path.with_suffix(".tmp")
+        append(replacement, header, *codex_mixed_images("old"), *codex_mixed_images("new"))
+        replacement.replace(path)
+        async with restart(app) as app:
+            assert await watch(app, "watch_codex") == [("old", [[1, 3]]), ("new", [[4, 5]])]
+        assert (folder / "messages.jsonl").read_bytes().startswith(before)
 
 
 async def test_native_image_wrapper_matches_local_event_across_restart(make_app, tmp_path):

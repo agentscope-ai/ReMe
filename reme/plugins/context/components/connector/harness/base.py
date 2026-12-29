@@ -124,6 +124,10 @@ class BaseHarnessWatcher(BaseConnector):
     async def _poll(self, scope):
         """Read one bounded batch and acknowledge only committed sessions."""
 
+    def parser_state(self, batch, progress):
+        """Resume a committed parser or initialize it for history verification."""
+        return progress.setdefault("parser", {"session_id": batch.session_id})
+
     def parse_record(self, record, state):
         """Never let an answer bridge a gap in the source conversation."""
         row = record if isinstance(record, InvalidRecord) else self.parse(record, state)

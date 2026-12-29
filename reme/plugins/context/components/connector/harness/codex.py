@@ -91,9 +91,17 @@ def duplicate(state, channel, identity, role, phase, parts):
     # projection without changing the recorded block order of the original.
     layout = None
     if role == "user":
+        media = [p for p in parts if p["type"] != "text"]
         if channel != "user_message":
             layout = [len(p["text"]) if p["type"] == "text" else None for p in parts]
-        parts = ["".join(p.get("text", "") for p in parts), [p for p in parts if p["type"] != "text"]]
+            # A flat event has all inline images before all local paths. Only
+            # structured copies retain how the two kinds were interleaved.
+            if len(media) > 1 and "ungrouped_remaining" not in state:
+                grouped = sorted(media, key=lambda p: p["type"] == "local_image")
+                if grouped != media:
+                    layout.append([p["type"] for p in media])
+                    media = grouped
+        parts = ["".join(p.get("text", "") for p in parts), media]
     key = sha256(encode([role, phase, parts])).hexdigest()
     matches = projections.setdefault(key, [])
     for index, entry in enumerate(matches):
@@ -124,6 +132,35 @@ class CodexWatcher(BaseJsonlWatcher):
         if first.get("type") == "session_meta":
             return first["payload"]["id"]
         return fallback
+
+    def parser_state(self, batch, progress):
+        state = super().parser_state(batch, progress)
+        # Existing cursors may have counted both copies. On reset, reproduce
+        # exactly that prefix before grouping new inputs. Message counts
+        # survive changes to unrelated metadata when a log is exported.
+        processed = progress.get("processed", {}).get("count", 0)
+        prior = progress.get("reset_count", processed)
+        boundary = (batch.previous or {}).get("image_grouping_start", prior)
+        start = batch.cursor.setdefault("image_grouping_start", boundary)
+        if type(start) is not int or start < 0:
+            raise ValueError("Invalid Codex image grouping boundary")
+        replayed = progress.get("replay", {}).get("count", processed)
+        # Zero keeps the current turn's keys until the projections are cleared.
+        if replayed < start or (start and replayed == start and state.get("projections")):
+            state["ungrouped_remaining"] = start - replayed
+        elif not state.get("projections"):
+            state.pop("ungrouped_remaining", None)
+        return state
+
+    def parse_record(self, record, state):
+        remaining = state.get("ungrouped_remaining", 0)
+        row = super().parse_record(record, state)
+        if remaining:
+            # A gap interrupts the turn but does not consume a message.
+            if row is not None and not isinstance(row, InvalidRecord):
+                remaining -= 1
+            state["ungrouped_remaining"] = remaining
+        return row
 
     def interrupt_turn(self, state):
         interrupted = state.get("turn_id") if state.get("active") else state.get("interrupted")
@@ -172,6 +209,8 @@ class CodexWatcher(BaseJsonlWatcher):
                 return None
             # Replaying a closed turn must generate the same sequence IDs.
             if changed or (starts and not state.get("active")):
+                if state.get("ungrouped_remaining") == 0:
+                    del state["ungrouped_remaining"]
                 state.update(turn_id=turn, sequence=0, active=False, projections={}, message_ids={})
         if kind == "turn_context":
             state["cwd"] = data.get("cwd", state.get("cwd"))
