@@ -85,13 +85,13 @@ backends:
 
 ```toml
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "reme-catalog-demo"
 version = "0.1"
-dependencies = ["reme-ai>=0.5,<0.6", "reme-app==0.1.0"]
+dependencies = ["reme-ai", "reme-app"]
 
 [project.entry-points."reme.plugins"]
 catalog-demo = "catalog_demo"

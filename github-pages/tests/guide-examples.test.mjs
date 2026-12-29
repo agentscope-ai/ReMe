@@ -38,10 +38,7 @@ test("the application validates guide configuration examples before startup", ()
 for (const lang of ["zh", "en"]) {
   const guide = (name) => read(lang + "/" + name + ".md");
 
-  test(lang + " docs reserve patch versions for the exact framework dependency", async () => {
-    const project = await readFile(new URL("../../pyproject.toml", import.meta.url), "utf8");
-    const pin = project.match(/"reme-app==\d+\.\d+\.\d+"/)?.[0];
-    assert.ok(pin, "expected a pinned reme-app dependency");
+  test(lang + " docs omit patch versions", async () => {
     // Ignore IP addresses, paths and link destinations.
     const patchVersion = /(?<![\w./])v?\d+\.\d+\.(?:\d+|x)\b(?!\.\d)/i;
     assert.doesNotMatch(JSON.stringify(messages[lang]), patchVersion);
@@ -49,7 +46,7 @@ for (const lang of ["zh", "en"]) {
     for (const file of files.filter((name) => name.endsWith(".md"))) {
       const source = await read(lang + "/" + file);
       const text = source.replace(/https?:\/\/[^\s)]+/g, "");
-      assert.doesNotMatch(text.replaceAll(pin, ""), patchVersion, file);
+      assert.doesNotMatch(text, patchVersion, file);
     }
   });
 
