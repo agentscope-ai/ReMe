@@ -15,8 +15,9 @@ on:
       - 'github-pages/**'
       - 'pyproject.toml'
       - 'reme/**'
-      - 'plugins/auto-finance/src/reme_auto_finance/**/*.yaml'
-      - 'plugins/auto-finance/README*.md'
+      - 'app/**'
+      - 'engine/README*.md'
+      - 'plugins/auto-finance/**'
   workflow_dispatch:
 
 concurrency:

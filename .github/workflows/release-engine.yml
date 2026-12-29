@@ -48,7 +48,7 @@ jobs:
           from pathlib import Path
           import tomllib
 
-          version = tomllib.loads(Path('rust/Cargo.toml').read_text())['package']['version']
+          version = tomllib.loads(Path('engine/Cargo.toml').read_text())['package']['version']
           if os.environ['PUBLISH'] == 'true' or os.environ['GITHUB_REF_TYPE'] == 'tag':
               assert os.environ['GITHUB_REF_TYPE'] == 'tag', 'Select a release tag to publish'
               assert os.environ['GITHUB_REF_NAME'] == f'engine-v{version}', 'Tag must match Cargo.toml'
@@ -76,7 +76,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.100.1
       - name: Publish crate
-        working-directory: rust
+        working-directory: engine
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
         run: cargo publish --locked
