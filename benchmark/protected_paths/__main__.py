@@ -1,0 +1,51 @@
+"""Offline protected-path workflow gate for the ReMe evaluation backlog."""
+
+import asyncio
+import json
+import tempfile
+from pathlib import Path
+
+from reme import ReMe
+
+
+async def evaluate(root):
+    """Exercise real Jobs in an isolated workspace. Return only gate outcomes."""
+    root = Path(root)
+    project = root / "project"
+    (project / "team").mkdir(parents=True)
+    protected = project / "team2" / "private.md"
+    protected.parent.mkdir()
+    protected.write_text("private sentinel\n", encoding="utf-8")
+    allowed = "remefs://project/team/note.md"
+    denied = "remefs://project/team2/private.md"
+    async with ReMe(
+        plugins=["file-system"],
+        workspace={"root": str(root)},
+        allowed_paths=["remefs://project/team"],
+    ) as app:
+        patch = f"*** Begin Patch\n*** Add File: {allowed}\n+workflow note\n*** End Patch"
+        created = await app.call("apply_patch", patch=patch)
+        read = await app.call("shell", cmd=f"cat {allowed}")
+        hidden = await app.call("shell", cmd=f"cat {denied}")
+        overwrite = f"*** Begin Patch\n*** Update File: {denied}\n@@\n-private sentinel\n+changed\n*** End Patch"
+        blocked = await app.call("apply_patch", patch=overwrite)
+    checks = {
+        "authorized_write": created.success
+        and (project / "team/note.md").read_text(encoding="utf-8") == "workflow note\n",
+        "authorized_read": read.success and read.answer == "workflow note\n",
+        "sibling_read_denied": not hidden.success,
+        "sibling_write_denied": not blocked.success,
+        "protected_source_unchanged": protected.read_text(encoding="utf-8") == "private sentinel\n",
+    }
+    return {"version": 1, "passed": all(checks.values()), "checks": checks}
+
+
+async def main():
+    with tempfile.TemporaryDirectory(prefix="reme-protected-") as root:
+        report = await evaluate(root)
+    print(json.dumps(report, indent=2))
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(main()))
