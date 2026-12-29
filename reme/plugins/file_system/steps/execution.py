@@ -2,9 +2,9 @@
 
 from dataclasses import replace
 
-from reme.app import register
-from reme.core.job_scope import current_run
-from reme.core.prompt import PromptHandler
+from reme_app import register
+from reme.core.tools import tool_limits
+from reme_app.utils import PromptHandler
 from reme.plugins.file_system.schema.python_execution import PythonRequest
 from reme.plugins.file_system.schema.shell import ShellRequest
 
@@ -23,31 +23,24 @@ class ShellStep(FileSystemStep):
     input_model = ShellRequest
     operation = "shell"
 
-    async def invoke(self, payload, scope):
-        run = current_run(self.ctx)
-        if run is None:
-            return await super().invoke(payload, scope)
-        cmd = payload.cmd
-        result = await super().invoke(payload, await run.shell_scope(cmd, scope))
-        run.record_read(cmd, result)
-        return result
-
     async def file_scope(self, allowed_paths):
-        run = current_run(self.ctx)
         scope = self.configured_scope(self.settings)
-        if run:
-            scope = run.with_skills(scope, self.settings.skill_roots)
+        files = tool_limits.get().get("_files")
+        if files is not None and files.snapshot.storage is self.file_system.storage:
+            scope = replace(scope, read_paths=(*scope.read_paths, *files.read_paths), snapshot=files.snapshot)
         shell = await self.restrict(scope, allowed_paths)
-        job_name = self.ctx.app.job_manager.aliases.get("file-system.python")
-        job = self.ctx.app.config.jobs.get(job_name)
+        if shell.snapshot:
+            shell = replace(shell, snapshot=shell.snapshot.for_scope(shell))
         if "python" not in shell.commands:
             return shell
-        step = job.steps[0] if job and len(job.steps) == 1 else {}
+        app = self.ctx.app
+        name = app.registry.job_name("file-system.python")
+        job = app.config.jobs[name] if name else None
+        steps = job.steps if job and job.enabled else []
+        step = steps[0] if len(steps) == 1 else {}
         if (
-            not job
-            or not job.enabled
-            or step.get("backend") != "file-system.fs_python_step"
-            or step.get("refs", {}).get("file_system", "default").split(".")[-1] != self.file_system.name
+            step.get("backend") != "fs_python_step"
+            or step.get("refs", {}).get("file_system", "default") != self.file_system.name
         ):
             return replace(shell, commands=shell.commands - {"python"}, python_enabled=False)
         settings = FileSettings.model_validate(step.get("settings", {}))
@@ -61,17 +54,15 @@ class PythonStep(FileSystemStep):
     operation = "python"
 
 
-def describe_execution(merged, aliases, runtime, warning):
+def describe_execution(jobs, files, runtime, warning):
     """Describe only the commands that this deployment enables."""
-    jobs = merged["jobs"]
-    files = merged.get("components", {}).get("file_system", {})
     for name, cls in (("shell", ShellStep), ("python", PythonStep)):
-        job = jobs.get(aliases.get("file-system." + name))
+        job = jobs.get(name)
         if not job or len(job.get("steps", [])) != 1:
             continue
         step = job["steps"][0]
         settings = step.get("settings", {})
-        fs_name = step.get("refs", {}).get("file_system", "default").rpartition(".")[2]
+        fs_name = step.get("refs", {}).get("file_system", "default")
         config = files.get(fs_name, {}).get("settings", {})
         writable = bool(settings.get("write_paths")) and not config.get("read_only", False)
         commands = CommandRegistry(config.get("commands"))

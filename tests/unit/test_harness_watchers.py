@@ -6,7 +6,9 @@ import os
 import pytest
 from native_cases import invoke, restart, storage_components
 
-from reme.plugins.connector_harness.components.watcher.base import InvalidRecord, decode_event
+from reme.plugins.context.components.connector.harness.base import InvalidRecord, decode_event
+from reme.plugins.context.components.connector.harness import BaseJsonlWatcher
+from reme.plugins.context.components.resource_store.harness import cleanup
 
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
@@ -21,7 +23,7 @@ def append(path, *events):
 async def watch(app, job):
     result = await invoke(app, job)
     assert result.success and not result.answer["failed_files"], result.answer
-    state = await (await app.component("inbox", "auto_memory")).state()
+    state = await (await app.component("context_agent", "auto_memory")).inbox.state()
     return [(r["item"]["turn_id"], r["item"]["ranges"]) for r in state.get("ready", [])]
 
 
@@ -91,7 +93,7 @@ async def test_codex_corrupt_utf8_recovers_after_repair(make_app, tmp_path):
     async with make_app("default", components=options) as app:
         result = await invoke(app, "watch_codex")
         assert result.metadata["collection"]["failed_files"] == 1
-        assert not (await (await app.component("inbox", "auto_memory")).state()).get("ready")
+        assert not (await (await app.component("context_agent", "auto_memory")).inbox.state()).get("ready")
         path.write_bytes(prefix + final)
         assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
 
@@ -220,7 +222,7 @@ async def test_codex_subagent_notification_preserves_reply_without_a_new_request
     )
     async with make_app("default", components={"connector": {"local_codex": {"start_at": "beginning"}}}) as app:
         assert await watch(app, "watch_codex") == [("turn", [[1, 2]])]
-        box = await app.component("inbox", "auto_memory")
+        box = (await app.component("context_agent", "auto_memory")).inbox
         await box.ack((await box.state())["ready"])
         append(path, codex_user("child", literal, kinds=[notice]))
         assert await watch(app, "watch_codex") == []
@@ -236,7 +238,7 @@ async def test_codex_subagent_notification_preserves_reply_without_a_new_request
             ("assistant", "final answer"),
         ]
         assert rows[-1]["turn_id"] == "turn" and rows[-1]["message_id"] == "turn:4"
-        pending = await (await app.component("inbox", "auto-dream")).state()
+        pending = await (await app.component("context_agent", "auto_dream")).inbox.state()
         assert [ref["item"]["ranges"] for ref in pending["ready"]] == [[[1, 2]]]
 
         replacement = path.with_suffix(".tmp")
@@ -255,7 +257,7 @@ async def test_codex_subagent_notification_preserves_reply_without_a_new_request
             codex_event("task_complete", last_agent_message="next answer"),
         )
         assert await watch(app, "watch_codex") == [("turn", [[5, 6]])]
-        pending = await (await app.component("inbox", "auto-dream")).state()
+        pending = await (await app.component("context_agent", "auto_dream")).inbox.state()
         assert [ref["item"]["ranges"] for ref in pending["ready"]] == [[[1, 2]], [[5, 6]]]
         progress, question, answer = map(json.loads, transcript.read_bytes().splitlines()[3:])
         assert progress["content"][0]["text"] == "checking"
@@ -418,8 +420,6 @@ async def test_claude_queued_followup_stays_with_its_parent_across_restart(make_
 async def test_jsonl_history_boundary_survives_small_batches_and_restart(make_app, tmp_path, monkeypatch):
     from reme_engine import RemeJsonlWatcher
 
-    from reme.plugins.connector_harness import BaseJsonlWatcher
-
     def small_reader(self):
         return RemeJsonlWatcher(
             self.root,
@@ -461,8 +461,6 @@ async def test_jsonl_history_boundary_survives_small_batches_and_restart(make_ap
 async def test_unverified_jsonl_cutoff_pauses_until_original_returns(make_app, tmp_path, monkeypatch, change):
     from reme_engine import RemeJsonlWatcher
 
-    from reme.plugins.connector_harness import BaseJsonlWatcher
-
     def small_reader(self):
         return RemeJsonlWatcher(
             self.root, pattern=self.pattern, limits={"max_scan_bytes": 1024, "max_record_bytes": 1024}
@@ -492,7 +490,7 @@ async def test_unverified_jsonl_cutoff_pauses_until_original_returns(make_app, t
         result = await invoke(app, "watch_codex")
         assert not result.success and result.metadata["collection"]["failed_files"] == 1
         assert checkpoint.read_bytes() == saved
-        assert not await (await app.component("inbox", "auto_memory")).has_pending()
+        assert not await (await app.component("context_agent", "auto_memory")).inbox.has_pending()
     path.write_bytes(original)
     codex_turn(root, "abc", "new")
     async with restart(app) as app:
@@ -669,7 +667,7 @@ async def test_jsonl_limit_preserves_history_and_recovers_open_turn(make_app, tm
 
     async def poll(app):
         result = await invoke(app, "watch_claude")
-        state = await (await app.component("inbox", "auto_memory")).state()
+        state = await (await app.component("context_agent", "auto_memory")).inbox.state()
         return (result.answer or result.metadata["collection"])["failed_files"], [
             row["item"]["turn_id"] for row in state.get("ready", [])
         ]
@@ -687,7 +685,7 @@ async def test_jsonl_limit_preserves_history_and_recovers_open_turn(make_app, tm
         assert sorted(turns) == (["live"] if over else ["live", "open"])
 
     if over:
-        assert "components.connector.connector-harness.local_claude.settings.max_record_bytes" in caplog.text
+        assert "components.connector.local_claude.settings.max_record_bytes" in caplog.text
         async with restart(app) as app:
             assert await poll(app) == (1, ["live"])
             assert (cursor.read_bytes() if cursor.exists() else None) == saved
@@ -861,7 +859,7 @@ async def test_jsonl_history_survives_source_metadata_changes(make_app, tmp_path
     async with make_app("default", components=options) as app:
         first = await invoke(app, "watch_claude")
         assert (first.answer or first.metadata["collection"])["failed_files"] == int(history == "oversized")
-        assert not await (await app.component("inbox", "auto_memory")).has_pending()
+        assert not await (await app.component("context_agent", "auto_memory")).inbox.has_pending()
 
     if change == "touch":
         later = path.stat().st_mtime_ns + 10_000_000_000
@@ -873,7 +871,7 @@ async def test_jsonl_history_survives_source_metadata_changes(make_app, tmp_path
 
     async with restart(app) as app:
         await invoke(app, "watch_claude")
-        assert not await (await app.component("inbox", "auto_memory")).has_pending()
+        assert not await (await app.component("context_agent", "auto_memory")).inbox.has_pending()
         transcript = tmp_path / "workspace/resource/claude_code/abc/messages.jsonl"
         if transcript.exists():
             assert b"history" not in transcript.read_bytes()
@@ -951,7 +949,7 @@ async def test_broken_last_cursor_does_not_restart_history(make_app, tmp_path, d
         for _ in range(2):
             result = await invoke(app, "watch_codex")
             assert result.metadata["collection"]["failed_files"] == 1
-            state = await (await app.component("inbox", "auto_memory")).state()
+            state = await (await app.component("context_agent", "auto_memory")).inbox.state()
             assert [row["item"]["turn_id"] for row in state["ready"]] == ["fresh"]
     assert not cursor.with_name("messages.jsonl").exists()
     assert not cursor.exists() if damage == "missing" else json.loads(cursor.read_bytes()) == broken
@@ -1045,8 +1043,6 @@ async def test_native_image_wrapper_matches_local_event_across_restart(make_app,
 async def test_paged_history_keeps_only_verified_open_turns(make_app, tmp_path, monkeypatch, finish):
     from reme_engine import RemeJsonlWatcher
 
-    from reme.plugins.connector_harness import BaseJsonlWatcher
-
     def small_reader(self):
         return RemeJsonlWatcher(
             self.root, pattern=self.pattern, limits={"max_scan_bytes": 16384, "max_record_bytes": 16384}
@@ -1122,7 +1118,7 @@ async def test_closed_jsonl_history_has_bounded_cursor_and_verified_replay(make_
     async with restart(app) as app:
         if change in ("edited", "short"):
             assert (await invoke(app, "watch_codex")).metadata["collection"]["failed_files"] == 1
-            assert not await (await app.component("inbox", "auto_memory")).has_pending()
+            assert not await (await app.component("context_agent", "auto_memory")).inbox.has_pending()
             return
         expected = ["turn-new", "live"] if change == "new-tail" else ["live"]
         for _ in range(2):
@@ -1131,8 +1127,6 @@ async def test_closed_jsonl_history_has_bounded_cursor_and_verified_replay(make_
 
 async def test_long_history_replay_can_restart_between_pages(make_app, tmp_path, monkeypatch):
     from reme_engine import RemeJsonlWatcher
-
-    from reme.plugins.connector_harness import BaseJsonlWatcher
 
     def small_reader(self):
         return RemeJsonlWatcher(
@@ -1168,8 +1162,6 @@ async def test_long_history_replay_can_restart_between_pages(make_app, tmp_path,
 async def test_long_skipped_history_rejects_a_repeated_id_after_restart(make_app, tmp_path, edit, monkeypatch):
     from reme_engine import RemeJsonlWatcher
 
-    from reme.plugins.connector_harness import BaseJsonlWatcher
-
     def small_reader(self, pattern):
         return RemeJsonlWatcher(self.root, pattern=pattern, limits={"max_scan_bytes": 4096, "max_record_bytes": 4096})
 
@@ -1195,7 +1187,7 @@ async def test_long_skipped_history_rejects_a_repeated_id_after_restart(make_app
     async with restart(app) as app:
         if edit:
             assert (await invoke(app, "watch_claude")).metadata["collection"]["failed_files"] == 1
-            assert not await (await app.component("inbox", "auto_memory")).has_pending()
+            assert not await (await app.component("context_agent", "auto_memory")).inbox.has_pending()
         else:
             assert await watch(app, "watch_claude") == [("u100", [[1, 2]])]
 
@@ -1239,7 +1231,7 @@ async def test_jsonl_alternating_files_reuse_verified_history(make_app, tmp_path
 
 
 async def test_large_history_cache_checks_possible_matches_against_the_log(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.components.watcher import jsonl_replay
+    from reme.plugins.context.components.connector.harness import jsonl_replay
 
     monkeypatch.setattr(jsonl_replay, "_MAX_CACHED_MESSAGES", 4096)
     root = tmp_path / "codex"
@@ -1267,9 +1259,6 @@ async def test_large_history_cache_checks_possible_matches_against_the_log(make_
 async def test_claude_retirement_respects_paged_replay(make_app, tmp_path, monkeypatch, case):
     from reme_engine import RemeJsonlWatcher
 
-    from reme.plugins.connector_harness import BaseJsonlWatcher
-    from reme.plugins.connector_harness.components.store import cleanup
-
     path = tmp_path / "claude/project/abc.jsonl"
     expired = {"deleted": ["remefs://resource/claude_code/abc/messages.jsonl"]}
     append(path, claude("user", "old", None, "old question" + "x" * 250))
@@ -1282,7 +1271,8 @@ async def test_claude_retirement_respects_paged_replay(make_app, tmp_path, monke
             claude("assistant", "answer2", "second", "done" + "y" * 250, reason="end_turn"),
         )
         assert [key for key, _ in await watch(app, "watch_claude")] == ["old", "second"]
-        for box in (await app.component("resource_store", "harness")).inboxes:
+        for recipient in (await app.component("connector", "local_claude")).recipients:
+            box = recipient.inbox
             await box.ack((await box.state())["ready"])
         monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
         if case != "mid_reset":
@@ -1306,7 +1296,7 @@ async def test_claude_retirement_respects_paged_replay(make_app, tmp_path, monke
     async with restart(app) as app:
         if case == "changed":
             assert (await invoke(app, "watch_claude")).metadata["collection"]["failed_files"] == 1
-            assert not await (await app.component("inbox", "auto_memory")).has_pending()
+            assert not await (await app.component("context_agent", "auto_memory")).inbox.has_pending()
             return
         assert await watch(app, "watch_claude") == []
         if case == "mid_reset":
@@ -1319,8 +1309,6 @@ async def test_claude_retirement_respects_paged_replay(make_app, tmp_path, monke
 @pytest.mark.parametrize("harness", ["codex", "claude_code"])
 @pytest.mark.parametrize("restore", ["original", "append", "open_turn"])
 async def test_retirement_after_shorter_backup(make_app, tmp_path, monkeypatch, storage, harness, restore):
-    from reme.plugins.connector_harness.components.store import cleanup
-
     if harness == "codex":
         job = "watch_codex"
         path = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
@@ -1362,8 +1350,9 @@ async def test_retirement_after_shorter_backup(make_app, tmp_path, monkeypatch, 
         if restore != "open_turn":
             append(path, reply)
             assert await watch(app, job) == [("c", [[1, 2]])]
-            store = await app.component("resource_store", "harness")
-            for box in store.inboxes:
+            connector = await app.component("connector", job.replace("watch_", "local_"))
+            for recipient in connector.recipients:
+                box = recipient.inbox
                 await box.ack((await box.state())["ready"])
         else:
             assert await watch(app, job) == []
@@ -1432,7 +1421,7 @@ async def test_jsonl_gap_isolates_incomplete_turn_and_resumes_after_restart(make
         with path.open("ab") as stream:
             stream.write(bad)
         assert (await invoke(app, "watch_" + job)).metadata["collection"]["failed_files"] == 1
-        state = await (await app.component("inbox", "auto_memory")).state()
+        state = await (await app.component("context_agent", "auto_memory")).inbox.state()
         assert [row["item"]["turn_id"] for row in state["ready"]] == ["before"]
 
     if job == "codex":
@@ -1500,8 +1489,6 @@ async def test_claude_skips_invalid_session_id_but_rejects_different_owner(make_
 
 async def test_gap_in_codex_history_replays_without_releasing_old_turns(make_app, tmp_path, monkeypatch, caplog):
     from reme_engine import RemeJsonlWatcher
-
-    from reme.plugins.connector_harness import BaseJsonlWatcher
 
     def small_reader(self):
         return RemeJsonlWatcher(

@@ -53,6 +53,13 @@ async def test_rss_keeps_last_revision_and_converts_to_shanghai(get, source, sta
     get.assert_awaited_once_with(rolling.SOURCES[source][0], raw=True, follow_redirects=True)
 
 
+async def test_rss_date_only_has_no_publication_time(get):
+    get.return_value = rss("Daily release", stamp="2026-01-02")
+    (notice,) = await rolling.download("fed")
+    assert notice["published_at"] == "2026-01-02"
+    assert notice["time_precision"] == "day"
+
+
 async def test_hkma_preserves_release_day(get):
     row = {"date": "2026-01-02", "title": "Release", "link": LINK}
     get.return_value = {"header": {"success": True}, "result": {"records": [row]}}
@@ -109,7 +116,7 @@ async def test_reject_incomplete_or_unsafe_feeds(get, source, body):
 
 
 async def test_bad_second_item_keeps_the_checkpoint_for_retry(get):
-    feed = FinanceConnector(feeds=["fed"])
+    feed = FinanceConnector(settings={"feeds": ["fed"]})
     at = datetime(2026, 1, 2, 8, tzinfo=SHANGHAI)
     prior = {"slot": 0}
     get.side_effect = [rss("Release", ""), rss("Release")]

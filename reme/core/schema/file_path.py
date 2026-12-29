@@ -9,12 +9,12 @@ from urllib.parse import quote, unquote
 
 from pydantic import BeforeValidator, PlainSerializer, WithJsonSchema
 
-from reme.core.constants import WORKSPACE_LOCK_FILE
-from reme.core.schema.file_system_error import FileSystemError
+from .file_system_error import FileSystemError
 
 BAD_ESCAPE = re.compile(r"%(?![0-9a-fA-F]{2})")
 MAX_URI_BYTES = 4096
 MAX_FILENAME_BYTES = 255
+WORKSPACE_LOCK_FILE = ".reme.lock"
 
 
 def validate_parts(parts):

@@ -4,7 +4,7 @@ import asyncio
 
 from pydantic import Field
 
-from reme.app import FlowError, Request, register
+from reme_app import FlowError, Request, register
 from reme.core.schema.file_path import RemeUri
 
 from .base import FileSystemStep

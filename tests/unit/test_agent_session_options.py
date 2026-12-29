@@ -1,7 +1,10 @@
 """Session calls respect the agent wrapper configuration."""
 
+import asyncio
 import json
+import os
 from contextlib import aclosing, asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -11,16 +14,15 @@ from agentscope.message import TextBlock
 from agentscope.model import ChatResponse, ChatUsage, FinishedReason, StructuredResponse
 from native_cases import bind_component
 from pydantic import BaseModel
-
-from reme.plugins.context_agent.components.agent_wrapper import (
-    AsAgentWrapper,
+from reme_app.components.agent_wrapper.agentscope import AsAgentWrapper
+from reme_app.components.agent_wrapper.claude_code import (
     CcAgentWrapper,
-    CodexAgentWrapper,
+    CcFileSessionStore,
 )
-from reme.plugins.context_agent.runtime.tools import agent_tools
-from reme.plugins.context_agent.schema.agent_reply import collect_reply, replay_reply
-from reme.plugins.context_agent.schema.stream_chunk import StreamChunk
-from reme.plugins.context_agent.schema.token_usage import TokenUsage
+from reme_app.components.agent_wrapper.codex import CodexAgentWrapper
+from reme_app.core import Caller
+from reme_app.core.access import current_caller
+from reme_app.schema.agent import AgentChunk, collect_reply, replay_reply
 
 
 @pytest.mark.parametrize("preset", ["default", "default_as", "default_cc"])
@@ -33,6 +35,9 @@ async def test_session_calls_reject_wrapper_overrides(make_app, preset):
             "system_prompt",
             "skills",
             "base_instructions",
+            "invocation",
+            "bound_tools",
+            "isolated",
             "job_tools",
             "native_tools",
             "mcp_servers",
@@ -53,12 +58,21 @@ def test_output_schema_is_scoped_to_one_call(make_app, wrapper):
         text: str
 
     default = {"type": "object", "title": "Default"}
-    agent = bind_component(make_app(), wrapper(output_schema=default.copy()))
+    agent = bind_component(make_app(), wrapper(settings={"output_schema": default.copy()}))
     assert agent._session_options({"output_schema": Answer})["output_schema"] == Answer.model_json_schema()
     assert agent._session_options({"output_schema": None})["output_schema"] is None
     with pytest.raises(TypeError, match="output_schema"):
         agent._session_options({"output_schema": Answer(text="example")})
     assert agent._session_options({})["output_schema"] == default
+
+
+@pytest.mark.parametrize("wrapper", [AsAgentWrapper, CcAgentWrapper])
+async def test_isolated_wrappers_reject_persistent_session_creation(make_app, wrapper):
+    agent = bind_component(make_app(), wrapper(settings={"isolated": True}))
+    with patch.object(CcAgentWrapper, "_build_options", side_effect=AssertionError("Claude SDK invoked")):
+        with pytest.raises(ValueError, match="isolated"):
+            await agent.create_session()
+    assert not agent.session_path.exists()
 
 
 async def test_agentscope_skips_persistence_only_for_background_batches(make_app):
@@ -67,13 +81,11 @@ async def test_agentscope_skips_persistence_only_for_background_batches(make_app
         model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=100))
         model.return_value = ChatResponse(content=[TextBlock(text="synthetic evidence")], is_last=True)
         agent.as_llm.model = model
-        token = agent_tools.set(await app.component("context_agent", "auto_memory"))
-        try:
-            batch = await agent.reply("one shot")
-        finally:
-            agent_tools.reset(token)
+        background = (await app.component("context_agent", "auto_memory")).agent_wrapper
+        assert agent.as_llm is background.as_llm
+        batch = await background.reply("one shot")
         assert batch["status"] == "completed"
-        assert not (await agent.get_session_path(batch["session_id"])).exists()
+        assert not (await background.get_session_path(batch["session_id"])).exists()
         user = await agent.reply("save this")
         assert (await agent.get_session_path(user["session_id"])).exists()
         assert (await agent.reply("follow up", resume=user["session_id"]))["session_id"] == user["session_id"]
@@ -106,7 +118,7 @@ async def test_codex_context_session_uses_its_owner_for_lookup_and_cleanup(make_
         raise OSError("session cleanup failed")
 
     async with make_app("default") as app:
-        wrapper = await app.component("agent_wrapper")
+        wrapper = (await app.component("context_agent", "auto_memory")).agent_wrapper
         isolated = SimpleNamespace(
             thread=failing_thread,
             release_session=AsyncMock(),
@@ -116,32 +128,42 @@ async def test_codex_context_session_uses_its_owner_for_lookup_and_cleanup(make_
         ordinary = AsyncMock(side_effect=AssertionError("used ordinary Codex home"))
         monkeypatch.setattr(wrapper.app_server, "_get_client", ordinary)
 
-        token = agent_tools.set(await app.component("context_agent", "auto_memory"))
-        try:
-            assert await wrapper.get_session_path("ephemeral") is None
-            with pytest.raises(OSError, match="session cleanup failed"):
-                await wrapper.create_session()
-        finally:
-            agent_tools.reset(token)
+        assert await wrapper.get_session_path("ephemeral") is None
+        with pytest.raises(OSError, match="session cleanup failed"):
+            await wrapper.create_session()
         isolated.get_session_path.assert_awaited_once_with("ephemeral")
         isolated.release_session.assert_awaited_once_with("pending")
 
 
+async def test_read_only_wrapper_rejects_download_even_with_a_directory_grant(make_app, tmp_path):
+    settings = {"base_system_prompt": "Reader", "job_tools": ["download"], "sandbox": "read-only"}
+    async with make_app(transfer_dirs={"reader": str(tmp_path)}) as app:
+        agent = bind_component(app, CodexAgentWrapper(name="reader", settings=settings))
+        with pytest.raises(ValueError, match="Transfer tool unavailable: download"), agent._invocation({}):
+            pytest.fail("a read-only wrapper was granted a download tool")
+
+
 async def test_codex_resume_keeps_native_instructions_and_rechecks_access(make_app):
     async with make_app("default") as app:
-        agent = bind_component(app, CodexAgentWrapper(base_system_prompt="Reader", job_tools=["shell"]))
-        options = agent._session_options({"resume": "existing"})
-        thread = agent._thread_options(options)
-        assert "base_instructions" not in thread and "developer_instructions" not in thread
-        assert [job.name for job in agent._bound_tools(options)] == ["shell"]
-        assert agent._bound_tools({"job_tools": []}) == []
+        agent = bind_component(
+            app, CodexAgentWrapper(settings={"base_system_prompt": "Reader", "job_tools": ["shell"]})
+        )
+        with agent._invocation({"resume": "existing"}) as options:
+            thread = agent._thread_options(options)
+            assert "base_instructions" not in thread and "developer_instructions" not in thread
+            assert [job.name for job in options["bound_tools"]] == ["shell"]
+        background = (await app.component("context_agent", "auto_memory")).agent_wrapper
+        with pytest.raises(ValueError, match="new session"):
+            await background.reply("hello", resume="existing")
+        with pytest.raises(TypeError, match="job_tools"):
+            await background.reply("hello", job_tools=["version"])
 
 
 @pytest.mark.parametrize("option", ["base_system_promt", "job_tool", "native_tool", "project_path"])
 def test_unknown_wrapper_options_are_rejected(make_app, option):
     for cls in (AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper):
         with pytest.raises(ValueError, match=option):
-            bind_component(make_app(), cls(**{option: "test"}))
+            bind_component(make_app(), cls(settings={option: "test"}))
 
 
 @pytest.mark.parametrize("wrapper", [AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper])
@@ -149,29 +171,8 @@ def test_wrapper_working_directory(make_app, tmp_path, wrapper):
     context = make_app()
     workspace = tmp_path / "workspace"
     assert bind_component(context, wrapper()).cwd == workspace
-    assert bind_component(context, wrapper(cwd="notes")).cwd == workspace / "notes"
-    assert bind_component(context, wrapper(cwd=tmp_path)).cwd == tmp_path
-
-
-def test_codex_rollout_only_defers_an_unfinished_tail(tmp_path):
-    from reme.plugins.context_agent.components.codex_app_server.rollout_records import (
-        RolloutRecordError,
-        read_records,
-    )
-    from reme.plugins.context_agent.components.codex_app_server.tool_config import (
-        saved_dynamic_tools,
-    )
-
-    path = tmp_path / "rollout.jsonl"
-    header = {"type": "session_meta", "payload": {"name": "中文"}}
-    complete = b"\n\0" + json.dumps(header, ensure_ascii=False).encode("utf-8") + b"\n"
-    path.write_bytes(complete + b'{"incomplete"')
-    assert list(read_records(path, "session")) == [header]
-
-    path.write_bytes(complete + b'{"incomplete"\n')
-    assert saved_dynamic_tools(path, "session") == []
-    with pytest.raises(RolloutRecordError, match=f"line=3 offset={len(complete)}"):
-        list(read_records(path, "session"))
+    assert bind_component(context, wrapper(settings={"cwd": "notes"})).cwd == workspace / "notes"
+    assert bind_component(context, wrapper(settings={"cwd": tmp_path})).cwd == tmp_path
 
 
 @pytest.mark.parametrize(
@@ -179,11 +180,11 @@ def test_codex_rollout_only_defers_an_unfinished_tail(tmp_path):
     [({"enabled": False}, 1, ValueError), ({}, 2, ValueError)],
 )
 async def test_codex_rejects_invalid_tools_before_connecting(make_app, monkeypatch, options, count, error):
-    from reme.plugins.context_agent.components.codex_app_server.sdk import (
+    from reme_app.components.codex_app_server.sdk import (
         SdkCodexAppServer,
     )
 
-    job = make_app(jobs={"builtin.version": options}).job_manager.jobs["version"]
+    job = make_app(jobs={"version": options}).job_manager.jobs["version"]
     server = SdkCodexAppServer()
     client = AsyncMock(side_effect=AssertionError("unexpected Codex connection"))
     monkeypatch.setattr(server, "_get_client", client)
@@ -192,66 +193,6 @@ async def test_codex_rejects_invalid_tools_before_connecting(make_app, monkeypat
             pytest.fail("invalid tool reached a thread")
     client.assert_not_awaited()
     assert not server.is_started
-
-
-async def test_codex_context_server_closes_on_every_restart(tmp_path):
-    from reme.plugins.context_agent.components.codex_app_server.sdk import (
-        SdkCodexAppServer,
-    )
-
-    (tmp_path / "AGENTS.md").touch()
-    server = SdkCodexAppServer(codex_home=tmp_path)
-    for _ in range(2):
-        async with server:
-            child = server.for_context()
-            assert child is not server and child is server.for_context()
-            await child.start()
-        assert not child.is_started
-
-
-async def test_codex_usage_uses_the_verified_session_path(tmp_path, monkeypatch):
-    from reme.plugins.context_agent.components.codex_app_server.sdk import (
-        SdkCodexAppServer,
-        _ThreadState,
-    )
-
-    home = tmp_path / "home"
-    home.mkdir()
-    path = home / "rollout.jsonl"
-    usage = {"input_tokens": 7, "output_tokens": 3}
-    payload = {"type": "token_count", "info": {"total_token_usage": usage}}
-    path.write_text(json.dumps({"type": "event_msg", "payload": payload}), encoding="utf-8")
-
-    async with SdkCodexAppServer(codex_home=home) as server:
-        client = AsyncMock()
-        monkeypatch.setattr(server, "_get_client", client)
-        read = client.return_value._client.thread_read
-        server._threads["session"] = _ThreadState()
-        read.return_value.thread.path = str(tmp_path / "outside.jsonl")
-        with pytest.raises(ValueError, match="outside"):
-            await server.token_usage("session")
-
-        read.return_value.thread.path = str(path)
-        assert await server.token_usage("session") == TokenUsage(**usage)
-        server._threads["temporary"] = _ThreadState(ephemeral=True)
-        assert await server.token_usage("temporary") == TokenUsage()
-        assert read.await_count == 2
-
-
-def test_token_usage_uses_only_native_input_and_output_counters():
-    from agentscope.message import Usage
-
-    native = Usage(input_tokens=7, output_tokens=3, cache_input_tokens=2)
-    usage = TokenUsage.from_provider(native)
-    assert usage.model_dump() == {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10}
-    assert TokenUsage.from_provider({"prompt_tokens": 7, "completion_tokens": 3}) == TokenUsage()
-
-
-def test_token_usage_total_tracks_current_counters():
-    usage = TokenUsage.from_provider({"output_tokens": 3, "total_tokens": 10})
-    assert usage.total_tokens == 3
-    usage.input_tokens = 5
-    assert usage.total_tokens == usage.model_dump()["total_tokens"] == 8
 
 
 @pytest.mark.parametrize("preset", ["default_cc", "default_as"])
@@ -268,7 +209,7 @@ async def test_file_session_ids_are_validated_before_opening_a_client(make_app, 
 
 
 @pytest.mark.parametrize("close_early", [False, True])
-async def test_agentscope_usage_snapshot_matches_recorded_tokens(make_app, close_early):
+async def test_agentscope_usage_is_available_before_reply_end(make_app, close_early):
     async with make_app("default_as") as app:
         wrapper = await app.component("agent_wrapper")
         model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=100))
@@ -286,7 +227,8 @@ async def test_agentscope_usage_snapshot_matches_recorded_tokens(make_app, close
 
         (snapshot,) = snapshots
         expected = {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10}
-        assert snapshot.chunk == app.metadata["agent.usage"][wrapper.name] == expected
+        assert snapshot.chunk == expected
+        assert (await wrapper.get_session_path(snapshot.session_id)).is_file()
         assert (snapshot.input_tokens, snapshot.output_tokens) == (7, 3)
         assert snapshot.turn_id == snapshot.message_id == snapshot.metadata["native"]["reply_id"]
         assert snapshot.metadata["native"]["cache_input_tokens"] == 2
@@ -335,8 +277,8 @@ async def test_agentscope_structured_output_finishes_the_reply(make_app, reason,
         assert reply["raw"]["message"]["finished_reason"] == "completed"
         assert reply["raw"]["structured_response"]["finished_reason"] == reason
         assert reply["structured_output"] == {"answer": "ok"}
-        assert reply["usage"] == app.metadata["agent.usage"][wrapper.name]
-        assert reply["usage"]["total_tokens"] == 20
+        assert reply["usage"] == {"input_tokens": 14, "output_tokens": 6, "total_tokens": 20}
+        assert reply["events"][-1]["chunk"]["usage"] == reply["usage"]
         if status == "failed":
             assert reason in reply["error"]
 
@@ -363,32 +305,88 @@ async def test_agentscope_native_fork_is_independent(make_app):
 
 
 async def test_claude_rejects_non_text_before_creating_a_session(make_app):
-    wrapper = bind_component(make_app(), CcAgentWrapper(job_tools=[]))
+    wrapper = bind_component(make_app(), CcAgentWrapper())
     with pytest.raises(NotImplementedError, match="Only string input"):
         await wrapper.reply(["hello"])
     assert not wrapper.session_path.exists()
 
 
-async def test_claude_session_locks_survive_wrapper_replacement(make_app):
-    from reme.plugins.context_agent.components.agent_wrapper.claude_code import (
-        wrapper as claude,
-    )
+async def _seed_claude_files(options):
+    """Simulate the SDK's local write and optional mirror without calling a model."""
+    from claude_agent_sdk import project_key_for_directory
 
-    async with make_app("default_cc") as app:
-        with patch.object(claude, "CcSessions", wraps=claude.CcSessions) as store:
-            first = await app.component("agent_wrapper")
-            peer = bind_component(app, CcAgentWrapper(cwd="other"))
-            session_id = str(uuid4())
-            lock = first._sessions.lease(session_id)
-            async with lock:
-                replacement = bind_component(app, CcAgentWrapper())
-                assert peer._sessions.lease(session_id) is lock
-                assert replacement._sessions.lease(session_id) is lock
-            store.assert_called_once()
+    key = {"project_key": project_key_for_directory(str(options.cwd)), "session_id": options.session_id}
+    entries = [{"type": "user", "uuid": str(uuid4())}]
+    local = CcFileSessionStore(Path(options.env["CLAUDE_CONFIG_DIR"]) / "projects")
+    await local.append(key, entries)
+    if options.session_store is not None:
+        await options.session_store.append(key, entries)
+
+
+async def test_claude_wrappers_own_their_sessions(make_app, monkeypatch):
+    components = {"agent_wrapper": {"second": {"backend": "claude_code"}}}
+    async with make_app("default_cc", components=components) as app:
+        first = await app.component("agent_wrapper")
+        second = await app.component("agent_wrapper", "second")
+
+        for wrapper in (first, second):
+            monkeypatch.setattr(wrapper, "_seed_session", _seed_claude_files)
+        session = await first.create_session()
+        first_path = await first.get_session_path(session)
+        assert first_path.is_file()
+        assert not (await second.get_session_path(session)).exists()
+        with pytest.raises(PermissionError):
+            await second.create_session(resume=session)
+        with pytest.raises(PermissionError):
+            await second.create_session(resume=session, fork_session=True)
+        assert await second.create_session(continue_conversation=True) != session
+        async with first._sessions.lease(session):
+            assert not second._sessions.in_use(session)
+            await second.create_session(session_id=session)
+        assert not first_path.samefile(await second.get_session_path(session))
+
+    async with make_app("default_cc", components=components) as app:
+        restored = await app.component("agent_wrapper")
+        assert await restored.create_session(resume=session) == session
+        assert await restored.get_session_path(session) == first_path
+
+
+@pytest.mark.parametrize("shared", ["private_dir", "config_dir", "mirror"])
+async def test_claude_external_session_has_one_writer(make_app, tmp_path, monkeypatch, shared):
+    app = make_app()
+    session = str(uuid4())
+
+    def build(name, **settings):
+        return bind_component(app, CcAgentWrapper(name=name, settings=settings))
+
+    if shared == "private_dir":
+        first = build("first")
+        second = build("second", env={"CLAUDE_CONFIG_DIR": str(first.session_path)})
+    elif shared == "config_dir":
+        env = {"CLAUDE_CONFIG_DIR": str(tmp_path / "shared")}
+        first = build("first", env=env, session_store=CcFileSessionStore(tmp_path / "first"))
+        second = build("second", env=env, session_store=CcFileSessionStore(tmp_path / "second"))
+    else:
+        first = build("first", session_store=CcFileSessionStore(tmp_path / "mirror"))
+        second = build("second", session_store=CcFileSessionStore(tmp_path / "mirror"))
+
+    seed = AsyncMock(side_effect=_seed_claude_files)
+    for wrapper in (first, second):
+        monkeypatch.setattr(wrapper, "_seed_session", seed)
+    results = await asyncio.gather(
+        first.create_session(session_id=session), second.create_session(session_id=session), return_exceptions=True
+    )
+    seed.assert_awaited_once()
+    assert results.count(session) == 1
+    for wrapper, result in zip((first, second), results):
+        if result != session:
+            assert isinstance(result, FileExistsError)
+            with pytest.raises(PermissionError):
+                await wrapper.create_session(resume=session)
 
 
 async def test_claude_session_conflicts_leave_the_original_intact(make_app, monkeypatch):
-    wrapper = bind_component(make_app(), CcAgentWrapper(job_tools=[]))
+    wrapper = bind_component(make_app(), CcAgentWrapper())
     session_id = str(uuid4())
     lock = wrapper._sessions.lease(session_id)
     path = await wrapper.get_session_path(session_id)
@@ -412,11 +410,21 @@ async def test_claude_session_conflicts_leave_the_original_intact(make_app, monk
 
 
 async def test_claude_continue_without_a_message(make_app):
-    wrapper = bind_component(make_app(), CcAgentWrapper(job_tools=[]))
-    session_id = str(uuid4())
+    wrapper = bind_component(make_app(), CcAgentWrapper())
+
+    async def seed(options):
+        path = await wrapper.get_session_path(options.session_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"type":"user"}\n')
+
+    with patch.object(wrapper, "_seed_session", side_effect=seed):
+        session_id = await wrapper.create_session()
+    # Even a newer transcript may not be opened until ownership is verified.
+    from os import utime
+
     path = await wrapper.get_session_path(session_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('{"type":"user"}\n')
+    utime(path, (1, 1))
+    path.with_name(f"{uuid4()}.jsonl").write_text("invalid unowned transcript\n")
     with patch.object(wrapper, "_build_options", wraps=wrapper._build_options) as build:
         assert await wrapper.create_session(continue_conversation=True) == session_id
     build.assert_called_once()
@@ -427,7 +435,7 @@ async def test_claude_continue_without_a_message(make_app):
 async def test_claude_closes_sdk_before_unlocking_on_early_exit(make_app, monkeypatch):
     from claude_agent_sdk import SystemMessage
 
-    wrapper = bind_component(make_app(), CcAgentWrapper(job_tools=[]))
+    wrapper = bind_component(make_app(), CcAgentWrapper())
     session_id = str(uuid4())
     lock = wrapper._sessions.lease(session_id)
     closed = []
@@ -473,7 +481,7 @@ async def test_claude_distinguishes_missing_usage_from_zero(make_app, monkeypatc
         )
 
     monkeypatch.setattr("claude_agent_sdk.query", query)
-    wrapper = bind_component(make_app(), CcAgentWrapper(job_tools=[]))
+    wrapper = bind_component(make_app(), CcAgentWrapper())
     reply = await wrapper.reply("test")
     assert reply["status"] == "failed" and reply["usage"] == expected
     (error,) = [event for event in reply["events"] if event["chunk_type"] == "error"]
@@ -553,8 +561,7 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         assert end is first["events"][-1]
         assert end["session_id"] == end["chunk"]["session_id"] == session
         assert "error" not in end["metadata"]
-        other = bind_component(app, CcAgentWrapper(cwd="other"))
-        resumed = await other.reply("second", resume=session)
+        resumed = await wrapper.reply("second", resume=session)
         cwd = str(wrapper.paths.workspace / "notes")
         assert seen == [("first", session, None, cwd), ("second", None, session, cwd)]
 
@@ -569,32 +576,6 @@ async def test_claude_native_turn_and_resume(make_app, monkeypatch):
         for reply, target in ((first, session), (resumed, session), (forked, child)):
             assert reply["session_id"] == target
             assert {event["session_id"] for event in reply["events"]} == {target}
-
-
-async def test_agentscope_native_state_has_a_separate_size_budget(tmp_path):
-    from agentscope.message import UserMsg
-    from agentscope.permission import PermissionMode
-
-    from reme.plugins.context_agent.components.agent_wrapper.agentscope.session_store import (
-        AsSessionStore,
-    )
-    from reme.plugins.context_agent.sessions.workspace_files import (
-        DEFAULT_MAX_FILE_BYTES,
-        WorkspaceFiles,
-    )
-
-    store = AsSessionStore(tmp_path)
-    session_id = str(uuid4())
-    text = "x" * DEFAULT_MAX_FILE_BYTES
-    async with store.open({"session_id": session_id}, PermissionMode.BYPASS) as state:
-        state.context.append(UserMsg(name="user", content=text))
-        await store.save(state)
-    path = store.path(session_id)
-    assert path.stat().st_size > DEFAULT_MAX_FILE_BYTES
-    with pytest.raises(ValueError, match="bytes"):
-        WorkspaceFiles(tmp_path).read(path)
-    async with store.open({"resume": session_id}, PermissionMode.BYPASS) as restored:
-        assert restored.context[0].get_text_content() == text
 
 
 async def test_agentscope_iteration_limit_is_reported_only_at_reply_end(make_app):
@@ -674,7 +655,7 @@ async def test_agentscope_reports_save_failure_and_keeps_previous_state(make_app
         assert path.read_bytes() == before
 
         assert await collect_reply(replay_reply(reply)) == reply
-        chunk = StreamChunk.model_validate(reply["events"][-1])
+        chunk = AgentChunk.model_validate(reply["events"][-1])
         assert chunk.chunk_type == "reply_end"
         assert chunk.status == chunk.chunk["status"] == "failed"
         assert chunk.chunk["error"] == reply["error"]
@@ -683,20 +664,30 @@ async def test_agentscope_reports_save_failure_and_keeps_previous_state(make_app
         assert chunk.chunk["error"] == reply["error"]
 
 
-async def test_agentscope_session_budget_follows_replacement(make_app):
-    config = {"backend": "agentscope", "session_max_bytes": 8192}
-    app = make_app("default_as", components={"agent_wrapper": {"default": config}})
-    async with app:
-        wrapper = await app.component("agent_wrapper")
-        assert wrapper._sessions.files.max_bytes == 8192
+async def test_agentscope_wrappers_own_their_sessions(make_app):
+    wrappers = {
+        "default": {"session_max_bytes": 8192, "session_retention_days": 1},
+        "second": {"backend": "agentscope", "session_max_bytes": 4096},
+    }
+    async with make_app("default_as", components={"agent_wrapper": wrappers}) as app:
+        first = await app.component("agent_wrapper")
+        second = await app.component("agent_wrapper", "second")
+        assert first._sessions.files.max_bytes == 8192
+        assert second._sessions.files.max_bytes == 4096
 
-    async with make_app("default_as", components={"agent_wrapper": {"second": {"backend": "agentscope"}}}) as peers:
-        first = await peers.component("agent_wrapper")
-        second = await peers.component("agent_wrapper", "second")
-        assert first._sessions is second._sessions
-        with pytest.raises(ValueError, match="session_max_bytes"):
-            make_app("default_as", components={"agent_wrapper": {"second": config}})
-        assert first._sessions is second._sessions
+        session = await first.create_session()
+        with pytest.raises(PermissionError):
+            await second.create_session(resume=session, fork_session=True)
+        await second.create_session(session_id=session)
+        first_path = await first.get_session_path(session)
+        second_path = await second.get_session_path(session)
+        assert first_path != second_path
+
+        for path in (first_path, second_path):
+            os.utime(path, (1, 1))
+        first._cleanup_expired_sessions()
+        assert not first_path.exists()
+        assert await second.create_session(resume=session) == session
 
 
 @pytest.mark.parametrize(
@@ -709,33 +700,55 @@ def test_agentscope_validates_provider_fields_before_first_call(make_app, sectio
     assert "sensitive-value" not in str(error.value)
 
 
-@pytest.mark.parametrize("field", ["context", "unknown"])
-async def test_agentscope_rejects_incomplete_or_unrecognized_state(tmp_path, field):
-    from agentscope.permission import PermissionMode
-
-    from reme.plugins.context_agent.components.agent_wrapper.agentscope.session_store import (
-        AsSessionStore,
-    )
-
-    store = AsSessionStore(tmp_path)
-    session_id = str(uuid4())
-    async with store.open({"session_id": session_id}, PermissionMode.BYPASS) as state:
-        await store.save(state)
-    path = store.path(session_id)
-    data = json.loads(path.read_text())
-    if field == "context":
-        del data[field]
-    else:
-        data[field] = []
-    path.write_text(json.dumps(data))
-    with pytest.raises(ValueError, match="Invalid AgentScope session fields"):
-        async with store.open({"resume": session_id}, PermissionMode.BYPASS):
-            pytest.fail("Invalid session opened")
-    assert json.loads(path.read_text()) == data
-
-
 @pytest.mark.parametrize("section", ["model_config", "context_config", "react_config"])
 def test_agentscope_validates_nested_agent_settings(make_app, section):
     options = {"agent_wrapper": {"default": {section: {"max_iterz": 1}}}}
     with pytest.raises(ValueError, match="max_iterz"):
         make_app("default_as", components=options)
+
+
+@pytest.mark.parametrize("preset", ["default_as", "default_cc"])
+async def test_native_sessions_are_owned_by_the_creating_caller(make_app, preset, monkeypatch):
+    async with make_app(preset) as app:
+        wrapper = await app.component("agent_wrapper")
+        if isinstance(wrapper, CcAgentWrapper):
+
+            async def seed(options):
+                path = await wrapper.get_session_path(options.session_id)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('{"type":"user"}\n')
+
+            monkeypatch.setattr(wrapper, "_seed_session", seed)
+        session = await wrapper.create_session()
+
+    async with make_app(preset) as app:
+        wrapper = await app.component("agent_wrapper")
+        token = current_caller.set(Caller("other", "ws"))
+        try:
+            with pytest.raises(PermissionError):
+                await wrapper.reply("hello", resume=session)
+            with pytest.raises(PermissionError):
+                await wrapper.create_session(resume=session, fork_session=True)
+            with pytest.raises(PermissionError):
+                await wrapper.get_session_path(session)
+        finally:
+            current_caller.reset(token)
+        assert (await wrapper.get_session_path(session)).is_file()
+
+
+async def test_job_tool_callback_expires_on_stream_close(make_app, monkeypatch):
+    async with make_app("default") as app:
+        wrapper = bind_component(app, CodexAgentWrapper(settings={"job_tools": ["version"]}))
+        bound = []
+
+        async def produce(inputs, **options):
+            bound.extend(options["bound_tools"])
+            yield AgentChunk(chunk_type="reply_start", event="start")
+
+        monkeypatch.setattr(wrapper, "_reply_stream", produce)
+        async with aclosing(wrapper.reply_stream("hello")) as stream:
+            await anext(stream)
+            result = await bound[0].invoke({})
+            assert result.success
+        with pytest.raises(PermissionError, match="expired"):
+            await bound[0].invoke({})

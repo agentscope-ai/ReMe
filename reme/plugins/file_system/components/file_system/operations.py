@@ -6,9 +6,9 @@ from functools import partial
 
 from reme.core.schema.file_path import RemePath
 from reme.core.schema.file_system_error import FileSystemError
-from reme.core.schema.image import ViewImageResult
+from reme_app.schema import ViewImageResult
 from reme.plugins.file_system.schema.shell import MutationResult
-from reme.plugins.file_system.schema.storage import WriteCondition
+from reme.plugins.file_system.schema import WriteCondition
 
 from ...runtime.files import ScopedFileOps
 from ...runtime.text import text_files
@@ -67,7 +67,7 @@ class Operations:
             raise FileSystemError("invalid_arguments", "Invalid write mode")
         files = ScopedFileOps(call)
         path = call.scope.require(path, write=True)
-        async with self.fs.mutation_guard(call, path), self.fs.storage.update_locks.setdefault(path, asyncio.Lock()):
+        async with self.fs.mutation_guard(path), self.fs.storage.update_locks.setdefault(path, asyncio.Lock()):
             if mode == "replace":
                 return await files.write_bytes(path, data, condition=WriteCondition(require_writable=True))
             if mode == "create":
@@ -102,31 +102,19 @@ class Operations:
         from reme_engine import parse_patch
 
         # Direct and nested calls share the same source and destination checks.
-        files = ScopedFileOps(call, patch=True)
+        files = ScopedFileOps(call)
         if len(request.patch.encode()) > call.limits.max_total_write_bytes:
             raise FileSystemError("limit_exceeded", "patch exceeds write budget")
         try:
             edits = await self.fs.engine.step(parse_patch, request.patch)
         except OSError as exc:
             raise FileSystemError("invalid_patch", str(exc)) from exc
-        summary = call.scope.summary
-        body_only = summary is not None
-        if body_only:
-            from ...documents.markdown import split_patch_body, starts_frontmatter
-
         plan = []
         for edit in edits:
             source = patch_path(edit.path)
             target = patch_path(edit.destination) if edit.destination else source
             for path in (source, target):
                 files.resolve(path, write=True)
-                if body_only:
-                    name = path.name.casefold()
-                    if not name.endswith(".md"):
-                        raise FileSystemError("invalid_patch", "Only Markdown notes are editable")
-                    if path.parent == summary.parent and name == summary.name.casefold():
-                        if path != summary or edit.kind != "update" or edit.destination:
-                            raise FileSystemError("invalid_patch", "Only the body of SUMMARY.md can be updated")
             plan.append((edit, source, target))
 
         for edit, source, target in plan:
@@ -134,9 +122,7 @@ class Operations:
                 await files.unlink(source, expected_token=await files.token_for(await files.stat(source)))
                 continue
             condition = WriteCondition("missing")
-            if body_only and (edit.kind == "add" or edit.destination) and await files.exists(target):
-                raise FileSystemError("invalid_patch", "Use *** Update File to edit an existing note in place")
-            original = prefix = ""
+            original = ""
             if edit.kind == "update":
                 blob = await files.read_blob(source)
                 try:
@@ -145,27 +131,13 @@ class Operations:
                     raise FileSystemError("invalid_encoding", f"patch requires UTF-8: {source}") from exc
                 if target == source:
                     condition = WriteCondition.match(blob.change_token, require_writable=True)
-                if body_only and source != summary:
-                    prefix, original = split_patch_body(original)
             try:
                 text = await self.fs.engine.step(edit.render, original)
             except OSError as exc:
-                if body_only and not original.strip():
-                    raise FileSystemError(
-                        "invalid_patch",
-                        "Empty Markdown body. Leave out the YAML and --- lines. Append only +lines like this:\n"
-                        f"*** Begin Patch\n*** Update File: {source}\n@@\n+Your text\n*** End Patch",
-                    ) from exc
                 raise FileSystemError("invalid_patch", f"{source}: {exc}") from exc
-            if body_only and starts_frontmatter(text):
-                if target == summary:
-                    raise FileSystemError("invalid_patch", "SUMMARY.md only accepts Markdown without frontmatter")
-                raise FileSystemError(
-                    "invalid_patch", "Omit the YAML header. Use reme_update_frontmatter for metadata."
-                )
             if not target.parent.is_root and await files.exists(target.parent, navigation=True) is None:
                 await files.mkdir(target.parent, parents=True)
-            await files.write_bytes(target, (prefix + text).encode(), condition=condition)
+            await files.write_bytes(target, text.encode(), condition=condition)
             if source != target:
                 await files.unlink(source, expected_token=blob.change_token)
         return MutationResult(changed_paths=list(call.changed_paths), atomic=False)
@@ -173,7 +145,7 @@ class Operations:
     async def view_image(self, request, call):
         from reme_engine import view_image_bytes
 
-        data = await ScopedFileOps(call).read_image(request.path, call.scope.image_digest)
+        data = await ScopedFileOps(call).collect(request.path)
         try:
             preview = await self.fs.engine.step(partial(view_image_bytes, detail=request.detail), data)
         except (OSError, ValueError) as exc:

@@ -7,15 +7,17 @@ from unittest.mock import Mock
 import httpx
 import pytest
 from reme import ReMe
-from reme.app import FlowError
-from reme.app.config import parse
+from reme_app import FlowError
+from reme_app.services.cli import parse
 from scripts import reme_container
 from tests.docker import smoke_image
 
 
 def test_offline_smoke_uses_file_system_without_model_loops():
     """The offline smoke starts the actual shipped configuration without fake Job overrides."""
-    config = ReMe.plan({"config": "file_system"}).config
+    args = reme_container.start_command([], {})
+    config = ReMe.plan(parse(args[2:])).config
+    assert config.plugins == ["file-system"]
     assert {"health_check", "version", "search", "shell", "apply_patch", "list_context"} <= config.jobs.keys()
     assert set(config.schedules) == {"refresh_indexes", "reconcile_indexes"}
 
@@ -72,7 +74,7 @@ def test_healthcheck_validates_listener(monkeypatch, status, ready, worker, code
     async def daemon(*args):
         return {"ready": True, "url": "http://[::1]:2234", "worker_id": "w"}
 
-    monkeypatch.setattr("reme.app.services.cli.commands.daemon", daemon)
+    monkeypatch.setattr("reme_app.services.cli.daemon", daemon)
     response = httpx.Response(
         status,
         request=httpx.Request("POST", "http://test"),
@@ -95,7 +97,7 @@ def test_healthcheck_handles_missing_worker(monkeypatch):
     async def daemon(*args):
         raise FlowError("daemon_unavailable")
 
-    monkeypatch.setattr("reme.app.services.cli.commands.daemon", daemon)
+    monkeypatch.setattr("reme_app.services.cli.daemon", daemon)
     assert reme_container.healthcheck() == 1
 
 

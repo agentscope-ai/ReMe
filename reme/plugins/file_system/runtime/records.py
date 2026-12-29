@@ -4,7 +4,7 @@ import json
 
 from reme.core.schema.file_path import PathGrant, RemePath
 from reme.core.schema.file_system_error import FileSystemError
-from reme.plugins.file_system.schema.storage import WriteCondition
+from reme.plugins.file_system.schema import WriteCondition
 
 from .context import CallScope
 

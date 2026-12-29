@@ -1,7 +1,7 @@
 """Restrict workspace access before collecting from a configured source."""
 
-from reme.app import FlowError, Ref, register
-from reme.plugins.file_system.steps.base import FileSystemStep
+from reme_app import FlowError, Ref, register
+from reme.plugins.file_system.steps import FileSystemStep
 
 from ..components.connector import BaseConnector
 

@@ -20,7 +20,7 @@ KINDS = ("keyword_index", "tag_index", "file_graph", "context_index")
 
 
 def indexes(app):
-    return [app.graph.items[kind, "default"] for kind in KINDS]
+    return [app.loaded_component(kind) for kind in KINDS]
 
 
 async def run(app, job, **kwargs):
@@ -534,7 +534,7 @@ async def test_content_hashes_skip_oversized_replacements(storage_workspace):
 
 
 async def test_local_content_guard_without_precise_metadata(make_app, tmp_path, monkeypatch):
-    from reme.plugins.file_system.schema.storage import WriteCondition
+    from reme.plugins.file_system.schema import WriteCondition
 
     async with make_app() as app:
         app.scheduler = True
@@ -611,7 +611,7 @@ async def test_conflicted_rebuild_keeps_published_snapshots(make_app, tmp_path, 
 
 
 async def test_coarse_local_checks_share_budget_without_rereading_writes(make_app, tmp_path, monkeypatch):
-    from reme.plugins.file_system.schema.storage import WriteCondition
+    from reme.plugins.file_system.schema import WriteCondition
 
     async with make_app() as app:
         fs = indexes(app)[0].file_system

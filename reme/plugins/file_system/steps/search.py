@@ -5,12 +5,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from reme.app import FlowError, Ref, register
+from reme_app import FlowError, Ref, register
 from reme.core.schema.file_path import RemePath, RemeUri
+from reme.core import BaseStep
 
 from ..components.index.keyword import BaseKeywordIndex
 from ..components.index.tag import BaseTagIndex
-from .base import ScopedStep
 
 
 class SearchRequest(BaseModel):
@@ -100,13 +100,13 @@ class SearchRequest(BaseModel):
         return self
 
 
-class IndexQueryStep(ScopedStep):
+class IndexQueryStep(BaseStep):
     async def query_scope(self, index, path=None):
         restrictions = await index.file_system.resolve_allowed_paths(self.allowed_paths)
         scope = index.source_scope.restrict(restrictions)
         if path is not None:
             scope = scope.restrict([RemePath.parse(path)])
-        return self.request_grant(index.file_system, scope)
+        return scope.with_stop_event(self.ctx.cancelled)
 
 
 async def require_indexes(**indexes):

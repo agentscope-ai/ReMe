@@ -37,24 +37,31 @@ def _article(title, url, published, *, key=None, content=""):
     }
 
 
+def _publication_time(stamp: str) -> date:
+    # A date alone cannot establish how recently the story was published.
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", stamp):
+        return date.fromisoformat(stamp)
+    if re.match(r"^\d{4}-", stamp):
+        published = datetime.fromisoformat(stamp)
+        if published.tzinfo is None:
+            return published.replace(tzinfo=SHANGHAI)
+    else:
+        published = parsedate_to_datetime(stamp)
+        if published.utcoffset() is None:
+            raise ValueError("Missing RSS time zone")
+    return published.astimezone(SHANGHAI)
+
+
 def _rss(raw):
     root = etree.fromstring(raw, etree.XMLParser(resolve_entities=False, no_network=True))
     if root.getroottree().docinfo.doctype:
         raise ValueError("RSS must not declare a DTD")
     for item in root.findall("./channel/item"):
         stamp = item.findtext("pubDate", "").strip()
-        if re.match(r"^\d{4}-", stamp):
-            published = datetime.fromisoformat(stamp)
-            if published.tzinfo is None:
-                published = published.replace(tzinfo=SHANGHAI)
-        else:
-            published = parsedate_to_datetime(stamp)
-            if published.utcoffset() is None:
-                raise ValueError("Missing RSS time zone")
         yield _article(
             item.findtext("title", ""),
             item.findtext("link", "").strip(),
-            published.astimezone(SHANGHAI),
+            _publication_time(stamp),
             key=item.findtext("guid", "").strip() or item.findtext("docId", "").strip(),
             content=item.findtext("description", ""),
         )

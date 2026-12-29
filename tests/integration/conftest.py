@@ -39,42 +39,51 @@ async def codex(tmp_path, monkeypatch):
         data = "".join(f"event: {kind}\ndata: {json.dumps({'type': kind, **body})}\n\n" for kind, body in events)
         return web.Response(text=data, content_type="text/event-stream")
 
-    def make_app(preset, *tool_calls, model=None, wrappers=None, language="en", components=None, plugins=None):
+    def make_app(*tool_calls, context=False, model=None, wrappers=None, language="en", components=None, plugins=None):
         calls.extend(tool_calls)
         if model:
             monkeypatch.setenv("LLM_MODEL_NAME", model)
         groups = {}
-        selected = ["context-agent"]
-        if preset == "default":
-            selected = ["auto-memory", "auto-dream", "auto-project", *(plugins or ())]
+        selected = ["file-system"]
+        if context:
+            selected = ["context", *(plugins or ())]
             groups["connector"] = {
-                f"connector-harness.local_{name}": {"settings": {"root": str(tmp_path / name)}}
+                f"local_{name}": {"settings": {"root": str(tmp_path / name)}}
                 for name in ("claude", "hermes", "openclaw")
             }
-            groups["connector"]["connector-harness.local_codex"] = {
+            groups["connector"]["local_codex"] = {
                 "settings": {"root": str(tmp_path / "sessions"), "start_at": "beginning"}
             }
         groups["codex_app_server"] = {
-            "context-agent.default": {
-                "settings": {"codex_home": str(tmp_path / ".codex"), "config_overrides": ["features.plugins=false"]}
+            "default": {
+                "backend": "sdk",
+                "settings": {
+                    "api_key": "local-stub",
+                    "base_url": str(server.make_url("/v1")),
+                    "codex_home": str(tmp_path / ".codex"),
+                    "config_overrides": ["features.plugins=false"],
+                },
             }
         }
         groups["agent_wrapper"] = {}
         for name, options in (wrappers or {"default": {}}).items():
-            key = "context-agent.default" if name == "default" else name
             settings = {"cwd": str(tmp_path), **options}
-            if preset != "default":
+            if not context:
                 settings["model"] = model or "gpt-5.2"
-            groups["agent_wrapper"][key] = {"backend": "codex", "settings": settings}
+            groups["agent_wrapper"][name] = {
+                "backend": "codex",
+                "refs": {"app_server": "default"},
+                "settings": settings,
+            }
         for group, entries in (components or {}).items():
             for name, options in entries.items():
                 options = dict(options)
                 binding = {"backend": options.pop("backend")}
-                if group == "context_agent":
-                    binding["refs"] = {"inbox": name, "agent_wrapper": options.pop("agent_wrapper")}
+                if group == "context_agent" and "agent_wrapper" in options:
+                    binding["refs"] = {"agent_wrapper": options.pop("agent_wrapper")}
                 groups.setdefault(group, {})[name] = {**binding, "settings": options}
         return ReMe(
-            config=preset,
+            config="default" if context else None,
             plugins=selected,
             workspace={"root": str(tmp_path / "workspace")},
             components=groups,

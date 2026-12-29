@@ -1,6 +1,6 @@
 """ReMe HTTP file transfer handling."""
 
-from ..constants import FILE_TRANSFER_JOBS
+from ..schema.file_transfer import FILE_TRANSFER_JOBS
 
 
 async def response(app, job, request, caller):

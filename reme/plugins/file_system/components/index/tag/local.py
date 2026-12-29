@@ -1,6 +1,6 @@
 """In-memory tag index derived from workspace frontmatter."""
 
-from reme.app import register
+from reme_app import register
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.schema import FileFrontMatter
 
@@ -24,8 +24,8 @@ class LocalTagIndex(BaseTagIndex):
 
     settings_model = LocalTagSettings
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def _init(self):
+        super()._init()
         self.path_to_tags: dict[str, tuple[str, ...]] = {}
         self.tag_to_paths: dict[str, set[str]] = {}
 

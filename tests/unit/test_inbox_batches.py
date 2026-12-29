@@ -8,22 +8,27 @@ from unittest.mock import AsyncMock
 import pytest
 from native_cases import invoke, storage_components
 
-from reme.core.job_scope import tool_content
-from reme.plugins.context.schema.message import Page
-from reme.plugins.context_agent.runtime.tools import agent_tool_definition
+from reme.core.services.output import tool_content
+from reme.core.schema.file_system_error import FileSystemError
+from reme.plugins.context.schema import Page
 
 pytestmark = pytest.mark.usefixtures("review_plugin")
 
 
-def application(make_app, storage="local", **policy):
+def application(make_app, storage="local", *, jobs=None, **policy):
     return make_app(
         "default",
         plugins=["test-review"],
+        jobs=jobs or {},
         components={
             **storage_components(storage),
-            "inbox": {"review": {"backend": "message", **policy}},
             "context_agent": {
-                "review": {"backend": "review", "agent_wrapper": "default", "job_tools": ["read_inbox", "shell"]}
+                "review": {
+                    "backend": "review",
+                    "agent_wrapper": "default",
+                    "job_tools": ["read_inbox", "shell"],
+                    "inbox": policy,
+                }
             },
         },
     )
@@ -71,7 +76,6 @@ async def test_snapshot_excludes_arrivals_and_acknowledges_each_batch(make_app, 
         async def reply(query, *, injected_job_kwargs):
             if attempts:
                 assert not (await invoke(app, "read_inbox", **attempts[-1])).success
-                assert not agent.active.opened
             else:
                 await deliver(agent, messages[12:], 2)
                 assert await agent.run() == "skipped"
@@ -138,7 +142,43 @@ async def test_byte_limit_includes_utf8_and_json_escaping(make_app):
         assert [item for batch in batches for item in batch] == messages
 
 
-async def test_single_large_message_requires_all_read_only_parts(make_app, storage):
+@pytest.mark.parametrize("shell", [{"read_paths": ["plugin_dir"]}, {"commands": ["head"]}])
+async def test_message_parts_obey_the_executing_shell_permissions(make_app, shell):
+    step = {"backend": "fs_shell_step", "read_paths": ["resource_dir"], **shell}
+    async with application(make_app, jobs={"shell": {"steps": [step]}}, min_items=1) as app:
+        agent = await app.component("context_agent", "review")
+        await deliver(agent, [{"text": "x" * 40000}])
+
+        async def reply(query, *, injected_job_kwargs):
+            with agent.agent_wrapper._invocation({"injected_job_kwargs": injected_job_kwargs}) as options:
+                tools = {tool.name: tool for tool in options["bound_tools"]}
+                batch = await tools["read_inbox"].invoke({})
+                first = batch.answer["parts"][0]
+                denied = await tools["shell"].invoke(first)
+                assert not denied.success and denied.metadata["reme_shell"]["error"]["code"] == "permission_denied"
+                return {"status": "interrupted"}
+
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+        assert await agent.run() == "interrupted"
+        agent.agent_wrapper.reply.assert_awaited_once()
+        assert await agent.inbox.has_pending()
+
+
+async def test_unreadable_message_parts_remain_pending(make_app):
+    async with application(make_app, min_items=1) as app:
+        agent = await app.component("context_agent", "review")
+        await deliver(agent, [{"text": "x" * 40000}])
+        agent.agent_wrapper.reply = AsyncMock(return_value={"status": "completed"})
+        with pytest.raises(FileSystemError, match="not authorized"):
+            await agent.run(allowed=["remefs://plugin/review"])
+        agent.agent_wrapper.reply.assert_not_awaited()
+        assert await agent.inbox.has_pending()
+
+        assert await agent.run(allowed=["remefs://plugin/review", "remefs://resource"]) == "completed"
+        assert not await agent.inbox.has_pending()
+
+
+async def test_large_message_parts_are_read_only_and_expire_on_retry(make_app, storage):
     messages = [{"text": "进展🍀" * 9000}]
     async with application(make_app, storage, min_items=1) as app:
         agent = await app.component("context_agent", "review")
@@ -146,32 +186,35 @@ async def test_single_large_message_requires_all_read_only_parts(make_app, stora
         attempts = []
 
         async def reply(query, *, injected_job_kwargs):
-            async def shell(cmd):
-                return await invoke(app, "shell", cmd=cmd, **injected_job_kwargs)
+            with agent.agent_wrapper._invocation({"injected_job_kwargs": injected_job_kwargs}) as options:
+                tools = {tool.name: tool for tool in options["bound_tools"]}
 
-            result = await invoke(app, "read_inbox", **injected_job_kwargs)
-            description, _ = agent_tool_definition(app.job_manager.jobs["read_inbox"], {})
-            assert "parts" in description and "`shell`" in description
-            cmds = [p["cmd"] for p in result.answer["parts"]]
-            assert len(cmds) == 3
-            if attempts:
-                assert not (await shell(attempts[0][0])).success
-            attempts.append(cmds)
-            write = "echo update > remefs://plugin/review/note.md"
-            assert not (await shell(write)).success
-            assert not (await shell(cmds[0] + " | head")).success
-            if len(attempts) == 1:
-                assert (await shell(cmds[0])).success
+                async def shell(cmd):
+                    return await tools["shell"].invoke({"cmd": cmd})
+
+                result = await tools["read_inbox"].invoke({})
+                description = tools["read_inbox"].description
+                assert "parts" in description and "`shell`" in description
+                cmds = [p["cmd"] for p in result.answer["parts"]]
+                assert len(cmds) == 3
+                if attempts:
+                    assert not (await shell(attempts[0][0])).success
+                attempts.append(cmds)
+                write = "echo update > remefs://plugin/review/note.md"
+                assert (await shell(write)).success
+                assert (await shell(cmds[0] + " | head")).success
+                assert not (await shell(f"echo bad > {cmds[0].split()[-1]}")).success
+                if len(attempts) == 1:
+                    assert (await shell(cmds[0])).success
+                    return {"status": "failed"}
+                chunks = []
+                for cmd in cmds:
+                    part = await shell(cmd)
+                    assert part.success, part.answer
+                    assert len(part.answer.encode()) <= 32768
+                    chunks.append(part.answer)
+                assert json.loads("".join(chunks)) == {"items": messages}
                 return {"status": "completed"}
-            chunks = []
-            for cmd in cmds:
-                part = await shell(cmd)
-                assert part.success, part.answer
-                assert len(part.answer.encode()) <= 32768
-                chunks.append(part.answer)
-            assert json.loads("".join(chunks)) == {"items": messages}
-            assert (await shell(write)).success
-            return {"status": "completed"}
 
         agent.agent_wrapper.reply = reply
         assert await agent.run() == "completed"
@@ -184,7 +227,7 @@ async def test_single_large_message_requires_all_read_only_parts(make_app, stora
     "options", [{"batch_size": 6}, {"batch_max_bytes": 32769}, {"min_items": 0}, {"max_wait_seconds": False}]
 )
 async def test_invalid_batch_policy_is_rejected(make_app, options):
-    with pytest.raises(ValueError, match=rf"components\.inbox\.review\.settings\.{next(iter(options))}"):
+    with pytest.raises(ValueError, match=rf"components\.context_agent\.review\.settings\.inbox\.{next(iter(options))}"):
         application(make_app, **options)
 
 
@@ -208,11 +251,11 @@ async def test_disabled_during_second_batch_keeps_unfinished_work(make_app):
         async with asyncio.timeout(10):
             running = asyncio.create_task(agent.run())
             await started.wait()
-            await agent.inbox.control.switch(False)
+            await agent.control.switch(False)
             assert await running == "disabled"
         assert [r["item"] for r in (await agent.inbox.state())["ready"]] == messages[3:]
-        assert agent.active is agent.inbox.control.running is None
-        await agent.inbox.control.switch(True)
+        assert agent.active is agent.control.running is None
+        await agent.control.switch(True)
         assert await agent.run() == "completed"
         assert seen == [messages[:3], messages[3:6], messages[3:6], messages[6:9], messages[9:]]
 
@@ -358,8 +401,9 @@ async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, sto
     from reme.core.schema.file_system_error import FileSystemError
 
     async with application(make_app, storage) as app:
-        box = await app.component("inbox", "review")
-        await deliver(await app.component("context_agent", "review"), [{"n": n} for n in range(6)])
+        agent = await app.component("context_agent", "review")
+        box = agent.inbox
+        await deliver(agent, [{"n": n} for n in range(6)])
         before = await box.state()
         size = len(json.dumps(before, separators=(",", ":")).encode())
         box.file_system.limits = box.file_system.limits.model_copy(update={"max_file_bytes": size})
@@ -373,7 +417,7 @@ async def test_full_inbox_can_drain_without_admitting_new_arrivals(make_app, sto
         assert await box.collect(feed) == 1
 
     async with application(make_app, storage) as app:
-        box = await app.component("inbox", "review")
+        box = (await app.component("context_agent", "review")).inbox
         assert not await box.snapshot(lambda item: "other")
         tail = (await box.snapshot(lambda item: "one"))["one"]
         assert [row["item"] for row in tail] == [{"n": 5}]
@@ -387,7 +431,7 @@ async def test_enable_during_disable_preserves_the_consumer(make_app):
     async with application(make_app, min_items=1) as app, asyncio.timeout(10):
         agent = await app.component("context_agent", "review")
         await deliver(agent, [{"n": 1}])
-        control = agent.inbox.control
+        control = agent.control
         started, stopping, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
         seen = []
 
@@ -437,13 +481,13 @@ async def test_caller_cancellation_still_propagates(make_app):
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-        assert agent.inbox.control.running is None and await agent.inbox.has_pending()
+        assert agent.control.running is None and await agent.inbox.has_pending()
 
 
 async def test_drain_stops_inbox_schedules_and_readiness(make_app):
     async with make_app("default") as app:
         assert (await invoke(app, "health_check")).answer["ready"]
-        app.schedules.drained = True
+        app.drained = True
         assert app.schedules.blocked("run_auto_memory")
         assert not (await invoke(app, "health_check")).answer["ready"]
 
@@ -457,7 +501,7 @@ async def test_deferred_entries_keep_admission_when_the_tail_finishes_first(make
         await agent.inbox.ack(selected[1:])
 
     async with application(make_app, storage) as app:
-        box = await app.component("inbox", "review")
+        box = (await app.component("context_agent", "review")).inbox
         (pending,) = (await box.snapshot(lambda _: "one"))["one"]
         assert pending["item"] == {"n": 0}
         await box.ack([pending])

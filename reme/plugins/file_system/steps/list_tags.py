@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from reme.app import Ref, Request, register
+from reme_app import Ref, Request, register
 from reme.core.schema.file_path import RemeUri
 
 from ..components.index.tag import BaseTagIndex

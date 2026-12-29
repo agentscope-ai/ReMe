@@ -2,7 +2,7 @@
 
 from native_cases import invoke, storage_components
 
-from reme.app.core import Caller
+from reme_app.core import Caller
 
 
 async def test_shell_only_matching_and_jq_slurp(make_app, storage):

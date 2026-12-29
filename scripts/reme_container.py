@@ -10,7 +10,8 @@ from pathlib import Path
 
 def start_command(arguments: list[str], environment: dict[str, str]) -> list[str]:
     """Add container defaults only to `start`; explicit CLI arguments win."""
-    from reme.app.config import merge, parse
+    from reme_app.config import merge
+    from reme_app.services.cli import parse
 
     defaults = {}
     if config := environment.get("REME_CONFIG"):
@@ -24,7 +25,9 @@ def start_command(arguments: list[str], environment: dict[str, str]) -> list[str
         service["port"] = int(port)
     if service:
         defaults["service"] = service
-    overrides = merge(defaults, parse(arguments, deployment=True))
+    overrides = merge(defaults, parse(arguments))
+    if "config" not in overrides and "plugins" not in overrides:
+        overrides["plugins"] = ["file-system"]
     return ["reme", "start", *[f"{key}={json.dumps(value, ensure_ascii=False)}" for key, value in overrides.items()]]
 
 
@@ -34,10 +37,9 @@ def healthcheck() -> int:
 
     import httpx
     from reme import ReMe
-    from reme.app import FlowError
-    from reme.app.config import parse
-    from reme.app.config.environment import LaunchEnvironment
-    from reme.app.services.cli.commands import daemon
+    from reme_app import FlowError
+    from reme_app.config import LaunchEnvironment
+    from reme_app.services.cli import daemon, parse
 
     try:
         with LaunchEnvironment().applied():

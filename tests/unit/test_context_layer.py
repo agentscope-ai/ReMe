@@ -7,26 +7,46 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from native_cases import invoke, storage_components
+from native_cases import invoke, restart, storage_components
 
 from reme.core.schema.file_system_error import FileSystemError
-from reme.plugins.context.schema.message import FetchRequest, Page
+from reme.plugins.context.schema import FetchRequest, Page
+
+
+async def test_reminder_inbox_loads_only_remy_and_storage(make_app):
+    async with make_app("default", lazy_components=True) as app:
+        result = await app.call("reminder_inbox", action="list")
+        assert result.success
+        assert set(app.graph.items) == {
+            ("context_agent", "remy"),
+            ("file_system", "default"),
+            ("storage", "local"),
+            ("local_workspace", "default"),
+        }
 
 
 async def test_default_context_agents(make_app):
-    async with make_app("default") as app:
+    async with make_app("default", resource_dir="assets") as app:
         components = {
             kind: {key: await app.component(kind, key) for key in app.component_names(kind)}
             for kind in app.config.components
         }
-        project = components["context_agent"]["auto-project"]
+        project = components["context_agent"]["auto_project"]
         assert project.is_started and project.projects == {}
-        assert project.inbox is components["inbox"]["auto-project"]
+        assert "inbox" not in components
+        assert project.inbox.control is project.control
+        assert project.inbox.root == project.root
+        assert project.inbox.resource.relative == "assets"
+        remy = components["context_agent"]["remy"]
+        assert components["context_agent"]["auto_dream"].personal is remy
+        assert remy.inbox.root == remy.root
+        assert not hasattr(remy, "agent_wrapper")
+        assert "context_remy" not in components["agent_wrapper"]
 
         agents = (await invoke(app, "manage_agent")).answer
         assert (await invoke(app, "manage_agent", action="list")).answer == agents
-        assert {agent["agent_name"] for agent in agents} == {"auto_memory", "auto-project", "auto-dream"}
-        for job, name in (("run_auto_project", "auto-project"), ("run_auto_dream", "auto-dream")):
+        assert {agent["agent_name"] for agent in agents} == {"auto_memory", "auto_project", "auto_dream"}
+        for job, name in (("run_auto_project", "auto_project"), ("run_auto_dream", "auto_dream")):
             result = await invoke(app, job)
             assert result.success and result.answer == {"agent_name": name, "status": "skipped"}
 
@@ -40,28 +60,28 @@ async def test_manage_agent_respects_explicit_step_scope(make_app, allowed):
         result = await invoke(app, "manage_agent", action="list")
         assert result.success and [row["agent_name"] for row in result.answer] == allowed
         for action in ("list", "get_task", "disable"):
-            response = await invoke(app, "manage_agent", action=action, agent_name="auto-dream")
+            response = await invoke(app, "manage_agent", action=action, agent_name="auto_dream")
             assert not response.success
         assert not (await invoke(app, "manage_project", action="list")).success
         denied = await invoke(app, "manage_project", action="bind", project_name="mailer", paths=["/work/mail"])
         assert not denied.success
-        assert (await app.component("context_agent", "auto-dream")).inbox.control.enabled
+        assert (await app.component("context_agent", "auto_dream")).control.enabled
 
 
-async def test_manage_agent_requires_full_workspace_and_a_context_agent(make_app):
+async def test_manage_agent_requires_full_workspace_and_a_background_agent(make_app):
     async with make_app("default") as app:
         for action in ("list", "disable"):
             result = await invoke(
                 app, "manage_agent", action=action, agent_name="auto_memory", _allowed_paths=["remefs://project"]
             )
             assert not result.success and "full workspace" in result.metadata["error"]["message"]
-        task = await invoke(app, "manage_agent", action="get_task", agent_name="auto-project")
+        task = await invoke(app, "manage_agent", action="get_task", agent_name="auto_project")
         assert task.metadata["error"]["code"] == "invalid_request"
         assert "manage_project" in task.metadata["error"]["message"]
-        # A personal inbox is not a Context Agent.
+        # Remy accepts reminders, but has no background task to manage.
         assert not (await invoke(app, "manage_agent", action="list", agent_name="remy")).success
         assert not (await invoke(app, "manage_agent", action="disable")).success
-        assert (await app.component("context_agent", "auto_memory")).inbox.control.enabled
+        assert (await app.component("context_agent", "auto_memory")).control.enabled
 
 
 @pytest.mark.parametrize("options, directory", [({}, "global"), ({"global_dir": "shared"}, "shared")])
@@ -72,7 +92,7 @@ async def test_global_summary_uses_configured_directory(make_app, tmp_path, opti
     summary = f"Use Chinese.{newline}{newline}Keep the API terms in English."
     note.write_bytes(f"  {summary}{newline}".encode())
     async with make_app("default", **options) as app:
-        agent = await app.component("context_agent", "auto-dream")
+        agent = await app.component("context_agent", "auto_dream")
         assert str(agent.memory_dir([])) == f"remefs://{directory}"
         result = await invoke(app, "list_context", type="global")
         assert result.success, result.answer
@@ -84,7 +104,7 @@ async def test_global_summary_uses_configured_directory(make_app, tmp_path, opti
         ).success
 
 
-@pytest.mark.parametrize("preset", ["file_system", "default"])
+@pytest.mark.parametrize("preset", [None, "default"], ids=["file-system", "default"])
 async def test_four_summary_roots_and_isolated_filters(make_app, storage, preset):
     components = storage_components(storage)
     notes = {
@@ -170,7 +190,7 @@ async def test_project_routing_is_independent_of_session_visibility(make_app, tm
         for name, path in (("mailer", "/work/mailer"), ("admin", "/work/mailer/admin")):
             bound = await invoke(app, "manage_project", action="bind", project_name=name, paths=[path])
             assert bound.success, bound.answer
-        agent = await app.component("context_agent", "auto-project")
+        agent = await app.component("context_agent", "auto_project")
         folder = agent.memory_dir({"working_directory": "/work/mailer/admin/src"})
         assert str(folder) == "remefs://project/admin"
         assert agent.match_project("/work/mailer-archive") is None
@@ -182,7 +202,7 @@ async def test_project_routing_is_independent_of_session_visibility(make_app, tm
 
 
 async def test_agent_project_bindings_and_tasks(make_app, tmp_path):
-    root = tmp_path / "workspace/agents/auto-project"
+    root = tmp_path / "workspace/agents/auto_project"
     settings = root / "agent.json"
     override = root / "mailer/TASK.md"
 
@@ -210,7 +230,7 @@ async def test_agent_project_bindings_and_tasks(make_app, tmp_path):
         assert scoped.answer == [{"project_name": "mailer", "path": "/work/mail"}]
         assert not (await project("bind", paths=["/new"], _allowed_paths=allowed)).success
         assert not (await project("get_task", _allowed_paths=allowed)).success
-        assert not (await invoke(app, "manage_agent", action="get_task", agent_name="auto-project")).success
+        assert not (await invoke(app, "manage_agent", action="get_task", agent_name="auto_project")).success
         default = (await project("get_task")).answer
         assert default["source"] == "default" and default["task"] and not override.exists()
         assert (await project("update_task", task="Track deliveries.")).success
@@ -247,12 +267,12 @@ async def test_project_switch_and_bindings_share_settings(make_app, tmp_path, sq
 
     async with make_app("default", components=components) as app:
         switch, bind = await asyncio.gather(
-            invoke(app, "manage_agent", action="disable", agent_name="auto-project"),
+            invoke(app, "manage_agent", action="disable", agent_name="auto_project"),
             invoke(app, "manage_project", action="bind", project_name="mailer", paths=["/work/mail"]),
         )
         assert switch.success and bind.success
         if not sqlite:
-            root = tmp_path / "workspace/agents/auto-project"
+            root = tmp_path / "workspace/agents/auto_project"
             assert {p.name for p in root.iterdir()} == {"agent.json"}
             assert json.loads((root / "agent.json").read_text()) == {
                 "enabled": False,
@@ -260,48 +280,48 @@ async def test_project_switch_and_bindings_share_settings(make_app, tmp_path, sq
             }
 
     async with make_app("default", components=components) as app:
-        agent = await app.component("context_agent", "auto-project")
-        assert not agent.inbox.control.enabled and agent.match_project("/work/mail/src") == "mailer"
-        assert (await invoke(app, "manage_agent", action="enable", agent_name="auto-project")).success
+        agent = await app.component("context_agent", "auto_project")
+        assert not agent.control.enabled and agent.match_project("/work/mail/src") == "mailer"
+        assert (await invoke(app, "manage_agent", action="enable", agent_name="auto_project")).success
 
     async with make_app("default", components=components) as app:
-        agent = await app.component("context_agent", "auto-project")
-        assert agent.inbox.control.enabled and agent.projects == {"mailer": ["/work/mail"]}
+        agent = await app.component("context_agent", "auto_project")
+        assert agent.control.enabled and agent.projects == {"mailer": ["/work/mail"]}
 
 
 async def test_project_switch_validates_and_publishes_external_bindings(make_app, tmp_path):
-    settings = tmp_path / "workspace/agents/auto-project/agent.json"
+    settings = tmp_path / "workspace/agents/auto_project/agent.json"
     async with make_app("default") as app:
-        agent = await app.component("context_agent", "auto-project")
+        agent = await app.component("context_agent", "auto_project")
         settings.parent.mkdir(parents=True, exist_ok=True)
         settings.write_text(json.dumps({"projects": {"demo": ["/work/x", "/work/./x"]}}))
-        assert (await invoke(app, "manage_agent", action="disable", agent_name="auto-project")).success
+        assert (await invoke(app, "manage_agent", action="disable", agent_name="auto_project")).success
         assert agent.projects == {"demo": ["/work/x"]}
         assert agent.match_project("/work/x/src") == "demo"
     async with make_app("default") as app:
-        agent = await app.component("context_agent", "auto-project")
-        assert not agent.inbox.control.enabled and agent.match_project("/work/x") == "demo"
+        agent = await app.component("context_agent", "auto_project")
+        assert not agent.control.enabled and agent.match_project("/work/x") == "demo"
         invalid = json.dumps({"projects": {"demo": ["relative"]}})
         settings.write_text(invalid)
-        assert not (await invoke(app, "manage_agent", action="enable", agent_name="auto-project")).success
+        assert not (await invoke(app, "manage_agent", action="enable", agent_name="auto_project")).success
         assert settings.read_text() == invalid
-        assert not agent.inbox.control.enabled and agent.match_project("/work/x") == "demo"
+        assert not agent.control.enabled and agent.match_project("/work/x") == "demo"
 
 
 async def test_project_settings_publish_after_successful_write(make_app, tmp_path, monkeypatch):
-    settings = tmp_path / "workspace/agents/auto-project/agent.json"
+    settings = tmp_path / "workspace/agents/auto_project/agent.json"
     settings.parent.mkdir(parents=True)
     settings.write_text(json.dumps({"enabled": True, "projects": {"mailer": ["/a", "/b"]}}))
     async with make_app("default") as app:
-        agent = await app.component("context_agent", "auto-project")
+        agent = await app.component("context_agent", "auto_project")
         result = await invoke(app, "manage_project", action="replace", project_name="mailer", paths=["/b", "/a"])
         assert result.success and result.answer["paths"] == ["/b", "/a"]
 
         with monkeypatch.context() as patch:
             patch.setattr(agent.file_system, "read_only", True)
-            assert not (await invoke(app, "manage_agent", action="disable", agent_name="auto-project")).success
+            assert not (await invoke(app, "manage_agent", action="disable", agent_name="auto_project")).success
             assert not (await invoke(app, "manage_project", action="bind", project_name="mailer", paths=["/c"])).success
-        assert agent.inbox.control.enabled and agent.projects == {"mailer": ["/b", "/a"]}
+        assert agent.control.enabled and agent.projects == {"mailer": ["/b", "/a"]}
         assert json.loads(settings.read_text()) == {"enabled": True, "projects": agent.projects}
 
 
@@ -371,26 +391,27 @@ async def test_connector_does_not_replay_a_session_after_restart(make_app, tmp_p
         assert (await invoke(app, "watch_codex")).success
         original = log.read_bytes()
         assert [json.loads(row)["turn_id"] for row in original.splitlines()] == ["b", "b"]
-        for name in ("auto-dream", "auto-project"):
-            assert await (await app.component("inbox", name)).has_pending()
+        for name in ("auto_dream", "auto_project"):
+            assert await (await app.component("context_agent", name)).inbox.has_pending()
     async with make_app("default") as app:
         assert (await invoke(app, "watch_codex")).success
         assert log.read_bytes() == original
 
 
-async def test_unacknowledged_messages_survive_restart(make_app, tmp_path):
-    config = {"inbox": {"news": {"backend": "message", "min_items": 1}}}
+async def test_unacknowledged_messages_survive_restart(make_app, tmp_path, review_plugin):
+    agent = {"backend": "review", "job_tools": ["read_inbox"], "inbox": {"min_items": 1}}
+    config = {"context_agent": {"news": agent}}
     page = Page(items=[{"headline": "news"}], next_cursor={"id": 42})
     feed = SimpleNamespace(name="feed", fetch=AsyncMock(return_value=page))
-    async with make_app("default", components=config) as app:
-        box = await app.component("inbox", "news")
+    async with make_app("default", components=config, plugins=["test-review"]) as app:
+        box = (await app.component("context_agent", "news")).inbox
         assert await box.collect(feed) == 1
         feed.fetch.assert_awaited_once_with(FetchRequest(None, 20))
         refs = (await box.snapshot(lambda item: "news"))["news"]
         assert not (tmp_path / "workspace/agents/news/inbox").exists()
 
-    async with make_app("default", components=config) as app:
-        box = await app.component("inbox", "news")
+    async with restart(app) as app:
+        box = (await app.component("context_agent", "news")).inbox
         feed.fetch.return_value = Page(items=page.items, next_cursor={"id": 43})
         assert await box.collect(feed) == 1
         feed.fetch.assert_awaited_with(FetchRequest(page.next_cursor, 20))
@@ -399,8 +420,8 @@ async def test_unacknowledged_messages_survive_restart(make_app, tmp_path):
         with pytest.raises(ValueError, match="already been released"):
             await box.read(refs)
 
-    async with make_app("default", components=config) as app:
-        box = await app.component("inbox", "news")
+    async with restart(app) as app:
+        box = (await app.component("context_agent", "news")).inbox
         pending = (await box.snapshot(lambda item: "news"))["news"]
         assert pending != refs and await box.read(pending) == page.items
         await box.ack(pending)
@@ -422,8 +443,9 @@ async def test_external_session_edits_invalidate_citations_and_pending_inbox(mak
     connector = {"local_codex": {"start_at": "beginning"}}
     async with make_app("default", components={"connector": connector}) as app:
         assert (await invoke(app, "watch_codex")).success
-        inbox = await app.component("inbox", "auto_memory")
-        (refs,) = (await inbox.snapshot((await app.component("context_agent", "auto_memory")).memory_dir)).values()
+        agent = await app.component("context_agent", "auto_memory")
+        inbox = agent.inbox
+        (refs,) = (await agent.snapshot()).values()
         item = (await inbox.read(refs))[0]
         path = item["resource_path"]
         citation = item["reme_shell"]
@@ -439,7 +461,7 @@ async def test_external_session_edits_invalidate_citations_and_pending_inbox(mak
 
 async def test_reminder_deduplication_and_ownership(make_app):
     async with make_app("default") as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         add = {"priority": "P1", "content": "Release failed"}
         notice = await box.manage("add", source="news", **add)
         assert await box.manage("add", source="news", **add) == notice
@@ -469,7 +491,7 @@ async def test_reminder_window_uses_handling_time_and_preserves_pending(make_app
     if sqlite:
         components = {"storage": {"db": {"backend": "sqlite"}}, "file_system": {"default": {"storage": "db"}}}
     async with make_app("default", components=components) as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         now = datetime.now(UTC) - timedelta(days=3)
         monkeypatch.setattr(box, "_now", lambda: now)
         args = {"source": "news", "priority": "P1", "content": "Retry release 42?"}
@@ -495,7 +517,7 @@ async def test_reminder_window_uses_handling_time_and_preserves_pending(make_app
 
 async def test_recent_reminders_recover_from_missing_or_invalid_index(make_app, tmp_path):
     async with make_app("default") as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         index = tmp_path / "workspace/agents/remy/recent.json"
         notice = await box.manage("add", source="news", priority="P1", content="Mail failed")
         read = await box.manage("mark_read", notice_id=notice["notice_id"])
@@ -518,7 +540,7 @@ async def test_reminder_lookup_avoids_listing_and_respects_ownership(make_app, m
     if sqlite:
         components = {"storage": {"db": {"backend": "sqlite"}}, "file_system": {"default": {"storage": "db"}}}
     async with make_app("default", components=components) as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         message = {"priority": "P1", "content": "Release failed"}
         notice = await box.manage("add", source="news", **message)
         other = await box.manage("add", source="other", **message)
@@ -560,7 +582,7 @@ async def test_pending_poll_skips_archive_after_restart(make_app, monkeypatch, s
         components["storage"] = {"db": {"backend": "sqlite"}}
         components["file_system"]["default"]["storage"] = "db"
     async with make_app("default", components=components) as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         message = {"priority": "P1", "content": "x" * 2048}
         for i in range(5):
             old = await box.manage("add", source="news", priority="P1", content=message["content"] + str(i))
@@ -568,7 +590,7 @@ async def test_pending_poll_skips_archive_after_restart(make_app, monkeypatch, s
         pending = await box.manage("add", source="news", priority="P1", content="New alert")
 
     async with make_app("default", components=components) as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         storage = box.file_system.storage
         read_bytes = storage.read_bytes
         reads = []
@@ -591,7 +613,7 @@ async def test_pending_poll_skips_archive_after_restart(make_app, monkeypatch, s
 async def test_recover_interrupted_reminder_archive(make_app, tmp_path, monkeypatch, interrupt):
     root = tmp_path / "workspace/agents/remy"
     async with make_app("default") as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         message = {"priority": "P1", "content": "Release failed"}
         old = await box.manage("add", source="news", **message)
         pending = await box.manage("add", source="news", priority="P1", content="New alert")
@@ -612,7 +634,7 @@ async def test_recover_interrupted_reminder_archive(make_app, tmp_path, monkeypa
             assert await box.manage() == [pending]
 
     async with make_app("default") as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         assert await box.manage() == [pending]
         read = await box.manage("mark_read", notice_id=old["notice_id"])
         assert read["status"] == "read"
@@ -627,7 +649,7 @@ async def test_failed_archive_does_not_block_other_reminders(make_app, monkeypat
     if sqlite:
         components = {"storage": {"db": {"backend": "sqlite"}}, "file_system": {"default": {"storage": "db"}}}
     async with make_app("default", components=components) as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         message = {"priority": "P1", "content": "Release failed"}
         old = await box.manage("add", source="news", **message)
         other = await box.manage("add", source="other", **message)
@@ -672,7 +694,7 @@ async def test_reminder_archive_pages_with_small_read_budget(make_app, sqlite):
         components["file_system"]["default"]["storage"] = "db"
     message = {"priority": "P1", "content": "x" * 232}
     async with make_app("default", components=components) as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         # These IDs share a prefix. The inbox and each page fit individually.
         for key in ("27", "37"):
             notice = await box.manage("add", source="news", priority="P1", content=message["content"] + key)
@@ -684,7 +706,7 @@ async def test_reminder_archive_pages_with_small_read_budget(make_app, sqlite):
             await box.manage(status="all")
 
     async with make_app("default", components=components) as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         added = await box.manage("add", source="news", priority="P1", content="New alert")
         assert await box.manage(source="news", notice_id=read["notice_id"]) == [read]
         assert await box.manage("add", source="news", priority="P1", content=message["content"] + "37") == read
@@ -695,7 +717,7 @@ async def test_reminder_archive_pages_with_small_read_budget(make_app, sqlite):
 async def test_full_inbox_reserves_room_for_receipts(make_app, limit):
     components = {"file_system": {"default": {"limits": {limit: 1024}}}}
     async with make_app("default", components=components) as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         message = {"priority": "P1", "content": "x" * 580}
         with pytest.raises(FileSystemError, match="inbox capacity"):
             await box.manage("add", source="news", priority="P1", content="x" * 650)
@@ -710,7 +732,7 @@ async def test_full_inbox_reserves_room_for_receipts(make_app, limit):
 
 async def test_reminders_sharing_an_archive_page_keep_independent_state(make_app, tmp_path):
     async with make_app("default") as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         # Both content hashes start with 25.
         a, b = await asyncio.gather(
             *(box.manage("add", source="news", priority="P1", content="Release failed" + k) for k in ("11", "13"))
@@ -732,7 +754,7 @@ async def test_archived_receipts_survive_rollover_and_restart(make_app, tmp_path
     root = tmp_path / "workspace/agents/remy"
     args = {"source": "news"}
     async with make_app("default") as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         message = {"priority": "P1", "content": "x" * (512 * 1024)}
         key = (await box.manage("add", **message, **args))["notice_id"]
         read = await box.manage("mark_read", notice_id=key)
@@ -749,7 +771,7 @@ async def test_archived_receipts_survive_rollover_and_restart(make_app, tmp_path
         ]
 
     async with make_app("default") as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         assert await box.manage() == []
         assert await box.manage(**args, include_read_hours=24) == [row]
         assert await box.manage(status="all") == [row]
@@ -760,7 +782,7 @@ async def test_archived_receipts_survive_rollover_and_restart(make_app, tmp_path
 @pytest.mark.parametrize(("kind", "late_kind"), [("delivered", "user_read"), ("user_read", "delivered")])
 async def test_cancel_pending_reminder_preserves_receipts(make_app, kind, late_kind):
     async with make_app("default") as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         message = {"priority": "P0", "content": "Release blocked"}
         notice = await box.manage("add", source="news", **message)
         row = await box.record_receipt(notice["notice_id"], kind)
@@ -781,7 +803,7 @@ async def test_cancel_pending_reminder_preserves_receipts(make_app, kind, late_k
             await box.manage("mark_read", notice_id=key)
 
     async with make_app("default") as app:
-        box = await app.component("inbox", "remy")
+        box = (await app.component("context_agent", "remy")).inbox
         assert await box.manage() == []
         assert await box.manage(source="news", include_read_hours=24) == []
         assert await box.manage(status="cancelled") == [late]
@@ -794,8 +816,8 @@ async def test_cancel_pending_reminder_preserves_receipts(make_app, kind, late_k
         ("auto_memory", {"enable": False}),
         ("auto_memory", {"enabled": 0}),
         ("auto_memory", {"projects": {}}),
-        ("auto-project", {"projects": {"mailer": "wrong"}}),
-        ("auto-project", {"task": "wrong"}),
+        ("auto_project", {"projects": {"mailer": "wrong"}}),
+        ("auto_project", {"task": "wrong"}),
     ],
 )
 async def test_agent_settings_reject_unrecognized_fields_and_types(make_app, tmp_path, name, data):
@@ -814,5 +836,5 @@ async def test_agent_settings_revalidated_on_write(make_app, tmp_path):
         settings.write_text('{"task": "invalid"}')
         result = await invoke(app, "manage_agent", action="disable", agent_name="auto_memory")
         assert not result.success
-        assert (await app.component("inbox", "auto_memory")).control.enabled
+        assert (await app.component("context_agent", "auto_memory")).control.enabled
         assert json.loads(settings.read_text()) == {"task": "invalid"}

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from native_cases import invoke, storage_components
 
-from reme.app.core import Caller
+from reme_app.core import Caller
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.components.file_system.python import worker
 from reme.plugins.file_system.components.file_system.shell.registry import (

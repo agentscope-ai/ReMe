@@ -21,13 +21,13 @@ def service(tmp_path, unused_tcp_port):
     config.write_text(
         yaml.safe_dump(
             {
-                "extends": "file_system",
+                "plugins": ["file-system"],
                 "workspace": {
                     "root": str(tmp_path / "workspace"),
                     "state_root": str(tmp_path / "state"),
                     "session_dir": "daily",
                 },
-                "jobs": {"builtin.manage_service": {"expose": True}},
+                "jobs": {"manage_service": {"expose": True}},
                 "service": {"host": "127.0.0.1", "port": unused_tcp_port},
             }
         )
@@ -99,7 +99,15 @@ def test_restart_keeps_workspace_and_rejects_invalid_launches(service, tmp_path)
     )
     assert command.returncode == 0, command.stderr
     secret = "test-model-key"
-    result = manage("restart", expected_worker_id=first, env={"LLM_API_KEY": secret}, cli_args={"language": "zh"})
+    original = manage("get_launch")["answer"]
+    assert not manage("restart", env={})["success"]
+    assert manage("get_launch")["answer"] == original
+    result = manage(
+        "restart",
+        expected_worker_id=original["worker_id"],
+        env={**original["env"], "LLM_API_KEY": secret},
+        cli_args={**original["cli_args"], "language": "zh"},
+    )
     assert result["success"], result
     assert wait(first) == result["answer"]["worker_id"]
     launch = manage("get_launch")["answer"]

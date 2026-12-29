@@ -86,8 +86,6 @@ def start_container(
         "TZ=Europe/London",
         "--env",
         f"REME_PORT={2333 if cli_override else port}",
-        "--env",
-        "REME_CONFIG=file_system",
         image,
         "start",
         *([f"service.port={port}"] if cli_override else []),

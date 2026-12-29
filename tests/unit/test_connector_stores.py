@@ -7,13 +7,10 @@ from unittest.mock import AsyncMock
 import pytest
 from native_cases import invoke, storage_components
 
-from reme.plugins.connector_screenshot.components import snapshot
-from reme.plugins.connector_screenshot.components.snapshot import (
-    BaseSnapshotConnector,
-    ScreenCaptureConnector,
-)
-from reme.plugins.context.components import store
 from reme.plugins.context.components.connector import BaseConnector
+from reme.plugins.context.components.connector.screenshot import BaseSnapshotConnector, ScreenCaptureConnector
+from reme.plugins.context.components.resource_store import base as store
+from reme.plugins.context.components.resource_store import snapshot
 
 
 async def test_snapshot_last_observation_and_cleanup_after_capture_stops(make_app, monkeypatch, storage):
@@ -28,7 +25,7 @@ async def test_snapshot_last_observation_and_cleanup_after_capture_stops(make_ap
     options = storage_components(storage)
 
     def start(enabled=False):
-        return make_app("connector", components=options, jobs={"capture_screen": {"enabled": enabled}})
+        return make_app("default", components=options, jobs={"capture_screen": {"enabled": enabled}})
 
     async def sample(app):
         result = await invoke(app, "capture_screen")
@@ -72,7 +69,7 @@ async def test_snapshot_scope_and_cleanup_protect_unknown_and_modified_files(mak
     capture = AsyncMock(return_value={"left": b"original"})
     monkeypatch.setattr(ScreenCaptureConnector, "capture", capture)
     monkeypatch.setattr(snapshot, "cutoff_time", lambda days: float("inf"))
-    async with make_app("connector", jobs={"capture_screen": {"enabled": True}}) as app:
+    async with make_app("default", jobs={"capture_screen": {"enabled": True}}) as app:
         denied = await invoke(app, "capture_screen", _allowed_paths=["remefs://resource/other"])
         assert not denied.success
         capture.assert_not_called()
@@ -92,7 +89,7 @@ async def test_snapshot_failure_does_not_acknowledge_unsaved_images(make_app, mo
     monkeypatch.setattr(snapshot, "time", lambda: 1)
     monkeypatch.setattr(ScreenCaptureConnector, "capture", AsyncMock(return_value={"one": b"one", "two": b"two"}))
     folder = tmp_path / "workspace/resource/screenshots"
-    async with make_app("connector", jobs={"capture_screen": {"enabled": True}}) as app:
+    async with make_app("default", jobs={"capture_screen": {"enabled": True}}) as app:
         with monkeypatch.context() as m:
             original = store.save
 
@@ -105,7 +102,7 @@ async def test_snapshot_failure_does_not_acknowledge_unsaved_images(make_app, mo
             assert not (await invoke(app, "capture_screen")).success
             assert not json.loads((folder / "cursor.json").read_text())["devices"]
             (image,) = folder.glob("*.png")
-    async with make_app("connector", jobs={"capture_screen": {"enabled": retry}}) as app:
+    async with make_app("default", jobs={"capture_screen": {"enabled": retry}}) as app:
         if retry:
             assert (await invoke(app, "capture_screen")).answer["created"] == 2
             assert len(list(folder.glob("*.png"))) == 2
@@ -122,12 +119,11 @@ async def test_cleanup_steps_report_each_store_and_respect_disabled_retention(ma
     }
     steps = [{"backend": "cleanup_resource_step", "store": name} for name in ("screenshots", "archive", "other")]
     async with make_app(
-        "connector", components={"resource_store": stores}, jobs={"cleanup_screenshots": {"steps": steps}}
+        "default", components={"resource_store": stores}, jobs={"cleanup_screenshots": {"steps": steps}}
     ) as app:
         paths = {}
-        for name, target in {
-            key: await app.component("resource_store", key) for key in app.component_names("resource_store")
-        }.items():
+        for name in ("screenshots", *stores):
+            target = await app.component("resource_store", name)
             (item,) = await target.record(target.scope, {"left": b"same"})
             paths[name] = item["path"]
         result = await invoke(app, "cleanup_screenshots")
@@ -143,7 +139,7 @@ async def test_harness_cleanup_without_an_inbox_ignores_foreign_files(make_app, 
     folder.mkdir(parents=True)
     for name in ("meta.json", "cursor.json", "messages.jsonl"):
         (folder / name).write_text("unrelated")
-    async with make_app(plugins=["connector-harness"], components=components, jobs=jobs) as app:
+    async with make_app(plugins=["context"], components=components, jobs=jobs) as app:
         result = await invoke(app, "cleanup_resources")
         assert result.success and result.answer == {"deleted": []}
         assert (folder / "messages.jsonl").read_text() == "unrelated"
@@ -153,7 +149,7 @@ async def test_harness_cleanup_without_an_inbox_ignores_foreign_files(make_app, 
 async def test_snapshot_verifies_reused_content(make_app, monkeypatch, storage, damage):
     options = storage_components(storage)
     monkeypatch.setattr(snapshot, "time", lambda: 1)
-    async with make_app("connector", components=options) as app:
+    async with make_app("default", components=options) as app:
         target = await app.component("resource_store", "screenshots")
         for data in (b"first", b"second", b"first"):
             (item,) = await target.record(target.scope, {"screen": data})
@@ -167,7 +163,7 @@ async def test_snapshot_verifies_reused_content(make_app, monkeypatch, storage, 
                 await files.mkdir(path)
             before = await files.read_blob(target.checkpoint)
     monkeypatch.setattr(snapshot, "time", lambda: 2)
-    async with make_app("connector", components=options) as app:
+    async with make_app("default", components=options) as app:
         target = await app.component("resource_store", "screenshots")
         if damage in ("change", "directory"):
             from reme.core.schema.file_system_error import FileSystemError
@@ -188,14 +184,14 @@ async def test_snapshot_verifies_reused_content(make_app, monkeypatch, storage, 
 async def test_reusing_an_existing_snapshot_does_not_claim_ownership(make_app, storage, monkeypatch):
     options = storage_components(storage)
     monkeypatch.setattr(snapshot, "time", lambda: 1)
-    async with make_app("connector", components=options) as app:
+    async with make_app("default", components=options) as app:
         target = await app.component("resource_store", "screenshots")
         path = target.folder.child(sha256(b"original").hexdigest() + ".png")
         async with target.file_system.files(scope=target.scope) as files:
             await files.mkdir(target.folder, parents=True)
             await files.write_bytes(path, b"original")
         assert len(await target.record(target.scope, {"left": b"original", "right": b"new"})) == 2
-    async with make_app("connector", components=options) as app:
+    async with make_app("default", components=options) as app:
         target = await app.component("resource_store", "screenshots")
         assert await target.cleanup(target.scope) == [str(target.folder.child(sha256(b"new").hexdigest() + ".png"))]
         assert not await target.record(target.scope, {"left": b"original"})
@@ -215,7 +211,7 @@ async def test_snapshot_publication_tracks_only_its_own_images(make_app, monkeyp
     monkeypatch.setattr(snapshot, "time", lambda: 1)
     write = ScopedFileOps.write_bytes
 
-    async with make_app("connector", components=options) as app:
+    async with make_app("default", components=options) as app:
         target = await app.component("resource_store", "screenshots")
         path = target.folder.child(sha256(data).hexdigest() + ".png")
 
@@ -243,7 +239,7 @@ async def test_snapshot_publication_tracks_only_its_own_images(make_app, monkeyp
             assert await files.collect(path) == data
             assert bool(json.loads(await files.collect(target.checkpoint))["devices"]) == (failure == "concurrent")
 
-    async with make_app("connector", components=options) as app:
+    async with make_app("default", components=options) as app:
         target = await app.component("resource_store", "screenshots")
         assert bool(await target.record(target.scope, {"screen": data})) == (failure == "checkpoint")
         assert await target.cleanup(target.scope) == ([str(path)] if failure == "checkpoint" else [])

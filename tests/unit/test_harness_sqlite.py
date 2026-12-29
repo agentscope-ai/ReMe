@@ -9,16 +9,15 @@ import pytest
 import zstandard
 from native_cases import invoke, restart, storage_components
 
-from reme.plugins.connector_harness import (
-    BaseHarnessWatcher,
-    BaseJsonlWatcher,
-    BaseSQLiteWatcher,
-    ClaudeCodeWatcher,
-    CodexWatcher,
-    HermesWatcher,
-    OpenClawWatcher,
-)
-from reme.plugins.connector_harness.components.watcher.hermes_skills import skill_request
+from reme.plugins.context.components.connector.harness import BaseHarnessWatcher
+from reme.plugins.context.components.connector.harness import BaseJsonlWatcher
+from reme.plugins.context.components.connector.harness import BaseSQLiteWatcher
+from reme.plugins.context.components.connector.harness.claude_code import ClaudeCodeWatcher
+from reme.plugins.context.components.connector.harness.codex import CodexWatcher
+from reme.plugins.context.components.connector.harness.hermes import HermesWatcher
+from reme.plugins.context.components.connector.harness.hermes_skills import skill_request
+from reme.plugins.context.components.connector.harness.openclaw import OpenClawWatcher
+from reme.plugins.context.components.resource_store.harness import cleanup
 
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 
@@ -110,7 +109,7 @@ async def poll(app, name="hermes"):
 
 
 async def ready(app, agent="auto_memory"):
-    state = await (await app.component("inbox", agent)).state()
+    state = await (await app.component("context_agent", agent)).inbox.state()
     return [item["item"] for item in state.get("ready", [])]
 
 
@@ -267,7 +266,7 @@ async def test_hermes_visible_content_only_and_scoped_citations(make_app, tmp_pa
         await poll(app)
         (turn,) = await ready(app)
         assert turn["turn_id"] == "u1" and turn["ranges"] == [[1, 4]]
-        box = await app.component("inbox", "auto_memory")
+        box = (await app.component("context_agent", "auto_memory")).inbox
         (hint,) = await box.read((await box.state())["ready"])
         answer = await invoke(app, "shell", **hint["reme_shell"])
         assert answer.success
@@ -329,18 +328,18 @@ async def test_failed_second_inbox_replays_from_last_cursor(make_app, tmp_path, 
             await poll(app)
             write(db, "assistant", "done")
             db.commit()
-            (await app.component("inbox", "auto-dream")).put = AsyncMock(side_effect=RuntimeError("busy"))
+            (await app.component("context_agent", "auto_dream")).inbox.put = AsyncMock(side_effect=RuntimeError("busy"))
             failed = await invoke(app, "watch_hermes")
             assert not failed.success and failed.metadata["collection"]["failed_files"] == 1
             assert len(await ready(app)) == 1
-            assert not await ready(app, "auto-project")
+            assert not await ready(app, "auto_project")
         write(db, "user", "next", message_uid="next")
         write(db, "assistant", "done")
         db.commit()
     async with restart(app) as app:
         assert (await poll(app))["files"] == 1
         assert (await poll(app))["files"] == 0
-        for name in ("auto_memory", "auto-dream", "auto-project"):
+        for name in ("auto_memory", "auto_dream", "auto_project"):
             assert [(t["turn_id"], t["ranges"]) for t in await ready(app, name)] == [
                 ("first", [[1, 2]]),
                 ("next", [[3, 4]]),
@@ -406,9 +405,7 @@ async def test_sqlite_rejects_link_outside_root(make_app, tmp_path):
         assert not list((tmp_path / "workspace/resource/hermes").glob("*/messages.jsonl"))
 
 
-async def test_cleanup_waits_for_ack_and_preserves_sqlite_progress(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.components.store import cleanup
-
+async def test_cleanup_expires_pending_turn_and_preserves_sqlite_progress(make_app, tmp_path, monkeypatch):
     monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
     with hermes(tmp_path) as db:
         write(db, "user", "first", message_uid="a")
@@ -416,10 +413,7 @@ async def test_cleanup_waits_for_ack_and_preserves_sqlite_progress(make_app, tmp
         db.commit()
         async with application(make_app, "hermes") as app:
             await poll(app)
-            assert (await invoke(app, "cleanup_resources")).answer == {"deleted": []}
-            for name in ("auto_memory", "auto-dream", "auto-project"):
-                box = await app.component("inbox", name)
-                await box.ack((await box.state())["ready"])
+            assert [turn["turn_id"] for turn in await ready(app)] == ["a"]
             cleaned = await invoke(app, "cleanup_resources")
             assert cleaned.answer == {"deleted": ["remefs://resource/hermes/mail/messages.jsonl"]}
         write(db, "user", "second", message_uid="b")
@@ -430,8 +424,13 @@ async def test_cleanup_waits_for_ack_and_preserves_sqlite_progress(make_app, tmp
             write(db, "assistant", "answer")
             db.commit()
             await poll(app)
+            box = (await app.component("context_agent", "auto_memory")).inbox
+            refs = (await box.state())["ready"]
+            assert [ref["item"]["turn_id"] for ref in refs] == ["a", "b"]
+            assert [row.ref async for row in box.deliveries(refs)] == refs[1:]
             (turn,) = await ready(app)
             assert turn["turn_id"] == "b" and turn["ranges"] == [[1, 2]]
+            assert not (await box.state()).get("acked")
 
 
 async def test_initial_scan_isolates_unreadable_agents(make_app, tmp_path):
@@ -527,7 +526,7 @@ async def test_interleaved_blocks_and_images_survive_restart(make_app, tmp_path,
         assert not (await poll(app, name))["files"]
         (turn,) = await ready(app)
         assert turn["ranges"] == [[1, 4]]
-        box = await app.component("inbox", "auto_memory")
+        box = (await app.component("context_agent", "auto_memory")).inbox
         (hint,) = await box.read((await box.state())["ready"])
         answer = await invoke(app, "shell", **hint["reme_shell"])
         assert answer.success and "private" not in answer.answer
@@ -577,8 +576,6 @@ async def test_empty_stop_does_not_pair_the_next_question_with_an_unanswered_tur
 
 
 async def test_replayed_message_cannot_restore_an_expired_attachment(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.components.store import cleanup
-
     monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf") if days == 7 else None)
     with hermes(tmp_path) as db:
 
@@ -591,8 +588,8 @@ async def test_replayed_message_cannot_restore_an_expired_attachment(make_app, t
         duplicate()
         async with application(make_app, "hermes") as app:
             await poll(app)
-            for name in ("auto_memory", "auto-dream", "auto-project"):
-                box = await app.component("inbox", name)
+            for name in ("auto_memory", "auto_dream", "auto_project"):
+                box = (await app.component("context_agent", name)).inbox
                 await box.ack((await box.state())["ready"])
             folder = tmp_path / "workspace/resource/hermes/mail"
             (image,) = (folder / "images").glob("*.png")
@@ -635,8 +632,8 @@ async def test_sqlite_copy_and_truncation_preserve_delivered_and_excluded_turns(
 
     async with application(make_app, name, start=start) as app:
         assert await drain(app) == (["e1"] if start == "beginning" else [])
-        for recipient in ("auto_memory", "auto-dream", "auto-project"):
-            box = await app.component("inbox", recipient)
+        for recipient in ("auto_memory", "auto_dream", "auto_project"):
+            box = (await app.component("context_agent", recipient)).inbox
             if entries := (await box.state()).get("ready"):
                 await box.ack(entries)
 

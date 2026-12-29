@@ -9,13 +9,10 @@ import pytest
 from agentscope.message import TextBlock
 from agentscope.model import ChatResponse
 from native_cases import bind_component, invoke
-
-from reme.core import timezone as zones
-from reme.plugins.context_agent.components.agent_wrapper import (
-    CcAgentWrapper,
-    CodexAgentWrapper,
-)
-from reme.plugins.context_agent.components.codex_app_server import SdkCodexAppServer
+from reme_app.components.agent_wrapper.claude_code import CcAgentWrapper
+from reme_app.components.agent_wrapper.codex import CodexAgentWrapper
+from reme_app.components.codex_app_server.sdk import SdkCodexAppServer
+from reme_app.utils import timezone as zones
 
 
 def check_instructions(prompt):
@@ -58,8 +55,10 @@ def test_native_sdks_use_app_timezone_without_changing_parent(make_app, monkeypa
     codex = bind_component(context, CodexAgentWrapper())
     server = bind_component(context, SdkCodexAppServer())
     claude = bind_component(context, CcAgentWrapper())
-    options = claude._build_options(env={"TZ": "Europe/London"})
-    check_instructions(codex._thread_options({})["base_instructions"])
+    with claude._invocation({}) as settings:
+        options = claude._build_options(env={"TZ": "Europe/London"}, **settings)
+    with codex._invocation({}) as settings:
+        check_instructions(codex._thread_options(settings)["base_instructions"])
     check_instructions(options.system_prompt["prompt"])
     for env in (server._client_config().env, options.env):
         assert env["TZ"] == "Pacific/Honolulu"
@@ -91,7 +90,7 @@ def test_invalid_timezone_fails_during_configuration(make_app, zone):
 
 async def test_explicit_null_uses_host_rules_when_zone_name_is_missing(make_app, monkeypatch):
     monkeypatch.delenv("TZ", raising=False)
-    monkeypatch.setattr(zones, "get_localzone_name", lambda: None)
+    monkeypatch.setattr("tzlocal.get_localzone_name", lambda: None)
     monkeypatch.setattr(zones, "system_timezone", lambda: timezone.utc)
     assert make_app().config.timezone == "Asia/Shanghai"
     async with make_app("default", timezone=None) as app:

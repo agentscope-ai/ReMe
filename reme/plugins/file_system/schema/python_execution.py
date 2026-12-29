@@ -2,7 +2,7 @@
 
 from pydantic import Field, field_validator
 
-from reme.core.schema.validation import StrictModel, Timeout
+from reme_app.schema import StrictModel, Timeout
 
 
 class PythonRequest(StrictModel):

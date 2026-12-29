@@ -2,8 +2,8 @@
 
 from pydantic import Field, JsonValue, TypeAdapter
 
-from reme.app import FlowError, Ref, Request, register
-from reme.core.job_scope import decode_agent_array
+from reme_app import FlowError, Ref, Request, register
+from reme.core.tools import decode_agent_array
 from reme.core.schema.file_path import RemePath, RemeUri
 from reme.core.schema.file_system_error import FileSystemError
 
