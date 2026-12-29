@@ -28,7 +28,7 @@ async def read_counts(storage, cases):
     """Repeat outside the measured workers to count logical Storage calls."""
     scope = CallScope(read_paths=["remefs://project"])
     counts = {}
-    fs = FileSystem(storage=storage)
+    fs = FileSystem(refs={"storage": storage})
     fs.app = storage.app
     async with fs:
         for case in cases:

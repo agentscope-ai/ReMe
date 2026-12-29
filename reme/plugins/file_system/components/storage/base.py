@@ -11,10 +11,9 @@ from hashlib import sha256
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
-from reme.app.utils.concurrency import finish_cleanup
-from reme.core.component import BaseComponent
-from reme.core.constants import WORKSPACE_LOCK_FILE
-from reme.core.schema.file_path import BackendPath, portable_filename_key
+from reme_app.utils import finish_cleanup
+from reme.core import BaseComponent
+from reme.core.schema.file_path import WORKSPACE_LOCK_FILE, BackendPath, portable_filename_key
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.schema.storage import (
     MUTATION_KINDS,
@@ -61,8 +60,7 @@ class BaseStorage(BaseComponent):
     # Full reads per record load and conditional replacement, including verification.
     record_read_passes = (1, 0)
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def _init(self):
         supported = frozenset(
             name for name in MUTATION_KINDS if getattr(type(self), name) is not getattr(BaseStorage, name)
         )

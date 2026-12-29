@@ -7,8 +7,8 @@ from typing import Literal
 
 from pydantic import Field
 
-from reme.app import register
-from reme.app.utils.concurrency import complete_in_thread, finish_cleanup
+from reme_app import register
+from reme_app.utils import complete_in_thread, finish_cleanup
 from reme.core.schema.file_path import RemePath
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.documents.markdown import FRONTMATTER_PARSER
@@ -46,10 +46,11 @@ class BM25Settings(IndexSettings):
 
 @register("bm25")
 class BM25Index(BaseKeywordIndex):
+    default_name = "default"
     settings_model = BM25Settings
 
-    def __init__(self, *, name="default", **kwargs):
-        super().__init__(name=name, **kwargs)
+    def _init(self):
+        super()._init()
         self.tokenizer, self.stopwords = self.settings.tokenizer, self.settings.stopwords
         self.k1, self.b = self.settings.k1, self.settings.b
         self.window_lines = self.settings.window_lines

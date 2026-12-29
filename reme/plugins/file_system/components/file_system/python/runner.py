@@ -8,7 +8,7 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
-from reme.app.utils.concurrency import finish_cleanup
+from reme_app.utils import finish_cleanup
 from reme.core.schema.file_system_error import FileSystemError
 
 from .rpc import RemeBridge

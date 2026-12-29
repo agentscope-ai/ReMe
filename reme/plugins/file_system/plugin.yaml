@@ -82,9 +82,6 @@ defaults:
               - global_dir
               - plugin_dir
               - resource_dir
-            skill_roots:
-              - remefs://skills/builtin
-              - remefs://skills/custom
     apply_patch:
       description: |-
         Create, edit, delete or move one or more UTF-8 files in a single patch.

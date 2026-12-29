@@ -35,7 +35,7 @@ build/
 dist/
 node_modules/
 *.egg-info/
-/rust/target/
+/engine/target/
 
 # Logs / temporary files
 *.log

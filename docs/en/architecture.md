@@ -1,102 +1,58 @@
 # Architecture
 
-An email request timed out. Should you retry? If the server already accepted the message, a retry could deliver it twice.
+Trace `reme shell` through the application framework, the ReMe file system and the Rust engine to see where a command is registered, how access is checked and what can be rebuilt from files.
 
-ReMe’s **File System** stores and indexes the evidence so you can check what happened. The **Context Layer** collects new evidence and uses agents to update decisions and summaries in those same files.
+![The framework dispatches a Job, ReMe checks access and reads files, and Rust processes bytes](../figure/reme5/packages.svg)
 
-![Direct file tools and session processing share the same workspace](../figure/reme-overview-animated.svg)
+## Follow a request {#request}
+
+Try this on the [file service](./installation.md#file-system). The first command shows the public parameters. The second prints only `first`.
+
+```bash
+reme help name=shell
+reme shell cmd="printf 'first\nsecond\n' | head -n 1"
+```
+
+1. **Entry point.** The [CLI](../../reme/__main__.py) sends an [HTTP](../../app/src/services/http.py) request to `POST /jobs/shell`. MCP, [custom routes](./routes.md) and [embedded calls](./embedding.md) can reach the same Job. The framework checks visibility for the [current caller](../../app/src/core/access.py).
+2. **Job.** The [file system manifest](../../reme/plugins/file_system/plugin.yaml) selects `fs_shell_step` in `defaults.jobs.shell`. The [executor](../../app/src/jobs/job.py) validates input and runs the configured steps.
+3. **Step.** The [file Step](../../reme/plugins/file_system/steps/base.py) declares `Ref(FileSystem)`. [Dependency resolution](../../app/src/core/dependencies.py) selects `components.file_system.default`. The Step intersects configured permissions with the current grants for paths and commands.
+4. **Component.** The [virtual Shell](./shell_engine.md) parses the pipeline. The [engine](./native_engine.md) runs `head`. For file input, [FileSystem](./memory_fs.md) checks the path and reads through the backend selected by `refs.storage`. [Python scripts](./python_engine.md) share these file permissions.
 
 ## Which plugins provide each layer? {#layers}
 
-ReMe includes eight plugins. The File System works independently. The Context Layer depends on it through `context`. Use the plugin names below in your [configuration](./configuration.md) under `plugins`. ReMe loads each shared dependency once.
+The [application framework](../../app/src/core/application.py) runs independently and owns configuration, dependencies, Jobs, scheduling and services. [ReMe](../../reme/core/application/host.py) adds workspace ownership, tool grants and preset selection.
 
-| Layer | Built-in plugin | Purpose | Direct dependencies |
-| --- | --- | --- | --- |
-| File System | `file-system` | Read, write and index files, search notes and query saved summaries | None |
-| Context Layer | `context` | Provide message inboxes and steps for collection and cleanup | `file-system` |
-| Context Layer | `context-agent` | Run and manage agents with models, tools and reminders | `context` |
-| Context Layer | `connector-harness` | Collect local sessions from Codex and Claude Code by default | `context` |
-| Context Layer | `connector-screenshot` | Capture screenshots with a job that starts disabled | `context` |
-| Context Layer | `auto-memory` | Write handoff notes for the next session | `context-agent`, `connector-harness` |
-| Context Layer | `auto-dream` | Identify stable global preferences across sessions | `context-agent`, `connector-harness` |
-| Context Layer | `auto-project` | Update project memory for bound directories | `context-agent`, `connector-harness` |
-
-For example, selecting `auto-project` turns on local session collection. The separately installed `auto-finance` plugin also works in the Context Layer. It depends directly on `context-agent` alone and uses its own financial feeds. Selecting it on its own collects no local sessions or screenshots.
+| Plugin | Responsibility | Activation |
+| --- | --- | --- |
+| [`file-system`](../../reme/plugins/file_system/plugin.yaml) | Files, indexes, search and saved summary queries | `plugins=["file-system"]` works without a model |
+| [`context`](../../reme/plugins/context/plugin.yaml) | Collectors, stored copies, inboxes, skills, memory agents and reminders | Requires `file-system`. Selecting it alone registers implementations. A [preset](./configuration.md) or custom YAML creates instances and schedules work |
 
 ## Where to look for a decision {#locations}
 
-Suppose you ask, “Can we raise the retry limit to three?” Three files can mention retries, each answering a different question.
-
-| Question | Where to look | Example |
+| What to verify | Example default path | Maintainer |
 | --- | --- | --- |
-| What did we say? | [Captured sessions](./data_collection.md) under `resource/codex/` | “Consider three retries. Leave the code unchanged.” |
-| What did we test? | A [topic note](./memory_files.md) such as `project/mailer/retry.md` | Deduplication worked until the server restarted. |
-| What is the current policy? | The [project summary](./context.md#list-context) at `project/mailer/SUMMARY.md` | Keep one retry until deduplication survives a restart. |
+| What was said | `resource/codex/` | Collector, subject to retention |
+| Test evidence | `project/mailer/tue.md` | A note written by you or an agent |
+| Current decision | `project/mailer/SUMMARY.md` | A summary written by hand or updated by the project agent |
 
-## Memory as File, File as Memory
+The [full-text index](./indexes/full_text.md) reads the body, the [tag index](./indexes/tags.md) uses frontmatter and the [link graph](./indexes/links.md) tracks references. The [context index](./indexes/context.md) requires a summary with the right directory and format. Indexing an ordinary note does not generate a summary.
 
-**Memory as File.** Give a decision, its evidence and the next step a stable workspace path. Here is a topic note at `remefs://project/mailer/retry.md`.
+## From a conversation to a project decision {#flow}
 
-```markdown
----
-description: Verify deduplication before changing the retry policy
-memory_tags: [mail, retry]
----
-
-The server accepted message 42 before the client timed out.
-Replay the same ID and count deliveries.
-[Tuesday's observation](tue.md)
-```
-
-**File as Memory.** ReMe can also search existing Markdown in [indexed directories](./indexes/overview.md). [Search for `accepted`](./indexes/full_text.md), narrow by the [`retry` tag](./indexes/tags.md), or follow [incoming links](./indexes/links.md) from `tue.md`.
-
-[`list_context`](./indexes/context.md) reads a separately written `SUMMARY.md`. A project with only `retry.md` can have search results and an empty summary list.
-
-## Follow a request
-
-After creating Monday’s and Tuesday’s notes in the [quick start](./quick_start.md#notes), look for one open task.
-
-```bash
-reme shell cmd="rg -n '^TODO ' remefs://project/mailer | head -n 1"
-```
-
-1. **Entry point.** The [CLI](../../reme/app/services/cli/commands.py) calls HTTP `/jobs/shell`. An MCP client passes the same `cmd` to `shell`. Both follow [service permissions](./runtime.md).
-2. **Job.** The [file preset](../../reme/plugins/file_system/plugin.yaml) tells the `shell` [job](../../reme/app/jobs/base.py) to run `fs_shell_step`.
-3. **Step.** The [Shell step](../../reme/plugins/file_system/steps/execution.py) intersects configured access with the caller’s grants. [Dependency resolution](../../reme/app/core/dependencies.py) binds the step’s [`Ref`](../../reme/plugins/file_system/steps/base.py) to `components.file_system.file-system.default`.
-4. **Component.** The [file system](./memory_fs.md) checks paths and reads through storage. [Shell](./shell_engine.md) can stop at the first matching task. [Python](./python_engine.md) can process the same files.
-
-## From conversation logs to context queries
-
-The `file_system` preset provides file operations and all four indexes. You can query handwritten summaries without a model. The [default preset](../../reme/builtin/config/default.yaml) also enables session watchers, inboxes and Context Agents. Configure a model and authorize session directories to [try automatic updates](./quick_start_context.md).
-
-### How a conversation becomes a project decision {#flow}
-
-Retries within one process worked on Tuesday. On Wednesday a service restart led to a duplicate delivery.
+The [default preset](../../reme/builtin/config/default.yaml) uses `refs.recipients` to route a turn to three agents. Follow just the branch for a [bound project directory](./project_memory.md#bind).
 
 <div class="reme-flow">
 
-1. **[Capture](./data_collection.md)** Save messages and line numbers
-2. **[Dispatch](./inbox_scheduling.md)** Send source references
-3. **[Compare](./context_agent.md)** Identify the restart failure
-4. **[Update](./memory.md)** Record the retry condition
-5. **[Refresh](./indexes/overview.md)** Find the new summary
+1. **[Collect](./data_collection.md)** Save the transcript
+2. **[Dispatch](./inbox_scheduling.md)** Queue references
+3. **[Review](./context_agent.md)** Check batch evidence
+4. **[Update](./memory.md)** Decide whether to revise
+5. **[Refresh](./indexes/overview.md)** Index file changes
 
 </div>
 
-`auto_memory` records session progress. After you [bind the working directory to `mailer`](./project_memory.md#bind), `auto-project` can revise the decision to “Duplicates still occur after restart. Keep one retry for now.” `auto-dream` handles cross-project memory and can [send a reminder](./proactive.md). Each agent tracks its own progress.
+`auto_project` handles project decisions. Separately, `auto_memory` maintains session summaries and `auto_dream` reviews cross-project memory and can [send reminders](./proactive.md). Completion in one inbox says nothing about the others.
 
-```bash
-reme list_context type=project project_name=mailer
-```
+## What can be rebuilt? {#recovery}
 
-## Troubleshooting query results
-
-| Symptom | What to check first |
-| --- | --- |
-| Search misses a new note | [Compare the source with the search result](./troubleshooting.md#search-check) and check [index readiness](./memory_search.md#refresh) |
-| Search finds notes but the project summary is empty | Read `remefs://project/mailer/SUMMARY.md`. For automatic updates, [check the working directory and processing status](./project_memory.md#verify) |
-| A summary survives but a citation fails | [Check the citation](./context.md#evidence) for the session generation, line range and read permissions |
-
-## What can be rebuilt
-
-Indexes and [snapshots](../../reme/plugins/file_system/components/index/snapshot.py) can be rebuilt from source files. Rebuilding cannot recover deleted evidence or repeat an agent’s judgment.
+Source files are authoritative. [Indexes and snapshots](./indexes/overview.md) can be rebuilt from surviving files. Preserve notes, handwritten summaries, project bindings and acknowledgement state. When recovering a workspace, [verify storage](./troubleshooting.md#workspace) before [comparing files and queries](./troubleshooting.md#search-check).

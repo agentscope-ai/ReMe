@@ -2,14 +2,11 @@
 
 import asyncio
 
-from reme.app import register
-
 from ...schema.inbox import Delivery
 from ...schema.message import FetchRequest
 from .batch import BatchInbox
 
 
-@register("message")
 class MessageInbox(BatchInbox):
     async def collect(self, connector, *, page_size=None):
         """Commit a small page and its cursor in one write. Never overwrite unread events."""

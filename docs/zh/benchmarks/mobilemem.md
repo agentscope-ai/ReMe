@@ -6,7 +6,7 @@
 
 每位用户有独立工作区。助手按时间读取原始图文，整理记忆和作答时都看不到标准答案、证据位置、题型和图片说明。本次只评测 `visual_reasoning` 的 1,333 题，排除 `multi_visual_reasoning`。
 
-## 为什么答了 1,332 题，还要除以 1,333？
+## 为什么答了 1,332 题，还要除以 1,333？ {#metrics}
 
 Qwen3.8-Max 的历史评测用全部题数作分母。答对得一分，答错或未完成得零分。
 
@@ -18,7 +18,7 @@ Qwen3.8-Max 的历史评测用全部题数作分母。答对得一分，答错�
 
 ReMe Image 的准确率为 809 ÷ 1,333 ≈ 60.69%。图片版缺 1 题，文字版缺 3 题。四题都已完成记忆整理，作答时多轮检索使后续请求超过模型输入上限。
 
-## 先检查图片，再跑评测
+## 先检查图片，再跑评测 {#run}
 
 在[历史版本 `02256ff1`](../research.md#reproduce) 根目录按[实验说明](#code)准备环境和模型。把 `--dataset` 换成数据集根目录，按消息中的相对路径确认能读到 `image/` 里的图。`--output` 指向结果目录，程序会在下面新建 `mobilemem/<模型名>`，同名子目录已存在时会报错。
 
@@ -36,5 +36,3 @@ python -m benchmark.mobilemem.run --dataset /path/to/omni --output /path/to/exp-
 - 检查样本 · [_audit.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/mobilemem/_audit.py)
 - 给答案打分 · [llm_judge.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/mobilemem-judge/src/judge_mobilemem/llm_judge.py)
 - 核对题目范围 · [evaluation.md](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/mobilemem/docs/zh/evaluation.md)
-
-[MemLens](../benchmarks/memlens.md) · [回到总览](../research.md)

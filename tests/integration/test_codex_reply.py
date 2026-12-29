@@ -4,13 +4,13 @@ import asyncio
 
 import pytest
 
-from reme.plugins.context_agent.schema.agent_reply import collect_reply, replay_reply
+from reme_app.schema.agent import collect_reply, replay_reply
 
 
 @pytest.mark.parametrize(("schema", "status"), [(None, "completed"), ({"type": "object"}, "failed")])
 async def test_codex_reply_end_uses_final_status(codex, schema, status):
     make_app, _ = codex
-    async with asyncio.timeout(60), make_app("file_system") as app:
+    async with asyncio.timeout(60), make_app() as app:
         wrapper = await app.component("agent_wrapper")
         reply = await wrapper.reply("Say done.", output_schema=schema)
 
@@ -37,7 +37,7 @@ async def test_codex_reply_end_uses_final_status(codex, schema, status):
 
 async def test_codex_usage_counts_each_turn_once(codex):
     make_app, _ = codex
-    app = make_app("file_system", ("reme_version", {}), wrappers={"default": {"job_tools": ["version"]}})
+    app = make_app(("reme_version", {}), wrappers={"default": {"job_tools": ["version"]}})
     async with asyncio.timeout(60), app:
         wrapper = await app.component("agent_wrapper")
         first = await wrapper.reply("Get the version.")
@@ -48,4 +48,3 @@ async def test_codex_usage_counts_each_turn_once(codex):
             assert [snapshot["total_tokens"] for snapshot in snapshots] == totals
             assert reply["usage"] == snapshots[-1]
         assert second["raw"]["usage"]["total"]["totalTokens"] == 30
-        assert app.metadata["agent.usage"][wrapper.name]["total_tokens"] == 30

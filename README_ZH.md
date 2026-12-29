@@ -82,7 +82,7 @@ pip install -e ".[core]"
 **File System（文件服务）** 支持读写和搜索笔记，无需模型或 API 密钥。想体验下面的 Demo，选这个模式即可。
 
 ```bash
-reme start config=file_system
+reme start 'plugins=["file-system"]'
 ```
 
 **Context Agent（默认模式）** 加载 `default.yaml`，包含文件服务。默认情况下，ReMe 会把 Codex 和 Claude Code 的新对话发送给模型生成摘要。启动前请先[配置模型](https://reme.agentscope.io/zh/start/quick_start_context#model)，也可以[只采集一个客户端的对话](https://reme.agentscope.io/zh/start/quick_start_context#start)。
@@ -198,28 +198,28 @@ Agent 通过 `remefs://` 路径读写笔记，也可以[按关键词、标签或
 2. **更新摘要。** [Context Agent](https://reme.agentscope.io/zh/principles/context_agent) 将“服务重启后去重失效”写入 `SUMMARY.md`，并在笔记中引用两次测试记录。
 3. **跨会话接手。** Claude Code 用 [`reme list_context`](https://reme.agentscope.io/zh/guide/context) 读取摘要，核对原文，接着排查原因。
 
-`reme start` 默认加载文件系统和三个整理助手，并通过依赖加载上下文、助手框架和会话采集。`reme plugin list` 列出已安装的插件，`reme config explain` 展示实际选择和对外开放的 Job。
+ReMe 内置两个插件。`file-system` 管存储和索引，`context` 提供采集器和助手，每个助手都有自己的收件箱。[默认预设](reme/builtin/config/default.yaml)启用本地会话采集、三个记忆助手和接收提醒的 [Remy](https://reme.agentscope.io/zh/guide/reminder)。只需要文件操作时，运行 `reme start 'plugins=["file-system"]'`。用 `reme plugin list` 查看已安装的插件，用 `reme config explain` 核对实际启用的 Job。
 
 | 数据连接器 | 采集内容 | 启用方式 |
 | --- | --- | --- |
 | [Harness watcher（JSONL）](https://reme.agentscope.io/zh/guide/connector#start) | Codex 和 Claude Code 的会话 | `default` 预设默认开启 |
 | [Harness watcher（SQLite）](https://reme.agentscope.io/zh/guide/connector#sqlite) | OpenClaw 和 Hermes 的会话 | 默认关闭，可按来源单独开启 |
-| [屏幕采集](reme/builtin/config/connector.yaml) | 画面变化时保存 PNG 截图 | `connector` 预设默认关闭 |
+| [屏幕采集](reme/builtin/config/default.yaml) | 画面变化时保存 PNG 截图 | 三个预设默认关闭 |
 | [Auto Finance](https://reme.agentscope.io/zh/developers/plugins/auto-finance) | 财经新闻和经济数据发布日历 | 可选插件 |
 
-获得录屏权限后，运行 `reme start config=connector jobs.connector-screenshot.capture_screen.enabled=true` 可每五分钟采集一次屏幕。画面发生变化时，ReMe 将截图保存到 `remefs://resource/screenshots/`。截图不会发送给 Context Agent，默认在最后一次采到该画面 3 天后清理。
+获得录屏权限后，给 `reme start` 加上 `jobs.capture_screen.enabled=true`，即可在采集会话的同时每五分钟采集一次屏幕。画面发生变化时，ReMe 将截图保存到 `remefs://resource/screenshots/`。截图不会发送给 Context Agent，默认在最后一次采到该画面 3 天后清理。
 
 | 内置 Context Agent | 记忆范围 | 值得留下什么 |
 | --- | --- | --- |
 | `auto_memory` | 会话 | 已复现重启后重复投递，下一步检查去重记录。 |
-| `auto-project` | [已绑定的项目](https://reme.agentscope.io/zh/guide/project_memory) | 团队决定在解决重复投递前，暂不增加重试次数。 |
-| `auto-dream` | 全局 | 用户明确要求今后的测试报告都先写结论。 |
+| `auto_project` | [已绑定的项目](https://reme.agentscope.io/zh/guide/project_memory) | 团队决定在解决重复投递前，暂不增加重试次数。 |
+| `auto_dream` | 全局 | 用户明确要求今后的测试报告都先写结论。 |
 
 [自动整理会话](https://reme.agentscope.io/zh/start/quick_start_context) · [查看整理进度](https://reme.agentscope.io/zh/guide/manage_agent#status) · [查询待处理提醒](https://reme.agentscope.io/zh/guide/reminder) · [排查采集问题](https://reme.agentscope.io/zh/guide/connector#check)
 
 ## 🤝 社区与贡献
 
-使用文件系统和上下文层时，直接 `from reme import ReMe`。要开发有独立命令行、插件和访问凭据的应用，请用 `from reme.app import Application`，参考 [FlowLLM 开发指南](https://flowllm-ai.github.io/flowllm/zh/)。
+使用文件系统和上下文层时，直接 `from reme import ReMe`。要开发有独立命令行、插件和访问凭据的应用，可单独安装 `reme-app` 并使用 `from reme_app import Application`。使用 FlowLLM 接口时请参考 [FlowLLM 开发指南](https://flowllm-ai.github.io/flowllm/zh/)。
 
 欢迎为 ReMe 开发插件和核心功能、优化性能、补充测试或改进文档。
 

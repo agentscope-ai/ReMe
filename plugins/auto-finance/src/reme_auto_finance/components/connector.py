@@ -6,13 +6,10 @@ import json
 from datetime import datetime, timedelta
 
 from pydantic import field_validator
+from reme_app import register
 
-from reme.app import register
-from reme.plugins.context.components.connector import (
-    BaseMessageConnector,
-    MessageSettings,
-)
-from reme.plugins.context.schema.message import Page
+from reme.plugins.context.components.connector import BaseMessageConnector, MessageSettings
+from reme.plugins.context.schema import Page
 
 from ..sources import cls, rolling
 from ..sources.time import now
@@ -75,7 +72,7 @@ def changes(source, rows, prior, at):
 
 
 class FinanceSettings(MessageSettings):
-    feeds: list[str]
+    feeds: tuple[str, ...]
 
     @field_validator("feeds")
     @classmethod
@@ -83,7 +80,7 @@ class FinanceSettings(MessageSettings):
         for source in feeds:
             if source != "cls" and source not in rolling.SOURCES:
                 raise ValueError(f"Unknown finance source: {source}")
-        return list(dict.fromkeys(feeds))
+        return tuple(dict.fromkeys(feeds))
 
 
 @register("finance_sources")
@@ -91,10 +88,6 @@ class FinanceConnector(BaseMessageConnector):
     """One page and independent source checkpoints commit atomically in MessageInbox."""
 
     settings_model = FinanceSettings
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.feeds = tuple(self.settings.feeds)
 
     async def poll(self, source, prior, at, limit, releases):
         try:
@@ -127,12 +120,13 @@ class FinanceConnector(BaseMessageConnector):
         if backlog:
             return Page(backlog[: request.limit], {"feeds": feeds_state, "backlog": backlog[request.limit :]})
         releases = feeds_state.get("nbs_calendar", {}).get("releases", [])
+        feeds = self.settings.feeds
         results = await asyncio.gather(
-            *(self.poll(name, feeds_state.get(name, {}), at, request.limit, releases) for name in self.feeds)
+            *(self.poll(name, feeds_state.get(name, {}), at, request.limit, releases) for name in feeds)
         )
         states = feeds_state.copy()
         items = []
-        for name, (batch, state) in zip(self.feeds, results, strict=True):
+        for name, (batch, state) in zip(feeds, results, strict=True):
             states[name] = state
             items.extend(batch)
         next_cursor = {"feeds": states, "backlog": items[request.limit :]}

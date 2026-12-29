@@ -2,13 +2,7 @@
 
 ## 第一次使用 {#first-run}
 
-先[启动文件服务](./installation.md#start)。当 `reme health_check` 返回 `"ready": true`，按目标选一个练习。每个练习都能从空工作区开始。
-
-| 练习 | 准备工作 | 如何确认成功 |
-| --- | --- | --- |
-| [体验记忆](./quick_start.md) | 准备两个终端 | 找到原始笔记，读回保存的项目决定。 |
-| [接入你的 Agent](./quick_start_agent.md) | 保持文件服务运行，使用能执行终端命令的 Agent | 在新会话中读回上次写下的笔记。 |
-| [自动整理对话](./quick_start_context.md) | 停掉文件服务，[选择模型](./model_config.md)和[允许读取的日志目录](./connector.md#start)，再启动完整服务 | 在同一会话里补充证据，检查摘要是否更新。 |
+第一次使用先[选一个练习](./introduction.md)并[验证服务](./installation.md#verify)。已有工作区可以直接按任务查找，或[选择调用方式](#choose)。
 
 ## 按任务查找 {#tasks}
 
@@ -23,16 +17,19 @@
 
 ## 选一种接入方式 {#choose}
 
-以[体验记忆](./quick_start.md#summary)里保存的 `mailer` 项目决定为例。保持原服务运行，按你使用的客户端选一种方式。
+多个客户端要共享正在运行的工作区时，选前三种。应用独占一个工作区时，可以直接嵌入 ReMe。
 
-- **[CLI](./integration.md)**　在终端执行 `reme list_context type=project project_name=mailer`，看 `project.items`。
-- **[MCP](./mcp.md)**　让助手调用 `list_context`，参数为 `{"type":"project","project_name":"mailer"}`。展开工具调用记录，核对返回的摘要。
-- **[HTTP API](./http_api.md)**　从程序向 `/jobs/list_context` 发送 POST 请求，正文与 MCP 参数相同。先看 `success`，再读 `answer.project.items`。
+| 入口 | 怎样调用 `list_context` | 从哪里取结果 |
+| --- | --- | --- |
+| [CLI](./integration.md) | `reme list_context type=project project_name=mailer` | 终端输出的 `project.items` |
+| [HTTP](./http_api.md) | 向 `/jobs/list_context` 发送 JSON | 先看 `success`，再取 `answer.project.items` |
+| [MCP](./mcp.md) | 调用同名工具，参数同 HTTP | 客户端的工具结果 |
+| [Python 应用](./embedding.md) | `await app.call("list_context", type="project", project_name="mailer")` | `result.answer["project"]["items"]` |
 
-练习里的摘要以 `Keep one retry` 开头，路径是 `remefs://project/mailer`。如果你做的是 README 里的练习，保存的是[会话摘要](./context.md#examples)，项目列表可以为空。
+要查询上表中的项目，先[保存一份项目摘要](./quick_start.md#summary)。只做过 README 练习时，请改查[会话摘要](./context.md#examples)。
 
 ## 配置与排查 {#reference}
 
-- 更改启动参数，看[配置文件](./configuration.md)。让后台助手遵循团队的整理规则，看 [Skill 配置](./skill_config.md)。
+- 更改启动参数，看[配置文件](./configuration.md)。选择[模型后端](./model_config.md)。让后台助手遵循团队的整理规则，看 [Skill 配置](./skill_config.md)。
 - 限制谁能连接、能用哪些工具、能读写哪些目录，看[服务与权限](./runtime.md)。
 - 查命令参数和调用示例，看 [Job API](./reference/jobs.md)。命令执行失败时，按[常见问题](./troubleshooting.md)排查。

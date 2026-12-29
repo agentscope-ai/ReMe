@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from native_cases import invoke, storage_components
 
-from reme.app.core import Caller
+from reme_app.core import Caller
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.components.file_system.python import worker
 from reme.plugins.file_system.components.file_system.shell.registry import (
@@ -403,8 +403,8 @@ async def test_component_allowlist_is_shared_without_enabling_nested_python(make
 
 async def test_step_commands_narrow_direct_and_nested_access(make_app):
     components = storage_components("local", commands=["python", "cat", "echo", "grep", "rg"])
-    shell = {"backend": "fs_shell_step", "commands": ["python", "echo", "cat", "rg", "ls"]}
-    python = {"backend": "fs_python_step", "commands": ["cat", "grep", "rg", "ls"]}
+    shell = {"backend": "fs_shell_step", "settings": {"commands": ["python", "echo", "cat", "rg", "ls"]}}
+    python = {"backend": "fs_python_step", "settings": {"commands": ["cat", "grep", "rg", "ls"]}}
     jobs = {"shell": {"steps": [shell]}, "python": {"steps": [python]}}
     async with make_app(components=components, jobs=jobs) as app:
         assert (await invoke(app, "shell", cmd="echo ok")).answer == "ok\n"
@@ -439,7 +439,7 @@ async def test_python_job_paths_also_restrict_nested_calls(make_app):
 
 
 async def test_empty_python_step_does_not_restrict_shell(make_app):
-    jobs = {"python": {"steps": [{"backend": "fs_python_step", "commands": []}]}}
+    jobs = {"python": {"steps": [{"backend": "fs_python_step", "settings": {"commands": []}}]}}
     async with make_app(jobs=jobs) as app:
         code = "print(sorted(vars(reme)))"
         assert (await invoke(app, "python", code=code)).answer == "[]\n"
@@ -471,7 +471,7 @@ async def test_invalid_component_grants_fail_closed(make_app, settings, message)
     ],
 )
 async def test_invalid_step_grants_fail_closed(make_app, job, settings, message):
-    step = {"backend": f"fs_{job}_step", **settings}
+    step = {"backend": f"fs_{job}_step", "settings": settings}
     with pytest.raises(ValueError, match=message):
         async with make_app(jobs={job: {"steps": [step]}}):
             pytest.fail("invalid Step grant accepted")

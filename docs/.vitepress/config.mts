@@ -84,23 +84,30 @@ function portableMarkdown(file: string) {
 }
 
 function buildLlmsFiles(outDir: string) {
-  const standalone = new Set(languages.flatMap(lang => [`${lang}/index.md`, `${lang}/traffic.md`]));
-  const guides = pages.filter(page => !standalone.has(page));
+  const guides: string[] = [];
   const index = [
     "# ReMe Documentation",
     "",
     "> ReMe gives AI agents a shared context layer built on local-first memory.",
     "",
-    ...guides.map((relativePath) => {
-      const source = fs.readFileSync(path.join(sourceRoot, relativePath), "utf8");
-      const title = source.match(/^title:\s*(.+)$/m)?.[1]
-        || source.match(/^#\s+(.+)$/m)?.[1]
-        || path.basename(relativePath, ".md");
-      const route = guideRoute(relativePath);
-      return `- [${title}](https://reme.agentscope.io/${route})`;
-    }),
-    "",
   ];
+  for (const lang of languages) {
+    const { locale, nav } = messages[lang];
+    index.push(`## ${locale.name}`, "");
+    for (const [tab, groups] of Object.entries(tabs)) {
+      index.push(`### ${nav[tab as keyof typeof nav]}`, "");
+      for (const slug of Object.values(groups).flat()) {
+        const file = `${lang}/${slug.replace(/\/$/, "/index")}.md`;
+        guides.push(file);
+        const source = fs.readFileSync(path.join(sourceRoot, file), "utf8");
+        const frontmatter = source.match(/^---\n([\s\S]*?)\n---\n/)?.[1];
+        const title = frontmatter?.match(/^title:\s*(.+)$/m)?.[1] || source.match(/^#\s+(.+)$/m)?.[1];
+        if (!title) throw new Error("Missing page title in " + file);
+        index.push(`- [${title}](${siteOrigin}/${guideRoute(file)})`);
+      }
+      index.push("");
+    }
+  }
   fs.writeFileSync(path.join(outDir, "llms.txt"), index.join("\n"), "utf8");
 
   const full = ["# ReMe Documentation", ""];
@@ -153,22 +160,20 @@ function navigation(lang: string, { nav: labels, groups, pages }: Messages) {
   // An explicit false enables VitePress folding and starts the group open.
   const group = <T extends DefaultTheme.SidebarItem>(key: keyof Messages["groups"], items: T[]) =>
     ({ text: groups[key], collapsed: false, items });
-  const sections = Object.entries(tabs).map(([tab, groups]) => ({
-    tab, text: labels[tab as keyof Messages["nav"]],
-    groups: Object.entries(groups).map(([key, slugs]) =>
-      group(key as keyof Messages["groups"], slugs.map(slug => page(slug as keyof Messages["pages"])))),
-  }));
   const nav: DefaultTheme.NavItem[] = [];
   const sidebar: DefaultTheme.SidebarMulti = {};
-  function addSection({ text, groups }: (typeof sections)[number]) {
-    const routes = groups.flatMap(({ items }) => items.map(({ link }) => link));
-    nav.push({ text, link: routes[0], activeMatch: `^(?:${routes.join("|")})$` });
-    // VitePress prefix-matches the source path. Keep memory.md distinct from memory_search.md.
-    for (const route of routes) sidebar[route + (route.endsWith("/") ? "index.md" : ".md")] = groups;
+  for (const [tab, groups] of Object.entries(tabs)) {
+    const routes = Object.values(groups).flat().map(slug => root + tabRoute(slug));
+    nav.push({ text: labels[tab as keyof Messages["nav"]], link: routes[0], activeMatch: `^(?:${routes.join("|")})$` });
+    // Posts use a full-width layout. The prompt explorer navigates within the current page.
+    if (tab === "blog" || tab === "prompts") continue;
+    const items = Object.entries(groups).map(([key, slugs]) =>
+      group(key as keyof Messages["groups"], slugs.map(slug => page(slug as keyof Messages["pages"]))));
+    for (const route of routes) sidebar[route + (route.endsWith("/") ? "index.md" : ".md")] = items;
   }
 
   const catalog = agentCatalog(lang);
-  for (const route of ["prompts", "prompts/skills"]) {
+  for (const route of tabs.prompts.explorer) {
     const links = (kind: string, names: string[]) => names.map(name => ({
       text: name,
       link: root + route + `#${kind}/${name}` + (kind === "agent" ? "/query" : ""),
@@ -185,17 +190,39 @@ function navigation(lang: string, { nav: labels, groups, pages }: Messages) {
       ),
     ];
   }
-  for (const section of sections) {
-    if (section.tab === "research") {
-      nav.push({ text: labels.prompts, link: root + "prompts", activeMatch: `^${root}prompts(?:/skills)?$` });
-    }
-    addSection(section);
-  }
-  nav.push({ text: labels.blog, link: root + "blog/", activeMatch: `^${root}blog/` });
   return { nav, sidebar };
 }
 
-function configureRepositoryLinks(md: any) {
+// Keep numeric comparisons side by side. Carry header names into prose rows for narrow screens.
+function labelTableRows(md: any) {
+  md.renderer.rules.table_open = (tokens: any[], index: number, options: any, _env: any, self: any) => {
+    const table = tokens[index];
+    const headers: string[] = [];
+    let numeric = 0;
+    let column = 0;
+    for (let i = index + 1; tokens[i].type !== "table_close"; i++) {
+      const cell = tokens[i];
+      if (cell.type === "th_open") {
+        headers.push(tokens[i + 1].content.replaceAll("`", ""));
+        if (cell.attrGet("style")?.includes("text-align:right")) numeric++;
+      } else if (cell.type === "thead_close") {
+        if (headers.length < 3) break;
+        table.attrSet("class", numeric >= 2 ? "comparison" : "fields");
+        if (numeric >= 2) break;
+      } else if (cell.type === "tr_open") {
+        column = 0;
+      } else if (cell.type === "td_open") {
+        cell.attrSet("data-label", headers[column++]);
+      }
+    }
+    // VitePress normally emits a literal table tag with only the keyboard focus target.
+    table.attrSet("tabindex", "0");
+    return self.renderToken(tokens, index, options);
+  };
+}
+
+function configureMarkdown(md: any) {
+  labelTableRows(md);
   for (const ruleName of ["link_open", "image"] as const) {
     const original = md.renderer.rules[ruleName];
     md.renderer.rules[ruleName] = (tokens: any[], index: number, options: any, env: any, self: any) => {
@@ -270,7 +297,7 @@ export default defineConfig({
     }],
   ],
   markdown: {
-    config: configureRepositoryLinks,
+    config: configureMarkdown,
   },
   transformPageData(pageData) {
     if (pageData.filePath === "index.md") {

@@ -2,9 +2,9 @@
 
 from pydantic import Field, field_validator
 
-from reme.app import Settings
+from reme_app import Settings
 from reme.core.schema.file_path import directory_parts, workspace_relative
-from reme.core.schema.validation import PositiveInt
+from reme_app.schema import PositiveInt
 
 
 class StorageConfig(Settings, strict=True):

@@ -2,6 +2,8 @@
 
 A harness hosts conversations, as Codex and Claude Code do. Use four synthetic messages to verify that a new source ingests each message once across restarts. No model is needed.
 
+Check the IDs in [`messages.jsonl`](#resume). Expect `m1, m2` after both the first scan and a replay, then `m1, m2, m3, m4` after appending a second turn and restarting.
+
 Use the [development environment](../developers.md#next) and run this outside the repository. Stay in `mail-sample/` for the remaining steps.
 
 ```bash
@@ -10,7 +12,7 @@ cd mail-sample
 touch mail_plugin/__init__.py mail_plugin/components/__init__.py
 ```
 
-For one JSONL file per session, extend [BaseJsonlWatcher](../../../reme/plugins/connector_harness/components/watcher/base_jsonl.py), set `pattern` and implement `parse`. For SQLite, extend [BaseSQLiteWatcher](../../../reme/plugins/connector_harness/components/watcher/base_sqlite.py). See [Hermes](../../../reme/plugins/connector_harness/components/watcher/hermes.py) for session and record queries, session identity and decoding. Both inherit store and inbox bindings from [BaseHarnessWatcher](../../../reme/plugins/connector_harness/components/watcher/base.py). Each source’s [Journal](../../../reme/plugins/connector_harness/components/watcher/journal.py) tracks its cursor and delivers references. The shared [HarnessStore](../../../reme/plugins/connector_harness/components/store/harness.py) stores messages and images per session.
+For one JSONL file per session, extend [BaseJsonlWatcher](../../../reme/plugins/context/components/connector/harness/base_jsonl.py), set `pattern` and implement `parse`. For SQLite, extend [BaseSQLiteWatcher](../../../reme/plugins/context/components/connector/harness/base_sqlite.py). See [Hermes](../../../reme/plugins/context/components/connector/harness/hermes.py) for session and record queries, session identity and decoding. Both inherit store and recipient agent bindings from [BaseHarnessWatcher](../../../reme/plugins/context/components/connector/harness/base.py). Each source’s [Journal](../../../reme/plugins/context/components/connector/harness/journal.py) tracks its cursor and delivers references. The shared [HarnessStore](../../../reme/plugins/context/components/resource_store/harness/store.py) stores messages and images per session.
 
 ## Define a small input
 
@@ -21,7 +23,7 @@ Assume one session per file with one question and one final answer per turn. Sav
 {"sessionId":"s1","turn":"t1","cwd":"/work/mailer","id":"m2","role":"assistant","text":"Accepted before timeout","time":"2026-01-02T09:00:02Z"}
 ```
 
-The first `sessionId` gives session `s1`. The [collector](../../../reme/plugins/connector_harness/components/watcher/journal.py) checks that `state["session_id"]` matches. For logs without the field, adapt the parser to the collector’s fallback, the file stem `mail`.
+The first `sessionId` gives session `s1`. The [collector](../../../reme/plugins/context/components/connector/harness/journal.py) checks that `state["session_id"]` matches. For logs without the field, adapt the parser to the collector’s fallback, the file stem `mail`.
 
 ## Which records should you keep? {#parse}
 
@@ -32,12 +34,11 @@ The first `sessionId` gives session `s1`. The [collector](../../../reme/plugins/
 | `id` | Which message? | `m1` / `m2` |
 | `cwd` | Which working directory? | `/work/mailer` |
 
-Implement [`parse`](../../../reme/plugins/connector_harness/components/watcher/base.py) in `mail_plugin/components/watcher.py`. Remember the user’s turn ID and match the final reply to it.
+Implement [`parse`](../../../reme/plugins/context/components/connector/harness/base.py) in `mail_plugin/components/watcher.py`. Remember the user’s turn ID and match the final reply to it.
 
 ```python
-from reme.plugins.connector_harness import BaseJsonlWatcher
-from reme.plugins.connector_harness.components.watcher.base import content, message
-from reme.app import register
+from reme.plugins.context.components.connector.harness import BaseJsonlWatcher, content, message
+from reme_app import register
 
 @register("mail_log")
 class MailWatcher(BaseJsonlWatcher):
@@ -54,15 +55,15 @@ class MailWatcher(BaseJsonlWatcher):
                        phase="final_answer" if record["role"] == "assistant" else None)
 ```
 
-A real `assistant` event can also indicate progress or tool use. Check the source’s completion signal. See [Codex event handling](../../../reme/plugins/connector_harness/components/watcher/codex.py) and [Claude Code overlapping turns](../../../reme/plugins/connector_harness/components/watcher/claude_code.py).
+A real `assistant` event can also indicate progress or tool use. Check the source’s completion signal. See [Codex event handling](../../../reme/plugins/context/components/connector/harness/codex.py) and [Claude Code overlapping turns](../../../reme/plugins/context/components/connector/harness/claude_code.py).
 
 ## How does the job find the log? {#watch}
 
-Save `mail_plugin/plugin.yaml`. Read existing logs with `start_at: beginning`. The `refs.recipients` list selects the destination inbox.
+Save `mail_plugin/plugin.yaml`. Read existing logs with `start_at: beginning`. Use `refs.recipients` to select the agents that receive new messages. Each owns its inbox.
 
 ```yaml
 requires:
-  - auto-memory
+  - context
 backends:
   - components.watcher
 defaults:
@@ -94,13 +95,13 @@ Save the entry point and packaging rules in `pyproject.toml`.
 
 ```toml
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "reme-mail-plugin"
 version = "0.1"
-dependencies = ["reme-ai[core]>=0.5,<0.6"]
+dependencies = ["reme-ai[core]", "reme-app"]
 
 [project.entry-points."reme.plugins"]
 mail-plugin = "mail_plugin"
@@ -117,14 +118,15 @@ mail_plugin = ["plugin.yaml"]
 Save the following as `mail.yaml`. Include `mail_log` in the shared store’s source list so both collection and cleanup cover the new directory. Keep the existing sources when replacing the list.
 
 ```yaml
+extends: default
 plugins:
   - mail-plugin
 jobs:
-  mail-plugin.watch_mail:
+  watch_mail:
     expose: true
 components:
   resource_store:
-    connector-harness.harness:
+    harness:
       settings:
         sources:
           - codex
@@ -170,7 +172,7 @@ Expect `files=1` again, with each of the four IDs appearing once. `cursor.json` 
 ## Before using real logs
 
 1. Inspect `resource/mail_log/` and the pending auto_memory batch. Check message identity and working directory. Append another turn, restart and poll again. Earlier turns should appear only once.
-2. Simulate write failures and log truncation. Verify cursor recovery, redaction and length limits. The watcher and its inboxes must share a file system.
-3. Test authorized source reads, context queries and cleanup. Confirm that changed sources prevent the Agent from writing notes or acknowledging its batch.
+2. Simulate write failures and log truncation. Verify cursor recovery, redaction and length limits. The watcher and its recipient agents must share a file system.
+3. Test authorized source reads, context queries and cleanup. Change a selected turn after the agent saves a note and before acknowledgement. Verify that the inbox refuses to acknowledge the batch and the note stays in place.
 
 For delivery events without a user and assistant conversation, use a [domain agent](./domain_context_agent.md). Before sharing this watcher, [inspect the wheel](./testing.md#wheel) and replay both turns with the installed copy.

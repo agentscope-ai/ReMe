@@ -6,20 +6,15 @@ Did the server accept the message before the client timed out? Search for `accep
 reme search query=accepted path=remefs://project/mailer limit=1 context_lines=0
 ```
 
-With the original notes, expect this output after the [index refresh](../memory_search.md#refresh).
-
-```text
-remefs://project/mailer/tue.md
-[1-1] The server accepted mail 42 before the client timed out.
-```
+After the [index refresh](./overview.md), the range for `tue.md` is `[1-1]`. Follow this hit to see why the query reads the source again.
 
 ![Rust ranks files matching accepted. Python checks the source bytes and reads the matching line from Tuesday’s note.](../../figure/reme5/full_text.svg)
 
 ## From text to postings
 
-The [source reader](../../../reme/plugins/file_system/components/index/source.py) separates YAML frontmatter and records the body offset. Only the body goes to the [Rust tokenizer](../../../rust/src/fulltext/tokenizer.rs). The default `regex` mode processes Han characters individually. The `jieba` mode segments runs of Han characters. Case normalization and stop words follow the tokenizer settings.
+The [source reader](../../../reme/plugins/file_system/components/index/source.py) separates YAML frontmatter and records the body offset. Only the body goes to the [Rust tokenizer](../../../engine/src/fulltext/tokenizer.rs). The default `regex` mode processes Han characters individually. The `jieba` mode segments runs of Han characters. Case normalization and stop words follow the tokenizer settings.
 
-Here is a small slice of the [inverted index](../../../rust/src/fulltext/index.rs) for the two original notes.
+Here is a small slice of the [inverted index](../../../engine/src/fulltext/index.rs) for the two original notes.
 
 | Term | Monday, mon.md | Tuesday, tue.md |
 | --- | --- | --- |
@@ -36,7 +31,7 @@ reme search 'query=mail accepted' path=remefs://project/mailer limit=2 context_l
 ## How Rust ranks files
 
 1. **Filter candidates.** The [search step](../../../reme/plugins/file_system/steps/search.py) restricts readable paths and checks that [tags](./tags.md) and text come from the same bytes when filtering by tag. The [full-text index](../../../reme/plugins/file_system/components/index/keyword/bm25.py) looks up candidates by term.
-2. **Rank matches.** [Rust](../../../rust/src/fulltext/search.rs) scores term coverage over eight consecutive lines by default. Each term counts once per window, with higher weights for rarer terms. The best window in each file determines rank. Whole-file BM25 breaks ties using frequency, rarity and document length.
+2. **Rank matches.** [Rust](../../../engine/src/fulltext/search.rs) scores term coverage over eight consecutive lines by default. Each term counts once per window, with higher weights for rarer terms. The best window in each file determines rank. Whole-file BM25 breaks ties using frequency, rarity and document length.
 3. **Verify content.** Python verifies the full file hash using the same bytes it reads for the passage. If a file was replaced, even by one over the file size limit (8 MiB by default), search skips the stale hit, queues a refresh and looks for another match. Permission errors and exhausted read budgets still fail the search.
 
 ## Why read the file again?

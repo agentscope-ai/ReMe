@@ -6,20 +6,15 @@
 reme search query=accepted path=remefs://project/mailer limit=1 context_lines=0
 ```
 
-使用原始示例笔记，等[索引刷新](../memory_search.md#refresh)后，预期输出如下。
-
-```text
-remefs://project/mailer/tue.md
-[1-1] The server accepted mail 42 before the client timed out.
-```
+等[索引刷新](./overview.md)后，`tue.md` 的命中范围是 `[1-1]`。下面沿这一个结果，看看为什么要再次读取原文。
 
 ![Rust 对包含 accepted 的文件排名。Python 核对原文并读出周二的匹配行。](../../figure/reme5/full_text.svg)
 
 ## 从正文到倒排表
 
-[文档读取器](../../../reme/plugins/file_system/components/index/source.py)拆出 YAML 文件头，记录正文偏移。只有正文送入 [Rust 分词器](../../../rust/src/fulltext/tokenizer.rs)。默认的 `regex` 模式逐字处理汉字，`jieba` 模式对连续汉字分词。分词器按配置处理大小写和停用词。
+[文档读取器](../../../reme/plugins/file_system/components/index/source.py)拆出 YAML 文件头，记录正文偏移。只有正文送入 [Rust 分词器](../../../engine/src/fulltext/tokenizer.rs)。默认的 `regex` 模式逐字处理汉字，`jieba` 模式对连续汉字分词。分词器按配置处理大小写和停用词。
 
-看两份原始笔记中的三个词。这里仅展示[倒排索引](../../../rust/src/fulltext/index.rs)里与问题有关的部分。
+看两份原始笔记中的三个词。这里仅展示[倒排索引](../../../engine/src/fulltext/index.rs)里与问题有关的部分。
 
 | 词 | 周一 mon.md | 周二 tue.md |
 | --- | --- | --- |
@@ -36,7 +31,7 @@ reme search 'query=mail accepted' path=remefs://project/mailer limit=2 context_l
 ## Rust 怎么排出第一名
 
 1. **筛选候选。** [查询步骤](../../../reme/plugins/file_system/steps/search.py)限定可读路径。有[标签条件](./tags.md)时，先核对标签和正文是否来自同一份原文。[全文索引](../../../reme/plugins/file_system/components/index/keyword/bm25.py)按词查找候选文件。
-2. **比较命中。** [Rust](../../../rust/src/fulltext/search.rs) 默认按连续 8 行计算查询词覆盖度。每个词在窗口内只算一次，越少见权重越高。先比较每篇笔记最好的窗口，再用整篇的 BM25 分数打破平局。BM25 考虑词频、稀有程度和文档长度。
+2. **比较命中。** [Rust](../../../engine/src/fulltext/search.rs) 默认按连续 8 行计算查询词覆盖度。每个词在窗口内只算一次，越少见权重越高。先比较每篇笔记最好的窗口，再用整篇的 BM25 分数打破平局。BM25 考虑词频、稀有程度和文档长度。
 3. **核对原文。** Python 读取候选文件，用同一次读取的字节核对整份文件的摘要并提取片段。如果文件已被替换，即使新文件超过单文件上限（默认 8 MiB），搜索也会跳过旧命中，安排刷新并继续查找其他结果。权限不足或读取预算耗尽时，搜索仍会报错。
 
 ## 为什么还要读原文件

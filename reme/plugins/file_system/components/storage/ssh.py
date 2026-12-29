@@ -7,7 +7,7 @@ import stat
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from reme.app import register
+from reme_app import register
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.schema.storage import (
     FileStat,
@@ -22,8 +22,7 @@ _STATUS = {40: "invalid_path", 41: "not_found", 42: "already_exists", 43: "not_d
 
 @register("ssh")
 class SSHStorage(RemoteStorage):
-    def __init__(self, *, backend="ssh", **kwargs):
-        super().__init__(backend=backend, **kwargs)
+    default_backend = "ssh"
 
     async def _prepare(self):
         system = await self._run("uname -s")

@@ -7,8 +7,8 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
-from reme.app import register
-from reme.app.utils.concurrency import finish_cleanup
+from reme_app import register
+from reme_app.utils import finish_cleanup
 from reme.core.schema.file_path import BackendPath, validate_portable_filename
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.schema.storage import (
@@ -27,6 +27,8 @@ COLUMNS = "id, parent, name, kind, size, mtime, atime, btime, ctime, revision"
 
 @register("sqlite")
 class SQLiteStorage(BaseStorage):
+    default_name = "sqlite_default"
+    default_backend = "sqlite"
     guarantees = StorageOperations(
         exclusive_create=True,
         atomic_replace=True,
@@ -34,8 +36,8 @@ class SQLiteStorage(BaseStorage):
         condition_check="atomic",
     )
 
-    def __init__(self, *, name="sqlite_default", backend="sqlite", **kwargs):
-        super().__init__(name=name, backend=backend, **kwargs)
+    def _init(self):
+        super()._init()
         validate_portable_filename(self.name, suffix=".db-journal")
         self._connection = None
         self._sqlite = None

@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from reme.plugins.context.schema.message import Page
+from reme.plugins.context.schema import Page
 
 
 @pytest.mark.parametrize("language", ["en", "zh"])
@@ -31,12 +31,12 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
     ]
     shell_args = {"cmd": f"sed -n '1,{len(progress) + 2}p' remefs://resource/codex/abc/messages.jsonl"}
     app = make_app(
-        "default",
         ("reme_read_inbox", {}),
         ("reme_shell", shell_args),
         ("reme_shell", {"cmd": "date +%FT%T%z"}),
         ("reme_shell", {"cmd": "cat remefs://resource/codex/abc/messages.jsonl"}),
-        ("reme_shell", {"cmd": "echo bad > remefs://resource/other.md"}),
+        ("reme_shell", {"cmd": "echo reviewed > remefs://resource/other.md && cat remefs://resource/other.md"}),
+        context=True,
         language=language,
         wrappers={"default": {"native_tools": True}},
     )
@@ -62,8 +62,10 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
         assert (await app.call("watch_codex")).success
         result = await app.call("run_auto_memory")
         assert result.success, result.answer
-        # Ordinary replies on the same wrapper must keep their home and project settings.
-        normal = await agent.agent_wrapper.reply("Regular session.")
+        # The ordinary wrapper shares the service but keeps its own role and native tools.
+        wrapper = await app.component("agent_wrapper")
+        assert wrapper is not agent.agent_wrapper and wrapper.app_server is agent.agent_wrapper.app_server
+        normal = await wrapper.reply("Regular session.")
         assert normal["status"] == "completed"
         ordinary = str(requests.pop()["input"])
         assert "EXTERNAL_PROJECT_INSTRUCTIONS" in ordinary
@@ -92,8 +94,9 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
     assert "<environment_context>" not in str(requests)
     assert "<skills_instructions>" not in str(requests)
     assert datetime.fromisoformat(outputs[2].strip()).utcoffset() == timedelta(hours=-10)
-    assert "not authorized" in str(outputs[3]) and "not authorized" in str(outputs[4])
-    assert not (tmp_path / "workspace/resource/other.md").exists()
+    assert outputs[3] == transcript
+    assert outputs[4] == "reviewed\n"
+    assert (tmp_path / "workspace/resource/other.md").read_text(encoding="utf-8") == outputs[4]
     request = json.dumps(requests[0], ensure_ascii=False)
     assert "set -C" in request and "reme.tee(" in request
     assert "expected_generation" not in request and "reme health_check" not in request
@@ -104,13 +107,12 @@ async def test_codex_receives_every_message_from_a_large_plugin_page(codex):
     make_app, requests = codex
     items = [{"title": f"article-{i:02d}", "text": "数据" * 900} for i in range(20)]
     components = {
-        "inbox": {"review": {"backend": "message"}},
         "context_agent": {
             "review": {"backend": "review", "agent_wrapper": "default", "job_tools": ["read_inbox", "shell"]}
         },
     }
     # Each call to the wrapper gets one tool invocation and a separate final response.
-    app = make_app("default", *[("reme_read_inbox", {}), None] * 4, components=components, plugins=["test-review"])
+    app = make_app(*[("reme_read_inbox", {}), None] * 4, context=True, components=components, plugins=["test-review"])
     async with asyncio.timeout(60), app:
         agent = await app.component("context_agent", "review")
         page = Page(items=items, next_cursor={"id": 1})

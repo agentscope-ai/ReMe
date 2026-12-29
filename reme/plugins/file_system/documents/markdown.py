@@ -224,15 +224,5 @@ def render_markdown(fields, body):
     return f"---\n{header}---{body}".encode()
 
 
-def split_patch_body(text: str) -> tuple[str, str]:
-    """Keep the header, BOM and delimiter line ending outside Markdown patch matching."""
-    raw, body = split_frontmatter(text)
-    prefix = text[: len(text) - len(body)]
-    if raw is not None:
-        newline = "\r\n" if body.startswith("\r\n") else "\n"
-        return prefix + newline, body.removeprefix(newline)
-    return prefix, body
-
-
 def starts_frontmatter(text: str) -> bool:
     return bool(_HEADER_START.match(text.removeprefix("\ufeff")))

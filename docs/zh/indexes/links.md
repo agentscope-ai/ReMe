@@ -62,13 +62,15 @@ remefs://project/mailer/links.md -> remefs://project/mailer/tue.md (depth=1)
 reme traverse path=remefs://project/mailer/tue.md direction=backward depth=2
 ```
 
-`Nodes` 中的数字表示从起点最少走几条链接能到达这篇笔记。示例中，直接引用位于第 1 层，间接引用位于第 2 层。
+`Nodes` 中的数字表示从起点最少走几条链接能到达这篇笔记。
 
 ```text
 [0] remefs://project/mailer/tue.md
 [1] remefs://project/mailer/links.md
 [2] remefs://project/mailer/review.md
 ```
+
+可以用 `review.md` 核对深度。把 `depth` 从 2 改回 1，它应从结果消失。若保留了[项目摘要](../quick_start.md#summary)，`SUMMARY.md` 直接引用了 `tue.md`，两次都在第 1 层。
 
 `Edges` 保留原文的引用方向，`depth` 表示第一次遇到这条链接时的层数。`anchor=Evidence` 来自原文的 `#Evidence`。继续查目标笔记时只传文件路径，锚点留在链接里。
 

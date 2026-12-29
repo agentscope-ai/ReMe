@@ -1,7 +1,7 @@
 extends: default
 components:
   codex_app_server:
-    context-agent.default: null
+    default: null
   as_llm:
     default:
       backend: ${LLM_BACKEND:-openai}
@@ -18,8 +18,10 @@ components:
           thinking_enable: true
           reasoning_effort: ${REME_MODEL_EFFORT:-xhigh}
   agent_wrapper:
-    context-agent.default:
+    default:
       backend: agentscope
+      refs:
+        as_llm: default
       settings:
         effort: ${REME_MODEL_EFFORT:-xhigh}
         permission_mode: bypass

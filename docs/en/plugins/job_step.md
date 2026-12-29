@@ -7,10 +7,10 @@ Use the [development environment](../developers.md#next) and start in an empty d
 ## Start with a built-in command {#version}
 
 ```bash
-reme run config=file_system version
+reme run 'plugins=["file-system"]' version
 ```
 
-A **Job** names the task. A **Step** does the work. Find `version:` in the [preset](../../../reme/app/builtin/config/default.yaml). It takes no arguments and runs one step. [VersionStep](../../../reme/app/steps/system/version.py) puts the version into `response.answer` for the terminal to display.
+A **Job** names the task. A **Step** does the work. Find `version:` in the [preset](../../../app/src/builtin/config/default.yaml). It takes no arguments and runs one step. [VersionStep](../../../app/src/steps/system/version.py) puts the version into `response.answer` for the terminal to display.
 
 ## 1. Create a plugin {#package}
 
@@ -24,13 +24,13 @@ Create `pyproject.toml` in `status-demo/`. Select the installed plugin by `mail-
 
 ```toml
 [build-system]
-requires = ["setuptools>=77"]
+requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "reme-mail-status"
 version = "0.1"
-dependencies = ["reme-ai>=0.5,<0.6", "pydantic>=2,<3"]
+dependencies = ["reme-ai", "reme-app", "pydantic"]
 
 [project.entry-points."reme.plugins"]
 mail-status = "mail_status"
@@ -49,7 +49,7 @@ Save as `mail_status/steps/status.py`.
 ```python
 from pydantic import Field
 
-from reme.app import BaseStep, Request, register
+from reme_app import BaseStep, Request, register
 
 
 class Lookup(Request):
@@ -69,7 +69,7 @@ class MailStatusStep(BaseStep):
 
 The input model validates requests and generates CLI help and MCP parameters. Each call gets a new Step. The framework places the return value in `answer`.
 
-## Declare the Job {#job}
+## 3. Declare the Job {#job}
 
 Save this as `mail_status/plugin.yaml`. The manifest points to the module defining the Step.
 
@@ -92,7 +92,7 @@ plugins:
   - mail-status
 ```
 
-## Test the plugin {#verify}
+## 4. Test the plugin {#verify}
 
 ```bash
 python -m pip install -e .
@@ -111,12 +111,18 @@ curl -sS http://127.0.0.1:2333/jobs/mail_status \
   -H 'Content-Type: application/json' -d '{"mail_id":43}'
 ```
 
-The HTTP result contains `delivered`. In an [MCP client](../mcp.md), call `mail_status` with `{"mail_id":42}`. Try `0` to check input rejection and `99` for a valid lookup with an unknown result.
+In an [MCP client](../mcp.md), call `mail_status` with `{"mail_id":42}`. Try these inputs to distinguish request validation from business results. In the CLI, pass `--json` for the full response.
+
+| `mail_id` | Expected result | Where it is decided |
+| --- | --- | --- |
+| `0` | Request rejected | `Lookup` requires a positive integer before execution |
+| `42` / `43` | `accepted` / `delivered` | `execute` finds the record |
+| `99` | `unknown` with `found=false` | The Step succeeds with no matching record |
 
 ## Who can call it? {#visibility}
 
-Set `jobs.mail-status.mail_status.expose=false` to keep a Job internal. Set `enabled=false` to stop execution entirely. See [service permissions](../runtime.md).
+Set `jobs.mail_status.expose=false` to keep a Job internal. Set `enabled=false` to stop execution entirely. See [service permissions](../runtime.md).
 
 ## Sharing state {#dependencies}
 
-Read inputs from `ctx.request`. Pass intermediate values through `ctx.values`. Use `ctx.metadata` for diagnostics and return the final result. A [Ref](../../../reme/app/core/dependencies.py) on the Step resolves a component instance. See [collection and review](./domain_context_agent.md#schedule) and [packaging](./testing.md#wheel).
+Read inputs from `ctx.request`. Pass intermediate values through `ctx.values`. Use `ctx.metadata` for diagnostics and return the final result. A [Ref](../../../app/src/core/dependencies.py) on the Step resolves a component instance. See [collection and review](./domain_context_agent.md#schedule) and [packaging](./testing.md#wheel).

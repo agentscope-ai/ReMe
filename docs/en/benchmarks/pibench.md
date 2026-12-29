@@ -2,7 +2,7 @@
 
 You ask an assistant to schedule a meeting. It picks a free slot on Wednesday afternoon, forgetting you mentioned school pickup. π-Bench scores task completion and attention to unstated needs separately.
 
-## Why are there two scores?
+## Why are there two scores? {#metrics}
 
 | Metric | How it is scored | Scheduling example |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Sending the invitation can still cause a conflict. Conversely, the assistant may
 
 The [archived summary](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/README.md) reports **0.580 PROC** across five personas. For task completion, read COMP.
 
-## Follow one simulated user
+## Follow one simulated user {#run}
 
 In the [archived checkout at `02256ff1`](../research.md#reproduce), follow the [setup guide](#code) for π-Bench, AppWorld and `env.sh`. Configure the assistant, user and judge models. Use isolated storage. The script resumes by default and clears residual memory for tasks selected for rerun.
 
@@ -32,5 +32,3 @@ For a failed case, check whether the user had expressed the preference, whether 
 - Run a persona · [run_persona.sh](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench/run_persona.sh)
 - Connect ReMe · [bridge_reme.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench/bridge_reme.py)
 - Resume a run · [resume.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/pibench/resume.py)
-
-[Overview](../research.md)

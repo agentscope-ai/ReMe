@@ -5,14 +5,14 @@ import shutil
 import subprocess
 import sys
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
+from linux.shell_cases import INITIAL, Outcome, changes, run_case
 
 from benchmark.performance.fixtures import BACKENDS, project
-from reme.core.schema.file_path import RemePath
 from reme.plugins.file_system.components.file_system.shell.parser import (
     Command,
     Parser,
@@ -22,7 +22,6 @@ from reme.plugins.file_system.components.file_system.shell.registry import SPECS
 from reme.plugins.file_system.components.storage import SQLiteStorage
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="needs Linux and GNU tools")
-ROOT = RemePath.parse("remefs://project")
 CASES = [
     line
     for line in Path(__file__).with_name("cases.txt").read_text(encoding="utf-8").splitlines()
@@ -34,16 +33,6 @@ CASES = [
     "python3 - <<'PY'\nprint(7)\nPY\n",
     "python <<'PY'\nprint('hello')\nPY\n",
 ]
-
-INITIAL = {"a": "a\nb\na\n", "b": "old\n"}
-
-
-@dataclass(frozen=True)
-class Outcome:
-    code: int = 0
-    stdout: str = ""
-    stderr: bool = False
-    changes: dict[str, str | None] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -85,12 +74,6 @@ DIFFERENCES = {
     "od @/a": Difference(Outcome(stdout="0000000 005141 005142 005141\n0000006\n"), REJECTED),
     "echo @/*": Difference(Outcome(stdout="@/a @/b @/d\n"), Outcome(stdout="@/*\n")),
 }
-
-
-def changes(tree):
-    """A trailing slash marks a directory. None denotes a removal."""
-    initial = {**INITIAL, "d/": ""}
-    return {path: tree.get(path) for path in initial.keys() | tree.keys() if tree.get(path) != initial.get(path)}
 
 
 def linux_result(script):
@@ -161,23 +144,8 @@ def test_command_coverage():
 
 async def reme_result(backend, folder, script):
     async with project(backend, folder) as (fs, scope):
-        async with fs.files(scope=scope) as files:
-            await files.mkdir(ROOT.child("d"))
-            for name, text in INITIAL.items():
-                await files.write_bytes(ROOT.child(name), text.encode())
-        result = await fs.shell({"cmd": script.replace("@", str(ROOT))}, scope=scope)
-        assert not result.truncated and not result.timed_out
-        tree = {}
-        async with fs.files(scope=scope) as files:
-            async for info in files.walk(ROOT, hidden=True):
-                if info.path == ROOT:
-                    continue
-                name = "/".join(info.path.relative_to(ROOT))
-                if info.kind == "directory":
-                    tree[name + "/"] = ""
-                else:
-                    tree[name] = (await files.collect(info.path)).decode()
-        return Outcome(result.exit_code, result.stdout.replace(str(ROOT), "@"), bool(result.stderr), changes(tree))
+        outcome, _ = await run_case(fs, scope, script)
+        return outcome
 
 
 @pytest.mark.parametrize("script", CASES)

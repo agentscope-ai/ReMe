@@ -13,27 +13,18 @@ The first two tutorials share a file service. The third sends selected conversat
 
 ![Agents edit notes in a shared workspace and a Context Agent updates summaries from authorized conversations](../figure/reme-overview-animated.svg)
 
-## From memory to a context layer
+## Notes, summaries and indexes
 
-**Memory helps you recover what happened. Context helps you decide which conclusions still apply.**
+A workspace keeps both source evidence and the current decision. Choose a query by what you know about the mail project.
 
-Imagine your email client times out waiting for the server. The team wants to raise the retry limit from one to three to reduce missed deliveries. Your assistant finds two notes.
-
-| Note | Confirmed observation | Open question |
+| Starting point | What to read | Question it answers |
 | --- | --- | --- |
-| Monday, `mon.md` | The client timed out, but email 42 arrived twice. | Did the first request succeed? |
-| Tuesday, `tue.md` | The server accepted the email before the client timed out. | Would the server deduplicate a retry with the same message ID? |
+| A path | Read `project/mailer/tue.md` with `shell` | When did the server accept the email? |
+| A word | Use `search` for `accepted` | Which note mentions the time of acceptance? |
+| A project | Look up `mailer` with `list_context` | What retry policy did the team choose? |
 
-Neither note reports a deduplication test. The next agent needs to know the current decision and why it stands.
+`list_context` reads a saved `SUMMARY.md`. A newly indexed note can appear in search while the summary list is still empty. [Write the summary and link the evidence](./quick_start.md#summary) or let a [Context Agent](./context_agent.md) update it as new evidence arrives. Looking up saved summaries requires no model.
 
-> Keep one retry for now. The server may have accepted the email before the timeout. Test whether reusing the message ID prevents duplicate deliveries.
+Collection starts at the end of existing logs on the first run by default. To process older conversations, see [Import session history](./connector.md#history).
 
-In [Explore memory](./quick_start.md#summary), you save that decision in `SUMMARY.md` with a link to Tuesday’s note. Another agent can use `list_context` to read the decision and follow the link to check the original. You can edit both notes and summaries directly. Looking up an existing summary requires no model.
-
-## What changes when new evidence arrives?
-
-Suppose Wednesday’s test shows that reusing the ID prevents duplicates while the server stays up, yet a second email arrives after a restart. Now the next question is **whether deduplication records survive a restart**. You can edit the summary yourself or let a [Context Agent](./context_agent.md) update it from new conversations you authorize.
-
-On its first run, the full service starts at the end of existing logs by default. To process earlier conversations, see [Import session history](./connector.md#history).
-
-For more detail, see [Architecture](./architecture.md), [Memory scopes](./memory.md) and [Proactive monitoring](./proactive.md). To work with existing notes, [find a guide](./guide.md).
+If you have a workspace, [find a task](./guide.md). To trace a request, read [Architecture](./architecture.md). For application integration, [choose a development path](./developers.md).

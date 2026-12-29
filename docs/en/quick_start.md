@@ -4,7 +4,7 @@ Email 42 arrived twice. Is it safe to raise the retry limit from one to three? I
 
 ## Before you start
 
-If you tried the [README demo](../../README.md), reuse the running file service. Its task list stays in the session. This exercise creates a separate `mailer` project for the decision and its evidence.
+If you tried the [README demo](../../README.md), reuse the running file service. Its task list stays in the session. This exercise writes files under `project/mailer/`. A handwritten project summary needs no repository binding.
 
 For a first run, [install and start the file service](./installation.md) in an empty directory and leave terminal 1 running. Use terminal 2 for the commands below. Copy each multiline block in full, including the closing `SH` or `PY` on its own line.
 
@@ -65,7 +65,7 @@ remefs://project/mailer/tue.md
 
 Line 1 of `tue.md` gives the key evidence. The server had already accepted the email when the client timed out. Sending it again could produce another delivery.
 
-## 3. Find all tasks with Shell
+## 3. Find all tasks with Shell {#tasks}
 
 Use [Shell](./shell.md) to find lines beginning with `TODO ` and keep each match’s filename and line number.
 
@@ -89,7 +89,7 @@ tue.md:3:TODO test retry with the same message ID
 
 Both `mon.md:2` and `tue.md:2` mention `trace message 42`. Comparing entire output lines would count that task twice because the filenames differ.
 
-## 4. Count distinct tasks by their text
+## 4. Count distinct tasks by their text {#distinct}
 
 With [Python CodeAct](./python.md), read matching text from each file, trim surrounding whitespace and use a `set` to merge identical strings. The original notes stay unchanged.
 

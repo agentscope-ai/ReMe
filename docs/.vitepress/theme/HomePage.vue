@@ -11,7 +11,7 @@ const { lang, text, url } = useI18n()
 const home = computed(() => text.value.home)
 const examples = {
   project: {
-    agent: "auto-project",
+    agent: "auto_project",
     query: "reme list_context type=project project_name=mailer",
     path: "remefs://project/mailer/SUMMARY.md",
   },
@@ -21,7 +21,7 @@ const examples = {
     path: "remefs://session/codex/mail-42/SUMMARY.md",
   },
   global: {
-    agent: "auto-dream",
+    agent: "auto_dream",
     query: "reme list_context type=global",
     path: "remefs://global/SUMMARY.md",
   },

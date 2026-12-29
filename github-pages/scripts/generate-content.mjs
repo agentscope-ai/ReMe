@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { codeToTokens } from "shiki";
@@ -25,8 +25,9 @@ const externalDocuments = [
 
 const overviewRewrites = [
   ['href="./LICENSE"', 'href="https://github.com/agentscope-ai/ReMe/blob/main/LICENSE"'],
-  ['href="./README.md"', 'href="/en/developers/overview"'],
-  ['href="./README_ZH.md"', 'href="/zh/developers/overview"'],
+  // The site header already links to the homepage and the translated page.
+  [/^[ \t]*<a href="\.\/README(?:_ZH)?\.md"><img [^>]+><\/a>\r?\n/gm, ""],
+  [/^[ \t]*<a href="https:\/\/reme\.agentscope\.io\/(?:en|zh)\/"><img [^>]+><\/a>\r?\n/gm, ""],
   // The README uses raw HTML, so its diagram bypasses the Markdown image rule.
   ['<img src="docs/figure/reme-overview-animated.svg"', '<img data-diagram src="../figure/reme-overview-animated.svg"'],
   ['src="docs/figure/', 'src="../figure/'],
@@ -176,12 +177,12 @@ function buildJobReference(config, language, baseJobs, tools, guide) {
       // Use the same formatted panel as the explorer for a public call.
       const panels = tool?.panels;
       const summary = (panels.description ?? panels.writable).source;
-      const preset = baseJobs.includes(name) ? "file_system · default" : "default";
+      const availability = baseJobs.includes(name) ? '`plugins=["file-system"]` · `default`' : "`default`";
       // Keep newlines in scripts and literal pipes and redirects in inline JSON.
       const description = summary.split(/(^```[^\n]*\n[\s\S]*?^```$|`[^`\n]+`)/m)
         .map(part => part.startsWith("`") ? part : part.split("\n").map(markdownCell).join("\n"))
         .join("");
-      lines.push(`### \`${name}\``, "", description, "", preset, "");
+      lines.push(`### \`${name}\``, "", description, "", availability, "");
       lines.push("```bash", ...cliExamples(name, job), "```", "");
       if (job.mcp) {
         lines.push("MCP · `" + job.mcp + "`", "");
@@ -226,16 +227,15 @@ for (const [destination, source] of externalDocuments) {
     for (const [from, to] of overviewRewrites) content = content.replaceAll(from, to);
     const header = `---\ntitle: ${title}\ndescription: ${description}\n---\n\n`;
     content = header + content.replaceAll(`(docs/${lang}/`, "(./");
+  } else if (destination.endsWith("/contributing.md")) {
+    content = content.replace(/^English · \[简体中文\]\(CONTRIBUTING_ZH\.md\)\r?\n\r?\n/m, "")
+      .replace(/^\[English\]\(CONTRIBUTING\.md\) · 简体中文\r?\n\r?\n/m, "");
+  } else if (destination.endsWith("/performance.md")) {
+    content = content.replace(/^\[(?:中文|English)\]\(README(?:_ZH)?\.md\) · /m, "");
   }
   await writeFile(destinationPath, content);
   sourceMap[destination] = source;
 }
-
-const skillsRoot = path.join(repoDir, "reme/builtin/skills");
-const skillNames = (await readdir(skillsRoot, { withFileTypes: true }))
-  .filter((entry) => entry.isDirectory() && !/_[a-z]{2,8}$/.test(entry.name) && !entry.name.startsWith("."))
-  .map((entry) => entry.name)
-  .sort();
 
 // The two tutorials and the interactive home page share the same runnable examples.
 async function projectExamples(lang) {
@@ -282,23 +282,23 @@ const demos = await Promise.all(examples.map(async (example) => {
 }));
 await writeFile(path.join(outputDir, ".vitepress", "project-demo.json"), JSON.stringify(demos, null, 2));
 
-const presets = JSON.parse(execFileSync("python", ["github-pages/scripts/reference.py", ...languages], {
+const references = JSON.parse(execFileSync("python", ["github-pages/scripts/reference.py", ...languages], {
   cwd: repoDir, encoding: "utf8", env: { ...process.env, PYTHONPATH: repoDir },
 }));
 for (const language of languages) {
-  const defaultConfig = presets[language];
+  const defaultConfig = references[language];
   const destination = path.join(outputDir, language, "reference", "jobs.md");
   await mkdir(path.join(outputDir, language, "prompts"), { recursive: true });
-  const data = await agentReference(repoDir, language, skillNames, defaultConfig);
+  const data = await agentReference(repoDir, language, defaultConfig);
   data.toolGroups = groupJobs(Object.keys(data.tools), language);
   await writeFile(path.join(outputDir, ".vitepress", `agents-${language}.json`), JSON.stringify(data));
   for (const [page, kind] of [["prompts/skills", "skill"], ["prompts", "agent"]]) {
     await writeFile(path.join(outputDir, language, page + ".md"), referenceMarkdown(data, language, kind));
   }
   sourceMap[`${language}/prompts/skills.md`] = "reme/builtin/skills";
-  sourceMap[`${language}/prompts.md`] = "reme/plugins/context_agent";
+  sourceMap[`${language}/prompts.md`] = "reme/plugins/context";
   const guide = await readFile(path.join(repoDir, "docs", language, "reference/jobs.md"), "utf8");
-  await writeFile(destination, buildJobReference(defaultConfig, language, presets.file_system, data.tools, guide.trim()));
+  await writeFile(destination, buildJobReference(defaultConfig, language, references.fileJobs, data.tools, guide.trim()));
   sourceMap[`${language}/reference/jobs.md`] = "reme/builtin/config/default.yaml";
 }
 

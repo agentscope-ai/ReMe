@@ -1,6 +1,8 @@
 # Python execution
 
 <a id="python-codeact"></a>
+
+This page covers Python inside a file tool. To call Jobs in your own process, see [Embed ReMe in Python](./embedding.md).
 A [Shell pipeline](./shell_engine.md) counts two distinct tasks. To show **which task appears on both days**, keep the file names and line numbers too.
 
 ## One call, two citations

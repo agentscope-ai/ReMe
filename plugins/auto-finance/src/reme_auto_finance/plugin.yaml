@@ -1,5 +1,5 @@
 requires:
-  - context-agent
+  - context
 backends:
   - components.agent
   - components.connector
@@ -20,16 +20,13 @@ defaults:
             - nbs_calendar
             - fomc_calendar
         refs:
-          store: auto-finance
-    inbox:
-      auto-finance:
-        backend: message
-        settings:
-          min_items: 1
+          recipient: auto-finance
     context_agent:
       auto-finance:
         backend: auto-finance
         settings:
+          inbox:
+            min_items: 1
           metals: ${FINANCE_METALS_ENABLED:-0}
           job_tools:
             - read_inbox
@@ -47,7 +44,8 @@ defaults:
             - reme-fs-mcp
             - reme-record
         refs:
-          inbox: auto-finance
+          agent_wrapper: default
+          skill_catalog: default
           personal: remy
   jobs:
     run_auto_finance:

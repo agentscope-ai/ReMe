@@ -3,7 +3,7 @@
 在终端里用 `reme` 给运行中的服务发命令。自己操作时，安装 ReMe 就可以。想让助手也能通过终端查笔记，再给它[安装 `reme-cli` Skill](./quick_start_agent.md#skill)。
 
 <a id="tasks"></a><a id="choose"></a>
-可以按任务[查找操作步骤](./guide.md#tasks)，也可以看看[如何用 CLI、MCP 和 HTTP 查询同一份摘要](./guide.md#choose)。
+可以按任务[查找操作步骤](./guide.md#tasks)，也可以看看[通过客户端或嵌入 Python 查询同一份摘要](./guide.md#choose)。
 
 ## 先确认连的是哪个服务
 
@@ -54,7 +54,7 @@ reme python < script.py
 reme apply_patch < changes.patch
 ```
 
-[标准输入](../../reme/app/services/cli/commands.py)只在你没填对应参数时才会用到。`shell` 读 `cmd`，`python` 读 `code`，`apply_patch` 读 `patch`，`manage_agent action=update_task` 读 `task`。输入要是非空的 UTF-8 文本，最多 32 MiB。执行时还要遵守各工具自己的限制。
+[标准输入](../../app/src/services/cli.py)只在你没填对应参数时才会用到。`shell` 读 `cmd`，`python` 读 `code`，`apply_patch` 读 `patch`，`manage_agent action=update_task` 读 `task`。输入要是非空的 UTF-8 文本，最多 32 MiB。执行时还要遵守各工具自己的限制。
 
 ## 怎么让脚本判断是否成功？
 
@@ -64,9 +64,9 @@ reme shell cmd="echo hello" --json
 
 默认只打印 `hello`。使用默认 HTTP 连接并加上 `--json`，就能看到完整的响应。先看 `success`，再看 `answer`。Shell 的退出码、错误和输出是否截短分别在 `metadata.reme_shell` 的 `exit_code`、`stderr` 和 `truncated` 里。
 
-[CLI](../../reme/app/services/cli/output.py) 会把执行结果反映在进程退出码上。比如 `grep` 没匹配到时返回 `1`，文件不存在时返回 `2`。**两种情况的 `success` 都是 `false`**。脚本要区分这两种结果时，保留失败分支的 JSON，再看 [Shell 的诊断信息](./shell.md#exit)。连接失败时可能只有标准错误。
+[CLI](../../app/src/services/cli.py) 会把执行结果反映在进程退出码上。比如 `grep` 没匹配到时返回 `1`，文件不存在时返回 `2`。**两种情况的 `success` 都是 `false`**。脚本要区分这两种结果时，保留失败分支的 JSON，再看 [Shell 的诊断信息](./shell.md#exit)。连接失败时可能只有标准错误。
 
-加上 `--stream` 请求 [SSE](./http_api.md#stream)。中间事件输出到标准错误，最后的 `done` 事件给出完整结果。使用 Python 时参见[嵌入示例](./runtime.md)。
+加上 `--stream` 请求 [SSE](./http_api.md#stream)。中间事件输出到标准错误，最后的 `done` 事件给出完整结果。使用 Python 时参见[嵌入示例](./embedding.md#stream)。
 
 ## 上传和下载文件 {#file-transfers}
 
@@ -86,10 +86,10 @@ diff "$dir/note.md" "$dir/copy.md"
 ## 什么时候用本地命令？
 
 ```bash
-reme run config=file_system workspace.root=.reme-version-check version
+reme run 'plugins=["file-system"]' workspace.root=.reme-version-check version
 ```
 
-[这条命令](../../reme/app/services/cli/commands.py)在本机运行一次 `version` 就退出。这里特意用了另一个工作区，避免和正在运行的服务争用目录。要查已经启动的服务版本，用 [`reme version`](../../reme/app/services/cli/commands.py)。
+[这条命令](../../app/src/services/cli.py)在本机运行一次 `version` 就退出。这里特意用了另一个工作区，避免和正在运行的服务争用目录。要查已经启动的服务版本，用 [`reme version`](../../app/src/services/cli.py)。
 
 ## 换个入口调用 {#http-api}
 

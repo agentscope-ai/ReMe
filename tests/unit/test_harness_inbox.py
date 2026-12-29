@@ -3,17 +3,18 @@
 import asyncio
 import base64
 import json
+from contextlib import contextmanager
 from dataclasses import replace
 from hashlib import sha256
 from unittest.mock import AsyncMock
 
 import pytest
-from native_cases import invoke, restart, storage_components
+from native_cases import collector_config, connector_components, invoke, restart, storage_components
 
 from reme import ReMe
 from reme.core.schema.file_system_error import FileSystemError
+from reme.plugins.context.components.resource_store.harness import cleanup
 from reme.plugins.context.schema.inbox import ExpiredSession
-from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.runtime.files import ScopedFileOps
 
 IMAGES = [
@@ -22,16 +23,14 @@ IMAGES = [
 ]
 
 
-def immediate_inboxes():
-    return {
-        "connector": {"local_codex": {"start_at": "beginning"}},
-        "inbox": {"auto-project": {"min_items": 1}, "auto-dream": {"min_items": 1}},
-    }
+def immediate_inboxes(**settings):
+    agents = {name: {"settings": {"inbox": {"min_items": 1}}} for name in ("auto_project", "auto_dream")}
+    return connector_components("codex", start_at="beginning", **settings) | {"context_agent": agents}
 
 
 @pytest.mark.parametrize("job", ["run_auto_memory", "run_auto_dream", "run_auto_project"])
-@pytest.mark.parametrize("isolated", [True, False])
-async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, job, isolated):
+@pytest.mark.parametrize("single_recipient", [True, False])
+async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, job, single_recipient):
     source = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
     source.parent.mkdir(parents=True)
     events = [{"type": "session_meta", "payload": {"id": "abc", "cwd": "/work/mailer"}}]
@@ -45,13 +44,10 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
         for raw in IMAGES
     ]
     options = immediate_inboxes()
-    if isolated:
-        plugin = job[4:].replace("_", "-")
-        options["inbox"] = {name: params for name, params in options["inbox"].items() if name == plugin}
-        selected = {"plugins": [plugin]}
-    else:
-        selected = {}
-    async with make_app("default", components=options, **selected) as app:
+    agent_name = job.removeprefix("run_")
+    if single_recipient:
+        options["connector"]["local_codex"]["refs"] = {"recipients": [agent_name]}
+    async with make_app("default", components=options) as app:
         if job == "run_auto_project":
             assert (
                 await invoke(app, "manage_project", action="bind", project_name="mailer", paths=["/work/mailer"])
@@ -61,20 +57,19 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
             )
             assert task.success
         assert (await invoke(app, "watch_codex")).success
-        wrapper = await app.component("agent_wrapper")
+        agent = await app.component("context_agent", agent_name)
         other = tmp_path / "workspace/resource/codex/abc/images/other.png"
         other.write_bytes(base64.b64decode(IMAGES[0]))
 
-        async def reply(query, **kwargs):
+        async def reply(query, *, injected_job_kwargs):
             if job == "run_auto_project":
                 assert query == "Review remefs://project/mailer/SUMMARY.md."
-            injected = kwargs["injected_job_kwargs"]
-            agent = await app.component("context_agent", injected["_context_agent"])
+            assert injected_job_kwargs["_context_agent"] == agent_name
             note_image = agent.active.path.parent.child("note.png")
             (tmp_path / "workspace" / note_image.relative).write_bytes(other.read_bytes())
-            assert not (await invoke(app, "view_image", path=str(note_image), **injected)).success
-            assert not (await invoke(app, "view_image", **expected[0], **injected)).success
-            inbox = await invoke(app, "read_inbox", **injected)
+            assert (await invoke(app, "view_image", path=str(note_image), **injected_job_kwargs)).success
+            assert (await invoke(app, "view_image", **expected[0], **injected_job_kwargs)).success
+            inbox = await invoke(app, "read_inbox", **injected_job_kwargs)
             assert inbox.success, inbox.answer
             none, one, many = inbox.answer["items"]
             assert "reme_view_image" not in none
@@ -83,25 +78,28 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
             for item in inbox.answer["items"]:
                 assert set(item["reme_shell"]) == {"cmd"}
                 assert "reme_shell.cmd" not in item and "reme_view_image.path" not in item
-                text = await invoke(app, "shell", **item["reme_shell"], **injected)
+                text = await invoke(app, "shell", **item["reme_shell"], **injected_job_kwargs)
                 assert text.success and item["turn_id"] in text.answer
                 for image in item.get("reme_view_image", []):
-                    preview = await invoke(app, "view_image", **image, **injected)
+                    preview = await invoke(app, "view_image", **image, **injected_job_kwargs)
                     assert preview.success and preview.answer["image_url"].startswith("data:image/png;base64,")
-            invalid = await invoke(app, "shell", **none["reme_shell"], expected_generation="manual", **injected)
+            invalid = await invoke(
+                app, "shell", **none["reme_shell"], expected_generation="manual", **injected_job_kwargs
+            )
             assert not invalid.success and "expected_generation" in invalid.metadata["error"]["message"]
             assert "file_system" not in invalid.metadata
             original = none["reme_shell"]["cmd"]
             none["reme_shell"]["cmd"] = "sed -n '1,6p' remefs://resource/codex/abc/messages.jsonl"
             one["reme_view_image"][0]["path"] = "remefs://resource/codex/abc/images/other.png"
-            assert not (await invoke(app, "shell", **none["reme_shell"], **injected)).success
-            assert not (await invoke(app, "view_image", **one["reme_view_image"][0], **injected)).success
-            reread = await invoke(app, "read_inbox", **injected)
+            expanded = await invoke(app, "shell", **none["reme_shell"], **injected_job_kwargs)
+            assert expanded.success and all(name in expanded.answer for name in ("none", "one", "many"))
+            assert (await invoke(app, "view_image", **one["reme_view_image"][0], **injected_job_kwargs)).success
+            reread = await invoke(app, "read_inbox", **injected_job_kwargs)
             assert reread.answer["items"][0]["reme_shell"] == {"cmd": original}
             assert reread.answer["items"][1]["reme_view_image"] == expected[:1]
             return {"status": "completed"}
 
-        wrapper.reply = reply
+        agent.agent_wrapper.reply = reply
         result = await invoke(app, job)
         assert result.success and result.answer["status"] == "completed", result.answer
 
@@ -123,29 +121,30 @@ def write_session(tmp_path, key, *, cwd=None, turn=None, images=()):
 
 
 async def acknowledge_turn(app, turn):
-    for name in ("auto_memory", "auto-dream", "auto-project"):
-        box = await app.component("inbox", name)
+    for name in ("auto_memory", "auto_dream", "auto_project"):
+        box = (await app.component("context_agent", name)).inbox
         (ref,) = (await box.state())["ready"]
         assert ref["item"]["turn_id"] == turn
         await box.ack([ref])
 
 
-async def read_sources(app, injected, items):
+async def read_sources(app, injected_job_kwargs, items):
     for item in items:
-        result = await invoke(app, "shell", **item["reme_shell"], **injected)
+        result = await invoke(app, "shell", **item["reme_shell"], **injected_job_kwargs)
         assert result.success and not result.metadata["reme_shell"]["truncated"], result.answer
 
 
 async def test_sftp_full_inbox_can_be_acknowledged_after_restart(storage_workspace, tmp_path):
     start, _ = storage_workspace
+    config = collector_config(tmp_path, subscribe=True)
 
     def inbox(app):
-        box = app.graph.items["inbox", "auto_memory"]
+        box = app.loaded_component("context_agent", "auto_memory").inbox
         fs = box.file_system
         fs.limits = fs.limits.model_copy(update={"max_total_read_bytes": 16384})
         return box
 
-    async with start("default", plugins=["auto-memory"]) as app:
+    async with start(config) as app:
         box = inbox(app)
         assert (await invoke(app, "watch_codex")).success
         for index in range(15):
@@ -155,7 +154,7 @@ async def test_sftp_full_inbox_can_be_acknowledged_after_restart(storage_workspa
         assert 1 < len(accepted) < 15
         assert result.metadata["collection"]["failed_files"] == 15 - len(accepted)
 
-    async with start("default", plugins=["auto-memory"]) as app:
+    async with restart(app) as app:
         box = inbox(app)
         assert (await box.state())["ready"] == accepted
         await box.ack(accepted[:1])
@@ -167,16 +166,43 @@ async def test_sftp_full_inbox_can_be_acknowledged_after_restart(storage_workspa
         assert len({ref["item"]["session_key"] for ref in accepted + retried}) == 15
 
 
-async def test_restart_keeps_citations_and_pending_turns(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.components.store import cleanup
+async def test_full_inbox_reclaims_only_retired_receipts(make_app, tmp_path, monkeypatch):
+    from reme.plugins.file_system.runtime.records import encode_record
 
+    write_session(tmp_path, "first")
+    async with make_app("default", components=immediate_inboxes()) as app:
+        assert (await invoke(app, "watch_codex")).success
+        await acknowledge_turn(app, "first")
+        with monkeypatch.context() as patch:
+            patch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
+            assert (await invoke(app, "cleanup_resources")).success
+
+        write_session(tmp_path, "other")
+        assert (await invoke(app, "watch_codex")).success
+        box = (await app.component("context_agent", "auto_memory")).inbox
+        (other,) = (await box.state())["ready"]
+        await acknowledge_turn(app, "other")
+        state = await box.state()
+        assert len(state["acked"]) == 2
+        # One more turn fits only after reclaiming the retired session's receipt.
+        box.enqueue(state, other["item"])
+        limit = len(encode_record(state)) - 20
+        monkeypatch.setattr("reme.plugins.context.components.inbox.batch.record_capacity", lambda *a, **kw: limit)
+        write_session(tmp_path, "third")
+        assert not (await invoke(app, "watch_codex")).answer["failed_files"]
+        state = await box.state()
+        assert list(state["acked"]) == [box._key(other["item"])]
+        assert [ref["item"]["turn_id"] for ref in state["ready"]] == ["third"]
+
+
+async def test_restart_keeps_citations_and_pending_turns(make_app, tmp_path, monkeypatch):
     write_session(tmp_path, "first")
     workspace = tmp_path / "workspace"
     path = workspace / "resource/codex/first/messages.jsonl"
     meta = path.with_name("meta.json")
     async with make_app("default", components=immediate_inboxes()) as app:
         assert (await invoke(app, "watch_codex")).success
-        inbox = await app.component("inbox", "auto_memory")
+        inbox = (await app.component("context_agent", "auto_memory")).inbox
         refs = (await inbox.state())["ready"]
         (item,) = await inbox.read(refs)
         citation = item["reme_shell"]
@@ -191,19 +217,13 @@ async def test_restart_keeps_citations_and_pending_turns(make_app, tmp_path, mon
         wrong = await invoke(app, "shell", **item["reme_shell"], expected_generation="other")
         assert not wrong.success and "expected_generation" in wrong.metadata["error"]["message"]
         assert (await invoke(app, "watch_codex")).success
-        inbox = await app.component("inbox", "auto_memory")
+        inbox = (await app.component("context_agent", "auto_memory")).inbox
         assert [row.ref async for row in inbox.deliveries(refs)] == refs
-        tokens = {}
-        assert await inbox.read(refs, tokens=tokens) == [item]
-        uri = item["resource_path"]
-        async with inbox.file_system.files(scope=CallScope([uri])) as files:
-            assert tokens[uri] == (await files.stat(uri)).change_token
+        assert await inbox.read(refs) == [item]
         assert meta.read_bytes() == metadata
         assert (await inbox.state())["ready"] == refs
 
         monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
-        assert (await invoke(app, "cleanup_resources")).answer == {"deleted": []}
-        await acknowledge_turn(app, "first")
         assert (await invoke(app, "cleanup_resources")).answer == {"deleted": [item["resource_path"]]}
         path.write_bytes(messages)
         expired = await invoke(app, "shell", **citation)
@@ -216,7 +236,7 @@ async def test_session_checks_identity_and_digest(make_app, tmp_path, monkeypatc
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
         assert (await invoke(app, "watch_codex")).success
-        inbox = await app.component("inbox", "auto_memory")
+        inbox = (await app.component("context_agent", "auto_memory")).inbox
         refs = (await inbox.state())["ready"]
         (item,) = await inbox.read(refs)
         citation = item["reme_shell"]
@@ -255,44 +275,37 @@ async def test_session_checks_identity_and_digest(make_app, tmp_path, monkeypatc
             await inbox.read(refs)
 
 
-async def test_each_attempt_must_read_every_source_before_writes_and_ack(make_app, tmp_path, storage):
+async def test_partial_read_does_not_block_writes_reminders_or_ack(make_app, tmp_path, storage):
     options = immediate_inboxes()
     options.update(storage_components(storage))
     write_session(tmp_path, "one")
     write_session(tmp_path, "two")
     async with make_app("default", components=options) as app:
         assert (await invoke(app, "watch_codex")).success
-        agent = await app.component("context_agent", "auto-dream")
-        before = await agent.inbox.state()
-        attempts = iter([[], [0, 0], [1], [0, 1]])
+        agent = await app.component("context_agent", "auto_dream")
 
         async def reply(query, *, injected_job_kwargs):
-            injected = injected_job_kwargs
-            batch = await invoke(app, "read_inbox", **injected)
+            batch = await invoke(app, "read_inbox", **injected_job_kwargs)
             items = batch.answer["items"]
             assert len(items) == 2
-            indices = next(attempts)
-            await read_sources(app, injected, [items[i] for i in indices])
-            complete = indices == [0, 1]
+            await read_sources(app, injected_job_kwargs, items[:1])
             note = agent.active.path.parent.child("note.md")
-            write = await invoke(app, "shell", cmd=f"echo update > {note}", **injected)
-            assert write.success == complete, write.answer
-            notice = await invoke(app, "reminder_outbox", action="add", priority="P1", content="Review", **injected)
-            assert notice.success == complete, notice.answer
+            write = await invoke(app, "shell", cmd=f"echo update > {note}", **injected_job_kwargs)
+            assert write.success, write.answer
+            notice = await invoke(
+                app, "reminder_outbox", action="add", priority="P1", content="Review", **injected_job_kwargs
+            )
+            assert notice.success, notice.answer
             return {"status": "completed"}
 
-        agent.agent_wrapper.reply = reply
-        with pytest.raises(ValueError, match="read_inbox"):
-            await agent.run()
-        assert await agent.inbox.state() == before
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
         assert await agent.run() == "completed"
+        agent.agent_wrapper.reply.assert_awaited_once()
         assert not await agent.inbox.has_pending()
 
 
-@pytest.mark.parametrize("failure", ["truncated", "skipped"])
-async def test_long_source_requires_every_utf8_part(make_app, tmp_path, monkeypatch, failure):
-    options = immediate_inboxes()
-    options["connector"]["local_codex"]["max_message_chars"] = 100000
+async def test_long_source_parts_are_scoped_and_truncation_does_not_force_retry(make_app, tmp_path, monkeypatch):
+    options = immediate_inboxes(max_message_chars=100000)
     write_session(tmp_path, "long")
     log = next((tmp_path / "codex").rglob("*.jsonl"))
     text = log.read_text(encoding="utf-8")
@@ -302,12 +315,12 @@ async def test_long_source_requires_every_utf8_part(make_app, tmp_path, monkeypa
         write_session(tmp_path, "short")
         assert not (await invoke(app, "watch_codex")).answer["failed_files"]
         agent = await app.component("context_agent", "auto_memory")
-        attempts, outputs = [], []
         shell = agent.file_system.shell
+        outputs = []
 
         async def truncate(request, **kwargs):
             result = await shell(request, **kwargs)
-            if failure == "truncated" and attempts and request.cmd == attempts[0]:
+            if request.cmd.startswith("cat "):
                 return result.model_copy(update={"truncated": True})
             return result
 
@@ -320,30 +333,35 @@ async def test_long_source_requires_every_utf8_part(make_app, tmp_path, monkeypa
                 await read_sources(app, injected_job_kwargs, rows)
                 outputs.append("short")
                 return {"status": "completed"}
-            if attempts:
-                assert not (await invoke(app, "shell", cmd=attempts[0], **injected_job_kwargs)).success
-            attempts.append(rows[0]["reme_shell"]["cmd"])
             assert len(rows) == 3
-            fragment = attempts[-1].split()[-1]
-            denied = await invoke(app, "shell", cmd=attempts[-1], _allowed_paths=[fragment], **injected_job_kwargs)
-            assert not denied.success
+            cmd = rows[0]["reme_shell"]["cmd"]
+            fragment = cmd.split()[-1]
+
+            @contextmanager
+            def bound_shell(**limits):
+                job = agent.tool("file-system.shell")
+                kwargs = {"injected_job_kwargs": {**injected_job_kwargs, **limits}}
+                with agent.agent_wrapper._invocation(kwargs) as options:
+                    yield next(tool for tool in options["bound_tools"] if tool.job is job)
+
+            skill = "remefs://skills/builtin/reme-record/SKILL.md"
+            with bound_shell(_allowed_paths=[fragment, skill]) as limited:
+                assert not (await limited.invoke({"cmd": cmd})).success
+                assert (await limited.invoke({"cmd": f"cat {skill}"})).success
             assert rows[0]["ranges"] == rows[1]["ranges"] == [[1, 1]]
             chunks = []
-            for index, row in enumerate(rows):
-                if failure == "skipped" and index == 0 and len(attempts) == 1:
-                    continue
-                result = await invoke(app, "shell", **row["reme_shell"], **injected_job_kwargs)
-                assert result.success, result.answer
-                chunks.append(result.answer)
-            if len(attempts) == 1:
-                assert not agent.active.read_complete
-            else:
-                outputs.append("".join(chunks).encode())
+            with bound_shell() as tool:
+                for row in rows:
+                    result = await tool.invoke(row["reme_shell"])
+                    assert result.success, result.answer
+                    if row["reme_shell"]["cmd"] == cmd:
+                        assert result.metadata["reme_shell"]["truncated"]
+                    chunks.append(result.metadata["reme_shell"]["stdout"])
+            outputs.append("".join(chunks).encode())
             return {"status": "completed"}
 
         agent.agent_wrapper.reply = reply
         assert await agent.run() == "completed"
-        assert len(set(attempts)) == 2
         assert outputs == [(tmp_path / "workspace/resource/codex/long/messages.jsonl").read_bytes(), "short"]
         assert not await agent.inbox.has_pending()
         assert not list((tmp_path / "workspace/resource").glob("inbox-*"))
@@ -351,10 +369,9 @@ async def test_long_source_requires_every_utf8_part(make_app, tmp_path, monkeypa
 
 @pytest.mark.parametrize("budget", ["manifest", "source"])
 async def test_over_budget_session_keeps_order_and_allows_other_sessions(make_app, tmp_path, budget):
-    options = immediate_inboxes()
-    options["connector"]["local_codex"]["max_message_chars"] = 100000
-    options["file_system"] = {"default": {"limits": {"display_bytes": 1024}}}
-    options["inbox"]["auto_memory"] = {"batch_max_bytes": 1024}
+    options = immediate_inboxes(max_message_chars=100000)
+    options["file_system"] = {"default": {"settings": {"limits": {"display_bytes": 1024}}}}
+    options["context_agent"]["auto_memory"] = {"settings": {"inbox": {"batch_max_bytes": 1024}}}
     write_session(tmp_path, "long")
     log = next((tmp_path / "codex").rglob("*.jsonl"))
     log.write_text(log.read_text().replace("question", "x" * 90000))
@@ -415,7 +432,7 @@ async def test_stale_turn_does_not_block_next_session(make_app, tmp_path, damage
             meta = root / "first/meta.json"
             meta.write_text(json.dumps({**json.loads(meta.read_text()), "generation": "new"}))
 
-        for name in ("auto_memory", "auto-dream"):
+        for name in ("auto_memory", "auto_dream"):
             with subtests.test(agent=name):
                 await check_next_session(app, await app.component("context_agent", name), damage)
 
@@ -426,12 +443,12 @@ async def check_next_session(app, agent, damage):
     if damage == "turn":
         await inbox.update_state(lambda state: state["ready"][0]["item"].update(turn_id="old"))
 
-    async def reply(query, **kwargs):
-        result = await invoke(app, "read_inbox", **kwargs["injected_job_kwargs"])
+    async def reply(query, *, injected_job_kwargs):
+        result = await invoke(app, "read_inbox", **injected_job_kwargs)
         assert result.success
         assert [item["session_id"] for item in result.answer["items"]] == ["next"]
         assert (await inbox.state())["ready"] == [second]
-        await read_sources(app, kwargs["injected_job_kwargs"], result.answer["items"])
+        await read_sources(app, injected_job_kwargs, result.answer["items"])
         return {"status": "completed"}
 
     agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
@@ -511,14 +528,14 @@ async def test_transient_read_retries_and_all_expired_skip(make_app, tmp_path, m
         assert not await inbox.has_pending()
         assert not (await inbox.state()).get("acked")
     async with restart(app) as app:
-        assert not await (await app.component("inbox", "auto_memory")).has_pending()
+        assert not await (await app.component("context_agent", "auto_memory")).inbox.has_pending()
 
 
 async def test_take_waits_for_watcher_commit(make_app, tmp_path, monkeypatch):
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
         assert (await invoke(app, "watch_codex")).success
-        inbox = await app.component("inbox", "auto_memory")
+        inbox = (await app.component("context_agent", "auto_memory")).inbox
         before = await inbox.state()
         path = tmp_path / "workspace/resource/codex/first/meta.json"
         metadata = path.read_bytes()
@@ -543,34 +560,33 @@ async def test_take_waits_for_watcher_commit(make_app, tmp_path, monkeypatch):
         assert await inbox.state() == before
 
 
-@pytest.mark.parametrize("name", ["auto_memory", "auto-dream", "auto-project"])
-async def test_unread_batch_fails_after_three_attempts_and_survives_restart(make_app, tmp_path, name):
+@pytest.mark.parametrize("name", ["auto_memory", "auto_dream", "auto_project"])
+async def test_completed_batch_without_reads_stays_acknowledged_after_restart(make_app, tmp_path, name):
     write_session(tmp_path, "unread", cwd="/work/mail")
     async with make_app("default", components=immediate_inboxes()) as app:
-        if name == "auto-project":
+        if name == "auto_project":
             result = await invoke(app, "manage_project", action="bind", project_name="mail", paths=["/work/mail"])
             assert result.success
         assert (await invoke(app, "watch_codex")).success
         agent = await app.component("context_agent", name)
-        before = await agent.inbox.state()
-        assert len(before["ready"]) == 1
+        assert await agent.inbox.has_pending()
         agent.agent_wrapper.reply = AsyncMock(return_value={"status": "completed"})
-        with pytest.raises(ValueError, match="read_inbox"):
-            await agent.run()
-        assert agent.agent_wrapper.reply.await_count == 3
-        assert (await agent.inbox.state()) == before
+        assert await agent.run() == "completed"
+        agent.agent_wrapper.reply.assert_awaited_once()
+        assert not await agent.inbox.has_pending()
 
     async with restart(app) as app:
+        assert (await invoke(app, "watch_codex")).success
         agent = await app.component("context_agent", name)
-        assert await agent.inbox.has_pending()
+        assert not await agent.inbox.has_pending()
 
 
 async def test_trigger_counts_are_per_destination(make_app, tmp_path):
-    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
+    config = connector_components("codex", start_at="beginning")
     async with make_app("default", components=config) as app:
         for name, paths in (("mail", ["/a", "/b"]), ("other", ["/c"])):
             assert (await invoke(app, "manage_project", action="bind", project_name=name, paths=paths)).success
-        agents = {key: await app.component("context_agent", key) for key in app.component_names("context_agent")}
+        agents = {agent.name: agent for agent in (await app.component("connector", "local_codex")).recipients}
         calls = []
 
         async def reply(query, *, injected_job_kwargs):
@@ -581,12 +597,13 @@ async def test_trigger_counts_are_per_destination(make_app, tmp_path):
             calls.append((agent.active.path.parent.relative, {it["session_id"] for it in result.answer["items"]}))
             return {"status": "completed"}
 
-        agents["auto_memory"].agent_wrapper.reply = reply
+        for agent in agents.values():
+            agent.agent_wrapper.reply = reply
         for i, cwd in enumerate(["/a", "/b", "/b", "/c", "/c"]):
             write_session(tmp_path, f"s{i}", cwd=cwd)
         assert (await invoke(app, "watch_codex")).success
-        assert await agents["auto-project"].run() == "skipped"
-        assert await agents["auto-dream"].run() == "completed"
+        assert await agents["auto_project"].run() == "skipped"
+        assert await agents["auto_dream"].run() == "completed"
         assert calls.pop() == ("global", {f"s{i}" for i in range(5)})
         assert await agents["auto_memory"].run() == "completed"
         assert sorted(calls) == [(f"session/codex/s{i}", {f"s{i}"}) for i in range(5)]
@@ -594,10 +611,11 @@ async def test_trigger_counts_are_per_destination(make_app, tmp_path):
         write_session(tmp_path, "s5", cwd="/b/work")
         write_session(tmp_path, "s6", cwd="/a")
         assert (await invoke(app, "watch_codex")).success
-        assert await agents["auto-project"].run() == "completed"
+        assert await agents["auto_project"].run() == "completed"
         assert calls == [("project/mail", {"s0", "s1", "s2", "s5", "s6"})]
-        assert await agents["auto-project"].inbox.pending_sessions() == {"codex/s3", "codex/s4"}
-        assert await agents["auto-dream"].run() == "skipped"
+        state = await agents["auto_project"].inbox.state()
+        assert {ref["item"]["session_key"] for ref in state["ready"]} == {"codex/s3", "codex/s4"}
+        assert await agents["auto_dream"].run() == "skipped"
 
 
 def append_turn(tmp_path, session, turn):
@@ -611,11 +629,11 @@ def append_turn(tmp_path, session, turn):
 
 
 async def test_interrupted_append_defers_only_the_uncommitted_session(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.components.watcher import journal
+    from reme.plugins.context.components.connector.harness import journal
 
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
-        inbox = await app.component("inbox", "auto_memory")
+        inbox = (await app.component("context_agent", "auto_memory")).inbox
         assert (await invoke(app, "watch_codex")).success
         (first,) = (await inbox.state())["ready"]
         append_turn(tmp_path, "first", "second")
@@ -648,7 +666,7 @@ async def test_interrupted_append_defers_only_the_uncommitted_session(make_app, 
         path.write_bytes(pending)
 
     async with restart(app) as app:
-        inbox = await app.component("inbox", "auto_memory")
+        inbox = (await app.component("context_agent", "auto_memory")).inbox
         for _ in range(2):
             assert (await invoke(app, "watch_codex")).answer["failed_files"] == 0
         refs = (await inbox.state())["ready"]
@@ -657,13 +675,12 @@ async def test_interrupted_append_defers_only_the_uncommitted_session(make_app, 
 
 
 @pytest.mark.parametrize("change", ["rewrite", "replaced", "retire", "append"])
-async def test_revalidate_read_turn_before_writes_and_ack(make_app, tmp_path, change):
+async def test_ack_revalidates_read_turn_after_file_writes(make_app, tmp_path, change):
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
         assert (await invoke(app, "watch_codex")).success
         agent = await app.component("context_agent", "auto_memory")
         before = await agent.inbox.state()
-        writes = []
 
         async def reply(query, *, injected_job_kwargs):
             batch = await invoke(app, "read_inbox", **injected_job_kwargs)
@@ -688,7 +705,7 @@ async def test_revalidate_read_turn_before_writes_and_ack(make_app, tmp_path, ch
                     record["digest"] = sha256(path.read_bytes()).hexdigest()
                     meta.write_text(json.dumps(record), encoding="utf-8")
             patch = f"*** Begin Patch\n*** Update File: {agent.active.path}\n@@\n+saved\n*** End Patch"
-            writes.append((await invoke(app, "apply_patch", patch=patch, **injected_job_kwargs)).success)
+            assert (await invoke(app, "apply_patch", patch=patch, **injected_job_kwargs)).success
             return {"status": "completed"}
 
         agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
@@ -697,19 +714,19 @@ async def test_revalidate_read_turn_before_writes_and_ack(make_app, tmp_path, ch
             state = await agent.inbox.state()
             assert [row["item"]["turn_id"] for row in state["ready"]] == ["second"]
             assert list(state["acked"].values()) == [[[1, 2]]]
-            assert writes == [True]
         else:
             with pytest.raises(PermissionError):
                 await agent.run()
             assert await agent.inbox.state() == before
-            assert writes == [False]
+        note = await invoke(app, "shell", cmd="cat remefs://session/codex/first/SUMMARY.md")
+        assert note.success and note.answer.count("saved") == 1
         agent.agent_wrapper.reply.assert_awaited_once()
 
 
 @pytest.mark.parametrize("retire", [True, False])
-async def test_session_owns_images_and_cleanup_respects_pending_turns(make_app, tmp_path, monkeypatch, storage, retire):
-    from reme.plugins.connector_harness.components.store import cleanup
-
+async def test_ttl_expires_managed_copies_independently_of_pending_turns(
+    make_app, tmp_path, monkeypatch, storage, retire
+):
     def cutoff(days):
         return float("inf") if (days == 90) == retire else 0
 
@@ -722,8 +739,8 @@ async def test_session_owns_images_and_cleanup_respects_pending_turns(make_app, 
         assert (await invoke(app, "watch_codex")).success
         image = sha256(base64.b64decode(IMAGES[0])).hexdigest() + ".png"
         root = "remefs://resource/codex"
-        for name in ("auto_memory", "auto-dream", "auto-project"):
-            box = await app.component("inbox", name)
+        for name in ("auto_memory", "auto_dream", "auto_project"):
+            box = (await app.component("context_agent", name)).inbox
             refs = (await box.state())["ready"]
             hints = await box.read(refs)
             assert {h["turn_id"] for h in hints} == {"finished", "pending"}
@@ -731,19 +748,36 @@ async def test_session_owns_images_and_cleanup_respects_pending_turns(make_app, 
                 key = hint["turn_id"]
                 assert hint["reme_view_image"] == [{"path": f"{root}/{key}/images/{image}"}]
             await box.ack([ref for ref in refs if ref["item"]["turn_id"] == "finished"])
-        expected = {f"{root}/finished/images/{image}"}
+        expected = {f"{root}/{key}/images/{image}" for key in ("finished", "pending")}
         if retire:
-            expected.add(f"{root}/finished/messages.jsonl")
+            expected.update(f"{root}/{key}/messages.jsonl" for key in ("finished", "pending"))
+        before = await box.state()
         result = await invoke(app, "cleanup_resources")
         assert result.success and set(result.answer["deleted"]) == expected
+        assert await box.state() == before
         assert (await invoke(app, "cleanup_resources")).answer == {"deleted": []}
 
     async with restart(app) as app:
         assert (await invoke(app, "watch_codex")).answer["files"] == 0
-        box = await app.component("inbox", "auto_memory")
-        (hint,) = await box.read((await box.state())["ready"])
-        assert hint["turn_id"] == "pending"
-        assert (await invoke(app, "view_image", **hint["reme_view_image"][0])).success
+        agent = await app.component("context_agent", "auto_memory")
+
+        async def reply(query, *, injected_job_kwargs):
+            result = await invoke(app, "read_inbox", **injected_job_kwargs)
+            (hint,) = result.answer["items"]
+            assert hint["turn_id"] == "pending" and "reme_view_image" not in hint
+            await read_sources(app, injected_job_kwargs, [hint])
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+        if retire:
+            receipts = (await agent.inbox.state())["acked"]
+            assert await agent.run() == "skipped"
+            agent.agent_wrapper.reply.assert_not_awaited()
+            assert (await agent.inbox.state())["acked"] == receipts
+        else:
+            assert await agent.run() == "completed"
+            agent.agent_wrapper.reply.assert_awaited_once()
+        assert not await agent.inbox.has_pending()
 
     # Replacing the client log forces a full replay even though its bytes match.
     log = tmp_path / "codex/2026/01/02/rollout-finished.jsonl"
@@ -753,15 +787,13 @@ async def test_session_owns_images_and_cleanup_respects_pending_turns(make_app, 
     write_session(tmp_path, "finished", turn="new")
     async with restart(app) as app:
         assert not (await invoke(app, "watch_codex")).answer["failed_files"]
-        box = await app.component("inbox", "auto_memory")
-        assert {ref["item"]["turn_id"] for ref in (await box.state())["ready"]} == {"pending", "new"}
+        box = (await app.component("context_agent", "auto_memory")).inbox
+        assert {ref["item"]["turn_id"] for ref in (await box.state())["ready"]} == {"new"}
         assert not (await invoke(app, "view_image", path=f"{root}/finished/images/{image}")).success
 
 
 @pytest.mark.parametrize("after_unlink", [False, True])
 async def test_interrupted_retirement_resumes_without_replaying_messages(make_app, tmp_path, monkeypatch, after_unlink):
-    from reme.plugins.connector_harness.components.store import cleanup
-
     write_session(tmp_path, "first")
     folder = tmp_path / "workspace/resource/codex/first"
     monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
@@ -787,13 +819,11 @@ async def test_interrupted_retirement_resumes_without_replaying_messages(make_ap
         assert not (folder / "messages.jsonl").exists()
         assert "generation" not in json.loads((folder / "meta.json").read_text())
         assert (await invoke(app, "watch_codex")).answer["files"] == 0
-        state = await (await app.component("inbox", "auto_memory")).state()
-        assert not state.get("ready") and not state.get("acked")
+        state = await (await app.component("context_agent", "auto_memory")).inbox.state()
+        assert not state.get("ready") and list(state["acked"].values()) == [[[1, 2]]]
 
 
 async def test_failed_image_cleanup_keeps_ownership_when_session_resumes(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.components.store import cleanup
-
     monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
     folder = tmp_path / "workspace/resource/codex/chat"
     write_session(tmp_path, "chat", turn="first", images=IMAGES[:1])
@@ -811,23 +841,25 @@ async def test_failed_image_cleanup_keeps_ownership_when_session_resumes(make_ap
         await acknowledge_turn(app, "second")
         assert (await invoke(app, "cleanup_resources")).success
         assert not image.exists()
-        assert not (await (await app.component("inbox", "auto_memory")).state()).get("acked")
+        assert not await (await app.component("context_agent", "auto_memory")).inbox.has_pending()
 
 
 async def test_resource_grant_alone_cannot_write_inboxes(make_app, tmp_path):
     write_session(tmp_path, "first")
     async with make_app("default", components=immediate_inboxes()) as app:
-        for job in ("watch_codex", "cleanup_resources"):
-            assert not (await invoke(app, job, _allowed_paths=["remefs://resource"])).success
+        paths = ["remefs://resource"]
+        assert not (await invoke(app, "watch_codex", _allowed_paths=paths)).success
+        assert not (await invoke(app, "cleanup_resources", _allowed_paths=[])).success
+        assert (await invoke(app, "cleanup_resources", _allowed_paths=paths)).success
         assert not (tmp_path / "workspace/resource/codex/first").exists()
         assert (await invoke(app, "watch_codex")).success
-        assert len((await (await app.component("inbox", "auto_memory")).state())["ready"]) == 1
+        assert len((await (await app.component("context_agent", "auto_memory")).inbox.state())["ready"]) == 1
 
 
 async def test_watcher_cannot_write_outside_its_store_sources(make_app, tmp_path):
     write_session(tmp_path, "first")
     options = immediate_inboxes()
-    options["resource_store"] = {"harness": {"sources": ["hermes"]}}
+    options["resource_store"] = {"harness": {"settings": {"sources": ["hermes"]}}}
     async with make_app("default", components=options) as app:
         result = await invoke(app, "watch_codex")
         assert not result.success and "Unknown source 'codex'" in result.metadata["error"]["message"]
@@ -872,179 +904,107 @@ def evidence_app(make_app, tmp_path, storage):
     return make_app("default", components=options)
 
 
-@pytest.mark.parametrize("internal", [False, True])
-async def test_citation_uses_the_checked_bytes(evidence_app, monkeypatch, internal):
-    from reme.plugins.connector_harness.components import inbox as harness
-
-    async with evidence_app as app, asyncio.timeout(10):
-        assert (await invoke(app, "watch_codex")).success
-        agent = await app.component("context_agent", "auto_memory")
-        before = await agent.inbox.state()
-        (item,) = await agent.inbox.read(before["ready"])
-        citation = item["reme_shell"]
-        original = await invoke(app, "shell", **citation)
-        assert original.success and "question" in original.answer
-        checked, resume = asyncio.Event(), asyncio.Event()
-        check = harness.check_generation
-
-        async def pause(*args, **kwargs):
-            result = await check(*args, **kwargs)
-            checked.set()
-            await resume.wait()
-            return result
-
-        monkeypatch.setattr(harness, "check_generation", pause)
-        reads = []
-
-        async def reply(query, *, injected_job_kwargs):
-            batch = await invoke(app, "read_inbox", **injected_job_kwargs)
-            (hint,) = batch.answer["items"]
-            reads.append(await invoke(app, "shell", **hint["reme_shell"], **injected_job_kwargs))
-            return {"status": "completed"}
-
-        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
-        if not internal:
-            edit = await invoke(app, "shell", cmd=f"sed -i 's/question/revised/' {item['resource_path']}")
-            assert edit.success
-            current = await invoke(app, "shell", **citation)
-            assert current.success and "revised" in current.answer and not checked.is_set()
-            return
-        task = asyncio.create_task(agent.run())
-        await checked.wait()
-        try:
-            edit = await invoke(app, "shell", cmd=f"sed -i 's/question/revised/' {item['resource_path']}")
-            assert edit.success, edit.answer
-        finally:
-            resume.set()
-        with pytest.raises(PermissionError):
-            await task
-        agent.agent_wrapper.reply.assert_awaited_once()
-        assert await agent.inbox.state() == before
-        (read,) = reads
-        assert read.success and read.answer == original.answer
-        current = await invoke(app, "shell", **citation)
-        assert current.success and "revised" in current.answer
-
-
-@pytest.mark.parametrize("phase", ["before", "between", "identical", "missing", "invalid", "unused"])
-async def test_attachment_preview_checks_the_bytes(evidence_app, tmp_path, monkeypatch, phase):
-    import reme_engine
-
-    for i, image in enumerate(IMAGES):
-        write_session(tmp_path, "first", turn=f"picture-{i}", images=[image])
+async def test_agent_shell_uses_job_paths_and_reads_current_files(evidence_app):
     async with evidence_app as app:
         assert (await invoke(app, "watch_codex")).success
         agent = await app.component("context_agent", "auto_memory")
         before = await agent.inbox.state()
-        _, first, second = await agent.inbox.read(before["ready"])
-        (hint,) = first["reme_view_image"]
-        path = hint["path"]
-        other = second["reme_view_image"][0]["path"]
-        original = base64.b64decode(IMAGES[0])
-        decoded, previews, writes = [], [], []
-        decode = reme_engine.view_image_bytes
-
-        def preview(data, **kwargs):
-            decoded.append(data)
-            if phase == "invalid":
-                raise OSError("Cannot decode image")
-            return decode(data, **kwargs)
-
-        monkeypatch.setattr(reme_engine, "view_image_bytes", preview)
-
-        async def shell(cmd):
-            result = await invoke(app, "shell", cmd=cmd)
-            if not result.success:
-                pytest.fail(result.answer)
-
-        if phase == "before":
-            await shell(f"cp {other} {path}")
+        other = "remefs://project/other.md"
+        assert (await invoke(app, "shell", cmd=f"echo historical > {other}")).success
 
         async def reply(query, *, injected_job_kwargs):
-            rows = (await invoke(app, "read_inbox", **injected_job_kwargs)).answer["items"]
-            await read_sources(app, injected_job_kwargs, rows)
-            if phase in ("between", "identical"):
-                previews.append(await invoke(app, "view_image", **hint, **injected_job_kwargs))
-                source = other
-                if phase == "identical":
-                    source = path + ".copy"
-                    await shell(f"cp {path} {source}")
-                await shell(f"cp {source} {path}")
-            if phase in ("missing", "unused"):
-                await shell(f"rm {path}")
-            if phase != "unused":
-                previews.append(await invoke(app, "view_image", **hint, **injected_job_kwargs))
-            # Even a model that ignores a failed preview must not publish or acknowledge it.
-            patch = f"*** Begin Patch\n*** Update File: {agent.active.path}\n@@\n+approved\n*** End Patch"
-            writes.append((await invoke(app, "apply_patch", patch=patch, **injected_job_kwargs)).success)
+            async def shell(cmd, **kwargs):
+                return await invoke(app, "shell", cmd=cmd, **injected_job_kwargs, **kwargs)
+
+            batch = await invoke(app, "read_inbox", **injected_job_kwargs)
+            (item,) = batch.answer["items"]
+            matches = await shell(f"grep historical {other} | head -n 1")
+            assert matches.success and matches.answer.strip() == "historical"
+            paths = [str(agent.active.path.parent)]
+            assert not (await shell(f"cat {other}", _allowed_paths=paths)).success
+            assert not (await shell(f"echo blocked > {other}", _allowed_paths=paths)).success
+            assert (await shell(f"echo updated > {other}")).success
+
+            cmd = item["reme_shell"]["cmd"]
+            assert "question" in (await shell(cmd)).answer
+            edit = await invoke(app, "shell", cmd=f"sed -i 's/question/revised/' {item['resource_path']}")
+            assert edit.success, edit.answer
+            current = await shell(cmd)
+            assert current.success and "revised" in current.answer
+            assert (await shell(f"echo revised >> {other}")).success
             return {"status": "completed"}
 
         agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
-        allowed = phase in ("identical", "unused")
-        if allowed:
-            assert await agent.run() == "completed"
-            assert list((await agent.inbox.state())["acked"].values()) == [[[1, 6]]]
-        else:
-            with pytest.raises(PermissionError):
-                await agent.run()
-            assert await agent.inbox.state() == before
-            error = {"missing": "not_found", "invalid": "invalid_image"}.get(phase, "source_expired")
-            assert not previews[-1].success and previews[-1].metadata["file_system"]["error"]["code"] == error
+        with pytest.raises(PermissionError, match="Input evidence expired"):
+            await agent.run()
         agent.agent_wrapper.reply.assert_awaited_once()
-        shown = {"between": 1, "identical": 2}.get(phase, 0)
-        assert decoded == [original] * (shown + int(phase == "invalid"))
-        assert [p.answer["width"] for p in previews if p.success] == [1] * shown
-        assert writes == [allowed]
-        note = await invoke(app, "shell", cmd="cat remefs://session/codex/first/SUMMARY.md")
-        assert note.success and note.answer.count("approved") == int(allowed)
+        assert await agent.inbox.state() == before
+        note = await invoke(app, "shell", cmd=f"cat {other}")
+        assert note.success and note.answer.splitlines() == ["updated", "revised"]
 
 
-@pytest.mark.parametrize("phase", ["publish", "ack", "metadata", "disable", "append", "image_publish", "image_ack"])
-async def test_recheck_at_publication_and_ack(evidence_app, tmp_path, monkeypatch, phase):
-    from reme.plugins.context_agent.components.agent.run import ContextRun
+@pytest.mark.parametrize("change", ["replaced", "missing", "invalid"])
+async def test_image_preview_uses_current_bytes_without_blocking_ack(evidence_app, tmp_path, change):
+    write_session(tmp_path, "first", turn="pictures", images=IMAGES)
+    async with evidence_app as app:
+        assert (await invoke(app, "watch_codex")).success
+        agent = await app.component("context_agent", "auto_memory")
 
-    if phase.startswith("image_"):
-        write_session(tmp_path, "first", turn="pictures", images=IMAGES)
+        async def reply(query, *, injected_job_kwargs):
+            batch = await invoke(app, "read_inbox", **injected_job_kwargs)
+            first, second = batch.answer["items"][-1]["reme_view_image"]
+            original = await invoke(app, "view_image", **first, **injected_job_kwargs)
+            assert original.success and original.answer["width"] == 1
+            path = first["path"]
+            cmd = {
+                "replaced": f"cp {second['path']} {path}",
+                "missing": f"rm {path}",
+                "invalid": f"echo invalid > {path}",
+            }[change]
+            assert (await invoke(app, "shell", cmd=cmd, **injected_job_kwargs)).success
+            current = await invoke(app, "view_image", **first, **injected_job_kwargs)
+            if change == "replaced":
+                assert current.success and current.answer["width"] == 3
+            else:
+                error = "not_found" if change == "missing" else "invalid_image"
+                assert not current.success and current.metadata["file_system"]["error"]["code"] == error
+            patch = f"*** Begin Patch\n*** Update File: {agent.active.path}\n@@\n+approved\n*** End Patch"
+            assert (await invoke(app, "apply_patch", patch=patch, **injected_job_kwargs)).success
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+        assert await agent.run() == "completed"
+        agent.agent_wrapper.reply.assert_awaited_once()
+        assert list((await agent.inbox.state())["acked"].values()) == [[[1, 4]]]
+
+
+@pytest.mark.parametrize("change", ["rewrite", "metadata", "disable", "append"])
+async def test_recheck_sources_at_ack_after_writes(evidence_app, tmp_path, change):
     async with evidence_app as app, asyncio.timeout(10):
         assert (await invoke(app, "watch_codex")).success
         agent = await app.component("context_agent", "auto_memory")
         before = await agent.inbox.state()
-        refreshed, resume = asyncio.Event(), asyncio.Event()
-        refresh = ContextRun._refresh
-        writes, previews = [], []
-
-        async def pause(run):
-            await refresh(run)
-            if run.read_complete and bool(writes) == phase.endswith("ack"):
-                refreshed.set()
-                await resume.wait()
-
-        monkeypatch.setattr(ContextRun, "_refresh", pause)
+        saved, resume = asyncio.Event(), asyncio.Event()
 
         async def reply(query, *, injected_job_kwargs):
             batch = await invoke(app, "read_inbox", **injected_job_kwargs)
             await read_sources(app, injected_job_kwargs, batch.answer["items"])
-            if phase.startswith("image_"):
-                first = batch.answer["items"][-1]["reme_view_image"][0]
-                previews.append(await invoke(app, "view_image", **first, **injected_job_kwargs))
             patch = f"*** Begin Patch\n*** Update File: {agent.active.path}\n@@\n+approved\n*** End Patch"
-            writes.append((await invoke(app, "apply_patch", patch=patch, **injected_job_kwargs)).success)
+            assert (await invoke(app, "apply_patch", patch=patch, **injected_job_kwargs)).success
+            saved.set()
+            await resume.wait()
             return {"status": "completed"}
 
         agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
         task = asyncio.create_task(agent.run())
-        await refreshed.wait()
+        await saved.wait()
         try:
-            if phase.startswith("image_"):
-                first, second = agent.active.items[-1]["reme_view_image"]
-                assert (await invoke(app, "shell", cmd=f"cp {second['path']} {first['path']}")).success
-                assert len(previews) == 1 and previews[0].success
-            elif phase == "disable":
-                await agent.inbox.control.switch(False)
-            elif phase == "metadata":
+            if change == "disable":
+                await agent.control.switch(False)
+            elif change == "metadata":
                 cmd = "echo '{}' > remefs://resource/codex/first/meta.json"
                 assert (await invoke(app, "shell", cmd=cmd)).success
-            elif phase == "append":
+            elif change == "append":
                 append_turn(tmp_path, "first", "second")
                 assert not (await invoke(app, "watch_codex")).answer["failed_files"]
             else:
@@ -1052,29 +1012,27 @@ async def test_recheck_at_publication_and_ack(evidence_app, tmp_path, monkeypatc
                 assert (await invoke(app, "shell", cmd=cmd)).success
         finally:
             resume.set()
-        if phase == "append":
+        if change == "append":
             assert await task == "completed"
             state = await agent.inbox.state()
             assert [r["item"]["turn_id"] for r in state["ready"]] == ["second"]
             assert list(state["acked"].values()) == [[[1, 2]]]
         else:
-            if phase == "disable":
+            if change == "disable":
                 assert await task == "disabled"
             else:
                 with pytest.raises(PermissionError):
                     await task
             assert await agent.inbox.state() == before
         agent.agent_wrapper.reply.assert_awaited_once()
-        saved = phase in ("ack", "append", "image_ack")
-        assert writes == ([] if phase == "disable" else [saved])
         note = await invoke(app, "shell", cmd="cat remefs://session/codex/first/SUMMARY.md")
-        assert note.success and note.answer.count("approved") == int(saved)
+        assert note.success and note.answer.count("approved") == 1
 
 
 async def test_missing_turn_requires_matching_receipt(evidence_app):
     async with evidence_app as app:
         assert (await invoke(app, "watch_codex")).success
-        inbox = await app.component("inbox", "auto_memory")
+        inbox = (await app.component("context_agent", "auto_memory")).inbox
         refs = (await inbox.state())["ready"]
         await inbox.ack(refs)
         committed = await inbox.state()
@@ -1093,12 +1051,8 @@ async def test_missing_turn_requires_matching_receipt(evidence_app):
 def draft_session(make_app, storage):
     from reme.core.schema.file_path import RemePath
 
-    options = immediate_inboxes()
-    options.update(storage_components(storage))
-
     def start(**limits):
-        options["file_system"]["default"]["limits"] = limits
-        return make_app("default", components=options)
+        return make_app("default", components=immediate_inboxes() | storage_components(storage, limits=limits))
 
     folder = RemePath.parse("remefs://resource/codex/draft")
     images = [folder.child("images").child(sha256(base64.b64decode(raw)).hexdigest() + ".png") for raw in IMAGES]
@@ -1123,7 +1077,8 @@ async def test_first_collection_checks_limits_before_publication(first_collectio
         async with store.file_system.files(scope=store.scope) as files:
             for target in (path, first, second, path.parent.child("meta.json"), path.parent.child("cursor.json")):
                 assert not await files.exists(target)
-        for box in store.inboxes:
+        for recipient in (await app.component("connector", "local_codex")).recipients:
+            box = recipient.inbox
             assert not await box.has_pending()
 
 
@@ -1148,14 +1103,13 @@ async def test_first_cursor_survives_interrupted_metadata_cleanup(first_collecti
         write_session(tmp_path, "draft", turn="next")
         for _ in range(2):
             assert (await invoke(app, "watch_codex")).success
-        for box in (await app.component("resource_store", "harness")).inboxes:
+        for recipient in (await app.component("connector", "local_codex")).recipients:
+            box = recipient.inbox
             assert [r["item"]["turn_id"] for r in (await box.state())["ready"]] == ["draft", "next"]
 
 
 @pytest.mark.parametrize("failure", ["reserve", "transcript", "publish", "published", "retry", "edited", "cursor"])
 async def test_first_collection_ownership(first_collection, tmp_path, monkeypatch, failure):
-    from reme.plugins.connector_harness.components.store import cleanup
-
     start, path, first, second = first_collection
     meta = path.parent.child("meta.json")
     cursor = path.parent.child("cursor.json")
@@ -1184,7 +1138,8 @@ async def test_first_collection_ownership(first_collection, tmp_path, monkeypatc
             patch.setattr(ScopedFileOps, "write_bytes", interrupt)
             assert (await invoke(app, "watch_codex")).metadata["collection"]["failed_files"] == 1
         assert interrupted == [boundary]
-        for box in store.inboxes:
+        for recipient in (await app.component("connector", "local_codex")).recipients:
+            box = recipient.inbox
             assert bool(await box.has_pending()) == (failure == "cursor")
         async with store.file_system.files(scope=store.scope) as files:
             assert not await files.exists(cursor)
@@ -1205,15 +1160,15 @@ async def test_first_collection_ownership(first_collection, tmp_path, monkeypatc
             if failure == "cursor":
                 with monkeypatch.context() as expired:
                     expired.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
-                    assert (await invoke(app, "cleanup_resources")).answer == {"deleted": []}
+                    result = await invoke(app, "cleanup_resources")
+                    assert result.success and set(result.answer["deleted"]) == {str(first), str(path)}
             for _ in range(2):
                 assert not (await invoke(app, "watch_codex")).answer["failed_files"]
-            for box in store.inboxes:
+            for recipient in (await app.component("connector", "local_codex")).recipients:
+                box = recipient.inbox
                 (ref,) = (await box.state())["ready"]
                 (item,) = await box.read([ref])
                 assert item["reme_view_image"] == [{"path": str(first)}, {"path": str(second)}]
-            monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
-            assert (await invoke(app, "cleanup_resources")).answer == {"deleted": []}
             await acknowledge_turn(app, "draft")
 
         monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf") if days == 7 else 0)
@@ -1230,13 +1185,13 @@ async def test_first_collection_ownership(first_collection, tmp_path, monkeypatc
                 assert await files.collect(first) == base64.b64decode(IMAGES[1])
             else:
                 assert not await files.exists(first) and not await files.exists(path)
-                assert bool(await files.exists(meta)) == retry
+                assert bool(await files.exists(meta)) == (retry or failure == "published")
+                if failure == "published":
+                    assert json.loads(await files.collect(meta))["change_token"] is None
 
 
 @pytest.mark.parametrize("name", ["messages.jsonl", "meta.json"])
 async def test_first_collection_does_not_adopt_user_files(first_collection, monkeypatch, name):
-    from reme.plugins.connector_harness.components.store import cleanup
-
     start, path, first, second = first_collection
     user_file = path.parent.child(name)
     data = b"{}" if name == "meta.json" else b""
@@ -1253,32 +1208,23 @@ async def test_first_collection_does_not_adopt_user_files(first_collection, monk
             assert not await files.exists(first) and not await files.exists(second)
 
 
-@pytest.mark.parametrize("stop_at", [1, 2])
 @pytest.mark.parametrize("resume", ["cleanup", "watch"])
-async def test_retirement_survives_interrupted_receipt_cleanup(
-    first_collection, tmp_path, monkeypatch, stop_at, resume
-):
-    from reme.plugins.connector_harness.components.inbox import HarnessInbox
-    from reme.plugins.connector_harness.components.store import cleanup
-
+async def test_retirement_resumes_after_interrupted_metadata_write(first_collection, tmp_path, monkeypatch, resume):
     start, path, *_ = first_collection
-    original = HarnessInbox.forget_retired
-    calls = []
+    original = ScopedFileOps.write_bytes
 
-    async def interrupt(box, keys):
-        calls.append(box.name)
-        if len(calls) == stop_at:
-            raise OSError("Interrupted inbox update")
-        await original(box, keys)
+    async def interrupt(files, target, data, **options):
+        if target == path.parent.child("meta.json") and "generation" not in json.loads(data):
+            raise OSError("Interrupted retirement")
+        return await original(files, target, data, **options)
 
     monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
     async with start() as app:
         assert not (await invoke(app, "watch_codex")).answer["failed_files"]
         await acknowledge_turn(app, "draft")
         with monkeypatch.context() as patch:
-            patch.setattr(HarnessInbox, "forget_retired", interrupt)
+            patch.setattr(ScopedFileOps, "write_bytes", interrupt)
             assert not (await invoke(app, "cleanup_resources")).success
-        assert len(calls) == stop_at
         store = await app.component("resource_store", "harness")
         async with store.file_system.files(scope=store.scope) as files:
             assert not await files.exists(path)
@@ -1289,29 +1235,30 @@ async def test_retirement_survives_interrupted_receipt_cleanup(
         if resume == "watch":
             assert (await invoke(app, "watch_codex")).metadata["collection"]["failed_files"] == 1
         assert (await invoke(app, "cleanup_resources")).success
+        monkeypatch.setattr(cleanup, "cutoff_time", lambda days: 0)
         for _ in range(2):
             assert not (await invoke(app, "watch_codex")).answer["failed_files"]
             assert (await invoke(app, "cleanup_resources")).answer == {"deleted": []}
-        for box in (await app.component("resource_store", "harness")).inboxes:
+        for recipient in (await app.component("connector", "local_codex")).recipients:
+            box = recipient.inbox
             state = await box.state()
-            assert not state.get("acked")
             (ref,) = state["ready"]
+            assert box._key(ref["item"]) not in state["acked"]
             assert ref["item"]["turn_id"] == "next" and (await box.read([ref]))
 
 
 @pytest.mark.parametrize("grow", [False, True])
 async def test_source_budget_splits_batches_and_rechecks_growth(make_app, tmp_path, storage, grow, monkeypatch):
-    options = immediate_inboxes()
-    options["connector"]["local_codex"]["max_message_chars"] = 16000
-    options["storage"] = {storage: {"backend": storage}}
-    options["file_system"] = {"default": {"storage": storage, "limits": {"max_total_read_bytes": 32500}}}
+    options = immediate_inboxes(max_message_chars=16000) | storage_components(
+        storage, limits={"max_total_read_bytes": 32500}
+    )
     for i in range(5):
         write_session(tmp_path, str(i))
     for source in (tmp_path / "codex").rglob("*.jsonl"):
         source.write_text(source.read_text().replace("question", "x" * 6400))
     async with make_app("default", components=options) as app:
         assert not (await invoke(app, "watch_codex")).answer["failed_files"]
-        agent = await app.component("context_agent", "auto-dream")
+        agent = await app.component("context_agent", "auto_dream")
         if grow:
             # Force the read to discover the overrun after an optimistic estimate.
             monkeypatch.setattr(agent.inbox, "_fits", AsyncMock(return_value=True))
@@ -1340,7 +1287,7 @@ async def test_project_rechecks_each_batch_before_starting(make_app, tmp_path, s
     options = immediate_inboxes()
     options.update(storage_components(storage))
     async with make_app("default", components=options) as app, asyncio.timeout(15):
-        agent = await app.component("context_agent", "auto-project")
+        agent = await app.component("context_agent", "auto_project")
         original = "first" if same_project else "second"
         await agent.configure_project("bind", "first", paths=["/work"])
         if not same_project:
@@ -1371,7 +1318,7 @@ async def test_project_rechecks_each_batch_before_starting(make_app, tmp_path, s
         assert not await agent.inbox.has_pending()
 
 
-@pytest.mark.parametrize("failure", ["status", "error", "unread", "permission"])
+@pytest.mark.parametrize("failure", ["status", "error", "permission"])
 async def test_model_rejection_stops_only_its_directory(make_app, tmp_path, storage, failure):
     options = immediate_inboxes()
     options.update(storage_components(storage))
@@ -1383,8 +1330,6 @@ async def test_model_rejection_stops_only_its_directory(make_app, tmp_path, stor
         rows = listing.answer["items"]
         calls.append([row["turn_id"] for row in rows])
         rejected = reject and rows[0]["session_id"] == "a"
-        if rejected and failure == "unread":
-            return {"status": "completed"}
         await read_sources(app, injected_job_kwargs, rows)
         if rejected and failure == "error":
             raise RuntimeError("Provider rejected this input")
@@ -1409,8 +1354,7 @@ async def test_model_rejection_stops_only_its_directory(make_app, tmp_path, stor
         if failure == "status":
             assert await agent.run() == "failed"
         else:
-            error = RuntimeError if failure == "error" else ValueError
-            with pytest.raises(error, match="Provider rejected|read_inbox"):
+            with pytest.raises(RuntimeError, match="Provider rejected"):
                 await agent.run()
         assert calls == [list("01234")] * 3 + [["b"]]
         state = await agent.inbox.state()
@@ -1430,8 +1374,6 @@ async def test_model_rejection_stops_only_its_directory(make_app, tmp_path, stor
 
 @pytest.mark.parametrize("stop", ["image", "transcript"])
 async def test_append_keeps_image_ownership_across_interruption(draft_session, tmp_path, monkeypatch, stop):
-    from reme.plugins.connector_harness.components.store import cleanup
-
     start, path, first, second = draft_session
     write_session(tmp_path, "draft", turn="old")
     meta = path.parent.child("meta.json")
@@ -1459,7 +1401,8 @@ async def test_append_keeps_image_ownership_across_interruption(draft_session, t
             pending = json.loads(await files.collect(meta))
             assert set(pending.pop("images")) == {first.name}
             assert pending == committed
-        for box in store.inboxes:
+        for recipient in (await app.component("connector", "local_codex")).recipients:
+            box = recipient.inbox
             assert not await box.has_pending()
 
     async with restart(app) as app:
@@ -1473,55 +1416,43 @@ async def test_append_keeps_image_ownership_across_interruption(draft_session, t
             assert await files.exists(path)
 
 
-@pytest.mark.parametrize("mode", ["disabled_job", "paused_agent", "plugin_removed", "source_denied", "archive_only"])
+@pytest.mark.parametrize("mode", ["disabled_job", "paused_agent", "agent_removed", "source_denied", "archive_only"])
 async def test_subscription_and_pause_are_independent(make_app, tmp_path, mode):
     write_session(tmp_path, "sample")
-    plugins = ["auto-memory", "auto-project"]
-    if mode == "archive_only":
-        plugins = ["connector-harness"]
-    elif mode != "plugin_removed":
-        plugins.append("auto-dream")
+    config = (
+        collector_config(tmp_path, subscribe=mode == "agent_removed")
+        if mode in {"archive_only", "agent_removed"}
+        else "default"
+    )
     jobs = {"run_auto_dream": {"enabled": False}} if mode == "disabled_job" else {}
 
-    def start():
-        from reme import ReMe
+    components = connector_components("codex", start_at="beginning")
+    if mode == "source_denied":
+        components["connector"]["local_codex"]["refs"] = {"recipients": ["auto_memory", "auto_project"]}
 
-        source = {"settings": {"start_at": "beginning"}}
-        if mode == "source_denied":
-            source["refs"] = {"recipients": ["auto-memory.auto_memory", "auto-project.auto-project"]}
-        components = {"connector": {"connector-harness.local_codex": source}}
-        if "auto-memory" in plugins:
-            components["inbox"] = {
-                "auto-memory.auto_memory": {"subscriptions": ["connector-harness.*", "connector-harness.local_codex"]}
-            }
-        return ReMe(
-            plugins=plugins,
-            workspace={"root": str(tmp_path / "workspace")},
-            components=components,
-            jobs={"auto-dream." + name: opts for name, opts in jobs.items()},
-        )
-
-    async with start() as app:
+    async with make_app(config, components=components, jobs=jobs) as app:
         if mode == "paused_agent":
-            assert (await app.call("manage_agent", action="disable", agent_name="auto-dream")).success
+            assert (await app.call("manage_agent", action="disable", agent_name="auto_dream")).success
         assert (await app.call("watch_codex")).success
         assert (tmp_path / "workspace/resource/codex/sample/messages.jsonl").exists()
-    async with start() as app:
+    async with restart(app) as app:
         assert (await app.call("watch_codex")).success
-        boxes = {key: await app.component("inbox", key) for key in app.component_names("inbox")}
+        boxes = {key: (await app.component("context_agent", key)).inbox for key in app.component_names("context_agent")}
         if mode == "archive_only":
             assert not boxes
             return
         assert len((await boxes["auto_memory"].state())["ready"]) == 1
-        assert len((await boxes["auto-project"].state())["ready"]) == 1
-        if mode == "plugin_removed":
-            assert "auto-dream" not in boxes
-            assert not (tmp_path / "workspace/agents/auto-dream").exists()
+        if mode == "agent_removed":
+            assert "auto_project" not in boxes
+            assert "auto_dream" not in boxes
+            assert not (tmp_path / "workspace/agents/auto_dream").exists()
         else:
-            assert bool((await boxes["auto-dream"].state()).get("ready")) == (mode == "disabled_job")
+            assert len((await boxes["auto_project"].state())["ready"]) == 1
+            assert bool((await boxes["auto_dream"].state()).get("ready")) == (mode == "disabled_job")
 
 
-async def test_invalid_source_stays_unacknowledged_and_invalidates_agent_writes(make_app, tmp_path):
+@pytest.mark.parametrize("expired", [False, True])
+async def test_invalid_source_blocks_ack_without_rolling_back_shell_writes(make_app, tmp_path, monkeypatch, expired):
     write_session(tmp_path, "changed")
     source = tmp_path / "workspace/resource/codex/changed/messages.jsonl"
     async with make_app("default", components=immediate_inboxes()) as app:
@@ -1532,62 +1463,66 @@ async def test_invalid_source_stays_unacknowledged_and_invalidates_agent_writes(
         async def reply(query, *, injected_job_kwargs):
             result = await invoke(app, "read_inbox", **injected_job_kwargs)
             await read_sources(app, injected_job_kwargs, result.answer["items"])
-            source.write_bytes(source.read_bytes().replace(b"question", b"modified"))
+            if expired:
+                monkeypatch.setattr(cleanup, "cutoff_time", lambda days: float("inf"))
+                assert (await invoke(app, "cleanup_resources")).success and not source.exists()
+            else:
+                source.write_bytes(source.read_bytes().replace(b"question", b"modified"))
             target = agent.active.path.parent.child("stale.md")
-            assert not (await invoke(app, "shell", cmd=f"echo stale > {target}", **injected_job_kwargs)).success
+            assert (await invoke(app, "shell", cmd=f"echo stale > {target}", **injected_job_kwargs)).success
             return {"status": "completed"}
 
-        agent.agent_wrapper.reply = reply
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
         with pytest.raises(PermissionError, match="Input evidence expired") as blocked:
             await agent.run()
         assert isinstance(blocked.value.__cause__, ExpiredSession)
         assert await agent.inbox.state() == state
-        assert not list((tmp_path / "workspace").rglob("stale.md"))
+        note = await invoke(app, "shell", cmd="cat remefs://session/codex/changed/stale.md")
+        assert note.success and note.answer.strip() == "stale"
+        if expired:
+            assert await agent.run() == "skipped"
+            agent.agent_wrapper.reply.assert_awaited_once()
+            assert not await agent.inbox.has_pending()
+            assert not (await agent.inbox.state()).get("acked")
 
 
-async def test_lazy_cleanup_protects_all_inboxes_even_after_unsubscribe(make_app, tmp_path, monkeypatch):
-    from reme.plugins.connector_harness.components.inbox import HarnessInbox
-    from reme.plugins.connector_harness.components.store import cleanup
-
+@pytest.mark.parametrize("subscribers", [0, 1, 3])
+async def test_lazy_cleanup_is_independent_of_subscribers(make_app, tmp_path, monkeypatch, subscribers):
+    config = "default" if subscribers == 3 else collector_config(tmp_path, subscribe=bool(subscribers))
     write_session(tmp_path, "pending")
+    log = next((tmp_path / "codex").rglob("*.jsonl"))
+    before = log.read_bytes()
     path = tmp_path / "workspace/resource/codex/pending/messages.jsonl"
     async with make_app("default", components=immediate_inboxes()) as app:
-        assert (await app.call("watch_codex")).success
-        before = path.read_bytes()
-        for name in ("auto_memory", "auto-dream"):
-            box = await app.component("inbox", name)
-            await box.ack((await box.state())["ready"])
+        assert (await app.call("watch_codex")).success and path.exists()
 
     monkeypatch.setattr(cleanup, "cutoff_time", lambda _: float("inf"))
-    config = {"inbox": {"auto-project.auto-project": {"subscriptions": []}}}
-    async with ReMe(workspace={"root": str(tmp_path / "workspace")}, lazy_components=True, components=config) as app:
+    async with ReMe(config=config, workspace={"root": str(tmp_path / "workspace")}, lazy_components=True) as app:
         assert not app.graph.items
-        assert (await app.call("cleanup_resources")).answer == {"deleted": []}
-        assert path.read_bytes() == before
-        assert not any(kind in {"context_agent", "agent_wrapper"} for kind, _ in app.graph.items)
-        store = await app.component("resource_store", "harness")
-        assert {box.name for box in store.inboxes} == {"auto_memory", "auto-dream", "auto-project"}
-        connector = await app.component("connector", "local_codex")
-        assert "auto-project" not in {box.name for box in connector.recipients}
-        box = await app.component("inbox", "auto-project")
-        await box.ack((await box.state())["ready"])
-        with monkeypatch.context() as guard:
-            guard.setattr(HarnessInbox, "pending_sessions", AsyncMock(side_effect=OSError("unreadable inbox")))
-            assert not (await app.call("cleanup_resources")).success
-            assert path.read_bytes() == before
-        assert (await app.call("cleanup_resources")).success
-        assert not path.exists()
+        result = await app.call("cleanup_resources")
+        assert result.answer == {"deleted": ["remefs://resource/codex/pending/messages.jsonl"]}
+        assert not path.exists() and log.read_bytes() == before
+        assert all(
+            app.loaded_component(kind, name) is None
+            for kind in ("context_agent", "agent_wrapper")
+            for name in app.component_names(kind)
+        )
+
+    async with make_app("default", components=immediate_inboxes()) as app:
+        agent = await app.component("context_agent", "auto_memory")
+        agent.agent_wrapper.reply = AsyncMock()
+        assert await agent.run() == "skipped"
+        agent.agent_wrapper.reply.assert_not_awaited()
+        assert not await agent.inbox.has_pending()
 
 
-async def test_cleanup_uses_only_inboxes_for_the_selected_file_system(tmp_path):
+async def test_resource_store_does_not_load_agent_dependencies(tmp_path):
     components = {
-        "file_system": {"other": {"backend": "file-system.base"}},
-        "inbox": {"separate": {"backend": "connector-harness.harness", "refs": {"file_system": "other"}}},
+        "file_system": {"other": {"backend": "base"}},
+        "context_agent": {"separate": {"backend": "remy", "refs": {"file_system": "other"}}},
     }
-    async with ReMe(
-        plugins=["auto-memory"], workspace={"root": str(tmp_path)}, components=components, lazy_components=True
-    ) as app:
+    async with ReMe(workspace={"root": str(tmp_path)}, components=components, lazy_components=True) as app:
         store = await app.component("resource_store", "harness")
-        assert [box.name for box in store.inboxes] == ["auto_memory"]
-        assert ("inbox", "separate") not in app.graph.items
-        assert ("file_system", "other") not in app.graph.items
+        assert not hasattr(store, "inboxes")
+        assert app.loaded_component("context_agent", "separate") is None
+        assert app.loaded_component("file_system", "other") is None

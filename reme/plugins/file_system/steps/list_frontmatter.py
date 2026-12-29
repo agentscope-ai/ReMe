@@ -4,7 +4,7 @@ from contextlib import aclosing
 
 from pydantic import Field
 
-from reme.app import Request, register
+from reme_app import Request, register
 from reme.core.schema.file_path import RemeUri
 from reme.core.schema.file_system_error import FileSystemError
 
@@ -29,10 +29,10 @@ class ListFrontmatterStep(FileSystemStep):
     input_model = FrontmatterRequest
     operation = "list_frontmatter"
 
-    async def execute_scoped(self, scope):
+    async def execute_scoped(self, ctx, scope):
         items = []
         async with self.file_system.files(scope=scope) as files:
-            target = await files.stat(self.ctx.request.path, navigation=True)
+            target = await files.stat(ctx.request.path, navigation=True)
             if target.kind == "directory":
                 entries = [
                     entry

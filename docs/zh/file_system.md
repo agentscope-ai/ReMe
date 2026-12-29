@@ -2,15 +2,9 @@
 
 **服务启动时选定工作区和存储方式。** 工作区保存笔记、项目绑定和整理进度。默认使用 Local 存储，笔记就是工作区里的 Markdown 文件。在调用 `reme` 的终端切换目录，不会改变服务正在读写的位置。
 
-## 第一次运行，先用本机文件
+## 确认当前服务连的是哪份工作区
 
-[安装 ReMe](./installation.md) 后，在终端一进入存放笔记的目录，启动文件服务。如果服务已经运行，直接在终端二检查连接。
-
-```bash
-reme start config=file_system
-```
-
-默认工作区是启动目录下的 `.reme`。可以在启动时用 `workspace.root` 选择其他目录。
+在准备存放笔记的目录中[启动文件服务](./installation.md#file-system)。Local 默认使用启动目录下的 `.reme`。启动时可用 `workspace.root` 指向其他目录。
 
 同一个工作区同时只能由一个实例使用。服务、嵌入 Python 的应用、`reme run` 和打开 Local 存储的独立 Task 都会申请同一把锁。服务运行时，可直接用 `reme shell`，也可以通过 HTTP 或 MCP 连接。需要独立运行另一个实例时，请指定不同的 `workspace.root`。请保留 `.reme.lock` 文件，实例退出后操作系统会自动释放锁。
 
@@ -57,12 +51,12 @@ reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').splitline
 | 插件整理的资料 | `plugin/auto-finance/` | 可以 |
 | 采集到的消息和图片 | `resource/` | 不参与笔记搜索 |
 
-[内置配置](../../reme/builtin/config/file_system.yaml)里，`file_system` 和 `default` 都允许外部文件工具在这五类目录里读写。搜索只收录前四类目录中的 Markdown 笔记。手动建一个项目文件夹不会自动关联代码仓库，关联方式见[项目绑定](./project_memory.md)。
+[文件系统插件](../../reme/plugins/file_system/plugin.yaml)默认允许外部文件工具在这五类目录里读写。搜索只收录前四类目录中的 Markdown 笔记。手动建一个项目文件夹不会自动关联代码仓库，关联方式见[项目绑定](./project_memory.md)。
 
 - 能看不一定能改。比如只读服务允许 `cat`，保存时会拒绝。每个工具还要遵守[服务与权限](./runtime.md)里的限制。要传电脑上的文件，见[上传和下载](./integration.md#file-transfers)。
-- 请保留 `resource/` 下的会话记录和配套文件。手工改动可能使旧引用的行号失效。Shell 读取当前内容，整理 Agent 依据本批 Inbox 记录复核原文。
+- 请保留 `resource/` 下的会话记录和配套文件。手工改动可能使旧引用的行号失效。Shell 读取当前内容，收件箱在确认批次时复核所选轮次的原文。
 
-## 更换存储
+## 更换存储 {#storage}
 
 | 如果你希望…… | 选什么 | 使用前要确认 |
 | --- | --- | --- |

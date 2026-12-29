@@ -4,7 +4,7 @@ from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import TypeAdapter, ValidationError
 
-from reme.app import FlowError
+from reme_app import FlowError
 
 from .stream import DIRECTORY, FILE, chunks, run_transfer, spool
 

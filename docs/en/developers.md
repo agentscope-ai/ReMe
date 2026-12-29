@@ -2,7 +2,7 @@
 
 For an existing agent, check the [integration options](#choose). To add a log format, event source, storage backend or command, choose a [plugin example](#extensions).
 
-Use `from reme import ReMe` for the file system and context layer. To build an application with its own CLI, plugins and credentials, start with `from reme.app import Application` and the [FlowLLM guide](https://flowllm-ai.github.io/flowllm/).
+Use `from reme import ReMe` to [embed ReMe in Python](./embedding.md). To build an application with its own CLI, plugins and credentials, install `reme-app` and import `Application` from `reme_app`. For the FlowLLM API see the [FlowLLM guide](https://flowllm-ai.github.io/flowllm/).
 
 ## Pick a development path {#route}
 
@@ -17,10 +17,16 @@ Use `from reme import ReMe` for the file system and context layer. To build an a
 
 | What changes? | Owner |
 | --- | --- |
-| All applications need the same behavior | [`reme.app`](../../reme/app/__init__.py) ships with `reme-ai`. It can run with no ReMe plugins and imports no ReMe application code. |
-| ReMe needs workspace directories or its own protocol output | [`reme.core`](../../reme/core/application.py) assembles ReMe. Its [component base](../../reme/core/component.py) adds `workspace_dirs` and `agent_root` to `reme.app.BaseComponent`. |
+| Model events, session recovery or tool grants | See [AgentWrapper sessions and replies](./agent_wrapper.md) for shared contracts and backend behavior. |
+| The application needs bidirectional messages or a custom URL | Declare [HTTP and WebSocket routes](./routes.md) on `Application`. Call a Job for each business operation. |
+| All applications need the same behavior | [`reme_app`](../../app/src/__init__.py) is distributed as `reme-app`. It runs independently of the ReMe application, plugins and Rust engine. |
+| ReMe needs a new workspace directory | Define it in [WorkspaceDirectories](../../reme/core/workspace/directories.py). ReMe’s [component base](../../reme/core/application/component.py) exposes these settings through `workspace_dirs`. |
+| ReMe needs to change tool access or output | [ReMe](../../reme/core/application/host.py) binds each tool to the [current permissions](../../reme/core/tools/binding.py). The CLI, MCP and native agent tools share [result formatting](../../reme/core/services/output.py). |
+| Local mounts need to coordinate writes | Each [LocalStorage](../../reme/plugins/file_system/components/storage/local.py) in a component graph references the same `LocalWorkspace` through `Ref`. The graph manages its lifetime automatically. |
+| Context needs another Skill catalog | Define the shared interface in [components/skill_catalog/base.py](../../reme/plugins/context/components/skill_catalog/base.py). Add a subclass alongside the [local backend](../../reme/plugins/context/components/skill_catalog/local.py) and list its module in [plugin.yaml](../../reme/plugins/context/plugin.yaml). |
 | One feature needs a new backend, Step or Task | Keep its code and resources beside the plugin’s [manifest](./plugins/manifest.md). Put a helper used by one backend inside that backend’s package. |
 | Only the choice of plugins or their settings changes | Select a [preset](./configuration.md) or override it in your own YAML file. |
+| Change tokenization, ranking or a streaming operation | Follow [Rust engine and Python bindings](./native_engine.md). Verify the computation with native tests and the caller with the matching wheel. |
 
 ## Check what already works {#choose}
 
@@ -48,21 +54,7 @@ For **conversation logs**, identify when a turn ends. For **business events**, i
 
 ## Trace one command through the code {#trace}
 
-[Start the file service](./installation.md#start). In terminal two, inspect the parameters and run a command that prints `hello`.
-
-```bash
-reme help name=shell
-reme shell cmd="echo hello"
-```
-
-| Question | Where to look |
-| --- | --- |
-| Where does the command go? | The [CLI entry point](../../reme/__main__.py) dispatches it and the [client](../../reme/app/services/cli/commands.py) contacts the service |
-| What schedules the work? | Find `defaults.jobs.shell` in the [preset](../../reme/plugins/file_system/plugin.yaml). A Job lists the steps for one task |
-| Which step handles `cmd`? | Follow `fs_shell_step` to the [Shell step](../../reme/plugins/file_system/steps/execution.py) for access checks and execution |
-| Which file system does it use? | The [file step](../../reme/plugins/file_system/steps/base.py) declares a `Ref`. Since `shell` omits the instance name, [dependency resolution](../../reme/app/core/dependencies.py) selects `components.file_system.file-system.default` |
-
-To use SQLite, [change the storage configuration](./file_system.md). Clients still call `shell`.
+Follow [one Shell request](./architecture.md#request) from the manifest to the Step, component and storage. For an incorrect result, isolate the [application framework](../../app/README.md), [file access](./memory_fs.md) or [Rust byte processing](./native_engine.md#source).
 
 ## Import data types {#schemas}
 

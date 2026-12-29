@@ -18,7 +18,7 @@ def test_agent_presets_share_context_and_select_one_backend(make_app, monkeypatc
     monkeypatch.setenv("LLM_MODEL_NAME", "custom")
     groups = make_app(preset).config.components
     wrapper = groups["agent_wrapper"]["default"]
-    assert wrapper.backend == "context-agent." + backend
+    assert wrapper.backend == backend
     assert wrapper.settings["effort"] == "medium"
     assert bool(groups.get("codex_app_server")) == (backend == "codex")
     assert bool(groups.get("as_llm")) == (backend == "agentscope")
@@ -75,9 +75,13 @@ async def test_agent_defaults_bind_the_shared_components(make_app):
         }
         wrapper = components["agent_wrapper"]["default"]
         assert wrapper.as_llm is components["as_llm"]["default"]
-        for name in ("auto_memory", "auto-project", "auto-dream"):
+        roles = {wrapper}
+        for name in ("auto_memory", "auto_project", "auto_dream"):
             agent = components["context_agent"][name]
-            assert agent.agent_wrapper is wrapper
+            assert agent.agent_wrapper not in roles
+            roles.add(agent.agent_wrapper)
+            assert agent.agent_wrapper.as_llm is wrapper.as_llm
+            assert agent.agent_wrapper.settings.isolated and not agent.agent_wrapper.native_tools
             assert agent.skill_catalog.file_system is components["file_system"]["default"]
             assert agent.inbox.min_items == (1 if name == "auto_memory" else 5)
             assert agent.inbox.max_wait_seconds == 3600
@@ -87,7 +91,6 @@ async def test_agent_defaults_bind_the_shared_components(make_app):
     ("group", "name", "option"),
     [
         ("connector", "local_codex", "enabled"),
-        ("inbox", "auto_memory", "min_itmes"),
         ("keyword_index", "default", "source_dir"),
         ("skill_catalog", "default", "file_sytem"),
         ("as_llm", "default", "max_retrie"),
@@ -96,6 +99,11 @@ async def test_agent_defaults_bind_the_shared_components(make_app):
 def test_unknown_component_settings_fail_before_start(make_app, group, name, option):
     with pytest.raises(ValueError, match=option):
         make_app("default_as", components={group: {name: {option: False}}})
+
+
+def test_unknown_batch_settings_fail_before_start(make_app):
+    with pytest.raises(ValueError, match="min_itmes"):
+        make_app("default", components={"context_agent": {"auto_memory": {"settings": {"inbox": {"min_itmes": 1}}}}})
 
 
 @pytest.mark.parametrize("defaults", [{"limti": 1}, {"limit": 0}, {"response": {}}])

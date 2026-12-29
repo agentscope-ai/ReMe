@@ -1,6 +1,5 @@
 """Keep selected inputs ready until the agent finishes successfully."""
 
-import asyncio
 import json
 from abc import abstractmethod
 from hashlib import blake2s
@@ -9,70 +8,16 @@ from uuid import uuid4
 
 from pydantic import Field
 
-from reme.app import Settings
+from reme_app import Settings
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.runtime.records import (
     encode_record,
     existing,
     record_capacity,
     update_json,
-    writable,
 )
 
 from .base import BaseInbox
-
-
-class _BatchControl:
-    """Serialize agent.json changes with batch selection and cancellation."""
-
-    def __init__(self, inbox):
-        self.file_system = inbox.file_system
-        self.path = inbox.root.child("agent.json")
-        self.scope = writable(self.path)
-        self.lock = asyncio.Lock()
-        self.running = None
-        self.stopping = None
-        self.settings_model = inbox.control_model
-        self.settings = self.settings_model()
-
-    @property
-    def enabled(self) -> bool:
-        return self.settings.enabled
-
-    async def load(self):
-        async with self.file_system.files(scope=self.scope) as files:
-            blob = await existing(files, self.path)
-            if blob:
-                self.settings = self.settings_model.model_validate_json(blob.data)
-
-    async def update_locked(self, change):
-        """With the control lock held, publish settings only after a versioned write succeeds."""
-
-        def apply(record):
-            settings = self.settings_model.model_validate(record)
-            change(settings)
-            updated = self.settings_model.model_validate(settings.model_dump())
-            record.update(updated.model_dump())
-            return updated
-
-        async with self.file_system.files(scope=self.scope) as files:
-            self.settings = await update_json(files, self.path, apply)
-
-    async def switch(self, enabled):
-        def change(settings):
-            settings.enabled = enabled
-
-        async with self.lock:
-            await self.update_locked(change)
-            if enabled or self.running is None:
-                return
-            task = self.running
-            cancel = self.stopping is not task
-            self.stopping = task
-        # A subsequent enable must not change why this particular task stopped.
-        if cancel:
-            task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
 
 
 def encoded_items(items):
@@ -95,19 +40,13 @@ class BatchSettings(Settings):
 class BatchInbox(BaseInbox):
     uses_harness = False
 
-    settings_model = BatchSettings
-
-    def __init__(self, **kwargs):
+    def __init__(self, *, control, settings, **kwargs):
         super().__init__(**kwargs)
-        self.min_items = self.settings.min_items
-        self.max_wait_seconds = self.settings.max_wait_seconds
-        self.batch_size = self.settings.batch_size
-        self.batch_max_bytes = self.settings.batch_max_bytes
-
-    async def _start(self):
-        await super()._start()
-        self.control = _BatchControl(self)
-        await self.control.load()
+        self.control = control
+        self.min_items = settings.min_items
+        self.max_wait_seconds = settings.max_wait_seconds
+        self.batch_size = settings.batch_size
+        self.batch_max_bytes = settings.batch_max_bytes
 
     async def state(self):
         async with self.mutex, self.files() as files:
@@ -175,7 +114,7 @@ class BatchInbox(BaseInbox):
         """Yield frozen inputs for this snapshot, without polling for more."""
 
     @abstractmethod
-    async def read(self, refs, **options):
+    async def read(self, refs):
         """Revalidate a selected batch when a tool opens it."""
 
     async def batches(self, deliveries):
