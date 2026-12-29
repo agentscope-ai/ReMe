@@ -210,7 +210,7 @@ class JsonlBatch(SessionBatch):
             return cached
         # For large histories save full fingerprints only for this batch's candidates.
         presence = bytearray(1 << 20) if prefix["count"] > _MAX_CACHED_MESSAGES else None
-        state = {"session_id": self.session_id}
+        state = watcher.parser_state(self, {})
         found, verified = {}, {}
         with watcher._reader_for(self.path) as reader:
             while True:
