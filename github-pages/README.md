@@ -2,6 +2,8 @@
 
 VitePress builds the English and Chinese guides from [`docs/`](../docs/) and the [repository sources](../CONTRIBUTING.md#documentation). Edit those files directly. The build replaces `.generated/site/` and `dist/`.
 
+The site root redirects to the [English homepage](https://reme.agentscope.io/en/) regardless of browser language. Link directly to the [Chinese homepage](https://reme.agentscope.io/zh/) for Chinese readers.
+
 ## Run locally
 
 Use Python 3.11+ and Node.js 22.13 or later. From the repository root, run the following commands.

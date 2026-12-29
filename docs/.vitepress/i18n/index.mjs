@@ -3,7 +3,7 @@ import en from "./en.json" with { type: "json" };
 
 export const messages = { zh, en };
 export const languages = Object.keys(messages);
-export const defaultLanguage = "zh";
+export const defaultLanguage = "en";
 
 export function nextLanguage(language) {
   return languages[(languages.indexOf(language) + 1) % languages.length];

@@ -6,7 +6,7 @@ import { parameterRows } from "../../docs/.vitepress/theme/tool-parameters.mjs";
 
 test("the site and generators share the two published languages", () => {
   assert.deepEqual(languages, ["zh", "en"]);
-  assert.equal(defaultLanguage, "zh");
+  assert.equal(defaultLanguage, "en");
   assert.equal(nextLanguage("zh"), "en");
   assert.equal(nextLanguage("en"), "zh");
   validateMessages(messages);

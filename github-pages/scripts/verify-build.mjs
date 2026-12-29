@@ -71,13 +71,15 @@ for (const relativePath of requiredFiles) await access(path.join(outputDir, rela
 assert.equal((await readFile(path.join(outputDir, "CNAME"), "utf8")).trim(), "reme.agentscope.io");
 
 const homepage = await readFile(path.join(outputDir, "index.html"), "utf8");
+assert.ok(homepage.includes(`<html lang="${messages[defaultLanguage].locale.lang}"`));
 assert.ok(homepage.includes(`http-equiv="refresh" content="0; url=/${defaultLanguage}/"`));
+assert.ok(homepage.includes(`rel="canonical" href="https://reme.agentscope.io/${defaultLanguage}/"`));
 for (const lang of languages) assert.ok(homepage.includes(`href="/${lang}/"`));
 
 const sitemap = await readFile(path.join(outputDir, "sitemap.xml"), "utf8");
 assert.ok(sitemap.includes("<lastmod>"), "sitemap must include canonical-source update times");
 assert.ok(!sitemap.includes("<loc>https://reme.agentscope.io/</loc>"), "root redirect must not be indexed");
-assert.ok(!sitemap.includes('hreflang="zh-CN" href="https://reme.agentscope.io/"'), "root must not duplicate zh-CN");
+assert.ok(!sitemap.includes('href="https://reme.agentscope.io/"'), "alternate links must not point to the root redirect");
 
 assert.ok(sitemap.includes("/en/guide/file_system<"), "the file system guide must be indexed");
 
