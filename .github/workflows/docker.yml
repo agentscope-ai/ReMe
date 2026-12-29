@@ -85,7 +85,8 @@ jobs:
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         id: metadata
         with:
-          context: ${{ inputs.source_ref && 'git' || 'workflow' }}
+          # Release builds check out a detached SHA. The workflow still has the tag.
+          context: workflow
           images: ${{ steps.image.outputs.name }}
           flavor: latest=${{ github.event_name == 'release' && !github.event.release.prerelease && 'auto' || 'false' }}
           tags: |
