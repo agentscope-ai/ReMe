@@ -1,0 +1,18 @@
+task: |-
+  Review each room's frames and transcript against the user's interests. In {memory_dir}, keep one note per topic.
+  Merge updates across rooms, retain room URLs and capture times, and skip repeats. Keep notes when a room is removed.
+  Keep SUMMARY.md to a few current conclusions with links to the topic notes. Replace outdated conclusions in place.
+  For a disconnected room, report that monitoring stopped and skip image review.
+  Alert only on a new topic or significant change and include the source.
+task_zh: |-
+  按用户对各直播间的关注点查看画面和转写。在 {memory_dir} 中按主题建笔记，合并不同直播间对同一事件的报道，
+  保留各自的房间链接和采集时间。重复播报不重复记录，移除直播间后保留已有笔记。
+  SUMMARY.md 只用几句话概括最新进展，链接到对应的主题笔记。直接更新过时的结论。
+  如果片段状态为 disconnected，告知用户该房间已停止采集及房间链接，跳过画面分析。
+  仅在出现新主题或重要变化时提醒，附上来源。
+input_description: |-
+  Use view_image on frames[].path. The transcript may be missing. For each new finding, add one line to the topic note
+  linking a viewed frame and its manifest relative to the note. Keep earlier pairs together when merging.
+input_description_zh: |-
+  用 view_image 查看 frames[].path，转写可能缺失。每次记录新进展时，在主题笔记中另起一行，用 Markdown
+  相对链接并列引用一张看过的代表帧和对应的片段清单（manifest）。合并时保留之前的链接对。

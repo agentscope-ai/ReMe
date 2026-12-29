@@ -1,0 +1,16 @@
+task: |-
+  Review observations in time order without identifying individuals. Do not infer continuous presence across gaps.
+  In {memory_dir}, keep one note per topic with the times of relevant changes. Skip repeated observations.
+  Keep SUMMARY.md to a few sentences on the current state with links to the notes. Replace outdated conclusions in place.
+  Only send reminders the user has requested.
+task_zh: |-
+  按采样时间查看画面，不推断个人身份。采样中断时不推断连续在场。
+  在 {memory_dir} 中按主题建笔记，只记录相关的状态变化和发生时间。状态不变时不重复记录。
+  SUMMARY.md 只用几句话概括当前状态，链接到对应的主题笔记。直接更新过时的结论。
+  仅在满足用户指定的条件时提醒。
+input_description: |-
+  Use view_image on frames[].path and compare timestamps. For each change, add one line to the topic note
+  linking a viewed frame and its manifest relative to the note. Keep earlier pairs together when merging.
+input_description_zh: |-
+  用 view_image 查看 frames[].path，按采样时间比较变化。每次记录变化时，在主题笔记中另起一行，用 Markdown
+  相对链接并列引用能说明变化的代表帧和对应的采样清单（manifest）。合并时保留之前的链接对。

@@ -1,0 +1,46 @@
+requires: [context-agent]
+backends: [agent]
+defaults:
+  components:
+    connector:
+      auto-live:
+        backend: live
+        refs: {store: auto-live}
+    inbox:
+      auto-live:
+        backend: message
+        settings: {min_items: 1}
+    context_agent:
+      auto-live:
+        backend: live
+        settings:
+          job_tools: [read_inbox, shell, view_image, apply_patch, list_frontmatter, list_tags,
+                      update_frontmatter, search, traverse, reminder_outbox]
+          skills: [reme-fs-mcp, reme-record]
+        refs: {inbox: auto-live, personal: remy}
+  jobs:
+    manage_live_sources:
+      description: List live rooms, set a room's enabled flag by URL, or remove a subscription.
+      description_zh: 查看直播源，按房间 URL 添加、暂停、恢复或移除订阅。
+      defaults: {action: list}
+      steps:
+        - backend: manage_live_sources
+          refs: {connector: auto-live}
+    collect_live:
+      expose: false
+      steps:
+        - backend: collect_connector_step
+          refs: {connector: auto-live}
+    run_auto_live:
+      expose: false
+      steps:
+        - backend: run_context_agent_step
+          refs: {context_agent: auto-live}
+  schedules:
+    collect_live:
+      job: collect_live
+      interval_seconds: 1
+    record_live:
+      job: run_auto_live
+      wake_on: inbox.auto-live
+      cron: '*/5 * * * *'

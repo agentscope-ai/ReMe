@@ -1,0 +1,39 @@
+requires: [context-agent]
+backends: [agent]
+defaults:
+  components:
+    connector:
+      auto-camera:
+        backend: camera
+        refs: {store: auto-camera}
+    inbox:
+      auto-camera:
+        backend: message
+        settings: {min_items: 1}
+    context_agent:
+      auto-camera:
+        backend: camera
+        settings:
+          job_tools: [read_inbox, shell, view_image, apply_patch, list_frontmatter, list_tags,
+                      update_frontmatter, search, traverse, reminder_outbox]
+          skills: [reme-fs-mcp, reme-record]
+        refs: {inbox: auto-camera, personal: remy}
+  jobs:
+    collect_camera:
+      expose: false
+      steps:
+        - backend: collect_connector_step
+          refs: {connector: auto-camera}
+    run_auto_camera:
+      expose: false
+      steps:
+        - backend: run_context_agent_step
+          refs: {context_agent: auto-camera}
+  schedules:
+    collect_camera:
+      job: collect_camera
+      interval_seconds: 1
+    record_camera:
+      job: run_auto_camera
+      wake_on: inbox.auto-camera
+      cron: '*/5 * * * *'
