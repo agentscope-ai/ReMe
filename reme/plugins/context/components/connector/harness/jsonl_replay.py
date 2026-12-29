@@ -163,6 +163,14 @@ class JsonlBatch(SessionBatch):
         if missing:
             progress["missing"] = missing
 
+    def close_turn(self, progress, turn_id):
+        # Codex may reuse this ID. Keep fingerprints for deduplication, but
+        # only let a later, unfinished exchange recover its question on reset.
+        turn = _turn_key(turn_id)
+        for entry in progress.get("recent", []):
+            if entry[2] == turn:
+                entry[2] = None
+
     def accept(self, progress, row, historical):
         # Once a transcript expires, its rows can no longer deduplicate a reset.
         # Count every visible event in source order, including skipped history.

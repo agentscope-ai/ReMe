@@ -38,6 +38,9 @@ class SessionBatch:
     def accept(self, progress, row, historical):
         return True
 
+    def close_turn(self, progress, turn_id):
+        """Record a turn boundary even when the parser emits no reply."""
+
     async def prepare(self, watcher, messages, *, progress=None):
         """Materialize any deferred input before publishing the session."""
 
@@ -151,6 +154,7 @@ class Journal:
         skipped = 0
         first_error = None
         for position, record in batch.records:
+            active_turn = state.get("turn_id") if state.get("active") else None
             row = self.watcher.parse_record(record, state)
             if isinstance(row, InvalidRecord):
                 # Give the producer a chance to repair the last event in place.
@@ -164,6 +168,10 @@ class Journal:
                 raise ValueError("Session changed inside one batch")
             if row and batch.accept(progress, row, position <= boundary):
                 messages.append(row)
+            if row and row["role"] == "assistant" and row.get("phase") == "final_answer":
+                batch.close_turn(progress, row["turn_id"])
+            elif active_turn and not state.get("active"):
+                batch.close_turn(progress, active_turn)
             if position <= boundary:
                 # Carry only turns still open at the initial end of history.
                 if "open_turns" in state:
