@@ -104,12 +104,12 @@ class SearchRequest(BaseModel):
 
 
 class IndexQueryStep(BaseStep):
-    async def query_scope(self, index, path=None):
-        restrictions = await index.file_system.resolve_allowed_paths(self.allowed_paths)
+    async def query_scope(self, ctx, index, path=None):
+        restrictions = await index.file_system.resolve_allowed_paths(self.allowed_paths(ctx))
         scope = index.source_scope.restrict(restrictions)
         if path is not None:
             scope = scope.restrict([RemePath.parse(path)])
-        return scope.with_stop_event(self.ctx.cancelled)
+        return scope.with_stop_event(ctx.cancelled)
 
 
 async def require_indexes(**indexes):
@@ -132,7 +132,6 @@ class SearchStep(IndexQueryStep):
     tag_index = Ref(BaseTagIndex)
 
     async def execute(self, ctx):
-        self.ctx = ctx
         request = ctx.request
         query = request.query
         tags = request.tags
@@ -145,7 +144,7 @@ class SearchStep(IndexQueryStep):
         hashes = None
         if tags:
             index = self.tag_index
-            tag_scope = await self.query_scope(index, request.path)
+            tag_scope = await self.query_scope(ctx, index, request.path)
             candidates = await index.paths_for_tags(tags, match_all=request.tag_match == "all")
             if not query:
                 visible = await index.live_paths(candidates, scope=tag_scope)
@@ -165,7 +164,7 @@ class SearchStep(IndexQueryStep):
             hashes = {
                 str(path): source.content_hash for path, source in index.scoped_sources(candidates, scope=tag_scope)
             }
-        scope = await self.query_scope(self.keyword_index, request.path)
+        scope = await self.query_scope(ctx, self.keyword_index, request.path)
         examined, hits = await self.keyword_index.search_passages(
             query, request.limit, scope=scope, context_lines=request.context_lines, source_hashes=hashes
         )

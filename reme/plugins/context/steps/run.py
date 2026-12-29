@@ -11,10 +11,9 @@ class RunContextAgentStep(BaseStep):
     context_agent = Ref(ContextAgent)
 
     async def execute(self, ctx):
-        self.ctx = ctx
         agent = self.context_agent
         try:
-            result = await agent.run(self.allowed_paths)
+            result = await agent.run(self.allowed_paths(ctx))
         except (ValueError, PermissionError) as exc:
             raise FlowError("agent_failed", str(exc)) from exc
         if result in ("failed", "interrupted"):

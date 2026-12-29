@@ -78,12 +78,12 @@ class UpdateFrontmatterStep(FileSystemStep):
     operation = "update_frontmatter"
     tag_index = Ref(BaseTagIndex, optional=True)
 
-    async def execute_scoped(self, scope):
-        path = RemePath.parse(self.ctx.request.path)
+    async def execute_scoped(self, ctx, scope):
+        path = RemePath.parse(ctx.request.path)
         if not path.name.lower().endswith(".md"):
             raise FlowError("invalid_request", "Expected a Markdown file")
-        key = self.ctx.request.key
-        value = _JSON_VALUE.validate_python(self.ctx.request.value, strict=True)
+        key = ctx.request.key
+        value = _JSON_VALUE.validate_python(ctx.request.value, strict=True)
         scope.require(path, write=True)
         config = self.file_system.workspace_dirs
         if path.name.casefold() == SUMMARY.casefold() and summary_identity(config, path.parent.child(SUMMARY)):

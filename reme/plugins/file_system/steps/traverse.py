@@ -129,14 +129,13 @@ class TraverseStep(IndexQueryStep):
     file_graph = Ref(BaseFileGraph)
 
     async def execute(self, ctx):
-        self.ctx = ctx
         index = self.file_graph
         raw = ctx.request.path
         roots = dict.fromkeys(raw if isinstance(raw, list) else [raw])
         if not 1 <= len(roots) <= 1000:
             raise FlowError("invalid_request", "Expected 1 to 1000 distinct traversal paths")
         await require_indexes(file_graph=index)
-        scope = await self.query_scope(index)
+        scope = await self.query_scope(ctx, index)
         if any(not scope.allows(root) for root in roots):
             raise FlowError("forbidden", "Traversal start is outside the readable scope")
         depth, direction = ctx.request.depth, ctx.request.direction

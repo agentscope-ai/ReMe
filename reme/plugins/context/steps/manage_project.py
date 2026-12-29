@@ -51,14 +51,14 @@ class ManageProjectStep(BaseStep):
     agent = Ref(ProjectContextAgent)
 
     async def execute(self, ctx):
-        self.ctx = ctx
         agent = self.agent
         if self.settings.agent_names is not None and agent.name not in self.settings.agent_names:
             raise FlowError("forbidden", "Project agent is unavailable")
         request = ctx.request
+        allowed_paths = self.allowed_paths(ctx)
         if request.action == "list":
             root = agent.workspace_dirs.workspace_path("project_dir")
-            allowed = await agent.file_system.resolve_allowed_paths(self.allowed_paths)
+            allowed = await agent.file_system.resolve_allowed_paths(allowed_paths)
             scope = CallScope([root]).restrict(allowed)
             return [
                 {"project_name": name, "path": path}
@@ -66,6 +66,6 @@ class ManageProjectStep(BaseStep):
                 if (request.project_name is None or name == request.project_name) and scope.allows(root.child(name))
                 for path in paths
             ]
-        if self.allowed_paths is not None or current_run(ctx):
+        if allowed_paths is not None or current_run(ctx):
             raise FlowError("forbidden", "Changing a project requires its full workspace")
         return await agent.configure_project(**request.model_dump())

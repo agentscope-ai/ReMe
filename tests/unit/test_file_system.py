@@ -1092,6 +1092,57 @@ async def test_allowed_paths_share_scope_across_stores(storage_workspace):
         assert not denied.success and denied.metadata["error"]["code"] == "forbidden"
 
 
+@pytest.mark.parametrize(
+    "job, component, method, params",
+    [
+        ("shell", "file_system", "shell", {"cmd": "cat remefs://project/b.md"}),
+        ("search", "keyword_index", "search_passages", {"query": "quasar"}),
+    ],
+)
+async def test_concurrent_job_scopes_isolate_grants_and_cancellation(
+    make_app, tmp_path, monkeypatch, job, component, method, params
+):
+    root = tmp_path / "workspace/project"
+    root.mkdir(parents=True)
+    for name in ("a.md", "b.md"):
+        (root / name).write_text("quasar " + name)
+    a, b = "remefs://project/a.md", "remefs://project/b.md"
+    scopes, release = asyncio.Queue(), asyncio.Event()
+
+    async with make_app(allowed_paths=["remefs://project"]) as app:
+        target = await app.component(component)
+        run = getattr(target, method)
+
+        async def paused(*args, scope, **kwargs):
+            scopes.put_nowait(scope)
+            await release.wait()
+            return await run(*args, scope=scope, **kwargs)
+
+        monkeypatch.setattr(target, method, paused)
+        async with asyncio.timeout(10), asyncio.TaskGroup() as group:
+            first = group.create_task(invoke(app, job, _allowed_paths=[a], **params))
+            left = await scopes.get()
+            running = await app.call("manage_jobs", action="running", name=job)
+            (record,) = running.answer["items"]
+            second = group.create_task(invoke(app, job, _allowed_paths=[b], **params))
+            right = await scopes.get()
+            assert left.allows(a) and not left.allows(b)
+            assert right.allows(b) and not right.allows(a)
+
+            cancel = await app.call(
+                "manage_jobs",
+                action="cancel",
+                name=job,
+                execution_id=record["execution_id"],
+                expected_worker_id=record["worker_id"],
+            )
+            assert cancel.success and (await first).metadata["error"]["code"] == "cancelled"
+            assert left.stop_event.is_set() and not right.stop_event.is_set()
+            release.set()
+        result = second.result()
+        assert result.success and "quasar b.md" in result.answer and "a.md" not in result.answer
+
+
 async def test_service_and_job_permissions_intersect(make_app, tmp_path):
     (tmp_path / "workspace/project/team/shared").mkdir(parents=True)
     async with make_app(
