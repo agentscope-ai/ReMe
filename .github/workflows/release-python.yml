@@ -30,6 +30,7 @@ jobs:
     name: Verify release tag and version
     if: >-
       !startsWith(github.ref_name, 'engine-v') &&
+      !startsWith(github.ref_name, 'app-v') &&
       (github.event_name == 'release' || inputs.publish_pypi || inputs.publish_docker)
     runs-on: ubuntu-latest
     timeout-minutes: 10
