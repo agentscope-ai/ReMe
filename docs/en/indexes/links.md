@@ -62,7 +62,7 @@ To see which notes a change to Tuesday’s conclusion might affect, follow incom
 reme traverse path=remefs://project/mailer/tue.md direction=backward depth=2
 ```
 
-The number beside each entry in `Nodes` gives the fewest links needed to reach that note from the start. Here, the direct citation is one hop away and the indirect citation is two hops away.
+The number beside each entry in `Nodes` gives the fewest links needed to reach that note from the start.
 
 ```text
 [0] remefs://project/mailer/tue.md

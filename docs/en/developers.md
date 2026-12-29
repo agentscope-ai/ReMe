@@ -26,6 +26,7 @@ Use `from reme import ReMe` to [embed ReMe in Python](./embedding.md). To build 
 | Context needs another Skill catalog | Define the shared interface in [components/skill_catalog/base.py](../../reme/plugins/context/components/skill_catalog/base.py). Add a subclass alongside the [local backend](../../reme/plugins/context/components/skill_catalog/local.py) and list its module in [plugin.yaml](../../reme/plugins/context/plugin.yaml). |
 | One feature needs a new backend, Step or Task | Keep its code and resources beside the plugin’s [manifest](./plugins/manifest.md). Put a helper used by one backend inside that backend’s package. |
 | Only the choice of plugins or their settings changes | Select a [preset](./configuration.md) or override it in your own YAML file. |
+| Change tokenization, ranking or a streaming operation | Follow [Rust engine and Python bindings](./native_engine.md). Verify the computation with native tests and the caller with the matching wheel. |
 
 ## Check what already works {#choose}
 

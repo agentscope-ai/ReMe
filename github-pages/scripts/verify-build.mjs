@@ -244,11 +244,15 @@ for (const lang of languages) {
   }
   const jobReference = await readFile(path.join(outputDir, lang, "guide/reference/jobs.html"), "utf8");
   assert.ok(jobReference.includes(text.jobs.title));
+  assert.match(jobReference, /<table class="fields" tabindex="0">[\s\S]+?<td data-label="[^"]+">/);
+  const scores = await readFile(path.join(outputDir, lang, "research/benchmarks/beam.html"), "utf8");
+  assert.match(scores, /<table class="comparison" tabindex="0">/);
   assert.match(jobReference, /MCP · <code[^>]*>shell<\/code>/);
 }
 assert.doesNotMatch(await readFile(path.join(outputDir, "llms-full.txt"), "utf8"), /<(HomePage|TrafficPage) /);
 
 const outputFiles = new Set(await collectFiles(outputDir));
+assert.ok(![...outputFiles].some(file => file.startsWith("plans/")), "internal review plans must stay unpublished");
 const missingLinks = [];
 const fragments = [];
 const anchors = new Map();

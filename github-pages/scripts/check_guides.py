@@ -88,6 +88,13 @@ def check_calls(source, app, *, tutorial=False):
 def check(page, folder, app):
     source = page.read_text(encoding="utf-8")
     check_imports(page, source)
+    if page.name in {"memory_files.md", "memory_search.md", "tags.md"}:
+        # The field written by update_frontmatter differs from the search filter named tags.
+        tag_key = app.loaded_component("tag_index", "default").settings.tag_key
+        keys = re.findall(r"\bkey=(\w+)", source)
+        assert tag_key in keys, f"{page}: expected key={tag_key}"
+        if page.name == "tags.md":
+            assert set(keys) == {tag_key}, f"{page}: incorrect tag field in {keys}"
     tutorial = page.parent.name == "plugins"
     check_calls(source, app, tutorial=tutorial)
     if tutorial:

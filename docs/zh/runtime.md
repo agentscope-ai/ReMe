@@ -1,6 +1,6 @@
 # 服务与权限
 
-![A Shell request from client to file system](../figure/reme5/request.svg)
+![从客户端调用 Shell，经 Job 和 Step 授权后访问文件系统](../figure/reme5/request.svg)
 
 守护进程请在 Linux 或 macOS 上启动。Windows 可以使用 Python SDK、用 `reme run` 在本机执行 Job，或通过 CLI 连接已启动的服务。
 

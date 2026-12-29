@@ -3,7 +3,7 @@
 Use `reme` to send commands to a running service. You can work directly in the terminal after installation. To let an assistant use the same commands, [install the `reme-cli` skill](./quick_start_agent.md#skill) in its client.
 
 <a id="tasks"></a><a id="choose"></a>
-[Find a guide by task](./guide.md#tasks) or [compare CLI, MCP and HTTP](./guide.md#choose) queries for the same summary.
+[Find a guide by task](./guide.md#tasks) or [compare service clients and embedded Python](./guide.md#choose) queries for the same summary.
 
 ## Check the connection
 

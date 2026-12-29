@@ -43,14 +43,7 @@ Start with the top file and set `context_lines` to 0 to locate the matching line
 reme search query="mail accepted" path=remefs://project/mailer limit=1 context_lines=0
 ```
 
-With the original quick-start notes, before adding YAML headers, expect this excerpt.
-
-```text
-remefs://project/mailer/tue.md
-[1-1] The server accepted mail 42 before the client timed out.
-```
-
-Tuesday’s note says `accepted mail`. The words appear in reverse order and still match. Both occur on one line, so Tuesday ranks above Monday, which mentions only `mail`. Use `rg` in [Shell](./shell.md) to verify an exact phrase.
+With the [original notes](./quick_start.md#notes), the top match is `[1-1]` in `tue.md`. Tuesday’s note says `accepted mail`. The words appear in reverse order and still match. Both occur on one line, so Tuesday ranks above Monday, which mentions only `mail`. Use `rg` in [Shell](./shell.md) to verify an exact phrase.
 
 `[1-1]` means the excerpt starts and ends on line 1 of the source. To see what follow-up work was planned, copy the returned path and read through line 3.
 

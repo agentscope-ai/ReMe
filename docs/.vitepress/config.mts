@@ -193,7 +193,36 @@ function navigation(lang: string, { nav: labels, groups, pages }: Messages) {
   return { nav, sidebar };
 }
 
-function configureRepositoryLinks(md: any) {
+// Keep numeric comparisons side by side. Carry header names into prose rows for narrow screens.
+function labelTableRows(md: any) {
+  md.renderer.rules.table_open = (tokens: any[], index: number, options: any, _env: any, self: any) => {
+    const table = tokens[index];
+    const headers: string[] = [];
+    let numeric = 0;
+    let column = 0;
+    for (let i = index + 1; tokens[i].type !== "table_close"; i++) {
+      const cell = tokens[i];
+      if (cell.type === "th_open") {
+        headers.push(tokens[i + 1].content.replaceAll("`", ""));
+        if (cell.attrGet("style")?.includes("text-align:right")) numeric++;
+      } else if (cell.type === "thead_close") {
+        if (headers.length < 3) break;
+        table.attrSet("class", numeric >= 2 ? "comparison" : "fields");
+        if (numeric >= 2) break;
+      } else if (cell.type === "tr_open") {
+        column = 0;
+      } else if (cell.type === "td_open") {
+        cell.attrSet("data-label", headers[column++]);
+      }
+    }
+    // VitePress normally emits a literal table tag with only the keyboard focus target.
+    table.attrSet("tabindex", "0");
+    return self.renderToken(tokens, index, options);
+  };
+}
+
+function configureMarkdown(md: any) {
+  labelTableRows(md);
   for (const ruleName of ["link_open", "image"] as const) {
     const original = md.renderer.rules[ruleName];
     md.renderer.rules[ruleName] = (tokens: any[], index: number, options: any, env: any, self: any) => {
@@ -268,7 +297,7 @@ export default defineConfig({
     }],
   ],
   markdown: {
-    config: configureRepositoryLinks,
+    config: configureMarkdown,
   },
   transformPageData(pageData) {
     if (pageData.filePath === "index.md") {

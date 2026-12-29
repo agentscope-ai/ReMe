@@ -26,6 +26,7 @@
 | Context 要增加一种 Skill 来源 | [components/skill_catalog/base.py](../../reme/plugins/context/components/skill_catalog/base.py) 定义公共接口。在[本地实现](../../reme/plugins/context/components/skill_catalog/local.py)旁边新增子类，并把模块写入 [plugin.yaml](../../reme/plugins/context/plugin.yaml)。 |
 | 某个功能需要新后端、Step 或 Task | 代码和资源跟着插件的[清单](./plugins/manifest.md)放。只有一个后端用的辅助代码就放在该后端的包里。 |
 | 只想换一组插件或修改参数 | 选择[预设](./configuration.md)，或用自己的 YAML 文件覆盖配置。 |
+| 调整分词、搜索排名或流式计算 | 先对照 [Rust 引擎与 Python 接口](./native_engine.md)，用原生测试验证计算，再用匹配的 wheel 核对调用。 |
 
 ## 先看看现有功能够不够 {#choose}
 

@@ -3,7 +3,7 @@
 在终端里用 `reme` 给运行中的服务发命令。自己操作时，安装 ReMe 就可以。想让助手也能通过终端查笔记，再给它[安装 `reme-cli` Skill](./quick_start_agent.md#skill)。
 
 <a id="tasks"></a><a id="choose"></a>
-可以按任务[查找操作步骤](./guide.md#tasks)，也可以看看[如何用 CLI、MCP 和 HTTP 查询同一份摘要](./guide.md#choose)。
+可以按任务[查找操作步骤](./guide.md#tasks)，也可以看看[通过客户端或嵌入 Python 查询同一份摘要](./guide.md#choose)。
 
 ## 先确认连的是哪个服务
 

@@ -43,14 +43,7 @@ reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
 reme search query="mail accepted" path=remefs://project/mailer limit=1 context_lines=0
 ```
 
-使用快速开始中还没添加文件头的笔记，预期会看到下面这段原文。
-
-```text
-remefs://project/mailer/tue.md
-[1-1] The server accepted mail 42 before the client timed out.
-```
-
-周二的笔记写的是 `accepted mail`，词序和查询相反，仍然能命中。两词在同一行出现，周二的笔记排在只提到 `mail` 的周一笔记前面。需要核对连续原文时，用 [Shell](./shell.md) 的 `rg`。
+使用[原始笔记](./quick_start.md#notes)时，首条结果指向 `tue.md` 的 `[1-1]`。周二的笔记写的是 `accepted mail`，词序和查询相反，仍然能命中。两词在同一行出现，周二的笔记排在只提到 `mail` 的周一笔记前面。需要核对连续原文时，用 [Shell](./shell.md) 的 `rg`。
 
 `[1-1]` 表示片段从原文件第 1 行开始，到第 1 行结束。想知道后面还安排了什么，复制返回的路径，接着读到第 3 行。
 

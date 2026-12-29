@@ -158,6 +158,7 @@
     "or": "or"
   },
   "diagram": {
+    "pan": "Swipe to pan",
     "enlarge": "Enlarge diagram",
     "fit": "Fit",
     "zoom": "Zoom in",

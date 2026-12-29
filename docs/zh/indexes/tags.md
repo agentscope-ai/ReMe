@@ -79,4 +79,4 @@ reme search query=mail 'tags=["retry"]' path=remefs://project/mail-tags limit=1 
 
 ## 两个人同时改标签怎么办
 
-先用 `list_frontmatter` 读取现有标签，合并修改，再将 `path`、`key=tags` 和完整数组 `value` 传给 [`update_frontmatter`](../memory_files.md)。它会保护本次读改写。两次命令之间不会锁定文件，多人协作时请核对保存结果。
+先用 `list_frontmatter` 读取现有标签，合并修改，再将 `path`、`key=memory_tags` 和完整数组 `value` 传给 [`update_frontmatter`](../memory_files.md)。它会保护本次读改写。两次命令之间不会锁定文件，多人协作时请核对保存结果。

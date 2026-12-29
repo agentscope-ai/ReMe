@@ -4,10 +4,29 @@ import test from "node:test";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { sections } from "../../docs/.vitepress/routes.mjs";
 import { messages } from "../../docs/.vitepress/i18n/index.mjs";
 
 const site = new URL("../.generated/site/", import.meta.url);
 const read = (path) => readFile(new URL(path, site), "utf8");
+
+test("each published guide belongs to one tab and shares explicit section IDs across languages", async () => {
+  const files = Object.values(sections).flatMap(groups => Object.values(groups).flat())
+    .map(slug => slug.replace(/\/$/, "/index") + ".md").sort();
+  const explicitIds = source => [...source.matchAll(/^#{1,6} .+ \{#([^}]+)\}$/gm)].map(match => match[1]).sort();
+  const ids = new Map();
+  for (const lang of Object.keys(messages)) {
+    const contents = await readdir(new URL(lang + "/", site), { recursive: true });
+    const articles = contents.filter(name => name.endsWith(".md") && !["index.md", "traffic.md"].includes(name));
+    assert.deepEqual(articles.sort(), files, lang);
+    for (const file of files) {
+      const keys = explicitIds(await read(lang + "/" + file));
+      assert.equal(new Set(keys).size, keys.length, `duplicate section ID in ${lang}/${file}`);
+      if (ids.has(file)) assert.deepEqual(keys, ids.get(file), file);
+      ids.set(file, keys);
+    }
+  }
+});
 
 test("the application validates guide configuration examples before startup", () => {
   const root = fileURLToPath(new URL("../../", import.meta.url));

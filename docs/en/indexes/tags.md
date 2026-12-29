@@ -79,4 +79,4 @@ The [tag index](../../../reme/plugins/file_system/components/index/tag/local.py)
 
 ## What if another writer changes a note?
 
-Read existing tags with `list_frontmatter`, merge your edits and pass `path`, `key=tags` and the full array as `value` to [`update_frontmatter`](../memory_files.md). The update protects its own read and write. No lock spans both calls, so check the result when collaborating.
+Read existing tags with `list_frontmatter`, merge your edits and pass `path`, `key=memory_tags` and the full array as `value` to [`update_frontmatter`](../memory_files.md). The update protects its own read and write. No lock spans both calls, so check the result when collaborating.

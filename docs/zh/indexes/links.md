@@ -62,7 +62,7 @@ remefs://project/mailer/links.md -> remefs://project/mailer/tue.md (depth=1)
 reme traverse path=remefs://project/mailer/tue.md direction=backward depth=2
 ```
 
-`Nodes` 中的数字表示从起点最少走几条链接能到达这篇笔记。示例中，直接引用位于第 1 层，间接引用位于第 2 层。
+`Nodes` 中的数字表示从起点最少走几条链接能到达这篇笔记。
 
 ```text
 [0] remefs://project/mailer/tue.md
