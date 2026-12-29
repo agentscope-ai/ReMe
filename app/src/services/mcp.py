@@ -1,5 +1,7 @@
 """Publish the application's visible Jobs as native MCP tools."""
 
+import re
+
 from mcp.types import CallToolResult, JSONRPCResponse, TextContent
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
@@ -42,8 +44,9 @@ def _mcp_receipt(body, restart_id):
         return False
     if "structured_content" in result.model_fields_set:
         return matches_reservation(result.structured_content, restart_id)
-    # Custom text-only receipts must contain the whole ID as a separate word.
-    return any(isinstance(block, TextContent) and restart_id in block.text.split() for block in result.content)
+    # Keep hyphenated IDs intact while allowing punctuation around them.
+    texts = (block.text for block in result.content if isinstance(block, TextContent))
+    return any(restart_id in re.findall(r"[\w-]+", text) for text in texts)
 
 
 def make_tool(app, caller, job, name):
@@ -52,7 +55,7 @@ def make_tool(app, caller, job, name):
 
     async def execute(**params):
         response = await app.job_manager.call(job.name, params, caller)
-        if job.full_name == "builtin.manage_service" and response.metadata.get("action") == "restart":
+        if job.full_name == "builtin.manage_service":
             record_restart(get_http_request(), response, matches=_mcp_receipt)
         with bind_caller(app, caller):
             custom = app.mcp_result(job, response)

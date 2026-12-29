@@ -1,6 +1,7 @@
 """Confirm a reserved worker restart only after sending its HTTP or MCP receipt."""
 
 import json
+from contextlib import suppress
 
 from starlette.requests import Request
 
@@ -13,26 +14,23 @@ def matches_reservation(result, restart_id):
     match result:
         case {"success": True, "answer": {"state": "reserved", "restart_id": received}}:
             return received == restart_id
-        case _:
-            return False
+    return False
 
 
 def _http_receipt(body, restart_id):
-    if body.startswith(b"data: "):
-        # Only the final event is sent after the reservation is recorded.
-        if not body.endswith(b"\n\n"):
-            return False
-        event = JobChunk.model_validate_json(body.removeprefix(b"data: "), strict=True)
-        return event.event == "done" and matches_reservation(event.data, restart_id)
-    return matches_reservation(json.loads(body), restart_id)
+    if not body.startswith(b"data: "):
+        return matches_reservation(json.loads(body), restart_id)
+    event = JobChunk.model_validate_json(body.removeprefix(b"data: "), strict=True)
+    return body.endswith(b"\n\n") and event.event == "done" and matches_reservation(event.data, restart_id)
 
 
 def record_restart(request, result, *, matches=_http_receipt):
-    if result.success and result.metadata.get("job") == "manage_service" and result.metadata.get("action") == "restart":
-        if result.answer["state"] == "reserved":
-            request.scope[_RESERVATION] = result.answer["restart_id"], matches
-        return True
-    return False
+    metadata = result.metadata
+    if not result.success or metadata.get("job") != "manage_service" or metadata.get("action") != "restart":
+        return False
+    if result.answer["state"] == "reserved":
+        request.scope[_RESERVATION] = result.answer["restart_id"], matches
+    return True
 
 
 class RestartHandoff:
@@ -44,34 +42,30 @@ class RestartHandoff:
         if scope["type"] != "http" or scope["method"] != "POST":
             return await self.app(scope, receive, send)
 
-        receipt = None
-        complete = False
         success = False
+        body = bytearray()
+        delivered = None
 
         async def send_response(message):
-            nonlocal receipt, complete, success
+            nonlocal success, delivered
             if message["type"] == "http.response.start":
                 success = 200 <= message["status"] < 300
-            # SSE reserves the replacement only when the final event becomes available.
-            if success and receipt is None and _RESERVATION in scope:
-                if await Request(scope, receive).is_disconnected():
-                    success = False
-                else:
-                    receipt = bytearray()
+            # SSE records the reservation just before sending the final event.
+            if not success or _RESERVATION not in scope or message["type"] != "http.response.body":
+                return await send(message)
+            if await Request(scope, receive).is_disconnected():
+                success = False
+                return await send(message)
             await send(message)
-            if receipt is not None and message["type"] == "http.response.body":
-                receipt.extend(message.get("body", b""))
-                complete = not message.get("more_body")
+            body.extend(message.get("body", b""))
+            if message.get("more_body"):
+                return
+            restart_id, matches = scope[_RESERVATION]
+            with suppress(ValueError, RecursionError):
+                if matches(body, restart_id):
+                    delivered = restart_id
 
         await self.app(scope, receive, send_response)
         # StreamingResponse can cancel its sending task as soon as the body ends.
-        if not complete:
-            return
-        restart_id, matches = scope[_RESERVATION]
-        try:
-            confirmed = matches(receipt, restart_id)
-        except (ValueError, RecursionError):
-            # An incomplete or malformed reply cannot confirm a restart.
-            return
-        if confirmed:
-            await self.daemon.confirm_restart(restart_id)
+        if delivered:
+            await self.daemon.confirm_restart(delivered)
