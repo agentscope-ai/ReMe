@@ -199,17 +199,26 @@ def measure(index, queries, offsets, mode, window=None):
     )
 
 
+def labelled_queries(path):
+    """Read one JSON value per physical line with one-based evidence coordinates."""
+    with path.open(encoding="utf-8") as stream:
+        for number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            lines = row.get("lines") if isinstance(row, dict) else None
+            if not isinstance(lines, list) or not lines or any(type(n) is not int or n < 1 for n in lines):
+                raise ValueError(f"{path}:{number}: expected lines to be a non-empty list of positive integers")
+            yield row
+
+
 def retrieval(workspace, labels, windows):
     files, rows, offsets, samples = build(workspace, sample=labels is None)
     with files, rows:
         if not files.stats().documents:
             raise ValueError("no indexed Markdown files under project/")
-        queries = (
-            [json.loads(row) for row in labels.read_text(encoding="utf-8").splitlines() if row.strip()]
-            if labels
-            else sample_queries(samples)
-        )
-        if not queries or any(not row["lines"] for row in queries):
+        queries = list(labelled_queries(labels)) if labels is not None else sample_queries(samples)
+        if not queries:
             raise ValueError("provide at least one query with a source path and an original line")
         return {
             "labels": "supplied" if labels else "sampled from source text",

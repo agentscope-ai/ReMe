@@ -140,12 +140,26 @@ def test_search_measurements():
     assert [row["allowed"] for row in search.filters(3, 2)] == [1, 3]
 
 
-def test_labelled_retrieval(tmp_path):
+@pytest.mark.parametrize("lines", [[True], ["1"], [1.0], [0], [-1], "1"])
+def test_retrieval_rejects_invalid_evidence_lines(tmp_path, lines):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "release.md").write_text("SQLite rollback plan\n", encoding="utf-8")
+    queries = tmp_path / "queries.jsonl"
+    row = {"query": "SQLite rollback", "path": "project/release.md", "lines": lines}
+    queries.write_text("\n" + json.dumps(row) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"queries.jsonl:2: .*lines"):
+        search.retrieval(tmp_path, queries, [4])
+
+
+@pytest.mark.parametrize("query", ["SQLite rollback", "SQLite\u2028rollback"])
+def test_labelled_retrieval(tmp_path, query):
     project = tmp_path / "project"
     project.mkdir()
     (project / "release.md").write_text("# Release\nSQLite rollback plan\n", encoding="utf-8")
     queries = tmp_path / "queries.jsonl"
-    queries.write_text('{"query":"SQLite rollback","path":"project/release.md","lines":[2]}\n', encoding="utf-8")
+    row = {"query": query, "path": "project/release.md", "lines": [2]}
+    queries.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
     result = search.retrieval(tmp_path, queries, [4, 8])
     for strategy in ("line", "file", "positional_4", "positional_8"):
         assert result[strategy]["file_hit_at_5"] == 1
