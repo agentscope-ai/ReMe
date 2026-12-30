@@ -8,6 +8,12 @@ from pathlib import Path
 from reme import ReMe
 
 
+def denied_by_scope(result, *, shell=False):
+    """Reject unrelated job failures as evidence of a permission boundary."""
+    error = result.metadata.get("reme_shell", {}).get("error", {}) if shell else result.metadata.get("error", {})
+    return not result.success and error.get("code") == "permission_denied"
+
+
 async def evaluate(root):
     """Exercise real Jobs in an isolated workspace. Return only gate outcomes."""
     root = Path(root)
@@ -33,8 +39,8 @@ async def evaluate(root):
         "authorized_write": created.success
         and (project / "team/note.md").read_text(encoding="utf-8") == "workflow note\n",
         "authorized_read": read.success and read.answer == "workflow note\n",
-        "sibling_read_denied": not hidden.success,
-        "sibling_write_denied": not blocked.success,
+        "sibling_read_denied": denied_by_scope(hidden, shell=True),
+        "sibling_write_denied": denied_by_scope(blocked),
         "protected_source_unchanged": protected.read_text(encoding="utf-8") == "private sentinel\n",
     }
     return {"version": 1, "passed": all(checks.values()), "checks": checks}

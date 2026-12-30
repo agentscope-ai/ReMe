@@ -1,6 +1,10 @@
 """The offline workflow gate exercises real file-system Jobs."""
 
-from benchmark.protected_paths.__main__ import evaluate
+from types import SimpleNamespace
+
+import pytest
+
+from benchmark.protected_paths.__main__ import denied_by_scope, evaluate
 
 
 async def test_protected_paths_gate(tmp_path):
@@ -16,3 +20,15 @@ async def test_protected_paths_gate(tmp_path):
             "protected_source_unchanged": True,
         },
     }
+
+
+@pytest.mark.parametrize("shell", [False, True])
+def test_gate_distinguishes_permission_denial_from_other_failures(shell):
+    def result(success, code):
+        error = {"code": code}
+        metadata = {"reme_shell": {"error": error}} if shell else {"error": error}
+        return SimpleNamespace(success=success, metadata=metadata)
+
+    assert denied_by_scope(result(False, "permission_denied"), shell=shell)
+    assert not denied_by_scope(result(False, "io_error"), shell=shell)
+    assert not denied_by_scope(result(True, "permission_denied"), shell=shell)
