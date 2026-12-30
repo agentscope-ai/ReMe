@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { useData, withBase } from "vitepress";
+import { computed, onMounted, ref } from "vue";
+import { useData, useRoute, withBase } from "vitepress";
 import { messages, nextLanguage } from "../i18n/index.mjs";
 import { useI18n } from "./useI18n";
 
-const { localeIndex, page, hash } = useData();
+const { localeIndex, page } = useData();
+const route = useRoute();
 const { lang } = useI18n();
 const target = computed(() => nextLanguage(lang.value));
 const label = computed(() => messages[target.value].locale.switchTo);
+// The server never sees the fragment. Add it after hydration so the link is patched.
+const ready = ref(false);
+onMounted(() => { ready.value = true; });
 const href = computed(() => {
   const path = page.value.relativePath.slice(lang.value.length + 1)
     .replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
-  return withBase(`/${target.value}/${path}`) + hash.value;
+  return withBase(`/${target.value}/${path}`) + (ready.value ? route.hash : "");
 });
 </script>
 
