@@ -9,6 +9,8 @@ The synthetic workflow writes and reads a permitted note, tries to read and
 overwrite a sibling outside the grant, and checks the protected bytes afterward.
 The sibling has a similar name to catch path-prefix mistakes. Denials must carry
 the permission error code, so an unrelated I/O failure cannot pass the gate.
+The gate also narrows a trusted invocation grant, checks that a wider grant
+cannot expand the application grant, and verifies the next call is unaffected.
 
 This is a deterministic preliminary gate for the memory-quality work in #356.
 It does not measure retrieval quality, personalization, proactive timing or

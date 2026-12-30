@@ -17,6 +17,9 @@ async def test_protected_paths_gate(tmp_path):
             "authorized_read": True,
             "sibling_read_denied": True,
             "sibling_write_denied": True,
+            "request_scope_denied": True,
+            "request_cannot_expand_grant": True,
+            "request_scope_reset": True,
             "protected_source_unchanged": True,
         },
     }
