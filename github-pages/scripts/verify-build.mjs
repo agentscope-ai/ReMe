@@ -198,7 +198,7 @@ for (const lang of languages) {
     assert.ok(sitemap.includes(`/${lang}/${route}<`));
     assert.ok(links(panels).every(link => link.startsWith("#")), "panel links must stay on the page");
     const sidebar = checkSidebar(html, route);
-    const headings = [...sidebar.matchAll(/<h2\b[^>]*>([^<]*)<\/h2>/g)].map(match => match[1]);
+    const headings = [...sidebar.matchAll(/<h2\b[^>]*><bdi[^>]*>([^<]*)<\/bdi><\/h2>/g)].map(match => match[1]);
     assert.deepEqual(headings, [text.groups.agents, text.groups.skills, text.groups.tools]);
     const categories = [...sidebar.matchAll(/<section class="VPSidebarItem level-1 collapsible([^"]*)"/g)];
     assert.deepEqual(categories.map(([, state]) => !state.includes("collapsed")),

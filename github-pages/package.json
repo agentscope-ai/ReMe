@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "shiki": "2.5.0",
-    "vitepress": "1.6.4",
+    "vitepress": "2.0.0-alpha.21",
     "yaml": "^2.8.1"
   }
 }

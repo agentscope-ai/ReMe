@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { useData, withBase } from "vitepress";
+import { useData, useRoute, withBase } from "vitepress";
 import { useI18n } from "./useI18n";
 import ToolIcon from "./ToolIcon.vue";
 import PromptDocument from "./PromptDocument.vue";
@@ -22,7 +22,8 @@ type Catalog = {
 };
 
 const { text, url } = useI18n();
-const { frontmatter, hash, page } = useData();
+const { frontmatter, page } = useData();
+const route = useRoute();
 const data = computed<Catalog>(() => frontmatter.value.catalog);
 const kinds: Kind[] = ["agent", "skill", "tool"];
 const names = computed(() => ({
@@ -46,7 +47,7 @@ onMounted(() => {
 });
 onUnmounted(() => document.getElementById("VPSidebarNav")?.removeEventListener("click", onSidebarClick));
 const selection = computed(() => {
-  const [group, item, tab, view] = (ready.value ? hash.value : "").slice(1).split("/");
+  const [group, item, tab, view] = (ready.value ? route.hash : "").slice(1).split("/");
   const kind: Kind = kinds.find(key => key === group) ?? frontmatter.value.initialView;
   const entries = names.value[kind];
   const name = entries.includes(item) ? item : entries[0];
@@ -104,8 +105,8 @@ const documentView = computed(() => {
 // VitePress matches exact hashes. Keep the owning entry selected on subpanels.
 watch([ready, page, selection], (_, __, onCleanup) => {
   if (!ready.value) return;
-  const route = withBase("/" + page.value.relativePath.replace(/\.md$/, ""));
-  const url = route + href(kind.value, name.value);
+  const path = withBase("/" + page.value.relativePath.replace(/\.md$/, ""));
+  const url = path + href(kind.value, name.value);
   const link = document.querySelector(`#VPSidebarNav a[href="${CSS.escape(url)}"]`);
   if (!link) return;
   link.setAttribute("aria-current", "page");

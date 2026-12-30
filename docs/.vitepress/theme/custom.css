@@ -55,27 +55,30 @@
 }
 
 @media (min-width: 768px) {
-  /* Size search from the room left by the translated menu. */
+  /* Size search from the room left by the translated menu. VitePress measures search to decide
+     which items move to the overflow menu, so reserve the menu, language switch and overflow button. */
+  .VPNavBar .container > .content { container-type: inline-size; }
   .VPNavBarSearch {
+    --nav-reserved: 642px;
     container: nav-search / inline-size;
-    min-width: 72px;
+    flex: none;
+    width: clamp(56px, 100cqi - var(--nav-reserved), 288px);
   }
-  .VPNavBarSearch #local-search {
+  .VPNavBarSearch:lang(zh) { --nav-reserved: 512px; }
+  .VPNavBarSearch .VPNavBarSearchButton {
     width: min(264px, 100% - 16px);
-  }
-  .VPNavBarSearch .DocSearch-Button {
-    justify-content: space-between;
     border: 1px solid var(--vp-c-divider);
     border-radius: 12px;
     background: var(--vp-c-bg-alt);
   }
+  .VPNavBarSearchButton .keys { margin-inline-start: auto; }
 }
 @container nav-search (max-width: 192px) {
-  .DocSearch-Button .DocSearch-Button-Keys { display: none; }
+  .VPNavBarSearchButton .keys { display: none; }
 }
-@container nav-search (max-width: 128px) {
-  .VPNavBarSearch .DocSearch-Button { width: auto; padding: 6px; background: transparent; border: 0; }
-  .DocSearch-Button .DocSearch-Button-Placeholder { display: none; }
+@container nav-search (max-width: 104px) {
+  .VPNavBarSearch .VPNavBarSearchButton { width: auto; padding: 6px; background: transparent; border: 0; }
+  .VPNavBarSearchButton .text { display: none; }
 }
 
 .VPSidebar {
@@ -86,6 +89,8 @@
 @media (min-width: 960px) {
   /* Keep the active link below the fixed header when returning from a tool. */
   .VPSidebar { scroll-padding-top: calc(var(--vp-nav-height) + 8px); }
+  .VPNavBarSearch { --nav-reserved: 691px; }
+  .VPNavBarSearch:lang(zh) { --nav-reserved: 551px; }
 }
 
 .VPSidebar .VPSidebarItem.level-0 {
@@ -140,11 +145,14 @@
   order: -1;
 }
 
-.VPSidebarItem.level-1.collapsible > .item > .text {
+.VPSidebarItem.level-1.collapsible > .item > .text > bdi {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
+}
+
+.VPSidebarItem.level-1.collapsible > .item > .text {
   font-size: 13px;
   font-weight: 600;
   line-height: 20px;
@@ -447,6 +455,7 @@ html:has(dialog[open]) { overflow: hidden; }
   .VPNav .VPNavBar .container > .title {
     position: static;
     width: 112px;
+    min-width: 0;
     padding: 0;
   }
   .VPNav .VPNavBarTitle.has-sidebar .title { border-bottom-color: transparent; }

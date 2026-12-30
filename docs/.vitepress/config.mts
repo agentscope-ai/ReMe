@@ -237,7 +237,10 @@ function configureMarkdown(md: any) {
         const file = sources.get(env.relativePath) ?? env.relativePath;
         token.attrSet(attribute, resolveLink(file, target));
       }
-      return original ? original(tokens, index, options, env, self) : self.renderToken(tokens, index, options);
+      const html = original ? original(tokens, index, options, env, self) : self.renderToken(tokens, index, options);
+      // VitePress slugifies link fragments. Keep the slashes that select a prompt explorer entry.
+      const entry = ruleName === "link_open" && target.match(/#(?:agent|skill|tool)\/.*$/)?.[0];
+      return entry ? html.replace(/#[^"]*(?=")/, () => entry) : html;
     };
   }
 }
