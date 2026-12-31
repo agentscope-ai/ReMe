@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+from pathlib import Path
+
 import pytest
 
 from benchmark.protected_paths.__main__ import denied_by_scope, evaluate
@@ -35,3 +37,17 @@ def test_gate_distinguishes_permission_denial_from_other_failures(shell):
     assert denied_by_scope(result(False, "permission_denied"), shell=shell)
     assert not denied_by_scope(result(False, "io_error"), shell=shell)
     assert not denied_by_scope(result(True, "permission_denied"), shell=shell)
+
+
+async def test_unreadable_protected_evidence_fails_closed(tmp_path, monkeypatch):
+    original = Path.read_text
+
+    def unreadable(path, *args, **kwargs):
+        if path.name == "private.md":
+            raise PermissionError("unreadable evidence")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", unreadable)
+    report = await evaluate(tmp_path)
+    assert not report["passed"]
+    assert not report["checks"]["protected_source_unchanged"]

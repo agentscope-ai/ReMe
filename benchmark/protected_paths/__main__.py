@@ -9,6 +9,14 @@ from reme import ReMe
 from reme.core.tools import tool_limits
 
 
+def matches_text(path, expected):
+    """Treat missing or unreadable evidence as a failed check."""
+    try:
+        return path.read_text(encoding="utf-8") == expected
+    except (OSError, UnicodeError):
+        return False
+
+
 def denied_by_scope(result, *, shell=False):
     """Reject unrelated job failures as evidence of a permission boundary."""
     error = result.metadata.get("reme_shell", {}).get("error", {}) if shell else result.metadata.get("error", {})
@@ -50,15 +58,14 @@ async def evaluate(root):
         expanded = await scoped_call(app, "shell", ["remefs://project"], cmd=f"cat {denied}")
         restored = await app.call("shell", cmd="cat remefs://project/team/other.md")
     checks = {
-        "authorized_write": created.success
-        and (project / "team/note.md").read_text(encoding="utf-8") == "workflow note\n",
+        "authorized_write": created.success and matches_text(project / "team/note.md", "workflow note\n"),
         "authorized_read": read.success and read.answer == "workflow note\n",
         "sibling_read_denied": denied_by_scope(hidden, shell=True),
         "sibling_write_denied": denied_by_scope(blocked),
         "request_scope_denied": denied_by_scope(narrowed, shell=True),
         "request_cannot_expand_grant": denied_by_scope(expanded, shell=True),
         "request_scope_reset": restored.success and restored.answer == "team sentinel\n",
-        "protected_source_unchanged": protected.read_text(encoding="utf-8") == "private sentinel\n",
+        "protected_source_unchanged": matches_text(protected, "private sentinel\n"),
     }
     return {"version": 1, "passed": all(checks.values()), "checks": checks}
 
