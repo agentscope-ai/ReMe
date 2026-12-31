@@ -126,7 +126,10 @@ class HttpService:
             yield
 
     async def dispatch(
-        self, job_name: str, request: Request, scope: Annotated[AsyncExitStack, Depends(_request_scope, scope="request")]
+        self,
+        job_name: str,
+        request: Request,
+        scope: Annotated[AsyncExitStack, Depends(_request_scope, scope="request")],
     ):
         restart = None
         web = self.app.config.service.web.enabled and request.headers.get("authorization", "").startswith("Basic ")
