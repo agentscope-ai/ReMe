@@ -183,6 +183,35 @@ async def test_disconnect(monkeypatch, cancel, accept):
         assert app.count == 1
 
 
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_stream_send_failure(monkeypatch, cancel):
+    monkeypatch.delenv("APPLICATION_TOKEN", raising=False)
+    async with Service(cancel) as app:
+        receive = AsyncMock(return_value={"type": "http.request", "body": b'{"text":"wait"}'})
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.4"},
+            "method": "POST",
+            "path": "/jobs/produce",
+            "headers": [(b"accept", b"text/event-stream")],
+            "query_string": b"",
+            "scheme": "http",
+            "http_version": "1.1",
+        }
+
+        async def send(message):
+            if message["type"] == "http.response.body" and message.get("body"):
+                await asyncio.wait_for(app.entered.wait(), 2)
+                raise RuntimeError("send failed")
+
+        with pytest.raises(RuntimeError, match="send failed"):
+            await HttpService(app).api(scope, receive, send)
+        assert app.cleaned.is_set() is cancel
+        if not cancel:
+            app.release.set()
+            await asyncio.wait_for(app.cleaned.wait(), 2)
+
+
 def restart_reply(*, success=True, state="reserved", restart_id="next"):
     return Response(success=success, answer={"state": state, "restart_id": restart_id}).model_dump_json().encode()
 

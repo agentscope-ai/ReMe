@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from contextlib import AsyncExitStack, ExitStack, aclosing, asynccontextmanager
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request
@@ -35,7 +35,7 @@ STATUS = {
 
 async def _request_scope():
     """Keep the caller bound while the server sends a deferred response body."""
-    with ExitStack() as stack:
+    async with AsyncExitStack() as stack:
         yield stack
 
 
@@ -126,7 +126,10 @@ class HttpService:
             yield
 
     async def dispatch(
-        self, job_name: str, request: Request, scope: Annotated[ExitStack, Depends(_request_scope, scope="request")]
+        self,
+        job_name: str,
+        request: Request,
+        scope: Annotated[AsyncExitStack, Depends(_request_scope, scope="request")],
     ):
         restart = None
         web = self.app.config.service.web.enabled and request.headers.get("authorization", "").startswith("Basic ")
@@ -148,8 +151,11 @@ class HttpService:
                 model = _match_worker(request, model, self.app.worker_id)
             prepared = model, action
             if "text/event-stream" in request.headers.get("accept", "").lower():
+                events = _events(job.stream(params, caller, prepared=prepared), request=restart, web=web)
+                # A failed ASGI send leaves the generator suspended at its last yield.
+                await scope.enter_async_context(aclosing(events))
                 return StreamingResponse(
-                    _events(job.stream(params, caller, prepared=prepared), request=restart, web=web),
+                    events,
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-store"},
                 )
