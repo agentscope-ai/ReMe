@@ -3,7 +3,6 @@ services:
     image: ${REME_IMAGE:-reme:local}
     build:
       context: .
-    init: false # The image already runs tini.
     user: "${REME_UID:-1000}:${REME_GID:-1000}"
     ports:
       - "${REME_BIND_ADDRESS:-127.0.0.1}:${REME_PUBLISHED_PORT:-2333}:${REME_PORT:-2333}"
@@ -13,6 +12,7 @@ services:
         target: /data
         bind:
           create_host_path: false
+    # Use --env-file as well when a custom file controls port or volume interpolation.
     env_file:
       - path: ${REME_ENV_FILE:-.env}
         required: false

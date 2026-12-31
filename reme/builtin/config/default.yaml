@@ -1,0 +1,384 @@
+# The default deployment uses Codex for the three memory agents.
+plugins:
+  - context
+
+components:
+  codex_app_server:
+    default:
+      backend: sdk
+      settings:
+        api_key: ${LLM_API_KEY:-}
+        base_url: ${LLM_BASE_URL:-}
+        config_overrides:
+          - model_context_window=983616
+          - model_auto_compact_token_limit=600000
+          - model_auto_compact_token_limit_scope="total"
+          - model_post_turn_compact_threshold_percent=0
+          - features.async_compaction=false
+          - model_reasoning_effort="${REME_MODEL_EFFORT:-xhigh}"
+        model_catalog:
+          models:
+            - slug: ${LLM_MODEL_NAME:-qwen4-35b-a3b}
+              display_name: ${LLM_MODEL_NAME:-qwen4-35b-a3b}
+              base_instructions: ''
+              default_reasoning_level: ${REME_MODEL_EFFORT:-xhigh}
+              supported_reasoning_levels:
+                - effort: none
+                  description: Disable thinking
+                - effort: low
+                  description: Light reasoning
+                - effort: medium
+                  description: Balanced reasoning
+                - effort: xhigh
+                  description: Maximum reasoning
+              context_window: 983616
+              max_context_window: 983616
+              effective_context_window_percent: 95
+              input_modalities:
+                - text
+                - image
+              supports_reasoning_summary_parameter: false
+              supports_reasoning_summaries: false
+              supports_parallel_tool_calls: false
+              support_verbosity: false
+              shell_type: unified_exec
+              visibility: list
+              supported_in_api: true
+              priority: 0
+              experimental_supported_tools: []
+              truncation_policy:
+                mode: bytes
+                limit: 65536
+
+  agent_wrapper:
+    default:
+      backend: codex
+      refs:
+        app_server: default
+      settings:
+        model: ${LLM_MODEL_NAME:-qwen4-35b-a3b}
+        effort: ${REME_MODEL_EFFORT:-xhigh}
+
+  skill_catalog:
+    default:
+      backend: local
+      settings:
+        skill_roots:
+          - remefs://skills/builtin
+          - remefs://skills/custom
+
+  context_agent:
+    remy:
+      backend: remy
+
+    auto_memory:
+      backend: memory
+      settings:
+        inbox:
+          min_items: 1
+        job_tools:
+          - read_inbox
+          - shell
+          - view_image
+          - python
+          - apply_patch
+          - list_frontmatter
+          - list_tags
+          - update_frontmatter
+          - search
+          - traverse
+        skills:
+          - reme-fs-mcp
+          - reme-record
+      refs:
+        agent_wrapper: default
+        skill_catalog: default
+
+    auto_dream:
+      backend: dream
+      settings:
+        job_tools:
+          - read_inbox
+          - shell
+          - view_image
+          - python
+          - apply_patch
+          - list_frontmatter
+          - list_tags
+          - update_frontmatter
+          - search
+          - traverse
+          - reminder_outbox
+        skills:
+          - reme-fs-mcp
+          - reme-record
+      refs:
+        agent_wrapper: default
+        skill_catalog: default
+        personal: remy
+
+    auto_project:
+      backend: project
+      settings:
+        job_tools:
+          - read_inbox
+          - shell
+          - view_image
+          - python
+          - apply_patch
+          - list_frontmatter
+          - list_tags
+          - update_frontmatter
+          - search
+          - traverse
+        skills:
+          - reme-fs-mcp
+          - reme-record
+      refs:
+        agent_wrapper: default
+        skill_catalog: default
+
+  resource_store:
+    harness:
+      backend: harness
+      settings:
+        sources:
+          - codex
+          - claude_code
+          - openclaw
+          - hermes
+        image_ttl_days: 7
+        session_ttl_days: 90
+    screenshots:
+      backend: snapshot
+      settings:
+        ttl_days: 3
+
+  connector:
+    local_codex:
+      backend: codex
+      settings:
+        root: ${REME_CODEX_SESSIONS:-~/.codex/sessions}
+      refs:
+        store: harness
+        recipients:
+          - auto_memory
+          - auto_dream
+          - auto_project
+    local_claude:
+      backend: claude_code
+      settings:
+        root: ${REME_CLAUDE_PROJECTS:-~/.claude/projects}
+      refs:
+        store: harness
+        recipients:
+          - auto_memory
+          - auto_dream
+          - auto_project
+    local_openclaw:
+      backend: openclaw
+      settings:
+        root: ${REME_OPENCLAW_AGENTS:-~/.openclaw/agents}
+      refs:
+        store: harness
+        recipients:
+          - auto_memory
+          - auto_dream
+          - auto_project
+    local_hermes:
+      backend: hermes
+      settings:
+        root: ${REME_HERMES_HOME:-~/.hermes}
+      refs:
+        store: harness
+        recipients:
+          - auto_memory
+          - auto_dream
+          - auto_project
+    screenshots:
+      backend: screen_capture
+      refs:
+        store: screenshots
+
+jobs:
+  read_inbox:
+    expose: false
+    steps:
+      - backend: read_inbox_step
+    description: Use `read_inbox` to read the assigned batch before editing its summary.
+    description_zh: 先用 `read_inbox` 读取本批输入再更新摘要。
+
+  manage_agent:
+    defaults:
+      action: list
+    description: List, pause or resume agents and edit their recording tasks. For project templates use manage_project.
+    description_zh: 查看、暂停、启用助手及管理其整理任务。项目模板由 manage_project 管理。
+    steps:
+      - backend: manage_agent_step
+  reminder_inbox:
+    defaults:
+      action: list
+    expose: true
+    steps:
+      - backend: reminder_inbox_step
+        refs:
+          recipient: remy
+    description: |-
+      Review pending reminders and mark each one read after handling it.
+      1. Call `{"action":"list"}`. Urgent items come first, oldest first within each priority. Listing changes nothing. Stop if the list is empty.
+      2. Group updates about the same event. For example, report a failed release and its failed retry together. Keep every decision the user needs to make. Handle urgent items without waiting for a digest.
+      3. Check `delivered_at` and `user_read_at` before notifying the user again. If the list may be stale, recheck `{"action":"list","notice_id":"NOTICE_ID","status":"pending"}`. An empty result means the item is no longer pending.
+      4. After handling a reminder, call `{"action":"mark_read","notice_id":"NOTICE_ID"}` with its returned ID. Acknowledge each item covered by a combined update, including duplicates or obsolete items you deliberately skipped. Leave unresolved items and failed deliveries pending. If only the acknowledgment failed, retry it without sending the message again.
+      `read` records when you handled the reminder (`agent_read_at`). Delivery and user reads have separate channel receipts. To inspect any state, use `{"action":"list","notice_id":"NOTICE_ID"}`. Reserve `{"action":"list","status":"all"}` for a full review.
+    description_zh: |-
+      查看待处理提醒，处理完一条就标记一条。
+      1. 用 `{"action":"list"}` 查待处理提醒。优先级高的在前，同级按接收时间从早到晚排列。查询不会改变状态，没有待办就结束。
+      2. 同一事件的进展合在一起转达，例如把发布失败和重试失败合成一条，保留所有需要用户决定的事项。紧急消息立即处理，不等汇总。
+      3. 转达前看 `delivered_at` 和 `user_read_at`，避免重复通知。若列表可能已过时，用 `{"action":"list","notice_id":"NOTICE_ID","status":"pending"}` 复查，返回空列表就跳过。
+      4. 处理后用返回的 ID 逐条调用 `{"action":"mark_read","notice_id":"NOTICE_ID"}`。合并转达时，标记所有已覆盖的原提醒。确认重复或失效、无需转达的也标记已读。仍需核实或通知失败的，保留待处理状态。若只是标记失败，只重试标记，别再通知一次。
+      `read` 表示你已处理，时间记在 `agent_read_at`。送达和用户已读由渠道单独回报。查单条提醒的状态和回执用 `{"action":"list","notice_id":"NOTICE_ID"}`。需要回顾全部历史时才用 `{"action":"list","status":"all"}`。
+  reminder_outbox:
+    defaults:
+      action: list
+    expose: false
+    steps:
+      - backend: reminder_outbox_step
+    description: |-
+      Manage your own reminders for the configured recipient. Follow the task's alert conditions and priority. If unspecified, use P0 for immediate action, P1 for important updates and P2 for a requested digest. Submission alone does not confirm delivery.
+      - Before sending, check once per batch with `{"action":"list","include_read_hours":24}`. Compare all pending reminders, those handled in the last 24 hours and anything just sent. Skip duplicates.
+      - Submit one complete message with `{"action":"add","priority":"P1","content":"Mail release 42 failed. The previous version is still running. Retry now?"}`. Check the returned ID and status. After a timeout, check for the original before retrying.
+      - Inspect one reminder with `{"action":"list","notice_id":"NOTICE_ID"}`. When permitted, cancel only obsolete pending items with `{"action":"cancel","notice_id":"NOTICE_ID"}`. This cannot recall delivered notifications.
+    description_zh: |-
+      管理自己发给已绑定接收方的提醒。遵守任务指定的触发条件和优先级。未指定时，需立即行动用 P0，重要变化用 P1，约定汇总用 P2。提交成功不代表已送达。
+      - 提交前每批用 `{"action":"list","include_read_hours":24}` 查一次全部待处理提醒和最近 24 小时内已处理的提醒。对照本批刚发过的内容，跳过重复事件。
+      - 用 `{"action":"add","priority":"P1","content":"邮件服务版本 42 发布失败，当前仍运行旧版本。是否立即重试？"}` 提交完整消息，核对返回的 ID 和状态。超时后先查询原记录再决定是否重试。
+      - 用 `{"action":"list","notice_id":"NOTICE_ID"}` 查单条状态。仅在任务允许时用 `{"action":"cancel","notice_id":"NOTICE_ID"}` 撤销失效的待处理提醒。已送达的通知无法收回。
+
+  run_auto_memory:
+    description: Prepare the next session handoff.
+    steps:
+      - backend: run_context_agent_step
+        refs:
+          context_agent: auto_memory
+    expose: false
+  run_auto_dream:
+    description: Review evidence for stable global preferences.
+    steps:
+      - backend: run_context_agent_step
+        refs:
+          context_agent: auto_dream
+    expose: false
+  run_auto_project:
+    description: Update the memory of each eligible project.
+    steps:
+      - backend: run_context_agent_step
+        refs:
+          context_agent: auto_project
+    expose: false
+  manage_project:
+    defaults:
+      action: list
+    description: Manage project directories and project-specific recording tasks.
+    description_zh: 管理项目目录绑定和项目专属的整理任务。
+    steps:
+      - backend: manage_project_step
+        refs:
+          agent: auto_project
+
+  watch_codex:
+    description: Collect Codex session messages.
+    steps:
+      - backend: collect_connector_step
+        refs:
+          connector: local_codex
+    expose: false
+  watch_claude:
+    description: Collect Claude Code session messages.
+    steps:
+      - backend: collect_connector_step
+        refs:
+          connector: local_claude
+    expose: false
+  watch_openclaw:
+    description: Collect OpenClaw session messages from SQLite.
+    enabled: false
+    steps:
+      - backend: collect_connector_step
+        refs:
+          connector: local_openclaw
+    expose: false
+  watch_hermes:
+    description: Collect Hermes session messages from SQLite.
+    enabled: false
+    steps:
+      - backend: collect_connector_step
+        refs:
+          connector: local_hermes
+    expose: false
+  cleanup_resources:
+    description: Clean expired copies of session transcripts and images.
+    steps:
+      - backend: cleanup_resource_step
+        refs:
+          store: harness
+    expose: false
+
+  capture_screen:
+    description: Save changed screens in the local workspace.
+    enabled: false
+    steps:
+      - backend: collect_connector_step
+        refs:
+          connector: screenshots
+    expose: false
+  cleanup_screenshots:
+    description: Delete expired screen captures.
+    steps:
+      - backend: cleanup_resource_step
+        refs:
+          store: screenshots
+    expose: false
+
+schedules:
+  record_memory:
+    job: run_auto_memory
+    cron: '*/5 * * * *'
+    wake_on: inbox.auto_memory
+    coalesce_seconds: 1
+  record_dream:
+    job: run_auto_dream
+    cron: '* * * * *'
+    wake_on: inbox.auto_dream
+    coalesce_seconds: 1
+  record_project:
+    job: run_auto_project
+    cron: '* * * * *'
+    wake_on: inbox.auto_project
+    coalesce_seconds: 1
+
+  watch_codex:
+    job: watch_codex
+    cron: '* * * * *'
+    on_start: true
+  watch_claude:
+    job: watch_claude
+    cron: '* * * * *'
+    on_start: true
+  watch_openclaw:
+    job: watch_openclaw
+    cron: '* * * * *'
+    on_start: true
+  watch_hermes:
+    job: watch_hermes
+    cron: '* * * * *'
+    on_start: true
+  cleanup_resources:
+    job: cleanup_resources
+    cron: 0 3 * * *
+
+  capture_screen:
+    job: capture_screen
+    cron: '*/5 * * * *'
+  cleanup_screenshots:
+    job: cleanup_screenshots
+    cron: 0 3 * * *

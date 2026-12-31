@@ -1,19 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <title>ReMe Documentation</title>
+  <title>ReMe</title>
   <defs>
-    <linearGradient id="reme-gradient" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#19c9b0"/>
-      <stop offset="1" stop-color="#3156d9"/>
+    <linearGradient id="brand" x2="1" y2="1">
+      <stop stop-color="#19d6bc"/><stop offset=".45" stop-color="#0ea7d4"/>
+      <stop offset=".76" stop-color="#2166d6"/><stop offset="1" stop-color="#493ed0"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="19" fill="url(#reme-gradient)"/>
-  <text
-    x="32"
-    y="44"
-    fill="#ffffff"
-    font-family="Georgia, 'Times New Roman', serif"
-    font-size="39"
-    font-weight="700"
-    text-anchor="middle"
-  >R</text>
+  <rect width="64" height="64" rx="16.8" fill="url(#brand)"/>
+  <path fill="none" stroke="white" stroke-width="5.6"
+        stroke-linecap="round" stroke-linejoin="round"
+        d="M18 49V15h14.5C41 15 46 19.5 46 27s-5 12-13.5 12H27L46 49"/>
 </svg>

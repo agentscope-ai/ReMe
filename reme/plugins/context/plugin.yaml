@@ -1,0 +1,22 @@
+requires:
+  - file-system
+backends:
+  - components.agent.remy
+  - components.agent.memory
+  - components.agent.dream
+  - components.agent.project
+  - components.connector.harness.claude_code
+  - components.connector.harness.codex
+  - components.connector.harness.hermes
+  - components.connector.harness.openclaw
+  - components.connector.screenshot
+  - components.resource_store.harness.store
+  - components.resource_store.snapshot
+  - components.skill_catalog.local
+  - steps.cleanup_resource
+  - steps.collection
+  - steps.manage_agent
+  - steps.manage_project
+  - steps.read_inbox
+  - steps.reminder
+  - steps.run

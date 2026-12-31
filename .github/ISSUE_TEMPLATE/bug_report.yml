@@ -47,9 +47,18 @@ body:
     id: reme-version
     attributes:
       label: ReMe version
-      placeholder: e.g. 0.4.1.8 or a commit SHA
+      placeholder: Output of reme run 'plugins=["file-system"]' version or a commit SHA
     validations:
       required: true
+
+  - type: textarea
+    id: packages
+    attributes:
+      label: Installed package versions
+      description: |
+        Run `python -m pip show reme-ai reme-app reme-engine` in the environment that runs the service.
+        Include the affected plugin distribution (for example, `reme-auto-finance`).
+        Paste only the Name and Version lines. Omit local paths.
 
   - type: input
     id: python-version
@@ -58,6 +67,12 @@ body:
       placeholder: e.g. 3.11.9
     validations:
       required: true
+
+  - type: input
+    id: installation
+    attributes:
+      label: Installation method and architecture (optional)
+      placeholder: e.g. pip, arm64
 
   - type: dropdown
     id: os
@@ -77,11 +92,12 @@ body:
       label: Affected area
       options:
         - CLI or configuration
+        - App framework, Jobs or Steps (reme-app)
+        - Native engine (reme-engine)
         - HTTP, MCP, or local service
         - Memory or workspace files
         - Search, catalog, graph, or index
         - Model or agent integration
-        - ReMe Studio
         - Plugin or external integration
         - Packaging or installation
         - Other

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 468" role="img" aria-labelledby="title desc">
+<title id="title">Three packages behind a Shell request</title>
+<desc id="desc">The application framework dispatches the shell Job. ReMe checks scope and reads storage. Its driver gives the Rust engine authorized bytes to process.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#728ba4;--hair:#bdccdb}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{text-rendering:geometricPrecision;font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:20px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:17px;font-weight:700;letter-spacing:1.9px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2.25;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.075;stroke:currentColor;stroke-opacity:.17;stroke-width:1.5}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<text x="26" y="36" class="cap blue" style="text-anchor:start">PACKAGE</text>
+<text x="350" y="36" class="cap blue" style="text-anchor:start">RESPONSIBILITY</text>
+<text x="700" y="36" class="cap blue" style="text-anchor:start">SHELL EXAMPLE</text>
+<path d="M26 58H934" class="rule"/>
+<g class="blue" transform="translate(61 121) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-21-9 0-20 21-9 0 2zM-21 0 0 11 21 0M-21 9 0 20 21 9"/></g><text x="111" y="118" class=" ink" style="text-anchor:start">reme-app</text><text x="111" y="147" class="mono blue" style="text-anchor:start">app/src</text>
+<text x="350" y="117" class=" ink" style="text-anchor:start">Dispatch a Job</text>
+<text x="350" y="148" class="sub subtone" style="text-anchor:start">Caller and lifecycle</text>
+<rect class="band blue" x="696" y="94" width="235" height="54" rx="13"/>
+<text x="814" y="128" class="mono blue" style="text-anchor:middle">shell</text>
+<g class="teal" transform="translate(61 254) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M0-20l18 7v10q0 15-18 23-18-8-18-23v-10zM-8-1l6 6L9-6"/></g><text x="111" y="251" class=" ink" style="text-anchor:start">reme-ai</text><text x="111" y="280" class="mono teal" style="text-anchor:start">reme/</text>
+<text x="350" y="250" class=" ink" style="text-anchor:start">Check file access</text>
+<text x="350" y="281" class="sub subtone" style="text-anchor:start">Steps and storage</text>
+<rect class="band teal" x="696" y="227" width="235" height="54" rx="13"/>
+<text x="814" y="261" class="mono teal" style="text-anchor:middle">fs_shell_step</text>
+<g class="amber" transform="translate(61 387) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-19-17h38v11h-38zM-17 4H15M-17 14H6"/></g><text x="111" y="384" class=" ink" style="text-anchor:start">reme-engine</text><text x="111" y="413" class="mono amber" style="text-anchor:start">engine/src</text>
+<text x="350" y="383" class=" ink" style="text-anchor:start">Process bytes</text>
+<text x="350" y="414" class="sub subtone" style="text-anchor:start">Bounded streams</text>
+<rect class="band amber" x="696" y="360" width="235" height="54" rx="13"/>
+<text x="814" y="394" class="mono amber" style="text-anchor:middle">head</text>
+<path class="wire" d="M61 164V211"/><path class="signal blue" pathLength="100" d="M61 164V211"/>
+<path class="wire" d="M61 297V344"/><path class="signal teal" pathLength="100" d="M61 297V344"/>
+</svg>

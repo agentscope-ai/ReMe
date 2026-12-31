@@ -1,0 +1,100 @@
+name: CI / ReMe app
+
+on:
+  push:
+    branches: [main]
+    paths: &sources
+      - '.github/workflows/ci-app.yml'
+      - '.github/workflows/release-app.yml'
+      - 'app/**'
+  pull_request:
+    branches: [main]
+    paths: *sources
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-app-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and check the standalone wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+
+      - name: Check the minimal installation outside the checkout
+        run: |
+          python -m pip install build twine
+          python -m build app --outdir dist/app
+          python -m twine check dist/app/*
+          wheel=("$GITHUB_WORKSPACE"/dist/app/*.whl)
+          cd "$RUNNER_TEMP"
+          python -m venv app
+          py=app/bin/python
+          "$py" -m pip install "${wheel[0]}"
+          "$py" -m pip check
+          args=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            args+=("$GITHUB_REF_NAME")
+          fi
+          "$py" -I "$GITHUB_WORKSPACE/app/tests/check_wheel.py" "${args[@]}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reme-app-distributions
+          path: dist/app/
+          if-no-files-found: error
+
+  tests:
+    needs: build
+    name: reme-app / ${{ matrix.os }} - py${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python-version: '3.11'}
+          - {os: ubuntu-latest, python-version: '3.14'}
+          - {os: macos-latest, python-version: '3.12'}
+          - {os: windows-latest, python-version: '3.12'}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: app/pyproject.toml
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: reme-app-distributions
+          path: dist/app
+
+      - name: Test the wheel built from the source distribution
+        shell: bash
+        run: |
+          wheel=(dist/app/*.whl)
+          python -m pip install "${wheel[0]}[agents,test]"
+          python -m pip check
+          python -I -m pytest app/tests/unit -q --tb=short --durations=20
+
+      - name: Test framework integrations
+        if: matrix.python-version == '3.11'
+        run: python -I -m pytest app/tests/integration -q --tb=short --durations=10

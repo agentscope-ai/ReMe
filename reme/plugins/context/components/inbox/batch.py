@@ -1,0 +1,198 @@
+"""Keep selected inputs ready until the agent finishes successfully."""
+
+import json
+from abc import abstractmethod
+from hashlib import blake2s
+from time import time
+from uuid import uuid4
+
+from pydantic import Field
+
+from reme_app import Settings
+from reme.core.schema.file_system_error import FileSystemError
+from reme.plugins.file_system.runtime.records import (
+    encode_record,
+    existing,
+    record_capacity,
+    update_json,
+)
+
+from .base import BaseInbox
+
+
+def encoded_items(items):
+    # Match Response.tool_content, including the envelope, escaping and separators.
+    return json.dumps({"items": items}, ensure_ascii=False, allow_nan=False).encode()
+
+
+def _payload(item):
+    # Preserve JSON types (true and 1 compare equal in Python) and ignore key order.
+    return json.dumps(item, sort_keys=True, ensure_ascii=False, allow_nan=False)
+
+
+class BatchSettings(Settings):
+    min_items: int = Field(default=5, ge=1, strict=True)
+    max_wait_seconds: int = Field(default=3600, ge=1, strict=True)
+    batch_size: int = Field(default=5, ge=1, le=5, strict=True)
+    batch_max_bytes: int = Field(default=32768, ge=1, le=32768, strict=True)
+
+
+class BatchInbox(BaseInbox):
+    uses_harness = False
+
+    def __init__(self, *, control, settings, **kwargs):
+        super().__init__(**kwargs)
+        self.control = control
+        self.min_items = settings.min_items
+        self.max_wait_seconds = settings.max_wait_seconds
+        self.batch_size = settings.batch_size
+        self.batch_max_bytes = settings.batch_max_bytes
+
+    async def state(self):
+        async with self.mutex, self.files() as files:
+            blob = await existing(files, self.state_path)
+            return json.loads(blob.data) if blob else {}
+
+    async def update_state(self, change):
+        async with self.mutex, self.files() as files:
+            return await update_json(files, self.state_path, change)
+
+    @staticmethod
+    def enqueue(state, item):
+        state.setdefault("ready", []).append({"id": uuid4().hex, "queued_at": time(), "item": item})
+
+    def check_capacity(self, state):
+        # Loading the queue and acknowledging it share one read budget.
+        limit = record_capacity(self.file_system, shared_budget=True)
+        limits = self.file_system.limits
+        if limit < min(limits.max_file_bytes, limits.max_total_write_bytes) and len(encode_record(state)) > limit:
+            raise FileSystemError("limit_exceeded", "max_total_read_bytes exceeded")
+
+    async def snapshot(self, destination):
+        """Freeze eligible groups by their actual memory directory, in arrival order."""
+
+        def select(state):
+            groups = {}
+            ready = []
+            for ref in state.get("ready", []):
+                path = destination(ref["item"])
+                if path is None:
+                    # An unbound project turn is intentionally ignored.
+                    self.record_ack(state, ref["item"])
+                    continue
+                ready.append(ref)
+                groups.setdefault(path, []).append(ref)
+            if "ready" in state:
+                state["ready"] = ready
+            selected = {}
+            cutoff = time() - self.max_wait_seconds
+            for path, refs in groups.items():
+                if self.min_items == 1:
+                    selected[path] = refs
+                    continue
+                # A group may span many model calls. A prior partial acknowledgement
+                # pins its tail, so arrivals cannot inherit the old admission.
+                group = blake2s(str(path).encode(), digest_size=16).hexdigest()
+                end = next((i for i, r in enumerate(refs, 1) if r.get("admitted") == group), None)
+                if end is not None:
+                    refs = refs[:end]
+                elif len(refs) < self.min_items and all(r["queued_at"] > cutoff for r in refs):
+                    continue
+                # Share the frozen IDs in memory. A deferred input can precede
+                # the last delivery, so the original tail may be consumed first.
+                boundary = (group, tuple(ref["id"] for ref in refs))
+                selected[path] = [dict(ref, boundary=boundary) for ref in refs]
+            return selected
+
+        async with self.control.lock:
+            if not self.control.enabled or self.control.running:
+                return {}
+            return await self.update_state(select)
+
+    @abstractmethod
+    def deliveries(self, refs):
+        """Yield frozen inputs for this snapshot, without polling for more."""
+
+    @abstractmethod
+    async def read(self, refs):
+        """Revalidate a selected batch when a tool opens it."""
+
+    async def batches(self, deliveries):
+        """Pack complete deliveries. An oversized delivery is streamed separately."""
+        batch, items = [], []
+        async for delivery in deliveries:
+            candidate = [*items, *delivery.items]
+            if batch and (
+                delivery.long_lines
+                or len(candidate) > self.batch_size
+                or len(encoded_items(candidate)) > self.batch_max_bytes
+            ):
+                yield batch
+                batch, items = [], []
+            batch.append(delivery)
+            items.extend(delivery.items)
+            if delivery.long_lines or delivery.end_batch or len(items) >= self.batch_size:
+                yield batch
+                batch, items = [], []
+        if batch:
+            yield batch
+
+    def already_acked(self, state, item):
+        """Only a durable source receipt can explain a missing queue entry."""
+        return False
+
+    def matches_selection(self, state, refs):
+        """Compare payloads by queue ID, ignoring admission flags and queue timestamps."""
+        selected = {ref["id"]: ref["item"] for ref in refs}
+        if len(selected) != len(refs):
+            return False
+        missing = set(selected)
+        for current in state.get("ready", []):
+            key = current["id"]
+            if key not in selected:
+                continue
+            if key not in missing or _payload(current["item"]) != _payload(selected[key]):
+                return False
+            missing.remove(key)
+        return all(self.already_acked(state, selected[key]) for key in missing)
+
+    def remove(self, state, refs, *, acknowledge):
+        """Persist one cutoff per partially consumed group in the same update as removal."""
+        ids = {ref["id"] for ref in refs}
+        boundaries = dict(ref["boundary"] for ref in refs if "boundary" in ref)
+        ready = []
+        for ref in state.get("ready", []):
+            if ref["id"] in ids:
+                if acknowledge:
+                    self.record_ack(state, ref["item"])
+                continue
+            ready.append(ref)
+        if boundaries:
+            remaining = {ref["id"]: ref for ref in ready}
+            for group, members in boundaries.items():
+                for key in reversed(members):
+                    if key in remaining:
+                        remaining[key]["admitted"] = group
+                        break
+        state["ready"] = ready
+
+    async def ack(self, refs):
+        refs = tuple(refs)
+
+        def commit(state):
+            # update_json can replay this callback after a version conflict. Validate
+            # the entire selection on each attempt before recording even one receipt.
+            if not self.matches_selection(state, refs):
+                raise PermissionError("Batch input changed or already released")
+            self.remove(state, refs, acknowledge=True)
+
+        async with self.control.lock:
+            if not self.control.enabled:
+                raise PermissionError("Agent disabled")
+            await self.update_state(commit)
+
+    def record_ack(self, state, item):
+        """Backends with replayable sources retain deduplication receipts."""
+
+    async def has_pending(self):
+        return bool((await self.state()).get("ready"))

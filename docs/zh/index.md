@@ -1,9 +1,10 @@
 ---
-layout: home
-markdownStyles: false
-title: ReMe
-titleTemplate: false
-description: ReMe 是面向 Agent 的本地优先、文件原生记忆系统。
+layout: page
+pageClass: product-home
+sidebar: false
+outline: false
+title: ReMe 5
+description: ReMe 把记忆存成文件，再根据你授权的对话和外部事件更新摘要。Agent 能查到当前进展、决策依据和下一步。
 ---
 
-<HomePage lang="zh" />
+<HomePage />

@@ -4,36 +4,20 @@ on:
   push:
     branches: [main]
     paths:
-      - "github-pages/**"
-      - "docs/**"
-      - "reme/config/default.yaml"
-      - "integrations/claude_code/README.md"
-      - "integrations/claude_code/README_ZH.md"
-      - "integrations/codex/README.md"
-      - "integrations/codex/README_ZH.md"
-      - "integrations/codex/figures/**"
-      - "integrations/qoder/README.md"
-      - "integrations/qoder/README_ZH.md"
-      - "integrations/zcode/README.md"
-      - "integrations/zcode/README_ZH.md"
-      - "integrations/gemini_cli/README.md"
-      - "integrations/gemini_cli/README_ZH.md"
-      - "integrations/hermes_agent/README.md"
-      - "integrations/hermes_agent/figures/**"
-      - "README.md"
-      - "README_ZH.md"
-      - "integrations/dsh/README*.md"
-      - "integrations/dsh/figures/**"
-      - "integrations/openclaw/README*.md"
-      - "integrations/openclaw/figures/**"
-      - "plugins/*/README*.md"
-      - "benchmark/*/README*.md"
-      - "benchmark/memlens/docs/**"
-      - "benchmark/mobilemem/docs/**"
-      - "benchmark/toolmemory/gitcha.png"
-      - "AGENTS.md"
-      - ".github/workflows/deploy-docs.yml"
-      - ".github/workflows/_build-docs.yml"
+      - '.github/workflows/ci-docs.yml'
+      - '.github/workflows/deploy-docs.yml'
+      - '.github/workflows/_build-docs.yml'
+      - 'README*.md'
+      - 'CONTRIBUTING*.md'
+      - 'benchmark/performance/README*.md'
+      - 'benchmark/performance/small.json'
+      - 'docs/**'
+      - 'github-pages/**'
+      - 'pyproject.toml'
+      - 'reme/**'
+      - 'app/**'
+      - 'engine/README*.md'
+      - 'plugins/auto-finance/**'
   workflow_dispatch:
 
 permissions:
@@ -48,7 +32,6 @@ jobs:
     name: Build documentation
     uses: ./.github/workflows/_build-docs.yml
     with:
-      run_tests: true
       upload_pages_artifact: true
     permissions:
       contents: read

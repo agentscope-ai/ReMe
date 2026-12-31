@@ -1,0 +1,69 @@
+[build-system]
+requires = ["setuptools>=84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reme-app"
+dynamic = ["version"]
+description = "Application framework for Python jobs, components, agents and long-running services."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "EconML team of Alibaba Tongyi Lab" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Typing :: Typed",
+]
+dependencies = [
+    "croniter>=8.0.0",
+    "fastapi>=0.168.1",
+    "fastmcp>=4.2.9,<5",
+    "httpx[socks]>=0.29.0",
+    "mcp>=2.3.0,<3",
+    "packaging>=24.0",
+    "psutil>=7.2.2",
+    "pydantic>=2.14.4,<3",
+    "pydantic-core",
+    "pyyaml>=6.0.5",
+    "starlette>=1.6.0",
+    "typing-extensions",
+    "tzdata>=2025.2",
+    "tzlocal>=5.4.5",
+    "uvicorn>=0.57.0",
+    "websockets>=15",
+]
+
+[project.optional-dependencies]
+agents = [
+    "agentscope[model-ollama]==2.0.13",
+    "anthropic>=0.40",
+    "claude-agent-sdk==0.2.205",
+    "dashscope>=1.26.0",
+    "openai-codex==0.180.0",
+]
+test = [
+    "jsonschema>=4.18",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.4.1",
+    "setuptools>=84.2.1",
+]
+
+[project.urls]
+Repository = "https://github.com/agentscope-ai/ReMe"
+Documentation = "https://github.com/agentscope-ai/ReMe/tree/main/app"
+
+[tool.setuptools]
+package-dir = {reme_app = "src"}
+
+[tool.setuptools.package-data]
+reme_app = ["py.typed", "builtin/config/*.yaml", "components/agent_wrapper/*.yaml"]
+
+[tool.setuptools.dynamic]
+version = { attr = "reme_app._version.__version__" }
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 404" role="img" aria-labelledby="title desc">
+<title id="title">Three note indexes and a context index</title>
+<desc id="desc">Keyword search uses the Rust index. Tags and links are derived from notes. The file system plugin reads context from Markdown summaries.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#728ba4;--hair:#bdccdb}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{text-rendering:geometricPrecision;font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:20px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:17px;font-weight:700;letter-spacing:1.9px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2.25;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.075;stroke:currentColor;stroke-opacity:.17;stroke-width:1.5}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<text x="27" y="37" class="cap teal" style="text-anchor:start">SOURCE FILES</text>
+<text x="490" y="37" class="cap blue" style="text-anchor:start">DERIVED INDEXES</text>
+<text x="774" y="37" class="cap blue" style="text-anchor:start">QUERY</text>
+<path d="M24 57H936" class="rule"/>
+<g class="teal" transform="translate(67 173) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-17-19H8l9 9v29h-34z M8-19v10h9M-9-2h17M-9 6H4M-9 13H8"/></g><text x="117" y="170" class=" ink" style="text-anchor:start">Markdown notes</text><text x="117" y="199" class="sub teal" style="text-anchor:start">Body · tags · links</text>
+<g class="teal" transform="translate(67 342) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-21 14v-27q0-4 4-4h11l5 6h18q4 0 4 4v21q0 4-4 4h-34q-4 0-4-4zM-21-4h42M-5 6h10"/></g><text x="117" y="339" class=" ink" style="text-anchor:start">Saved summaries</text><text x="117" y="368" class="mono teal" style="text-anchor:start">SUMMARY.md</text>
+<path class="wire" d="M332 173H359Q379 173 379 153V122Q379 102 399 102H436"/><path class="signal teal" pathLength="100" d="M332 173H359Q379 173 379 153V122Q379 102 399 102H436"/>
+<path class="wire" d="M332 173H436"/><path class="signal teal" pathLength="100" d="M332 173H436"/>
+<path class="wire" d="M332 173H359Q379 173 379 193V224Q379 244 399 244H436"/><path class="signal teal" pathLength="100" d="M332 173H359Q379 173 379 193V224Q379 244 399 244H436"/>
+<path class="wire" d="M332 342H436"/><path class="signal teal" pathLength="100" d="M332 342H436"/>
+<path d="M24 292H936" class="rule"/>
+<g class="blue" transform="translate(480 102) scale(0.7)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M10 10l10 10M14-3a16 16 0 1 1-32 0 16 16 0 1 1 32 0M-9-3h14"/></g>
+<text x="530" y="110" class=" ink" style="text-anchor:start">Full text</text>
+<path class="wire" d="M660 102H740"/><path class="signal blue" pathLength="100" d="M660 102H740"/>
+<text x="774" y="109" class="mono blue" style="text-anchor:start">search</text>
+<g class="blue" transform="translate(480 173) scale(0.7)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-19-19h19l20 20-19 19-20-20zM-6-10a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/></g>
+<text x="530" y="181" class=" ink" style="text-anchor:start">Tags</text>
+<path class="wire" d="M660 173H740"/><path class="signal blue" pathLength="100" d="M660 173H740"/>
+<text x="774" y="180" class="mono blue" style="text-anchor:start">list_tags</text>
+<g class="blue" transform="translate(480 244) scale(0.7)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-9-3 8-13M-9 3 8 13M-8 0a6 6 0 1 1-12 0 6 6 0 1 1 12 0M20-14a6 6 0 1 1-12 0 6 6 0 1 1 12 0M20 14a6 6 0 1 1-12 0 6 6 0 1 1 12 0"/></g>
+<text x="530" y="252" class=" ink" style="text-anchor:start">Links</text>
+<path class="wire" d="M660 244H740"/><path class="signal blue" pathLength="100" d="M660 244H740"/>
+<text x="774" y="251" class="mono blue" style="text-anchor:start">traverse</text>
+<g class="blue" transform="translate(480 342) scale(0.7)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-19-12q0-6 6-6h26q6 0 6 6v18q0 6-6 6H-3l-11 8v-8q-5 0-5-6zM-10-7h20M-10 1H3"/></g>
+<text x="530" y="350" class=" ink" style="text-anchor:start">Context</text>
+<path class="wire" d="M660 342H740"/><path class="signal blue" pathLength="100" d="M660 342H740"/>
+<text x="774" y="349" class="mono blue" style="text-anchor:start">list_context</text>
+</svg>

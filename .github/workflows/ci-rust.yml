@@ -1,0 +1,24 @@
+name: CI / Rust engine
+
+on:
+  push:
+    branches: [main]
+    paths: &sources
+      - 'engine/**'
+      - '.github/workflows/ci-rust.yml'
+      - '.github/workflows/_build-engine.yml'
+      - '.github/workflows/release-engine.yml'
+  pull_request:
+    paths: *sources
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: ./.github/workflows/_build-engine.yml

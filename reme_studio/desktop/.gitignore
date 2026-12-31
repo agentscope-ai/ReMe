@@ -1,6 +1,0 @@
-node_modules/
-out/
-dist/
-dist.noindex/
-reports/
-*.tsbuildinfo

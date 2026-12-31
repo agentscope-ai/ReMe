@@ -1,136 +1,97 @@
-# AGENTS.md
+# ReMe
 
-## Design Principles
+Workspace files are the source of truth. Indexes, graphs, snapshots and caches must be rebuildable.
+Read the implementation and public schemas before changing behavior. Preserve unrelated working-tree edits.
 
-ReMe is a local-first, file-native memory system for agents.
+## Follow the user action
 
-- User-owned workspace files are the durable source of truth. Indexes, catalogs, graphs, caches, and generated metadata
-  must be rebuildable from their sources.
-- Prefer transparent formats, predictable behavior, and explicit ownership. Preserve user control over workspace paths,
-  configuration, and service boundaries.
-- Keep changes small and testable. Preserve unrelated working-tree changes and add dependencies only when they serve a
-  concrete repository need.
-- When sources disagree, follow current code and public Pydantic schemas, then tests, then CLI behavior and built-in
-  config, then documentation. Use these sources to resolve ambiguity. Ask the user only when an unresolved choice would
-  materially change a public contract, user data, or an external system.
-
-## Backend Architecture
-
-| Layer | Responsibility |
-| --- | --- |
-| Component | Own a long-lived capability, its dependencies, and any shared state that needs a dedicated lifecycle. |
-| Step | Validate request data and perform one part of a workflow using the request's `RuntimeContext`. |
-| Job | Compose registered Steps in the relevant configuration and run them through the application lifecycle. |
-| Service | Expose eligible Jobs through CLI, HTTP, or MCP using the transport's shared conventions. |
-
-Prefer the standard Job path for JSON APIs and MCP tools so both transports use the same validation and operation.
-Use a dedicated route when the transport requires behavior the Job interface cannot represent, such as multipart upload.
-Respect `enabled`, `enable_serve`, and the service Job allowlist. Background Jobs stay internal. MCP also skips
-Stream Jobs.
-
-### Registration and Lifecycle
-
-- Components and Steps have a non-`BASE` `component_type` and register with `@R.register("backend")` or
-  `R.register(Class, "backend")`. Import their packages through `reme/components/__init__.py` or
-  `reme/steps/__init__.py` so the application registry discovers them. Update registration, config, and focused
-  validation together.
-- `Application` validates config through `ApplicationContext` and assembles the service, configured Components,
-  and Jobs. Components start in dependency order. Missing required dependencies and cycles fail explicitly.
-  Optional dependencies may resolve to `None`.
-- Jobs start after Components in this order: Base, Stream, Background, Cron. Shutdown closes started resources in
-  reverse order and then shuts down the optional thread pool. Failed startup closes resources already started.
-- `BaseComponent.start()` and `close()` are lock-protected and idempotent. A Component owns and closes dependencies it
-  creates through a standalone `default_factory`. Keep async clients, tasks, executors, and services under this lifecycle.
-
-### Requests and State
-
-- `BaseJob` resolves Step classes at startup and creates fresh instances for each call. Call-time kwargs override Job
-  defaults. Step fields and `self.kwargs` belong to that invocation.
-- Sequential and dispatched Steps share the same `RuntimeContext` and `Response`. Put inputs and intermediate values
-  in `context.data`. Put request output in `response.answer`, `success`, and `metadata`. Input and output mappings
-  copy keys within `context.data` and ignore missing sources.
-- `Ref` resolves dependencies from Step kwargs, then the current `RuntimeContext`, then the named application
-  Component. The cache belongs to the Step instance and is cleared before each call.
-- Base Jobs turn uncaught Step errors into `Response(success=False)`. Stream Jobs emit an error chunk and always
-  finish with `DONE`. Background Job errors reach the supervisor.
-- Use namespaced `app_context.metadata` keys for application-lifetime state and guard mutable values against concurrent
-  access. Use a typed context field or Component when shared state becomes a stable contract or needs its own lifecycle,
-  locking, or persistence. The search and draft helpers use Step kwargs for tool state only in standalone calls and
-  tests without an `ApplicationContext`.
-
-## Configuration and CLI
-
-- Use `reme ACTION key=value ...`. A leading `-` or `--` is accepted. Nested overrides use dot notation. Values
-  support null, booleans, numbers, JSON collections, and quoted JSON strings. Leading-zero numeric-looking values,
-  `nan`, and `inf` remain strings.
-- `config=<name-or-path>` selects a discovered name or a YAML or JSON file. With no explicit config, ReMe loads
-  `default` when available. Config files recursively expand `${VAR}` and `${VAR:-default}`. An unset variable
-  without a default is an error. CLI and config overrides deep-merge over the loaded file.
-- For service usage, document `reme start config=<name-or-path>` in one terminal and `reme <job-name>` in another.
-  Label `reme start job=<name> ...` as one-shot CLI execution. It uses the normal application lifecycle and remains
-  available for Jobs private to the service.
-- Other actions select a client from the running service configuration when discoverable, with local config as the
-  fallback. Keep client selection arguments separate from the Job payload.
-
-## Workspace and File Safety
-
-- `ApplicationConfig` expands and normalizes `workspace_dir` to an absolute path. Startup creates the workspace
-  and its configured metadata, session, memory-session, resource, daily, and digest directories. `session_dir` is
-  workspace-relative, with standard transcripts under `{session_dir}/dialog`.
-- Resolve file-operation paths inside the workspace through the existing file steps and stores. Reject home-relative
-  paths and traversal escapes. Invalid `_allowed_paths` restrictions fail closed.
-- Preserve per-path locking, encoding detection, byte limits, truncation, and optimistic `expected_mtime` checks.
-- Use `tmp_path` or another isolated workspace for tests. Rebuild derived state from source files when repairing
-  indexes. Preserve user memory during repairs and tests.
-- Keep runtime state, logs, indexes, caches, credentials, `.env` files, benchmark outputs, and generated Studio
-  distributions outside commits.
-
-## Repository Map
-
-- CLI and config entry points are `reme/reme.py`, `reme/config/config_parser.py`, `reme/config/default.yaml`,
-  and the named variants under `reme/config/`. Public and config schemas live under `reme/schema/`.
-- Application assembly, contexts, and the registry live under `reme/core/`. The registry provides a frozen
-  built-in template and an application-local factory.
-- Backends and workflows live under `reme/components/` and `reme/steps/`. Job and service backends are in
-  `reme/components/job/` and `reme/components/service/`. Proactive runtime, Inbox, Outbox, and AgentManager
-  are in `reme/components/proactive/`. Remy workflows, tools, Connectors, and scheduling are in
-  `reme/steps/proactive/`.
-- Shared helpers live in `reme/utils/`. Use `files/` for filesystem primitives, `documents/` for parsing and
-  links, and `file_sandbox/` for platform-specific sandboxed execution.
-- `reme_studio/` contains Desktop, Web, Mobile, the React Workbench, and the shared client. Android and iOS native
-  projects live under `mobile/`. Releases use `reme/_version.py`. Frontend changes go in Studio source. The publish
-  workflow builds `web/dist-static` and stages it under `web/python/src/reme_studio/static`.
-- `plugins/` contains installable extensions. `integrations/` contains the self-contained DSH and OpenClaw plugins
-  and the Claude Code and Hermes Agent adapters. `skills/` contains standalone skills, including `reme_memory`.
-  `benchmark/` and `cookbook/` contain evaluations and examples.
-- `docs/` holds canonical guides, theme, and figures. `github-pages/` builds the site and generates the Job
-  reference from `reme/config/default.yaml`. Edit the sources and treat `.generated/` and `dist/` as disposable.
-
-## Development and Validation
-
-ReMe requires Python 3.11 or newer. Install the editable development environment with:
-
-```bash
-pip install -e reme_studio/web/python -e ".[dev,core]"
+```text
+HTTP / WebSocket / MCP / CLI → configured Job → Steps → Components
 ```
 
-Before changing behavior, inspect the adjacent code, schemas, built-in config, and focused tests. Follow existing async
-and typing patterns. Preserve CLI flags, config keys, workspace layout, serialized schemas, endpoint shapes, streaming
-termination, and service interfaces where practical. When a contract changes, update code, schemas, defaults, tests,
-and concise documentation together. Document intentional migrations and link to implementation details.
+| Location | Responsibility |
+| --- | --- |
+| `app/src/` | Application, plugin discovery, dependency graph, Jobs, schedules, Tasks, AgentWrapper backends, services and daemon. |
+| `reme/core/application/` | ReMe assembly, application settings and base classes for components and Steps. |
+| `reme/core/workspace/` | Workspace directories, exclusive ownership and built-in Skill loading. |
+| `reme/core/tools/` | Bind workspace grants, transfer directories and batch identity to the current invocation. |
+| `reme/core/services/` and `reme/__main__.py` | CLI entry point, file transfers and result rendering for the CLI, HTTP, MCP and agent tools. |
+| `reme/builtin/` | Select plugins in presets and ship the localized Skills. |
+| `reme/plugins/file_system/` | The independent File System layer owns storage, indexes, summary queries, file operations and transfers. |
+| `reme/plugins/context/` | The Context Layer owns connectors, inboxes, resource stores, Skills and memory agents. Its manifest registers implementations without starting collectors or agents. |
+| `plugins/auto-finance/` | Separately distributed connector and message agent requiring `context`. Use `plugins/auto-finance/finance.yaml` for the standalone deployment. |
+| `reme/core/schema/` | Host contracts for paths, errors, file transfers, validation and rendered images. |
+| `reme/plugins/file_system/schema/` | Storage, document, graph and file tool contracts owned by the File System. |
 
-- Start with `pytest tests/unit/path/to/test_file.py -v`. Broaden according to risk with
-  `pytest tests/unit -q --tb=short`.
-- Mock network, model, and subprocess boundaries in unit tests. Run credentialed or externally mutating integration
-  tests only when the task requires them and the environment is supplied or authorized.
-- Run `pre-commit run --all-files` for repository formatting and lint. Black targets Python 3.11. Black and Flake8 use
-  120-character lines.
-- For Studio changes, use Node 22.13+ from `reme_studio/` and run the relevant checks among `npm run format:check`,
-  `npm run typecheck`, and `npm test`.
-- For docs or theme changes, run `npm test` and `npm run build` from `github-pages/`.
-- Report what passed and which relevant checks were skipped.
+Keep `app/src/` independent of `reme/core/` and plugins. Build and release it separately as `reme-app`.
+Use `reme_app.BaseComponent` for reusable components. The ReMe subclass adds `workspace_dirs`.
+SDKs resolve their storage root with `agent_root` in `reme_app.core.agent_sessions`.
+Use local module paths in the manifest. Keep imports within the plugin or its dependencies. The
+File System can query saved summaries without importing any Context Layer implementations.
+Follow `shell` from `reme/plugins/file_system/plugin.yaml` to `fs_shell_step`. The Step declares a `Ref`
+to the single FileSystem, which uses the storage selected under `refs`. Keep business rules behind the Job.
+The two built-in plugins are `file-system` and `context`. The latter depends on the former. Use
+`'plugins=["file-system"]'` for files alone. The `default` preset adds the model and three memory agents.
+Setting only `plugins` registers implementations and their manifest defaults. Application presets
+own named instances, explicit `refs.recipients`, Jobs and schedules for Context.
+Bind the authenticated caller before dispatch to an SDK. Revoke the tool grant when the turn ends.
+Declare fixed HTTP and WebSocket paths under `/api/` in `Application.register_routes` and keep wire
+formats in the application. Route handlers call authorized Jobs through `call` or `stream`.
 
-Plain `pytest` discovers only `tests/unit`. CI runs the full unit suite across the supported Python version matrix;
-the hosted Studio job includes its Gradio dependencies. One HoMe Docker test on Python 3.11 covers workspace reuse and
-archive export. Docker image smoke tests and isolated wheel installation checks validate packaged artifacts. Keep tests
-focused on behavior and avoid copying dependency pins, source text, or historical repository layouts into assertions.
+## Runtime rules
+
+- Use `async with ReMe(plugins=["file-system"]) as app` and `await app.call("version")` for embedded use.
+  `reme run 'plugins=["file-system"]' version` runs locally. `reme version` calls a running service.
+  Use `reme plugin list` for installed entries and `reme config check` for the resolved application.
+- Register implementations with `@register` in the module that defines the class. Declare direct plugin
+  dependencies in `requires`, modules in `backends` and component, Job or schedule definitions in `defaults`.
+  Use short names for definitions, references and overrides. Names must be unique within each kind.
+  Put options in `settings` and references in `refs`. Check the owning provider before granting special access.
+- Use `Ref` for fixed dependencies. For dynamic selection, use `component_names(kind)` and
+  `await component(kind, name)` on the host or context. Read `self.paths` and `self.logger` from component
+  startup onward. Declare component options in a `Settings` model and read them through `self.settings`.
+  Inherit the component constructor (`name`, `backend`, `settings`, `refs`). Initialize local state in
+  `_init()` and use dependencies from `_start()` onward. Standalone callers pass running instances in
+  `refs` and keep ownership. Start dependencies first and close in reverse, including after failure.
+  Steps use `input_model` and `execute(self, ctx)`. Read `ctx.request`, share `ctx.values` between Steps,
+  write diagnostics to `ctx.metadata` and return the answer. Use `await ctx.emit(data)` for stream events.
+- `enabled` controls execution and `expose` controls external visibility. HTTP uses `POST /jobs/{name}`.
+  The service token protects all exposed Jobs. Scheduled work calls Jobs from `schedules`.
+  Keep agent and project management separate. Use `reminder_inbox` for recipients and `reminder_outbox`
+  for senders in active batches. Only acknowledge an inbox after all required reads and writes succeed.
+- Parse `remefs://` via `RemePath`. Intersect grants in file Steps and FileSystem, use Storage for I/O,
+  and pass only authorized input to Rust. Preserve containment, limits, atomic writes and version checks.
+  Each shell starts independently. Only explicitly authorized local tools can select machine paths.
+
+## Test cost
+
+- Cover input variants at the smallest layer that owns the behavior. Use real Jobs for wiring,
+  permissions, persistence and recovery. Multiply cases across backends only when the backend matters.
+- Within one test, use `restart(app)` from `tests/unit/native_cases.py` after closing an app with unchanged
+  configuration. Rebuild from source when testing configuration, discovery or a real process restart.
+  Keep live components and writable workspaces isolated between tests.
+- Compare affected tests before and after with `--durations=20`. Check total time across parameter cases
+  and explain material increases in the PR. Keep timing observations out of correctness assertions.
+  Limit installed-wheel checks to packaging and public entry points.
+
+## Delivery
+
+The ReMe 0.5 release defines the public contract. Implement only the current design.
+Do not add compatibility aliases, fallback paths or migrations for versions before 0.5.
+
+Migrate callers, configuration, registration, tests and docs together. Remove obsolete paths. Keep secrets,
+runtime state and build output out of commits. Use isolated workspaces and mock external providers.
+
+- Use Python 3.11+ and `python -m pip install -e ".[core,dev]"`. Refresh the editable install when dependencies, package mappings or plugin entry points change.
+- Run focused tests as you work and parallelize independent checks.
+  Test the framework in a separate environment following [its development guide](app/README.md#development). ReMe resolves `reme-app` and `reme-engine` from the package index.
+  Before delivery, run `pre-commit run --all-files` and the full suite once with
+  `python -m pytest tests/unit tests/integration tests/docker -q --tb=short --durations=20`.
+- For built images, run `python tests/docker/smoke_image.py --image reme:smoke`.
+- Check moved packages in an installed wheel outside the checkout. Verify resources, CLI, HTTP and MCP.
+  Exercise a stand-alone file workspace and the default memory agents separately. Install
+  `./plugins/auto-finance` and run `python -m pytest plugins/auto-finance/tests -q` for the independent plugin.
+- Use the published engine pinned in `pyproject.toml`. For engine changes, follow the
+  [engine workflow](.github/workflows/_build-engine.yml) and the [Rust guide](engine/README.md).
+  Run the native suite in `engine/tests/native` and test the matching wheel in `engine/tests/python` in isolation.
+  Keep English and Chinese guides in sync. Follow the [site checks](github-pages/README.md#validate-and-publish).
