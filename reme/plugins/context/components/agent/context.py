@@ -59,7 +59,6 @@ class ContextAgentSettings(Settings):
 class ContextAgent(BaseAgent):
     """Run a batch with an inherited role and a replaceable task template."""
 
-    control_class = AgentControl
     control_model = AgentSettings
     agent_wrapper = Ref(BaseAgentWrapper)
     skill_catalog = Ref(BaseSkillCatalog)
@@ -96,10 +95,6 @@ class ContextAgent(BaseAgent):
         name = self.app.registry.job_name(full_name)
         return self.app.job_manager.jobs[name] if name in self.job_tools else None
 
-    def tool_limits(self, run, full_name):
-        """Additional restrictions for a tool in this batch."""
-        return {}
-
     def create_inbox(self):
         return self.inbox_class(
             root=self.root,
@@ -112,7 +107,7 @@ class ContextAgent(BaseAgent):
     async def _start(self):
         if self.skill_catalog.file_system is not self.file_system:
             raise ValueError(f"{self.name} and its Skill catalog must use the same file system")
-        self.control = self.control_class(self.root, self.file_system, self.control_model)
+        self.control = AgentControl(self.root, self.file_system, self.control_model)
         await super()._start()
         await self.control.load()
 

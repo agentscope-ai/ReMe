@@ -7,39 +7,9 @@ from contextvars import Context
 from hashlib import sha256
 from uuid import uuid4
 
-from reme.plugins.context.components.agent import PluginContextAgent
 from reme.plugins.context.components.connector import BaseMessageConnector
 from reme.plugins.context.schema.message import Page
 from reme.plugins.file_system.runtime.records import existing, save, writable
-
-
-def folder(owner, source, sequence):
-    root = owner.workspace_dirs.workspace_path("resource_dir").child(owner.name)
-    return root.child(sha256(source.encode()).hexdigest()[:16]).child(str(sequence))
-
-
-class VideoControl(PluginContextAgent.control_class):
-    stop_capture = None
-
-    async def switch(self, enabled):
-        await super().switch(enabled)
-        if not self.enabled and self.stop_capture:
-            await self.stop_capture()
-
-
-class VideoAgent(PluginContextAgent):
-    control_class = VideoControl
-
-    def tool_limits(self, run, full_name):
-        if full_name != "file-system.view_image":
-            return {"_allowed_paths": [run.path.parent, *run.input_paths()]}
-        # Derive paths from the capture layout, never from a path supplied by a message.
-        images = {}
-        for item in run.inputs:
-            directory = folder(self, item["source"], item["sequence"])
-            for index, frame in enumerate(item["frames"]):
-                images[directory.child(f"{index}.jpg")] = frame["sha256"]
-        return {"_image_digests": images}
 
 
 class VideoConnector(BaseMessageConnector):
@@ -51,8 +21,9 @@ class VideoConnector(BaseMessageConnector):
         self.errors = {}
         self.ready = {}
 
-    async def _start(self):
-        self.recipient.control.stop_capture = self.stop_all
+    def _folder(self, source, sequence):
+        root = self.workspace_dirs.workspace_path("resource_dir").child(self.recipient.name)
+        return root.child(sha256(source.encode()).hexdigest()[:16]).child(str(sequence))
 
     @property
     def sources(self):
@@ -82,12 +53,8 @@ class VideoConnector(BaseMessageConnector):
             return set()
         return self.sources
 
-    async def stop_all(self):
-        await asyncio.gather(*(self.stop(source) for source in self.workers))
-
     async def _close(self):
-        self.recipient.control.stop_capture = None
-        await self.stop_all()
+        await asyncio.gather(*(self.stop(source) for source in self.workers))
 
     async def collect(self, scope):
         scope.require(self.store.state_path, write=True)
@@ -134,7 +101,7 @@ class VideoConnector(BaseMessageConnector):
             await asyncio.sleep(5)
 
     async def _publish(self, source, seq, start, end, frames, audio):
-        path = folder(self.recipient, source, seq)
+        path = self._folder(source, seq)
         stage = path.parent.child(f".part-{uuid4().hex}")
         record = dict(source=source, sequence=seq, started_at=start.isoformat(), ended_at=end.isoformat(), frames=[])
         if not frames:
@@ -144,9 +111,7 @@ class VideoConnector(BaseMessageConnector):
             for index, (stamp, data) in enumerate(frames):
                 name = f"{index}.jpg"
                 await save(files, stage.child(name), data, None)
-                record["frames"].append(
-                    dict(path=str(path.child(name)), at=stamp.isoformat(), sha256=sha256(data).hexdigest())
-                )
+                record["frames"].append(dict(path=str(path.child(name)), at=stamp.isoformat()))
             if audio:
                 await save(files, stage.child("audio.wav"), audio, None)
                 record["audio"] = str(path.child("audio.wav"))
@@ -154,7 +119,7 @@ class VideoConnector(BaseMessageConnector):
             await files.rename(stage, path)
 
     async def _finish(self, source, seq):
-        path = folder(self.recipient, source, seq)
+        path = self._folder(source, seq)
         manifest = path.child("segment.json")
         async with self.store.file_system.files(scope=writable(path)) as files:
             blob = await existing(files, manifest)
@@ -181,7 +146,7 @@ class VideoConnector(BaseMessageConnector):
                 if self.ready.get(source) == latest:
                     del self.ready[source]
                 continue
-            manifest = folder(self.recipient, source, seq).child("segment.json")
+            manifest = self._folder(source, seq).child("segment.json")
             async with self.store.file_system.files(scope=writable(manifest)) as files:
                 item = json.loads(await files.collect(manifest))
             items.append(dict(item, manifest=str(manifest)))

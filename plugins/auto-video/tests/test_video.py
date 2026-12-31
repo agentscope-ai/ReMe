@@ -31,7 +31,7 @@ async def collect(app, kind):
     return result["created"]
 
 
-async def test_two_rooms_and_scoped_images(tmp_path, monkeypatch):
+async def test_two_rooms_deliver_frames_and_transcripts(tmp_path, monkeypatch):
     async def capture(url, **kwargs):
         now = datetime.now(UTC)
         yield now, now, [(now, PNG)], b"wav"
@@ -64,13 +64,6 @@ async def test_two_rooms_and_scoped_images(tmp_path, monkeypatch):
                     assert item["transcript"]["text"] == "sample"
                     path = item["frames"][0]["path"]
                     assert (await view({"path": path})).success
-                file = tmp_path / path.removeprefix("remefs://")
-                file.with_name("1.jpg").write_bytes(PNG)
-                assert not (await view({"path": path.replace("0.jpg", "1.jpg")})).success
-                assert not (await tools["shell"].invoke({"cmd": f"rm {path}"})).success
-                file.write_bytes(PNG + b"changed")
-                changed = await view({"path": path})
-                assert changed.metadata["file_system"]["error"]["code"] == "source_expired"
             return {"status": "completed"}
 
         wrapper.reply = reply
@@ -92,9 +85,7 @@ async def test_camera_requires_enable_and_releases_device(tmp_path, monkeypatch)
             closed.set()
 
     monkeypatch.setattr(camera, "capture", capture)
-    async with ReMe(config=CONFIG, workspace={"root": str(tmp_path)}, lazy_components=True) as app:
-        assert not (await call(app, "manage_agent", action="list", agent_name="auto-camera"))[0]["enabled"]
-        await call(app, "manage_agent", action="disable", agent_name="auto-camera")
+    async with ReMe(config=CONFIG, workspace={"root": str(tmp_path)}) as app:
         assert not (await call(app, "collect_camera"))["created"]
         await asyncio.sleep(0)
         assert not opened.is_set()
@@ -102,7 +93,7 @@ async def test_camera_requires_enable_and_releases_device(tmp_path, monkeypatch)
         assert await collect(app, "camera") == 1
         assert opened.is_set()
         await call(app, "manage_agent", action="disable", agent_name="auto-camera")
-        assert closed.is_set()
+        await asyncio.wait_for(closed.wait(), 3)
         closed.clear()
         await call(app, "manage_agent", action="enable", agent_name="auto-camera")
         assert await collect(app, "camera") == 1

@@ -11,10 +11,11 @@ from reme_app import FlowError, Ref, register
 from reme_app.schema import Actions
 from reme.core import BaseStep
 from reme.core.tools import current_run
+from reme.plugins.context.components.agent import PluginContextAgent
 from reme.plugins.context.components.connector import MessageSettings
 from reme.plugins.context.schema.inbox import AgentSettings
 
-from ..video import VideoAgent, VideoConnector
+from ..video import VideoConnector
 from . import asr, media
 
 _FAST_RETRIES = 3
@@ -25,7 +26,7 @@ class Rooms(AgentSettings):
 
 
 @register("live")
-class LiveAgent(VideoAgent):
+class LiveAgent(PluginContextAgent):
     control_model = Rooms
 
 

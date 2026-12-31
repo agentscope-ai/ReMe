@@ -58,7 +58,7 @@ reme manage_agent action=update_task agent_name=auto-camera \
 reme manage_agent action=enable agent_name=auto-camera
 ```
 
-要停止采集，执行 `reme manage_agent action=disable agent_name=auto-camera`。
+执行 `reme manage_agent action=disable agent_name=auto-camera` 后，采集器在下一次检查时释放摄像头。检查间隔为 1 秒。
 
 ## 查看摘要和提醒
 

@@ -3,10 +3,11 @@
 from pydantic import Field
 
 from reme_app import Ref, register
+from reme.plugins.context.components.agent import PluginContextAgent
 from reme.plugins.context.components.connector import MessageSettings
 from reme.plugins.context.schema.inbox import AgentSettings
 
-from ..video import VideoAgent, VideoConnector
+from ..video import VideoConnector
 from . import media
 
 
@@ -15,7 +16,7 @@ class CameraControl(AgentSettings):
 
 
 @register("camera")
-class CameraAgent(VideoAgent):
+class CameraAgent(PluginContextAgent):
     control_model = CameraControl
 
 

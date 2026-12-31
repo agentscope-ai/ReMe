@@ -10,7 +10,9 @@ task_zh: |-
   仅在满足用户指定的条件时提醒。
 input_description: |-
   Use view_image on frames[].path and compare timestamps. For each change, add one line to the topic note
-  linking a viewed frame and its manifest relative to the note. Keep earlier pairs together when merging.
+  linking a viewed frame and its manifest. In plugin/auto-camera/ notes, replace remefs:// with ../../ in both links.
+  Keep earlier pairs together when merging.
 input_description_zh: |-
   用 view_image 查看 frames[].path，按采样时间比较变化。每次记录变化时，在主题笔记中另起一行，用 Markdown
-  相对链接并列引用能说明变化的代表帧和对应的采样清单（manifest）。合并时保留之前的链接对。
+  相对链接并列引用能说明变化的代表帧和对应的采样清单（manifest）。
+  笔记放在 plugin/auto-camera/ 下时，两个链接都把 remefs:// 换成 ../../。合并时保留之前的链接对。
