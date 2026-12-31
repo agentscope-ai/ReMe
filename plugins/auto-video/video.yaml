@@ -1,0 +1,45 @@
+# Use the shared model, tools and Remy without collecting local sessions.
+extends: default
+plugins:
+  - auto-live
+  - auto-camera
+
+components:
+  context_agent:
+    auto_memory: null
+    auto_dream: null
+    auto_project: null
+  connector:
+    local_codex: null
+    local_claude: null
+    local_openclaw: null
+    local_hermes: null
+    screenshots: null
+  resource_store:
+    harness: null
+    screenshots: null
+
+jobs:
+  run_auto_memory: null
+  run_auto_dream: null
+  run_auto_project: null
+  manage_project: null
+  watch_codex: null
+  watch_claude: null
+  watch_openclaw: null
+  watch_hermes: null
+  capture_screen: null
+  cleanup_resources: null
+  cleanup_screenshots: null
+
+schedules:
+  record_memory: null
+  record_dream: null
+  record_project: null
+  watch_codex: null
+  watch_claude: null
+  watch_openclaw: null
+  watch_hermes: null
+  capture_screen: null
+  cleanup_resources: null
+  cleanup_screenshots: null

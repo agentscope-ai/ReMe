@@ -2,7 +2,7 @@
 
 from pydantic import Field
 
-from reme.app import register
+from reme_app import Ref, register
 from reme.plugins.context.components.connector import MessageSettings
 from reme.plugins.context.schema.inbox import AgentSettings
 
@@ -27,12 +27,13 @@ class CameraSettings(MessageSettings):
 
 @register("camera")
 class CameraConnector(VideoConnector):
+    recipient = Ref(CameraAgent)
     schedule = "auto-camera.collect_camera"
     settings_model = CameraSettings
 
     @property
     def sources(self):
-        return {"default"} if isinstance(self.store.control.settings, CameraControl) else set()
+        return {"default"}
 
     def capture(self, source):
         return media.capture(

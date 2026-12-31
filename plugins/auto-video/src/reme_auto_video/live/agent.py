@@ -1,21 +1,23 @@
 """One live agent for a workspace's independently controlled rooms."""
 
-import asyncio
 import os
+from asyncio import sleep
 from contextlib import aclosing
 from datetime import UTC, datetime
 
 from pydantic import Field, model_validator
 
-from reme.app import FlowError, Ref, register
-from reme.app.schema import Actions
-from reme.core.job_scope import current_run
-from reme.core.step import BaseStep
+from reme_app import FlowError, Ref, register
+from reme_app.schema import Actions
+from reme.core import BaseStep
+from reme.core.tools import current_run
 from reme.plugins.context.components.connector import MessageSettings
 from reme.plugins.context.schema.inbox import AgentSettings
 
 from ..video import VideoAgent, VideoConnector
 from . import asr, media
+
+_FAST_RETRIES = 3
 
 
 class Rooms(AgentSettings):
@@ -38,13 +40,14 @@ class LiveSettings(MessageSettings):
 
     @model_validator(mode="after")
     def frame_count(self):
-        if self.segment_seconds > self.frame_interval_seconds * (media.MAX_FRAMES - 2):
-            raise ValueError("Sample at most 30 frames per segment")
+        if self.segment_seconds > self.frame_interval_seconds * media.MAX_FRAMES:
+            raise ValueError(f"Sample at most {media.MAX_FRAMES} frames per segment")
         return self
 
 
 @register("live")
 class LiveConnector(VideoConnector):
+    recipient = Ref(LiveAgent)
     schedule = "auto-live.collect_live"
     settings_model = LiveSettings
 
@@ -52,7 +55,7 @@ class LiveConnector(VideoConnector):
     def sources(self):
         if media.PROVIDER not in self.settings.allowed_providers:
             return set()
-        return {url for url, enabled in self.store.control.settings.sources.items() if enabled}
+        return {url for url, enabled in self.recipient.control.settings.sources.items() if enabled}
 
     async def capture(self, source):
         attempts = 0
@@ -71,24 +74,11 @@ class LiveConnector(VideoConnector):
                     raise RuntimeError("Live media ended")
             except Exception as exc:
                 self.errors[source] = type(exc).__name__
-                if attempts == 3:
+                attempts += 1
+                if attempts == _FAST_RETRIES + 1:
                     now = datetime.now(UTC)
                     yield now, now, [], None
-                    return
-                attempts += 1
-                await asyncio.sleep(1)
-
-    async def _finish(self, source, seq):
-        item = await super()._finish(source, seq)
-        if item and item.get("status") == "disconnected":
-            # Keep the stop event recoverable until the inbox has committed its cursor.
-            while source in self.ready:
-                await asyncio.sleep(1)
-            control = self.store.control
-            async with control.lock:
-                if source in control.settings.sources:
-                    await control.update_locked(lambda settings: settings.sources.update({source: False}))
-        return item
+                await sleep(1 if attempts <= _FAST_RETRIES else 60)
 
     async def annotate(self, audio):
         if not self.settings.transcribe_audio:
@@ -111,11 +101,10 @@ class ManageLiveSources(BaseStep):
     input_model = Actions("LiveSources", list={}, set={"url": str, "enabled": bool}, remove={"url": str})
 
     async def execute(self, ctx):
-        self.ctx = ctx
-        if self.allowed_paths is not None or current_run(ctx):
+        if self.allowed_paths(ctx) is not None or current_run(ctx):
             raise FlowError("forbidden", "Managing sources requires the full workspace")
         req, connector = ctx.request, self.connector
-        control = connector.store.control
+        control = connector.recipient.control
         if req.action != "list":
             try:
                 url = media.normalize_url(req.url)

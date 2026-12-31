@@ -8,7 +8,7 @@
 
 ```bash
 python -m pip install -e ".[core,dev]" -e ./plugins/auto-video
-reme config check 'plugins=["auto-live","auto-camera"]'
+reme config check config=plugins/auto-video/video.yaml
 python -m pytest plugins/auto-video/tests -q
 ```
 
@@ -18,25 +18,15 @@ python -m pytest plugins/auto-video/tests -q
 
 确保终端能找到 `ffmpeg`。在环境变量或项目 `.env` 里设置 `LLM_BASE_URL`、`LLM_API_KEY` 和 `LLM_MODEL_NAME`，选择支持图片输入和 Responses API 的模型服务。助手会按任务把采样帧发给模型。
 
-把下面的配置保存为 `video.yaml`。直播默认将音频发给 DashScope 转写，需要设置 `DASHSCOPE_API_KEY`。将 `transcribe_audio` 改为 `false` 可以关闭转写，有音轨时仍会在本地保存音频。
-
-```yaml
-plugins: [auto-live]
-components:
-  connector:
-    auto-live.auto-live:
-      settings:
-        allowed_providers: [bilibili]
-        transcribe_audio: true
-```
-
-只用摄像头时，配置只需一行 `plugins: [auto-camera]`。两者都用时，将上面的第一行改为 `plugins: [auto-live, auto-camera]`。
+仓库里的[独立配置](video.yaml)同时加载两个助手，沿用默认模型、工具和 `remy`，不采集本地会话或屏幕。直播默认将音频发给 DashScope 转写，需要设置 `DASHSCOPE_API_KEY`。启动时加上 `components.connector.auto-live.settings.transcribe_audio=false` 可以关闭转写，有音轨时仍会在本地保存音频。
 
 在终端一用新工作区启动服务，保持运行。新工作区没有直播订阅，摄像头默认关闭。用同一工作区重启时，已开启的采集会自动恢复。
 
 ```bash
-reme start config=video.yaml workspace.root=./video-demo
+reme start config=plugins/auto-video/video.yaml workspace.root=./video-demo
 ```
+
+只用直播时，在启动命令末尾加上 `'plugins=["auto-live"]'`。只用摄像头时，改用 `'plugins=["auto-camera"]'`。
 
 ## 管理直播间和任务
 
@@ -56,7 +46,7 @@ reme manage_live_sources action=set url="$ROOM_URL" enabled=true
 reme manage_live_sources action=list
 ```
 
-暂停单个房间时，把 `enabled=true` 改为 `enabled=false`。移除订阅用 `reme manage_live_sources action=remove url="$ROOM_URL"`。断线后重试 3 次仍无法连接时，插件会向助手报告中断并暂停该房间。
+暂停单个房间时，把 `enabled=true` 改为 `enabled=false`。移除订阅用 `reme manage_live_sources action=remove url="$ROOM_URL"`。断线后会立即重试 3 次。仍未连上时，插件向助手报告一次中断，保留订阅，每分钟重试一次。重新开播后自动继续采集。
 
 ## 管理本机摄像头
 

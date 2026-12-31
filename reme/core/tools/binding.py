@@ -62,6 +62,8 @@ def bind_job(tool: BoundTool) -> BoundTool:
 
     allowed = deepcopy((wrapper.settings.injected_job_kwargs or {}).get("_allowed_paths"))
     files = run.files if run and job.full_name == _FILE_INPUT_JOB else None
+    batch = run.agent.tool_limits(run, job.full_name) if run else {}
+    allowed = PathRestrictions.combine(allowed, batch.get("_allowed_paths"))
 
     async def invoke(call, arguments):
         limits = {k: arguments.pop(k) for k in list(arguments) if k.startswith("_")}
@@ -69,7 +71,7 @@ def bind_job(tool: BoundTool) -> BoundTool:
             limits["_allowed_paths"] = PathRestrictions.combine(allowed, limits.get("_allowed_paths"))
         if files is not None:
             limits["_files"] = files
-        token = tool_limits.set({**limits, "_agent_tool": True})
+        token = tool_limits.set({**batch, **limits, "_agent_tool": True})
         try:
             result = await transfer(call, arguments) if transfer else await call(**arguments)
             if content := file_tool_content(job, result):

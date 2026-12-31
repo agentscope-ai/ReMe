@@ -83,14 +83,12 @@ async def _decode(ffmpeg, path, start, end, origin, interval):
     with TemporaryDirectory(dir=path.parent) as folder:
         root = Path(folder)
         sample = f"select='isnan(prev_selected_t)+gte(t-prev_selected_t,{interval})'"
-        filters = sample + ",scale=1280:720:force_original_aspect_ratio=decrease,showinfo"
-        limit = str(MAX_FRAMES + 1)
-        log = await run(
-            "-map", "0:v:0", "-vf", filters, "-fps_mode", "vfr", "-q:v", "3", "-frames:v", limit, str(root / "%06d.jpg")
-        )
+        # A late keyframe can extend a segment. Cap samples before showinfo records their timestamps.
+        filters = f"{sample},trim=end_frame={MAX_FRAMES},scale=1280:720:force_original_aspect_ratio=decrease,showinfo"
+        log = await run("-map", "0:v:0", "-vf", filters, "-fps_mode", "vfr", "-q:v", "3", str(root / "%06d.jpg"))
         timestamps = re.findall(rb"\bpts_time:\s*(-?[\d.eE+]+)", log)
-        if not 1 <= len(timestamps) <= MAX_FRAMES:
-            raise RuntimeError("Invalid number of sampled frames")
+        if not timestamps:
+            raise RuntimeError("No sampled frames")
         frames = [
             (origin + timedelta(seconds=float(ts)), frame.read_bytes())
             for ts, frame in zip(timestamps, sorted(root.glob("*.jpg")), strict=True)

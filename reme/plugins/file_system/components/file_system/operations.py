@@ -6,6 +6,7 @@ from functools import partial
 
 from reme.core.schema.file_path import RemePath
 from reme.core.schema.file_system_error import FileSystemError
+from reme.core.tools import tool_limits
 from reme_app.schema import ViewImageResult
 from reme.plugins.file_system.schema.shell import MutationResult
 from reme.plugins.file_system.schema import WriteCondition
@@ -145,7 +146,11 @@ class Operations:
     async def view_image(self, request, call):
         from reme_engine import view_image_bytes
 
-        data = await ScopedFileOps(call).collect(request.path)
+        images = tool_limits.get().get("_image_digests")
+        digest = images.get(request.path) if images is not None else None
+        if images is not None and not digest:
+            raise FileSystemError("permission_denied", "Image is outside the current batch")
+        data = await ScopedFileOps(call).read_image(request.path, digest)
         try:
             preview = await self.fs.engine.step(partial(view_image_bytes, detail=request.detail), data)
         except (OSError, ValueError) as exc:

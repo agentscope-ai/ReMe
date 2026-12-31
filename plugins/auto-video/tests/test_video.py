@@ -3,17 +3,18 @@
 import asyncio
 import base64
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
 
 from reme import ReMe
-from reme.plugins.context_agent.runtime.tools import invoke_tool
 from reme_auto_video.camera import media as camera
-from reme_auto_video.live import asr, media
+from reme_auto_video.live import agent, asr, media
 
 pytestmark = pytest.mark.asyncio
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+CONFIG = str(Path(__file__).resolve().parents[1] / "video.yaml")
 ROOM = "https://live.bilibili.com/"
 
 
@@ -39,7 +40,7 @@ async def test_two_rooms_and_scoped_images(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "capture", capture)
     monkeypatch.setenv("DASHSCOPE_API_KEY", "fake")
     monkeypatch.setattr(asr, "transcribe", AsyncMock(return_value={"text": "sample"}))
-    async with ReMe(workspace={"root": str(tmp_path)}, plugins=["auto-live"]) as app:
+    async with ReMe(config=CONFIG, workspace={"root": str(tmp_path)}, plugins=["auto-live"]) as app:
         job = "manage_live_sources"
         assert await call(app, job) == []
         assert not (await app.call(job, action="set", url=ROOM + "1.evil", enabled=True)).success
@@ -51,21 +52,25 @@ async def test_two_rooms_and_scoped_images(tmp_path, monkeypatch):
         assert count == 2
         rooms = await call(app, job, action="set", url=ROOM + "1", enabled=False)
         assert [r["running"] for r in rooms] == [False, True]
-        wrapper = app.graph.items["agent_wrapper", "default"]
+        wrapper = app.loaded_component("context_agent", "auto-live").agent_wrapper
 
-        async def reply(query, **kwargs):
-            args = wrapper._session_options(kwargs)["injected_job_kwargs"]
-
-            async def tool(name, **params):
-                return await invoke_tool(app.job_manager.jobs[name], params, args, {name})
-
-            items = (await tool("read_inbox")).answer["items"]
-            assert {item["source"] for item in items} == {ROOM + "1", ROOM + "2"}
-            for item in items:
-                assert item["transcript"]["text"] == "sample"
-                path = item["frames"][0]["path"]
-                assert not (await tool("view_image", path=path.replace("0.jpg", "1.jpg"))).success
-                assert (await tool("view_image", path=path)).success
+        async def reply(query, *, injected_job_kwargs):
+            with wrapper._invocation({"injected_job_kwargs": injected_job_kwargs}) as options:
+                tools = {tool.name: tool for tool in options["bound_tools"]}
+                items = (await tools["read_inbox"].invoke({})).answer["items"]
+                assert {item["source"] for item in items} == {ROOM + "1", ROOM + "2"}
+                view = tools["view_image"].invoke
+                for item in items:
+                    assert item["transcript"]["text"] == "sample"
+                    path = item["frames"][0]["path"]
+                    assert (await view({"path": path})).success
+                file = tmp_path / path.removeprefix("remefs://")
+                file.with_name("1.jpg").write_bytes(PNG)
+                assert not (await view({"path": path.replace("0.jpg", "1.jpg")})).success
+                assert not (await tools["shell"].invoke({"cmd": f"rm {path}"})).success
+                file.write_bytes(PNG + b"changed")
+                changed = await view({"path": path})
+                assert changed.metadata["file_system"]["error"]["code"] == "source_expired"
             return {"status": "completed"}
 
         wrapper.reply = reply
@@ -87,13 +92,20 @@ async def test_camera_requires_enable_and_releases_device(tmp_path, monkeypatch)
             closed.set()
 
     monkeypatch.setattr(camera, "capture", capture)
-    async with ReMe(workspace={"root": str(tmp_path)}, plugins=["auto-camera", "auto-live"]) as app:
+    async with ReMe(config=CONFIG, workspace={"root": str(tmp_path)}, lazy_components=True) as app:
+        assert not (await call(app, "manage_agent", action="list", agent_name="auto-camera"))[0]["enabled"]
+        await call(app, "manage_agent", action="disable", agent_name="auto-camera")
         assert not (await call(app, "collect_camera"))["created"]
         await asyncio.sleep(0)
         assert not opened.is_set()
         await call(app, "manage_agent", action="enable", agent_name="auto-camera")
         assert await collect(app, "camera") == 1
         assert opened.is_set()
+        await call(app, "manage_agent", action="disable", agent_name="auto-camera")
+        assert closed.is_set()
+        closed.clear()
+        await call(app, "manage_agent", action="enable", agent_name="auto-camera")
+        assert await collect(app, "camera") == 1
         await app.schedules.set_paused("collect_camera", True)
         await asyncio.wait_for(closed.wait(), 3)
         await call(app, "manage_agent", action="disable", agent_name="auto-camera")
@@ -116,7 +128,7 @@ async def test_recover_interrupted_transcription(tmp_path, monkeypatch):
     monkeypatch.setenv("DASHSCOPE_API_KEY", "fake")
     monkeypatch.setattr(asr, "transcribe", pause)
     monkeypatch.setattr(media, "capture", capture)
-    options = dict(workspace={"root": str(tmp_path)}, plugins=["auto-live"])
+    options = dict(config=CONFIG, workspace={"root": str(tmp_path)}, plugins=["auto-live"])
     async with ReMe(**options) as app:
         await call(app, "manage_live_sources", action="set", url=ROOM + "9", enabled=True)
         await call(app, "collect_live")
@@ -134,19 +146,25 @@ async def test_recover_interrupted_transcription(tmp_path, monkeypatch):
         assert not (await call(app, "collect_live"))["created"]
 
 
-async def test_offline_room_is_paused_after_one_stop_event(tmp_path, monkeypatch):
-    async def offline(url, **kwargs):
-        raise RuntimeError("offline")
-        yield
+async def test_room_recovers_after_one_disconnect_event(tmp_path, monkeypatch):
+    retries = AsyncMock()
 
-    monkeypatch.setattr(media, "capture", offline)
-    async with ReMe(workspace={"root": str(tmp_path)}, plugins=["auto-live"]) as app:
+    async def capture(url, **kwargs):
+        if retries.await_count < 5:
+            raise RuntimeError("offline")
+        now = datetime.now(UTC)
+        yield now, now, [(now, PNG)], None
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(media, "capture", capture)
+    monkeypatch.setattr(agent, "sleep", retries)
+    async with ReMe(config=CONFIG, workspace={"root": str(tmp_path)}, plugins=["auto-live"]) as app:
         await call(app, "manage_live_sources", action="set", url=ROOM + "1", enabled=True)
         assert await collect(app, "live") == 1
-        assert not (await call(app, "collect_live"))["created"]
-        async with asyncio.timeout(3):
-            while (await call(app, "manage_live_sources"))[0]["enabled"]:
-                await asyncio.sleep(0.05)
-        inbox = await app.component("inbox", "auto-live")
-        (entry,) = (await inbox.state())["ready"]
-        assert entry["item"]["status"] == "disconnected"
+        assert await collect(app, "live") == 1
+        (room,) = await call(app, "manage_live_sources")
+        assert room["enabled"] and room["running"] and room["error"] is None
+        inbox = (await app.component("context_agent", "auto-live")).inbox
+        first, second = (await inbox.state())["ready"]
+        assert first["item"]["status"] == "disconnected"
+        assert second["item"]["frames"]
