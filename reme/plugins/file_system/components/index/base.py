@@ -7,9 +7,9 @@ from typing import NamedTuple
 
 from pydantic import Field
 
-from reme.app import Application, Ref, Settings
-from reme.app.utils.concurrency import finish_cleanup
-from reme.core.component import BaseComponent
+from reme_app import Application, Ref, Settings
+from reme_app.utils import finish_cleanup
+from reme.core import BaseComponent
 from reme.core.schema.file_path import RemePath
 from reme.core.schema.file_system_error import FileSystemError
 
@@ -49,8 +49,7 @@ class BaseIndex(BaseComponent):
     def source_scope(self):
         return CallScope(read_paths=self.source_dirs)
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def _init(self):
         self.pending_limit = self.settings.pending_limit
         self._pending = {}
         self._needs_rebuild = False
@@ -264,8 +263,8 @@ class RecordIndex(BaseIndex):
 
     snapshot_kind: str
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def _init(self):
+        super()._init()
         self.groups = {}
         self.sources: dict[str, SourceState] = {}
         self.source_snapshot_valid = False

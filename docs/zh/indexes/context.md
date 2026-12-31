@@ -4,25 +4,15 @@
 
 ![目录识别会话，Markdown 正文提供摘要](../../figure/reme5/context.svg)
 
-## 从两份原文到一条项目决定
+## 检查一条记录的身份
 
-只有[两份笔记](../quick_start.md#notes)时，`project.items` 为空。按[快速开始](../quick_start.md#summary)写入项目摘要并等待[索引刷新](./overview.md)，再运行同一条查询。已有摘要时直接查询即可。
+写好[项目摘要](../quick_start.md#summary)后，用完整响应区分匹配到的记录和分页信息。
 
 ```bash
-reme list_context type=project project_name=mailer
+reme list_context type=project project_name=mailer --json
 ```
 
-返回的条目包含目录和摘要正文。
-
-```json
-{
-  "project_name": "mailer",
-  "path": "remefs://project/mailer",
-  "summary": "Keep one retry until we test deduplication. See [evidence](tue.md)."
-}
-```
-
-`path` 指向目录。把 `summary` 中的相对链接 `tue.md` 接到这个目录，就能[读取原始记录](../shell.md)。此时反查 `tue.md` 的[入链](./links.md#traverse)，也会多出 `SUMMARY.md` 这条来源。
+读取 `answer.project`。`total` 统计当前调用者能查到的项目摘要。命中示例时，`items[0].project_name` 来自目录名 `mailer`，`path` 指向目录 `remefs://project/mailer`，`summary` 来自文件正文。相对链接 `tue.md` 以这个目录为起点解析，也会在[链接图](./links.md#traverse)中形成一条边。
 
 ## 哪些文件能作为摘要？
 

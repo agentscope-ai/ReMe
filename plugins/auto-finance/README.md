@@ -2,7 +2,7 @@
 
 会议从周三改到周五，助手应该更新日程。等正式公告发布，再判断是否提醒。Auto Finance 是 ReMe 的可选插件，定时读取新闻、日历和行情，整理主题笔记，把重要变化发到 `remy` 的收件箱。
 
-`reme-auto-finance` 需要单独安装。只选择 `auto-finance` 时，框架会加载它依赖的 `context-agent`、`context` 和 `file-system`，不会启动本地会话采集或截图。[离线练习](../../docs/zh/plugins/index.md#start)还会关闭定时财经任务。
+`reme-auto-finance` 需要单独安装。使用仓库中的独立配置 `plugins/auto-finance/finance.yaml` 时，框架会加载 `context` 和 `file-system`，不会启动本地会话采集或截图。[离线练习](../../docs/zh/plugins/index.md#start)还会关闭定时财经任务。
 
 ## 先看一次改期是怎么处理的
 
@@ -10,7 +10,7 @@
 
 ```bash
 pip install -e ".[core,dev]" -e ./plugins/auto-finance
-reme config check 'plugins=["auto-finance"]'
+reme config check config=plugins/auto-finance/finance.yaml
 python -m pytest plugins/auto-finance/tests -q \
   -k "schedule_times_and_rescheduled_events or same_source_revision"
 ```
@@ -19,7 +19,7 @@ python -m pytest plugins/auto-finance/tests -q \
 
 | 从哪里看 | 这一层做什么 |
 | --- | --- |
-| [插件清单](src/reme_auto_finance/plugin.yaml) | `run_auto_finance` 先采集，再让助手处理。`min_items: 1` 表示只有一条新消息也可以处理。 |
+| [插件清单](src/reme_auto_finance/plugin.yaml) | `run_auto_finance` 先采集，再让助手处理。采集器把消息交给 `refs.recipient` 指定的 `auto-finance` 助手。`settings.inbox.min_items: 1` 表示有一条新消息即可处理。 |
 | [采集器](src/reme_auto_finance/components/connector.py) | 每个来源各记各的进度。改期消息里，`scheduled_at` 是新的计划日期。 |
 | [行情](src/reme_auto_finance/sources/market.py)和[助手](src/reme_auto_finance/components/agent.py) | 把取到的行情和消息一起交给助手。没有新新闻时，行情也可能单独更新。 |
 | [默认任务](src/reme_auto_finance/components/agent.yaml) | 告诉模型把预告和结果分开，更新同一件事的笔记，只有符合条件时才提醒。 |
@@ -28,19 +28,12 @@ python -m pytest plugins/auto-finance/tests -q \
 
 ## 启动 Auto Finance
 
-先停掉[练习服务](../../docs/zh/plugins/index.md#start)，保留 `finance-demo.yaml`。另存以下配置为 `finance-live.yaml`。它会访问真实数据源并将选中的材料发给模型，Codex 和 Claude Code 的会话采集仍然关闭。
+先停掉[练习服务](../../docs/zh/plugins/index.md#start)。从仓库根目录直接使用[独立配置](finance.yaml)。它会访问真实数据源并将选中的材料发给模型，保持本地会话和截图采集关闭。
 
 在环境变量或项目 `.env` 里设置 `LLM_API_KEY` 和 `LLM_BASE_URL`。默认 Codex 后端需要支持 Responses API 的服务，可用 `LLM_MODEL_NAME` 指定模型。
 
-```yaml
-plugins:
-  - auto-finance
-```
-
-在终端一用新工作区启动服务，保持运行。
-
 ```bash
-reme start config=finance-live.yaml workspace.root=.reme-shell-demo/finance-live
+reme start config=plugins/auto-finance/finance.yaml workspace.root=.reme-shell-demo/finance-live
 ```
 
 已有继承 `default` 的配置时，把 `auto-finance` 加进原来的 `plugins` 列表，检查会话采集范围后重启。要卸载或停止加载，见[插件管理](../../docs/zh/plugins/index.md)。
@@ -66,7 +59,7 @@ reme reminder_inbox action=list status=pending
 
 | 现象 | 检查方法 |
 | --- | --- |
-| `reme plugin list` 能看到插件，`manage_agent` 看不到 | 前者检查本地安装。确认服务使用同一个 Python 环境，启动时选中了 `auto-finance`，客户端端口正确。模型、工具和 `remy` 收件箱来自 `context-agent` 及其依赖 |
+| `reme plugin list` 能看到插件，`manage_agent` 看不到 | 前者检查本地安装。确认服务使用同一个 Python 环境，启动时选中了 `auto-finance`，客户端端口正确。模型、工具和接收提醒的 `remy` 助手来自 `default` 预设 |
 | `enabled=true`，但 `running=false` | 两轮之间通常如此。等到下一个整五分钟，再看服务日志。`run_auto_finance` 是私有定时任务，不会出现在默认服务的公开命令中 |
 | 一直没有提醒 | 默认只列出待处理提醒。用 `reme reminder_inbox action=list status=read` 查看已处理记录，用 `reme reminder_inbox action=list status=cancelled` 查看已撤销记录，再用 `get_task` 核对工作区覆盖和触发条件。成功处理也可以保持静默 |
 | 数据缺失或积压 | 查看日志中 `Skipping unavailable` 和 `Finance backlog`。行情可以单独失败。积压会分批处理，`has_pending` 表示还有待确认的输入 |
@@ -97,7 +90,7 @@ reme reminder_inbox action=list status=pending
 某个来源失败时，先保留它的进度，其他来源照常处理。这里有两个地方可能在排队。
 
 - **等着进收件箱。** 假设多个来源合计返回 23 条，采集器先交出 20 条，余下 3 条放在 `backlog` 里。下次先取这 3 条。
-- **已经进了收件箱，等助手处理。** 默认每批最多 5 项，还受字节数限制。助手读完并成功处理后，ReMe 才把这一批标为完成。未确认的消息会保留，后续采集也可以继续。
+- **已经进了收件箱，等助手处理。** 默认每批最多 5 项，还受字节数限制。助手返回 `completed` 且批次校验通过后，ReMe 会确认整批消息，漏读的内容不会自动补发。未确认的消息会保留，后续采集也可以继续。
 
 同一次采样的行情能放进一批时会一起投递。例如，2 条新闻和 4 条行情分成 2 条新闻一批、4 条行情一批。行情超过条数或字节限制时，优先把同一品种的报价放在一起。某个品种仍然放不下时才拆分它的报价。本批未收到某项行情时，保留已有结论和采样时间。
 
@@ -105,21 +98,21 @@ reme reminder_inbox action=list status=pending
 
 ### 切换存储后端
 
-要让整个服务改用 SQLite，在 `finance-live.yaml` 旁新建 `finance.yaml`，继承原配置。
+在仓库根目录新建 `finance-sqlite.yaml`，为独立服务选择 SQLite。
 
 ```yaml
-extends: finance-live.yaml
+extends: plugins/auto-finance/finance.yaml
 components:
   storage:
     finance_db:
       backend: sqlite
   file_system:
-    file-system.default:
+    default:
       refs:
         storage: finance_db
 ```
 
-停止原服务后，用 `reme start config=finance.yaml workspace.root=.reme-shell-demo/finance-sqlite` 启动。各工作区的数据彼此独立。
+停止原服务后，用 `reme start config=finance-sqlite.yaml workspace.root=.reme-shell-demo/finance-sqlite` 启动。各工作区的数据彼此独立。
 
 ## 默认任务如何判断
 
@@ -145,15 +138,15 @@ reme manage_agent action=update_task agent_name=auto-finance < finance.md
 
 [助手](src/reme_auto_finance/components/agent.py)按首次发布时间算 `age_seconds`。新闻须满足 `0 ≤ age_seconds ≤ 3600`，更正不会重置时效。日程、只有日期的公告、已收盘行情和金银快照只作背景。
 
-发送前，模型应通过 `reminder_inbox(action="list", include_read_hours=24)` 核对待处理和最近 24 小时已处理的提醒。同一事件换来源不重发，BTC 按北京时间每天最多提醒一次，即使反向越线也跳过。这些规则靠模型判断，系统只拦截相同内容的重试。进入收件箱后，送达和已读另看回执。
+发送前，模型应通过 `reminder_outbox(action="list", include_read_hours=24)` 核对待处理和最近 24 小时已处理的提醒。同一事件换来源不重发，BTC 按北京时间每天最多提醒一次，即使反向越线也跳过。这些规则靠模型判断，系统只拦截相同内容的重试。进入收件箱后，送达和已读另看回执。
 
 ## 工作区文件
 
 | 路径 | 用途 |
 | --- | --- |
 | `remefs://plugin/auto-finance/SUMMARY.md` | 用 `reme list_context type=plugin agent_name=auto-finance` 读取的摘要，主题笔记在同一目录 |
-| `remefs://agents/plugin/auto-finance/TASK.md` | 可选的自定义任务，由 `update_task` 保存，`reset_task` 删除 |
-| `remefs://agents/plugin/auto-finance/agent.json` | 首次切换开关后保存 `enabled` |
-| `remefs://agents/plugin/auto-finance/inbox.json` | 各来源游标、待确认消息及剩余队列、1,441 个分钟收盘价、日线摘要和金银请求计数 |
+| `remefs://agents/auto-finance/TASK.md` | 可选的自定义任务，由 `update_task` 保存，`reset_task` 删除 |
+| `remefs://agents/auto-finance/agent.json` | 首次切换开关后保存 `enabled` |
+| `remefs://agents/auto-finance/inbox.json` | 各来源游标、待确认消息及剩余队列、1,441 个分钟收盘价、日线摘要和金银请求计数 |
 | `remefs://agents/remy/inbox.json` | 待处理的提醒 |
 | `remefs://agents/remy/archive/*.jsonl` | 已处理或已撤销的提醒及后续回执 |

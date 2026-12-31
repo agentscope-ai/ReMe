@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 398" role="img" aria-labelledby="title desc">
+<title id="title">Where head stops reading</title>
+<desc id="desc">The Python driver feeds thirteen bytes to head. Rust consumes the first six including the newline. The rest remain unconsumed. Finish returns exit status zero.</desc>
+<defs><style>
+:root{--ink:#192e43;--sub:#485f75;--blue:#2659bc;--teal:#007568;--amber:#9b5307;--edge:#728ba4;--hair:#bdccdb}
+@media(prefers-color-scheme:dark){:root{--ink:#edf4ff;--sub:#b9cbe0;--blue:#92baff;--teal:#67dfc9;--amber:#ffbe70;--edge:#829ab5;--hair:#465c76}}
+text{text-rendering:geometricPrecision;font:600 24px -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:var(--ink);text-anchor:middle}
+.sub{font-size:20px;font-weight:450;fill:var(--sub)}
+.mono{font:500 19px ui-monospace,Menlo,Consolas,monospace;fill:currentColor}
+.cap{font-size:17px;font-weight:700;letter-spacing:1.9px;fill:currentColor}
+.ink{color:var(--ink)}.blue{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.subtone{color:var(--sub)}
+path,rect,circle{stroke-linejoin:round;stroke-linecap:round;fill:none;stroke:currentColor;stroke-width:2.4}
+.icon{stroke-width:2.8}
+.wire{stroke:var(--edge);stroke-width:2.25;marker-end:url(#arr)}
+.rule{stroke:var(--hair);stroke-width:1.5}
+.ghost{fill:currentColor;fill-opacity:.075;stroke:currentColor;stroke-opacity:.17;stroke-width:1.5}
+.band{stroke:currentColor;stroke-opacity:.48;stroke-width:1.6;fill:currentColor;fill-opacity:.032}
+.signal{display:none}
+@media(prefers-reduced-motion:no-preference){.signal{display:inline;stroke-width:3;stroke-dasharray:12 88;opacity:0;animation:go 2.5s ease-in-out 2}
+@keyframes go{0%{stroke-dashoffset:12;opacity:0}24%,70%{opacity:.95}100%{stroke-dashoffset:-87;opacity:0}}}
+</style><marker id="arr" markerUnits="userSpaceOnUse" orient="auto" markerWidth="16" markerHeight="16" refX="13" refY="8"><path d="M4 1l9 7-9 7" style="stroke:var(--edge);stroke-width:2"/></marker></defs>
+<text x="30" y="38" class="cap blue" style="text-anchor:start">PYTHON   /   FEED</text>
+<text x="930" y="39" class="sub ink" style="text-anchor:end">13 input bytes</text>
+<rect class="band teal" x="30" y="67" width="60" height="65" rx="12"/><text x="60" y="108" class=" teal" style="text-anchor:middle">f</text>
+<rect class="band teal" x="100" y="67" width="60" height="65" rx="12"/><text x="130" y="108" class=" teal" style="text-anchor:middle">i</text>
+<rect class="band teal" x="170" y="67" width="60" height="65" rx="12"/><text x="200" y="108" class=" teal" style="text-anchor:middle">r</text>
+<rect class="band teal" x="240" y="67" width="60" height="65" rx="12"/><text x="270" y="108" class=" teal" style="text-anchor:middle">s</text>
+<rect class="band teal" x="310" y="67" width="60" height="65" rx="12"/><text x="340" y="108" class=" teal" style="text-anchor:middle">t</text>
+<rect class="band teal" x="380" y="67" width="60" height="65" rx="12"/><text x="410" y="108" class=" teal" style="text-anchor:middle">↵</text>
+<rect class="band subtone" x="450" y="67" width="60" height="65" rx="12"/><text x="480" y="108" class=" subtone" style="text-anchor:middle">s</text>
+<rect class="band subtone" x="520" y="67" width="60" height="65" rx="12"/><text x="550" y="108" class=" subtone" style="text-anchor:middle">e</text>
+<rect class="band subtone" x="590" y="67" width="60" height="65" rx="12"/><text x="620" y="108" class=" subtone" style="text-anchor:middle">c</text>
+<rect class="band subtone" x="660" y="67" width="60" height="65" rx="12"/><text x="690" y="108" class=" subtone" style="text-anchor:middle">o</text>
+<rect class="band subtone" x="730" y="67" width="60" height="65" rx="12"/><text x="760" y="108" class=" subtone" style="text-anchor:middle">n</text>
+<rect class="band subtone" x="800" y="67" width="60" height="65" rx="12"/><text x="830" y="108" class=" subtone" style="text-anchor:middle">d</text>
+<rect class="band subtone" x="870" y="67" width="60" height="65" rx="12"/><text x="900" y="108" class=" subtone" style="text-anchor:middle">↵</text>
+<path class="teal" d="M30 149v8q0 6 6 6h398q6 0 6-6v-8"/>
+<text x="235" y="196" class="mono teal" style="text-anchor:middle">6 consumed</text>
+<path class="rule" d="M450 149v8q0 6 6 6h468q6 0 6-6v-8"/>
+<text x="690" y="196" class="mono subtone" style="text-anchor:middle">7 unread</text>
+<path d="M30 227H930" class="rule"/>
+<text x="30" y="268" class="cap teal" style="text-anchor:start">RUST   /   HEAD</text>
+<text x="700" y="268" class="cap blue" style="text-anchor:start">FINISH</text>
+<g class="teal" transform="translate(65 332) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-19-17h38v11h-38zM-17 4H15M-17 14H6"/></g><text x="115" y="329" class=" ink" style="text-anchor:start">One line</text><text x="115" y="358" class="mono teal" style="text-anchor:start">count = 1</text>
+<path class="wire" d="M258 332H328"/><path class="signal teal" pathLength="100" d="M258 332H328"/>
+<g class="teal" transform="translate(386 332) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M-17-19H8l9 9v29h-34z M8-19v10h9M-9-2h17M-9 6H4M-9 13H8"/></g><text x="436" y="329" class=" ink" style="text-anchor:start">First line</text><text x="436" y="358" class="mono teal" style="text-anchor:start">b"first\n"</text>
+<path class="wire" d="M600 332H666"/><path class="signal teal" pathLength="100" d="M600 332H666"/>
+<g class="blue" transform="translate(725 332) scale(0.86)"><rect class="ghost" x="-36" y="-36" width="72" height="72" rx="19"/><path class="icon" d="M19 0a19 19 0 1 1-38 0 19 19 0 1 1 38 0M-9 0l6 6L10-7"/></g><text x="775" y="329" class=" ink" style="text-anchor:start">Complete</text><text x="775" y="358" class="mono blue" style="text-anchor:start">status = 0</text>
+</svg>

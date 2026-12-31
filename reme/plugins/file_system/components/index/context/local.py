@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from reme.app import register
+from reme_app import register
 from reme.core.schema.file_path import RemePath
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.documents.markdown import starts_frontmatter
@@ -29,8 +29,8 @@ def page(items, request):
 
 @register("local")
 class LocalContextIndex(BaseContextIndex):
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def _init(self):
+        super()._init()
         self.project({}, replace=True)
 
     @property

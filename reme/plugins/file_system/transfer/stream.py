@@ -3,7 +3,7 @@
 from contextvars import ContextVar
 from tempfile import SpooledTemporaryFile
 
-from reme.app.utils.concurrency import complete_in_thread
+from reme_app.utils import complete_in_thread
 
 FILE = "application/octet-stream"
 DIRECTORY = "application/zip"

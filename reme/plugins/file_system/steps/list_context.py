@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from reme.app import FlowError, Ref, register
+from reme_app import FlowError, Ref, register
 from reme.core.schema.file_system_error import FileSystemError
 
 from ..components.index.context import BaseContextIndex
@@ -106,10 +106,9 @@ class ListContextStep(IndexQueryStep):
     input_model = ContextQuery
 
     async def execute(self, ctx):
-        self.ctx = ctx
         index = self.context_index
         await require_indexes(context_index=index)
         try:
-            return await index.query(ctx.request, await self.query_scope(index))
+            return await index.query(ctx.request, await self.query_scope(ctx, index))
         except (ValueError, FileSystemError) as exc:
             raise FlowError("invalid_request", str(exc)) from exc

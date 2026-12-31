@@ -4,22 +4,22 @@
 
 “Keep one retry” applies to the mail project. Someone resuming this session needs the next test. A different project may need a different policy.
 
-The [default preset](../../reme/builtin/config/default.yaml) delivers a reference to the same turn to three [inboxes](../../reme/plugins/connector_harness/components/inbox.py). Each agent decides what belongs in its scope.
+The [default preset](../../reme/builtin/config/default.yaml) delivers a reference to the same turn to three [inboxes](../../reme/plugins/context/components/inbox/harness.py). Each agent decides what belongs in its scope.
 
 ![The three built-in agents maintain session, project and global memory](../figure/reme5/scopes.svg)
 
 | Agent | Default directory | What to keep |
 | --- | --- | --- |
-| auto_memory | `session/<harness>/<session_id>/` | The current goal, verified progress and next step |
-| auto-project | `project/<project_name>/` | Lasting decisions, reasons and exceptions |
-| auto-dream | `global/` | Preferences that apply across projects |
-| auto-finance plugin | `plugin/auto-finance/` | Market developments, evidence and open questions |
+| `auto_memory` | `session/<harness>/<session_id>/` | The current goal, verified progress and next step |
+| `auto_project` | `project/<project_name>/` | Lasting decisions, reasons and exceptions |
+| `auto_dream` | `global/` | Preferences that apply across projects |
+| `auto-finance` plugin | `plugin/auto-finance/` | Market developments, evidence and open questions |
 
-## How a turn selects a directory
+## How a turn selects a directory {#match}
 
-[Session memory](../../reme/plugins/auto_memory/components/agent.py) uses both the harness and session ID. Two clients may both use `s42`, but the [session keys](../../reme/plugins/connector_harness/sessions/identity.py) `codex/s42` and `claude_code/s42` point to distinct directories.
+[Session memory](../../reme/plugins/context/components/agent/memory.py) uses both the harness and session ID. Two clients may both use `s42`, but the [session keys](../../reme/plugins/context/schema/session.py) `codex/s42` and `claude_code/s42` point to distinct directories.
 
-[Project memory](../../reme/plugins/auto_project/components/agent.py) matches the working directory recorded by the source. Suppose `/work` maps to `platform`, while both `/work/mailer` and `/review/mail` map to `mailer`.
+[Project memory](../../reme/plugins/context/components/agent/project.py) matches the working directory recorded by the source. Suppose `/work` maps to `platform`, while both `/work/mailer` and `/review/mail` map to `mailer`.
 
 | Working directory | Project | Reason |
 | --- | --- | --- |
@@ -28,7 +28,13 @@ The [default preset](../../reme/builtin/config/default.yaml) delivers a referenc
 | `/work/payments` | `platform` | Only the parent matches |
 | `/tmp/demo` | None | The project agent skips the turn. Other agents proceed independently |
 
-Writing a note under `project/mailer/` leaves [directory bindings](./project_memory.md#bind) unchanged. An explicit preference such as “Start every future test report with the conclusion” belongs in [global memory](../../reme/plugins/auto_dream/components/agent.py). [Plugins](../../reme/plugins/context_agent/components/agent/plugin.py) keep domain notes by agent name.
+Notes and directory bindings are stored independently. If no directory matches, see [project binding and moves](./project_memory.md#bind). [Domain plugins](../../reme/plugins/context/components/agent/plugin.py) keep their memory under each agent’s name.
+
+### What qualifies as a lasting preference?
+
+`auto_dream` can record explicit preferences for future projects. Inferred habits need evidence from independent situations. Keep one-off requests and project settings local to their scope.
+
+Tentative observations can go in `global/DRAFT.md`, marked as drafts in the body, description and tags. Drafts are searchable. Promote confirmed preferences to the summary or a topic. If the user rejects a guess, remove it without inferring the opposite.
 
 ## A summary ready for handoff
 

@@ -20,14 +20,18 @@ pip install -e ".[core,dev]"
 pip check
 ```
 
-安装时会使用 [pyproject.toml](pyproject.toml) 指定的已发布版本 `reme-engine`，开发 Python 功能无需本地编译 Rust。修改引擎本身时，请参考 [Rust 开发指南](rust/README_ZH.md)和[引擎检查流程](.github/workflows/_build-engine.yml)。
+根项目构建 `reme-ai`。[应用框架](app/README_ZH.md)有自己的版本和[发布工作流](.github/workflows/release-app.yml)。手动运行只检查安装包，推送与版本一致的 `app-vX.Y.Z` 标签才会发布。
+
+ReMe、CI 和 Docker 均按 [pyproject.toml](pyproject.toml) 锁定的版本安装已发布的 `reme-app`。ReMe 需要新接口时，先发布框架。修改框架时，请在独立环境中按[框架开发指南](app/README_ZH.md#本地开发)测试。
+
+安装时会使用 [pyproject.toml](pyproject.toml) 指定的已发布版本 `reme-engine`，开发 Python 功能无需本地编译 Rust。修改引擎本身时，请参考 [Rust 开发指南](engine/README_ZH.md)和[引擎检查流程](.github/workflows/_build-engine.yml)。
 
 ### 不接模型，先跑通一次读写
 
-在第一个终端启动文件服务。请选择新的工作区。`file_system` 预设不采集个人会话。直接运行 `reme start` 会选择 `default`，可能读取本机的 Codex 和 Claude 日志。
+在第一个终端启动文件服务。请选择新的工作区。`file-system` 插件不采集个人会话。直接运行 `reme start` 会选择 `default`，可能读取本机的 Codex 和 Claude 日志。
 
 ```bash
-reme start config=file_system workspace.root=.reme-shell-demo/contributing
+reme start 'plugins=["file-system"]' workspace.root=.reme-shell-demo/contributing
 ```
 
 在终端二进入同一仓库，执行以下命令。
@@ -47,8 +51,8 @@ reme shell cmd="cat remefs://project/demo/note.md"
 
 | 改动方向 | 代码入口 | 怎么验证 |
 | --- | --- | --- |
-| 通用 CLI、HTTP、MCP 或 Job 执行 | [应用框架](reme/app/) | 在[框架测试](tests/unit/framework/)中用空插件列表验证。除读取发行版本外，框架内部只引用 `reme.app` 中的项目代码。 |
-| ReMe 预设、文件传输或结果呈现 | [ReMe 应用](reme/core/application.py)和[协议适配](reme/core/services/) | 在 [test_file_system.py](tests/unit/test_file_system.py) 比较 HTTP 与 MCP 的访问权限。在 [test_stream_response.py](tests/unit/test_stream_response.py) 检查错误报告和结束事件。 |
+| 通用 CLI、HTTP、WebSocket、MCP 或 Job 执行 | [应用框架](app/src/) | 在[框架测试](app/tests/unit/)中用空插件列表验证。框架、版本与测试独立维护在 `app/`。 |
+| ReMe 预设、文件传输或结果呈现 | [ReMe 应用](reme/core/application/host.py)和[协议适配](reme/core/services/) | 在 [test_file_system.py](tests/unit/test_file_system.py) 比较 HTTP 与 MCP 的访问权限。在 [test_agent_events.py](app/tests/unit/test_agent_events.py) 检查错误报告和结束事件。 |
 | 存储与文件操作 | [Storage 接口](reme/plugins/file_system/components/storage/base.py)、`reme/plugins/file_system/steps/` | 模拟读取后被别人修改的文件，再尝试提交补丁，再访问未授权路径，确认原文件保持不变。 |
 | Shell 和 Python | [Shell 指南](docs/zh/shell.md)、[Python 指南](docs/zh/python.md) | 在 [test_shell_batching.py](tests/unit/test_shell_batching.py) 验证 Local 和 SQLite 的管道能否提前结束。检查嵌套 Python 调用是否保留上层限制。 参照 [Linux 命令测试](tests/unit/test_shell_linux.py) 检查输出、退出码和文件内容。 |
 | [记忆检索](docs/zh/memory_search.md) | `reme/plugins/file_system/components/index/` | 用两篇笔记复现漏检。重启、重建索引后再核对原文和行号。工作区文件是事实来源。 |
@@ -91,13 +95,13 @@ python -m pytest tests/unit/test_file_system.py::test_http_and_mcp_share_workspa
 | 修订推翻了项目正在引用的结论 | 更新结论，发送一条带依据的提醒。 |
 | 提醒已提交，但在确认本批消息前中断 | 重试同一批输入，确认最终只有一条提醒。 |
 
-[Auto Finance 清单](plugins/auto-finance/src/reme_auto_finance/plugin.yaml) 将 Agent 与同名收件箱配对。默认预设的 `manage_agent` 会自动发现已加载的 Agent。可参考[插件测试](plugins/auto-finance/tests/test_auto_finance.py)核对未确认消息和重试结果。
+[Auto Finance 清单](plugins/auto-finance/src/reme_auto_finance/plugin.yaml) 通过 `refs.recipient` 指定接收消息的助手。助手自己创建收件箱，用 `settings.inbox` 设置批次参数。通过 `extends: default` 引入的 `manage_agent` 会列出已加载的后台助手。可参考[插件测试](plugins/auto-finance/tests/test_auto_finance.py)核对未确认消息和重试结果。
 
 开始真实采集前，先[安装示例插件](docs/zh/plugins/index.md#install)并完成[离线测试](docs/zh/plugins/testing.md#tests)。
 
 ### Harness Connector
 
-对照 [Codex](reme/plugins/connector_harness/components/watcher/codex.py) 和 [Claude Code](reme/plugins/connector_harness/components/watcher/claude_code.py) 的解析器，用前面的重启用例验证去重。再模拟写入失败，检查恢复、脱敏和权限。核对 `settings.subscriptions` 指定的收件箱是否收到了消息。
+对照 [Codex](reme/plugins/context/components/connector/harness/codex.py) 和 [Claude Code](reme/plugins/context/components/connector/harness/claude_code.py) 的解析器，用前面的重启用例验证去重。再模拟写入失败，检查恢复、脱敏和权限。核对 `refs.recipients` 指定的各个助手是否收到了消息。
 
 ```bash
 python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inbox.py -q
@@ -113,8 +117,8 @@ python -m pytest tests/unit/test_harness_watchers.py tests/unit/test_harness_inb
 | 项目概览和贡献指南 | `README_ZH.md`、`README.md`、`CONTRIBUTING_ZH.md` 和 `CONTRIBUTING.md` |
 | Auto Finance | 中文用 `plugins/auto-finance/README.md`，英文用 `docs/en/plugins/auto-finance.md` |
 | Shell 性能评测 | `benchmark/performance/README_ZH.md` 和 `benchmark/performance/README.md` |
-| 智能体与工具 | [提示词生成脚本](github-pages/scripts/agent-reference.mjs)读取的助手模板和工具定义 |
-| Job 和 Skill 参考 | `reme/app/builtin/`、`reme/plugins/` 和 `reme/builtin/skills/` |
+| 智能体与工具 | [Python 导出脚本](github-pages/scripts/reference.py)读取内置模板和工具参数，[站点渲染脚本](github-pages/scripts/agent-reference.mjs)负责排版。 |
+| Job 和 Skill 参考 | `app/src/builtin/`、`reme/plugins/`、`reme/builtin/config/` 和 `reme/builtin/skills/` |
 
 按[站点指南](github-pages/README.md#validate-and-publish)安装依赖，依次完成测试、构建和预览。另开一个空工作区运行示例，核对输出。
 

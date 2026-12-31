@@ -234,6 +234,6 @@ reme shell cmd="rg -n TODO remefs://project/mailer" --json
 - **Large output.** CLI and direct HTTP calls return up to 8 MiB by default and fail above that limit. Agent and SDK [previews](../../reme/plugins/file_system/schema/file_system_config.py) default to 64 KiB and set `metadata.reme_shell.truncated` when shortened. Preview with `head` or summarize in [Python](./python.md).
 - **Partial failure.** Inspect `exit_code`, `stderr` and `changed_paths`. Earlier writes may persist. Check for appended text before retrying.
 
-## Patch a line
+## From command to file operation
 
-Once you locate a task, follow [the draft example](./memory_files.md#patch) to mark it done. A patch matches the old text before replacing it.
+[Shell execution](./shell_engine.md) explains when a pipeline stops reading and how commands share limits. To mark a task done, [apply a patch](./memory_files.md#patch) that matches the original text before replacing it.

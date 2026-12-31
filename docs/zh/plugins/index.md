@@ -1,6 +1,6 @@
 # 跑通第一个插件
 
-用 [Auto Finance](../../../plugins/auto-finance/README.md) 演示从安装到本地测试的完整过程。练习期间关闭采集和模型调用。
+用 [Auto Finance](../../../plugins/auto-finance/README.md) 验证三个结果。安装后能发现插件，加载后能读到默认任务，停用轮询后助手仍在列表中。离线练习无需获取行情或调用模型。
 
 ## 安装插件 {#install}
 
@@ -17,7 +17,7 @@ reme plugin list
 reme plugin list name=auto-finance
 ```
 
-[清单](./manifest.md)只直接依赖 `context-agent`。`selected` 表示当前配置是否直接选择了该插件。即使 `selected=false`，插件仍可能作为依赖被加载。对同一份配置执行 `reme config explain` 可以查看最终的运行计划。
+[清单](./manifest.md)只直接依赖 `context`。`selected` 表示当前配置是否直接选择了该插件。即使 `selected=false`，插件仍可能作为依赖被加载。对同一份配置执行 `reme config explain` 可以查看最终的运行计划。
 
 ## 测试离线样本 {#test}
 
@@ -25,13 +25,12 @@ reme plugin list name=auto-finance
 
 ## 启动带插件的服务 {#start}
 
-在仓库 README 旁保存 `finance-demo.yaml`。这个选择加载文件系统、上下文、助手框架和金融插件。金融 Job 已关闭，不会请求数据源。练习也不会加载会话采集和截图插件。
+在仓库 README 旁保存 `finance-demo.yaml`。它继承[独立配置](../../../plugins/auto-finance/finance.yaml)，再关闭财经轮询。只有财经助手可供管理，本地会话和截图采集保持关闭。请用全新工作区进行离线验证。
 
 ```yaml
-plugins:
-  - auto-finance
+extends: plugins/auto-finance/finance.yaml
 jobs:
-  auto-finance.run_auto_finance:
+  run_auto_finance:
     enabled: false
 ```
 
@@ -53,7 +52,7 @@ reme manage_agent action=get_task agent_name=auto-finance
 
 ## 停止与卸载 {#stop}
 
-按 Ctrl+C 停服。用 `config=file_system` 启动即可不加载插件。要从当前环境移除安装包，运行 `python -m pip uninstall reme-auto-finance`。工作区文件会保留。
+按 Ctrl+C 停服。用 `reme start 'plugins=["file-system"]'` 启动纯文件服务即可停用 Auto Finance。要从当前环境移除安装包，运行 `python -m pip uninstall reme-auto-finance`。工作区文件会保留。
 
 ## 排查问题 {#troubleshooting}
 

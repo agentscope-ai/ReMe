@@ -74,6 +74,7 @@ const guide = computed(() => {
   if (kind.value === "skill") return name.value === "reme-cli"
     ? { key: "skill", page: "quick_start_agent", anchor: "#skill" } as const
     : { key: "skill", page: "skill_config", anchor: "" } as const;
+  if (name.value === "reminder_outbox") return { key: "batch", page: "proactive", anchor: "#dedup" } as const;
   if (tool.value.access === "batch") return { key: "batch", page: "context_agent", anchor: "#inbox" } as const;
   return { key: "tool", page: "reference/jobs", anchor: "#" + name.value.replaceAll("_", "-") } as const;
 });

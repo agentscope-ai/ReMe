@@ -11,8 +11,6 @@ reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
 
 The first command reads a [background index](#refresh). If you just saved the notes, give it time to refresh. The second reads the files directly. Once indexed, the first finds `mon.md` and the second finds `tue.md`. Different wording can hide a useful result. If the first search comes up empty, try another distinctive term such as `accepted`.
 
-![Full text, tags and links come from notes. The context index uses SUMMARY.md.](../figure/reme5/index.svg)
-
 ## Choose a tool by clue {#indexes}
 
 | Clue | Tool | What to check |
@@ -23,7 +21,7 @@ The first command reads a [background index](#refresh). If you just saved the no
 | File path | `traverse` | Outgoing links and backlinks in the [link graph index](./indexes/links.md) |
 | Session, project, global or plugin memory | `list_context` | Summary bodies in the [context index](./indexes/context.md) |
 
-Both the `file_system` and `default` presets maintain full-text, tag, link graph and context indexes for project, session, global and plugin memory. Raw conversations under `resource/` stay out of full-text ranking.
+The `file-system` plugin maintains full-text, tag, link graph and context indexes for project, session, global and plugin memory. Raw conversations under `resource/` stay out of full-text ranking.
 
 ## Choose search parameters {#search}
 
@@ -45,14 +43,7 @@ Start with the top file and set `context_lines` to 0 to locate the matching line
 reme search query="mail accepted" path=remefs://project/mailer limit=1 context_lines=0
 ```
 
-With the original quick-start notes, before adding YAML headers, expect this excerpt.
-
-```text
-remefs://project/mailer/tue.md
-[1-1] The server accepted mail 42 before the client timed out.
-```
-
-Tuesday’s note says `accepted mail`. The words appear in reverse order and still match. Both occur on one line, so Tuesday ranks above Monday, which mentions only `mail`. Use `rg` in [Shell](./shell.md) to verify an exact phrase.
+With the [original notes](./quick_start.md#notes), the top match is `[1-1]` in `tue.md`. Tuesday’s note says `accepted mail`. The words appear in reverse order and still match. Both occur on one line, so Tuesday ranks above Monday, which mentions only `mail`. Use `rg` in [Shell](./shell.md) to verify an exact phrase.
 
 `[1-1]` means the excerpt starts and ends on line 1 of the source. To see what follow-up work was planned, copy the returned path and read through line 3.
 

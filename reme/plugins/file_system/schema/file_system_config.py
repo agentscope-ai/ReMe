@@ -2,8 +2,8 @@
 
 from pydantic import Field, model_validator
 
-from reme.app import Settings
-from reme.core.schema.validation import PositiveInt, StrictModel, Timeout
+from reme_app import Settings
+from reme_app.schema import PositiveInt, StrictModel, Timeout
 
 
 class EngineConfig(StrictModel):

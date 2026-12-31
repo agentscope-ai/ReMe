@@ -6,7 +6,7 @@ Two screenshots show an original appointment and a rescheduled one. To answer �
 
 Each user has a separate workspace. The assistant sees original messages and images in order. Answers, evidence locations, question types and supplied captions are withheld during ingestion and answering. The 1,333 questions come from `visual_reasoning` only. The study excludes `multi_visual_reasoning`.
 
-## Why divide by 1,333 when only 1,332 answers finished?
+## Why divide by 1,333 when only 1,332 answers finished? {#metrics}
 
 All questions count in the archived Qwen3.8-Max comparison. Each correct answer earns one point. Incorrect or unfinished answers earn zero.
 
@@ -18,7 +18,7 @@ All questions count in the archived Qwen3.8-Max comparison. Each correct answer 
 
 ReMe Image scored 809 ÷ 1,333 ≈ 60.69%. One image run and three text runs failed after ingestion. Repeated retrieval pushed a later request over the input limit.
 
-## Check the images before running
+## Check the images before running {#run}
 
 From the [archived checkout at `02256ff1`](../research.md#reproduce), follow the [setup guide](#code) for dependencies and models. Point `--dataset` to the dataset root. Check that a message’s relative path resolves under `image/`. The runner creates `mobilemem/<model>` under `--output` and stops if that subdirectory exists.
 
@@ -36,5 +36,3 @@ Check the failure stage first. For ingestion errors, inspect input files. For an
 - Audit examples · [_audit.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/mobilemem/_audit.py)
 - Judge answers · [llm_judge.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/mobilemem-judge/src/judge_mobilemem/llm_judge.py)
 - Check question coverage · [evaluation.md](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/mobilemem/docs/en/evaluation.md)
-
-[MemLens](../benchmarks/memlens.md) · [Overview](../research.md)

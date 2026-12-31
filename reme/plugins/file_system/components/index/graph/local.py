@@ -3,7 +3,7 @@
 from collections import defaultdict
 from posixpath import basename
 
-from reme.app import register
+from reme_app import register
 from reme.core.schema.file_path import RemePath
 from reme.plugins.file_system.documents.markdown import LINK_PARSER, file_links
 from reme.plugins.file_system.schema.file_link import FileLink
@@ -14,8 +14,8 @@ from .base import BaseFileGraph
 
 @register("local")
 class LocalFileGraph(BaseFileGraph):
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def _init(self):
+        super()._init()
         self.nodes = {}
         self.incoming = {}
         self.names = defaultdict(set)

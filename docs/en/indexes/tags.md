@@ -19,25 +19,18 @@ Removing `retry` from Tuesday drops just that association. A body-only edit upda
 
 The length limit applies after joining whitespace with underscores and again after case folding. For example, with a six-character limit, `Straße` expands to `strasse` and is excluded. Every tag returned by `list_tags` can be used as a search term.
 
-## Compare any and all
+## What happens to a filter with an unusable tag?
 
-Complete the [tag exercise](../memory_search.md#tags), then compare the two filters on the `mail-tags` copies.
+Start with the copies from the [tag exercise](../memory_search.md#tags). Both notes match `mail` and only Tuesday matches `retry`. Now replace the second filter with a tag containing no letters or digits.
 
 ```bash
-reme list_tags path=remefs://project/mail-tags
-reme search 'tags=["mail","retry"]' tag_match=any path=remefs://project/mail-tags
-reme search 'tags=["mail","retry"]' tag_match=all path=remefs://project/mail-tags
+reme search 'tags=["mail","💡"]' tag_match=any path=remefs://project/mail-tags
+reme search 'tags=["mail","💡"]' tag_match=all path=remefs://project/mail-tags
 ```
 
-| Query | Result for the two sample files |
-| --- | --- |
-| `list_tags` | 2 files for `mail` and 1 for `retry` |
-| `any`, the default | The union contains `mon.md` and `tue.md` |
-| `all` | The intersection contains only `tue.md` |
+With `any` the union still includes both notes through `mail`. With `all` the intersection is empty. Overlong tags work the same way. Adding `query` still applies the filter first.
 
-With `tag_match=all`, a tag that exceeds the length limit or contains no letters or digits makes the whole search return no files. For example, `["mail","💡"]` matches neither note with `all` and both notes with `any`. The same rule applies when you add a keyword query.
-
-For a keyword search, omit `tags` or pass `tags=[]` to search without a tag filter. With `tags=["   "]`, the only tag is blank, so both `all` and `any` return no files.
+When searching by keyword, omit `tags` or pass `[]` to skip tag filtering. ReMe trims each tag and keeps the first occurrence of each value. An empty or whitespace-only item makes the whole request invalid, even in `any` mode. For example, `["mail"," "]` returns `invalid_request`.
 
 ## Read tag counts with list_tags {#list-tags}
 
@@ -88,4 +81,4 @@ The [tag index](../../../reme/plugins/file_system/components/index/tag/local.py)
 
 ## What if another writer changes a note?
 
-Read existing tags with `list_frontmatter`, merge your edits and pass `path`, `key=tags` and the full array as `value` to [`update_frontmatter`](../memory_files.md). The update protects its own read and write. No lock spans both calls, so check the result when collaborating.
+Read existing tags with `list_frontmatter`, merge your edits and pass `path`, `key=memory_tags` and the full array as `value` to [`update_frontmatter`](../memory_files.md). The update protects its own read and write. No lock spans both calls, so check the result when collaborating.

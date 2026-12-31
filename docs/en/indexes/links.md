@@ -62,13 +62,15 @@ To see which notes a change to Tuesday’s conclusion might affect, follow incom
 reme traverse path=remefs://project/mailer/tue.md direction=backward depth=2
 ```
 
-The number beside each entry in `Nodes` gives the fewest links needed to reach that note from the start. Here, the direct citation is one hop away and the indirect citation is two hops away.
+The number beside each entry in `Nodes` gives the fewest links needed to reach that note from the start.
 
 ```text
 [0] remefs://project/mailer/tue.md
 [1] remefs://project/mailer/links.md
 [2] remefs://project/mailer/review.md
 ```
+
+Check the depth by changing `depth` from 2 to 1. The indirect citation `review.md` drops out. The [sample summary](../quick_start.md#summary) cites `tue.md` directly, so `SUMMARY.md` stays at depth 1 in both results if you kept it.
 
 The arrows in `Edges` preserve the original link direction. The edge’s `depth` records when the traversal first encountered it. The original `#Evidence` fragment appears as `anchor=Evidence`. When using the target as a new starting point, pass only the file URI.
 

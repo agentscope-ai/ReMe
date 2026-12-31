@@ -24,12 +24,12 @@
 
 如果问题集中在一个工具怎么用，接着读 [ExpG](./expg.md)。
 
-## 参考代码
+## 参考代码 {#code}
+
+想在当前代码中试验“保留一次重试”这条规则，可从[项目任务模板](../manage_agent.md#task)入手。下面的向量检索示例取自论文时期的代码。
 
 历史实现 `20b37414`，实验设置见原文。
 
 - 提炼经验 · [procedural_summarizer.py](https://github.com/agentscope-ai/ReMe/blob/20b37414cbb0e0dde9a38d08f2aa59edc5af0515/reme/memory/vector_based/procedural/procedural_summarizer.py)
 - 找回经验 · [procedural_retriever.py](https://github.com/agentscope-ai/ReMe/blob/20b37414cbb0e0dde9a38d08f2aa59edc5af0515/reme/memory/vector_based/procedural/procedural_retriever.py)
 - 运行 AppWorld 示例 · [run_appworld.py](https://github.com/agentscope-ai/ReMe/blob/20b37414cbb0e0dde9a38d08f2aa59edc5af0515/benchmark/appworld/run_appworld.py)
-
-[回到总览](../research.md)

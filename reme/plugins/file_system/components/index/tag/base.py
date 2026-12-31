@@ -5,7 +5,6 @@ from typing import ClassVar, Literal, TypedDict
 
 from pydantic import Field, field_validator
 
-from reme.core.constants import DEFAULT_MEMORY_TAG_KEY
 from reme.plugins.file_system import CallScope
 
 from ..base import IndexSettings, RecordIndex
@@ -27,7 +26,7 @@ class TagListResult(TypedDict):
 
 class TagSettings(IndexSettings):
     reserved_tag_keys: ClassVar[frozenset[str]] = frozenset()
-    tag_key: str = DEFAULT_MEMORY_TAG_KEY
+    tag_key: str = "memory_tags"
     max_tags_per_file: int = Field(default=20, gt=0, strict=True)
     max_tag_length: int = Field(default=64, gt=0, strict=True)
 
@@ -49,8 +48,8 @@ class BaseTagIndex(RecordIndex):
     snapshot_kind = "tag"
     settings_model = TagSettings
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
+    def _init(self):
+        super()._init()
         self._tag_key = self.settings.tag_key
         self.max_tags_per_file = self.settings.max_tags_per_file
         self.max_tag_length = self.settings.max_tag_length

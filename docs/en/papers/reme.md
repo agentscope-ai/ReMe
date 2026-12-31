@@ -24,12 +24,12 @@ The email scenario illustrates the method. The authors evaluated tool calling on
 
 For experience specific to one tool, continue to [ExpG](./expg.md).
 
-## Code references
+## Code references {#code}
+
+To try the retry rule in the current application, start with a [project task template](../manage_agent.md#task). The vector retrieval examples below use the historical code.
 
 Code at `20b37414`. See the paper for the experimental setup.
 
 - Extract procedures · [procedural_summarizer.py](https://github.com/agentscope-ai/ReMe/blob/20b37414cbb0e0dde9a38d08f2aa59edc5af0515/reme/memory/vector_based/procedural/procedural_summarizer.py)
 - Retrieve procedures · [procedural_retriever.py](https://github.com/agentscope-ai/ReMe/blob/20b37414cbb0e0dde9a38d08f2aa59edc5af0515/reme/memory/vector_based/procedural/procedural_retriever.py)
 - Run an AppWorld example · [run_appworld.py](https://github.com/agentscope-ai/ReMe/blob/20b37414cbb0e0dde9a38d08f2aa59edc5af0515/benchmark/appworld/run_appworld.py)
-
-[Overview](../research.md)

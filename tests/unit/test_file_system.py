@@ -17,15 +17,16 @@ import httpx
 import pytest
 import yaml
 from fastmcp import Client
-from native_cases import invoke, storage_components
+from jsonschema import Draft202012Validator
+from native_cases import bound_tool, invoke, restart, storage_components
 
-from reme.app.schema import FlowError
-from reme.app.services import HttpService
+from reme_app.schema import FlowError
+from reme_app.services.http import HttpService
 from reme.core.schema.file_path import BackendPath
 from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
 from reme.plugins.file_system import CallScope
 from reme.plugins.file_system.runtime.files import ScopedFileOps
-from reme.plugins.file_system.transfer.client import TransferTool, local_files
+from reme.plugins.file_system.transfer.client import local_files
 from reme.plugins.file_system.transfer.stream import DIRECTORY, FILE, run_transfer
 
 
@@ -35,8 +36,8 @@ async def mcp_client(app):
 
     from fastmcp import FastMCP
 
-    from reme.app.core.access.policy import Caller
-    from reme.app.services.mcp import make_tool
+    from reme_app.core import Caller
+    from reme_app.services.mcp import make_tool
 
     server = FastMCP("reme")
     caller = Caller(protocol="mcp")
@@ -49,7 +50,7 @@ async def mcp_client(app):
 
 def test_unknown_workspace_directory_is_rejected(make_app):
     with pytest.raises(ValueError, match="sesion_dir"):
-        make_app("default", sesion_dir="notes")
+        make_app("default", workspace={"sesion_dir": "notes"})
 
 
 def test_cli_patch_from_stdin(tmp_path):
@@ -59,7 +60,7 @@ def test_cli_patch_from_stdin(tmp_path):
             "-m",
             "reme.__main__",
             "run",
-            "config=file_system",
+            'plugins=["file-system"]',
             f"workspace.root={tmp_path}",
             "apply_patch",
             "--json",
@@ -98,7 +99,7 @@ async def test_list_frontmatter_reads_visible_markdown_without_an_index(make_app
             "status": {"count": 2, "done": False, "owner": None},
         },
     }
-    async with make_app(components={"file_system": {"default": {"read_only": True}}}) as app:
+    async with make_app(components={"file_system": {"default": {"settings": {"read_only": True}}}}) as app:
         result = await invoke(app, "list_frontmatter", path=root)
         assert result.success
         assert result.answer["items"] == [
@@ -123,7 +124,7 @@ async def test_list_frontmatter_single_file_skips_directory_scan(make_app, tmp_p
     (directory / "one.MD").write_text("---\nactive: true\n---")
     root = "remefs://resource/mail"
     path = f"{root}/one.MD"
-    async with make_app(components={"file_system": {"default": {"limits": {"max_entries": 1}}}}) as app:
+    async with make_app(components={"file_system": {"default": {"settings": {"limits": {"max_entries": 1}}}}}) as app:
         directory_result = await invoke(app, "list_frontmatter", path=root)
         assert directory_result.metadata["file_system"]["error"]["code"] == "limit_exceeded"
         result = await invoke(app, "list_frontmatter", path=path)
@@ -140,7 +141,7 @@ async def test_list_frontmatter_stops_at_the_header(make_app, tmp_path):
     (directory / "a.md").write_bytes(header + body)
     (directory / "b.md").write_bytes(body)
     limits = {"max_total_read_bytes": 400 * 1024}
-    async with make_app(components={"file_system": {"default": {"limits": limits}}}) as app:
+    async with make_app(components={"file_system": {"default": {"settings": {"limits": limits}}}}) as app:
         result = await invoke(app, "list_frontmatter", path="remefs://resource/mail")
         assert result.success, result.answer
         assert [item["frontmatter"] for item in result.answer["items"]] == [
@@ -244,7 +245,7 @@ async def test_frontmatter_writes_custom_json_values(make_app):
 
 @pytest.mark.parametrize("key", ["memory_tags", "topics"])
 async def test_frontmatter_rejects_unsearchable_tag_values_before_writing(make_app, key):
-    async with make_app(components={"tag_index": {"default": {"tag_key": key}}}) as app:
+    async with make_app(components={"tag_index": {"default": {"settings": {"tag_key": key}}}}) as app:
         path = "remefs://project/note.md"
         assert (await invoke(app, "shell", cmd=f"echo hello > {path}")).success
         for value in ('["retry"]', "retry", None, [True], ["retry", {}], [" "]):
@@ -263,7 +264,7 @@ async def test_frontmatter_rejects_unsearchable_tag_values_before_writing(make_a
 async def test_frontmatter_counts_distinct_indexed_tags_before_writing(make_app, storage, key, limit):
     components = storage_components(storage)
     if key == "topics":
-        components["tag_index"] = {"default": {"tag_key": key, "max_tags_per_file": limit}}
+        components["tag_index"] = {"default": {"settings": {"tag_key": key, "max_tags_per_file": limit}}}
     path = "remefs://project/note.md"
     expected = [f"Topic {i}" for i in range(limit)]
     tags = [*expected, "TOPIC_0", "  topic   0 "]
@@ -561,7 +562,7 @@ async def test_single_workspace_owner(make_app, tmp_path):
                 "-m",
                 "reme",
                 "run",
-                "config=file_system",
+                'plugins=["file-system"]',
                 f"workspace.root={first.paths.workspace}",
                 "shell",
                 "cmd=echo lost > remefs://project/note.md",
@@ -584,11 +585,12 @@ async def test_local_mounts_share_concurrent_appends(make_app, tmp_path):
 
     components = {
         "storage": {"other": {"backend": "local"}},
-        "file_system": {"other": {"backend": "base", "storage": "other"}},
+        "file_system": {"other": {"backend": "base", "refs": {"storage": "other"}}},
     }
     async with make_app(components=components) as app:
         first = await app.component("file_system")
         second = await app.component("file_system", "other")
+        assert first.storage.workspace is second.storage.workspace
         path = RemePath.parse("remefs://project/note.md")
         results = await asyncio.gather(
             first.shell(ShellRequest(cmd=f"echo A >> {path}"), scope=writable(path)),
@@ -642,7 +644,7 @@ async def test_local_mutation_serializes_parent_rename(make_app, tmp_path, monke
 
         def verify(info, expected):
             token = guard(info, expected)
-            assert storage._publish_lock.locked()
+            assert storage.workspace.publish.locked()
             if os.name != "nt":
                 # A local editor can still rename a directory outside ReMe.
                 (project / "live").rename(project / "old")
@@ -665,13 +667,13 @@ async def test_local_mutation_serializes_parent_rename(make_app, tmp_path, monke
 )
 def test_workspace_lock_cannot_be_a_directory(make_app, key, path):
     with pytest.raises(ValueError, match="workspace lock"):
-        make_app(**{key: path})
-    assert getattr(make_app(**{key: "notes/.reme.lock"}).config.workspace, key) == "notes/.reme.lock"
+        make_app(workspace={key: path})
+    assert getattr(make_app(workspace={key: "notes/.reme.lock"}).config.workspace, key) == "notes/.reme.lock"
 
 
 def test_local_storage_rejects_client_disk_setting(make_app):
     with pytest.raises(ValueError, match="_client_disk"):
-        make_app(components={"storage": {"local": {"backend": "local", "_client_disk": True}}})
+        make_app(components={"storage": {"local": {"backend": "local", "settings": {"_client_disk": True}}}})
 
 
 @pytest.mark.parametrize("write", [False, True])
@@ -691,10 +693,12 @@ async def test_client_disk_transfer_round_trip(make_app, tmp_path):
     source = disk / "note.md"
     source.write_bytes(b"evidence")
     target = disk / "copies/note.md"
-    async with make_app() as app:
+
+    async with make_app(transfer_dirs={"test": str(disk)}) as app:
         for name, path in (("upload", source), ("download", target)):
-            tool = TransferTool(app.job_manager.jobs[name], disk)
-            result = await tool(local_path=str(path), remefs_path="remefs://project/note.md")
+            arguments = {"local_path": str(path), "remefs_path": "remefs://project/note.md"}
+            with bound_tool(app, name) as tool:
+                result = await tool.invoke(arguments)
             assert result.success, result.answer
     assert target.read_bytes() == source.read_bytes()
 
@@ -711,7 +715,7 @@ def test_local_storage_cannot_mount_the_workspace_lock():
 def test_directory_errors_identify_the_config_field(path):
     from pydantic import ValidationError
 
-    from reme.core.settings import WorkspaceDirectories
+    from reme.core import WorkspaceDirectories
     from reme.plugins.file_system.schema.storage_config import (
         LocalStorageConfig,
         SSHStorageConfig,
@@ -729,13 +733,13 @@ def test_directory_errors_identify_the_config_field(path):
 
 def test_workspace_scopes_reject_equivalent_directory_spellings(make_app):
     with pytest.raises(ValueError, match="project_dir overlaps"):
-        make_app(agent_dir="Privé/sessions", project_dir="PRIVE\u0301")
+        make_app(workspace={"agent_dir": "Privé/sessions", "project_dir": "PRIVE\u0301"})
 
 
 @pytest.mark.parametrize("storage_workspace", ["local", "sftp"], indirect=True)
 async def test_storage_protects_private_paths_and_their_ancestors(storage_workspace):
     start, _ = storage_workspace
-    async with start(agent_dir="Privé/sessions", storage_dir="Privé/data") as app:
+    async with start(workspace={"agent_dir": "Privé/sessions", "storage_dir": "Privé/data"}) as app:
         storage = (await app.component("file_system")).storage
         parent = BackendPath(("PRIVE\u0301",))
         for path in (parent.child("sessions"), parent.child("data").child("db"), BackendPath((".REME.LOCK",))):
@@ -771,10 +775,10 @@ async def test_python_reads_shell_output_without_a_model(make_app):
         assert matches.success and matches.answer == "remefs://project/mailer/a.md:1:hello\n"
 
 
-@pytest.mark.parametrize("preset", ["file_system", "default"])
+@pytest.mark.parametrize("preset", [None, "default"], ids=["file-system", "default"])
 async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset):
     workspace = tmp_path / "workspace"
-    async with make_app(preset, project_dir="notes/projects") as app:
+    async with make_app(preset, workspace={"project_dir": "notes/projects"}) as app:
         roots = {"notes/projects", "session", "global", "plugin"}
         for root in roots | {"resource"}:
             assert (workspace / root).is_dir()
@@ -798,12 +802,12 @@ async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset
             assert not (workspace / root / "note.md").exists()
 
 
-@pytest.mark.parametrize("preset", ["file_system", "default"])
+@pytest.mark.parametrize("preset", [None, "default"], ids=["file-system", "default"])
 async def test_resource_transfer_and_preview_follow_configured_roots(make_app, preset):
     png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGMQaPgHQQxwFgBXyAlV9mmW3QAAAABJRU5ErkJggg=="
     )
-    async with make_app(preset, resource_dir="assets") as app:
+    async with make_app(preset, workspace={"resource_dir": "assets"}) as app:
         for root in ["assets", "project", "global", "session", "plugin"]:
             path = f"remefs://{root}/image.png"
             channel = {"data": BytesIO(png), "media": FILE}
@@ -905,7 +909,7 @@ async def test_tools_reject_relative_paths_before_mutation(make_app):
 
 @pytest.mark.parametrize(
     ("other", "matches_all"),
-    [("x" * 65, False), ("💡", False), ("   ", False), (" MAIL ", True)],
+    [("x" * 65, False), ("💡", False), (" MAIL ", True)],
 )
 async def test_search_tag_matching_after_normalization(make_app, tmp_path, other, matches_all):
     note = tmp_path / "workspace/project/mail.md"
@@ -921,15 +925,33 @@ async def test_search_tag_matching_after_normalization(make_app, tmp_path, other
             assert hits.success and [hit["path"] for hit in hits.metadata["results"]] == expected
 
 
-@pytest.mark.parametrize("mode", ["all", "any"])
-async def test_keyword_search_distinguishes_empty_and_blank_tags(make_app, mode):
+def test_search_normalizes_tags_once_in_input_order():
+    from reme.plugins.file_system.steps.search import SearchRequest
+
+    request = SearchRequest(tags=[" retry ", "mail", "retry", "two words", " mail "])
+    assert request.tags == ["retry", "mail", "two words"]
+
+
+async def test_search_schema_and_job_reject_blank_tags(make_app):
     async with make_app() as app:
+        schema = Draft202012Validator(app.job_manager.jobs["search"].schema())
+        for params in (
+            {"tags": [""]},
+            {"tags": [" \t"]},
+            {"query": "quasar", "tags": ["   "]},
+            {"tags": ["mail", " "], "tag_match": "all"},
+            {"query": "quasar", "tags": [" ", "mail"], "tag_match": "any"},
+        ):
+            assert not schema.is_valid(params), params
+            result = await invoke(app, "search", **params)
+            assert not result.success and result.metadata["error"]["code"] == "invalid_request"
+
         path = "remefs://project/mail.md"
         assert (await invoke(app, "shell", cmd=f"echo quasar > {path}")).success
-        for tags, expected in [([], [path]), (["   "], [])]:
-            result = await invoke(app, "search", query="quasar", tags=tags, tag_match=mode)
-            assert result.success
-            assert [hit["path"] for hit in result.metadata["results"]] == expected
+        params = {"query": "quasar", "tags": []}
+        schema.validate(params)
+        result = await invoke(app, "search", **params)
+        assert result.success and [hit["path"] for hit in result.metadata["results"]] == [path]
 
 
 @pytest.mark.parametrize(
@@ -978,14 +1000,10 @@ async def test_search_after_restart(make_app):
     async with make_app() as app:
         cmd = "printf '%s' '---\nmemory_tags: [Live]\n---\ntoday' > remefs://project/live.md"
         assert (await invoke(app, "shell", cmd=cmd)).success
-    async with make_app() as app:
+    async with restart(app) as app:
         await (await app.component("tag_index")).refresh()
         result = await invoke(app, "search", tags=["Live"])
         assert [item["path"] for item in result.answer["items"]] == ["remefs://project/live.md"]
-
-
-def http_service(app):
-    return HttpService(app)
 
 
 async def test_search_tag_limits_and_read_scope(make_app, tmp_path):
@@ -1002,7 +1020,7 @@ async def test_search_tag_limits_and_read_scope(make_app, tmp_path):
         ("any", ["other", "later", "mail"], visible),
     ]
     async with make_app(
-        components={"tag_index": {"default": {"max_tag_length": 5, "max_tags_per_file": 2}}},
+        components={"tag_index": {"default": {"settings": {"max_tag_length": 5, "max_tags_per_file": 2}}}},
         allowed_paths=scope["_allowed_paths"],
     ) as app:
         async with mcp_client(app) as mcp:
@@ -1020,7 +1038,7 @@ async def test_search_tag_limits_and_read_scope(make_app, tmp_path):
 
 async def test_http_and_mcp_share_workspace(make_app):
     async with make_app() as app:
-        service = http_service(app)
+        service = HttpService(app)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=service.api), base_url="http://127.0.0.1"
         ) as http:
@@ -1046,7 +1064,7 @@ def test_allowed_paths_configuration(make_app):
             make_app(allowed_paths=[path])
     with pytest.raises(ValueError, match="allowed_paths"):
         make_app(jobs={"shell": {"allowed_paths": ["project/team"]}})
-    step = {"backend": "fs_shell_step", "allowed_paths": ["remefs://project/team"]}
+    step = {"backend": "fs_shell_step", "settings": {"allowed_paths": ["remefs://project/team"]}}
     with pytest.raises(ValueError, match="specify allowed_paths once"):
         make_app(jobs={"shell": {"allowed_paths": ["remefs://project"], "steps": [step]}})
 
@@ -1074,13 +1092,64 @@ async def test_allowed_paths_share_scope_across_stores(storage_workspace):
         assert not denied.success and denied.metadata["error"]["code"] == "forbidden"
 
 
+@pytest.mark.parametrize(
+    "job, component, method, params",
+    [
+        ("shell", "file_system", "shell", {"cmd": "cat remefs://project/b.md"}),
+        ("search", "keyword_index", "search_passages", {"query": "quasar"}),
+    ],
+)
+async def test_concurrent_job_scopes_isolate_grants_and_cancellation(
+    make_app, tmp_path, monkeypatch, job, component, method, params
+):
+    root = tmp_path / "workspace/project"
+    root.mkdir(parents=True)
+    for name in ("a.md", "b.md"):
+        (root / name).write_text("quasar " + name)
+    a, b = "remefs://project/a.md", "remefs://project/b.md"
+    scopes, release = asyncio.Queue(), asyncio.Event()
+
+    async with make_app(allowed_paths=["remefs://project"]) as app:
+        target = await app.component(component)
+        run = getattr(target, method)
+
+        async def paused(*args, scope, **kwargs):
+            scopes.put_nowait(scope)
+            await release.wait()
+            return await run(*args, scope=scope, **kwargs)
+
+        monkeypatch.setattr(target, method, paused)
+        async with asyncio.timeout(10), asyncio.TaskGroup() as group:
+            first = group.create_task(invoke(app, job, _allowed_paths=[a], **params))
+            left = await scopes.get()
+            running = await app.call("manage_jobs", action="running", name=job)
+            (record,) = running.answer["items"]
+            second = group.create_task(invoke(app, job, _allowed_paths=[b], **params))
+            right = await scopes.get()
+            assert left.allows(a) and not left.allows(b)
+            assert right.allows(b) and not right.allows(a)
+
+            cancel = await app.call(
+                "manage_jobs",
+                action="cancel",
+                name=job,
+                execution_id=record["execution_id"],
+                expected_worker_id=record["worker_id"],
+            )
+            assert cancel.success and (await first).metadata["error"]["code"] == "cancelled"
+            assert left.stop_event.is_set() and not right.stop_event.is_set()
+            release.set()
+        result = second.result()
+        assert result.success and "quasar b.md" in result.answer and "a.md" not in result.answer
+
+
 async def test_service_and_job_permissions_intersect(make_app, tmp_path):
     (tmp_path / "workspace/project/team/shared").mkdir(parents=True)
     async with make_app(
         jobs={"apply_patch": {"allowed_paths": ["remefs://project/team"]}},
         allowed_paths=["remefs://project/team/shared", "remefs://project/other"],
     ) as app:
-        service = http_service(app)
+        service = HttpService(app)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=service.api), base_url="http://127.0.0.1"
         ) as http:
@@ -1116,7 +1185,7 @@ async def test_index_reconciliation_and_resource_cleanup_are_independent(make_ap
 
 async def test_native_overrides_and_display_budget(make_app):
     settings = {"engine": {"limits": {"input_chunk_bytes": 3}}, "limits": {"display_bytes": 16}}
-    async with make_app(components={"file_system": {"default": settings}}) as app:
+    async with make_app(components={"file_system": {"default": {"settings": settings}}}) as app:
         fs = await app.component("file_system")
         assert fs.engine.input_chunk_bytes == 3
         assert fs.engine.operation_limits["max_output_bytes"] == fs.limits.max_pipe_bytes
@@ -1165,7 +1234,7 @@ async def test_index_scan_skips_symlinks_without_relaxing_shell(make_app, tmp_pa
 @pytest.mark.parametrize("operation", ["redirect", "python", "upload", "delete", "move_parent", "replace"])
 async def test_resource_mutations_wait_for_publication(make_app, monkeypatch, storage, operation):
     components = storage_components(storage)
-    async with make_app(resource_dir="assets/raw", components=components) as app, asyncio.timeout(20):
+    async with make_app(workspace={"resource_dir": "assets/raw"}, components=components) as app, asyncio.timeout(20):
         path = "remefs://assets/raw/session/messages.jsonl"
         assert (await invoke(app, "shell", cmd="mkdir remefs://assets/raw/session")).success
         assert (await invoke(app, "shell", cmd=f"echo original > {path}")).success

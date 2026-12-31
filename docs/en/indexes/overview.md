@@ -2,6 +2,8 @@
 
 A note can be readable with `cat` while `search` is still catching up. Even after search finds the note, `list_context` can be empty because it looks for saved summaries.
 
+![Full text, tags and links come from notes. The context index uses SUMMARY.md.](../../figure/reme5/index.svg)
+
 ## What can one note tell you?
 
 Start with the [two mail notes](../quick_start.md#notes). Keep the originals, use copies for tags and create separate files for references and the project summary.
@@ -13,7 +15,7 @@ Start with the [two mail notes](../quick_start.md#notes). Keep the originals, us
 | Which decisions depend on Tuesday’s note? | The [link graph](./links.md) stores sources, targets and anchors | `traverse` |
 | How many retries did the team choose? | The [context index](./context.md) organizes existing summaries by scope | `list_context` |
 
-The [built-in configuration](../../../reme/builtin/config/file_system.yaml) points all four indexes at Markdown files under session, project, global and plugin memory roots. Raw transcripts in `resource/` are outside these roots. The context index also requires a recognized summary name and directory depth.
+The [file system plugin](../../../reme/plugins/file_system/plugin.yaml) points all four indexes at Markdown files under session, project, global and plugin memory roots. Raw transcripts in `resource/` are outside these roots. The context index also requires a recognized summary name and directory depth.
 
 ## How does a write become searchable?
 

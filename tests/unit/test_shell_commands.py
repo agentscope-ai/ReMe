@@ -7,7 +7,7 @@ import pytest
 from native_cases import invoke, storage_components
 
 from reme import ReMe
-from reme.app.core import Caller
+from reme_app.core import Caller
 from reme.plugins.file_system import CallScope
 
 ROOT = "remefs://project"
@@ -38,12 +38,12 @@ async def test_stat_text_and_formats(make_app, storage):
 
 @pytest.mark.parametrize("absent", [True, False])
 async def test_only_shell_is_published(tmp_path, absent):
-    jobs = {"file-system.python": {"expose": False}}
+    jobs = {"python": {"expose": False}}
     if not absent:
-        jobs["file-system.python"]["steps"] = [
+        jobs["python"]["steps"] = [
             {"backend": "fs_python_step", "settings": {"commands": ["cat"], "read_paths": ["project_dir"]}}
         ]
-    async with ReMe(config="file_system", workspace={"root": str(tmp_path)}, jobs=jobs) as app:
+    async with ReMe(plugins=["file-system"], workspace={"root": str(tmp_path)}, jobs=jobs) as app:
         assert "python" not in app.job_manager.public(Caller(protocol="http"))
         await shell(app, f"echo note > {NOTE}")
         for name in ("python", "python3"):
@@ -63,8 +63,8 @@ async def test_only_shell_is_published(tmp_path, absent):
     "options",
     [
         {"jobs": {"python": {"enabled": False}}},
-        {"components": {"file_system": {"default": {"commands": ["cat", "echo"]}}}},
-        {"jobs": {"shell": {"steps": [{"backend": "fs_shell_step", "commands": ["cat"]}]}}},
+        {"components": {"file_system": {"default": {"settings": {"commands": ["cat", "echo"]}}}}},
+        {"jobs": {"shell": {"steps": [{"backend": "fs_shell_step", "settings": {"commands": ["cat"]}}]}}},
     ],
 )
 async def test_neither_interpreter_bypasses_denial(make_app, options):
@@ -77,7 +77,7 @@ async def test_neither_interpreter_bypasses_denial(make_app, options):
 
 async def test_same_sandbox_permissions_and_static_source(make_app):
     async with make_app(
-        components={"file_system": {"default": {"commands": ["python3", "cat", "echo", "xargs"]}}}
+        components={"file_system": {"default": {"settings": {"commands": ["python3", "cat", "echo", "xargs"]}}}}
     ) as app:
         fs = await app.component("file_system")
         for name in ("python", "python3"):
@@ -214,7 +214,9 @@ cat {ROOT}/outer {NOTE}"""
 
 
 async def test_block_output_preflight_and_limits(make_app):
-    async with make_app(components={"file_system": {"default": {"limits": {"max_redirect_bytes": 6}}}}) as app:
+    async with make_app(
+        components={"file_system": {"default": {"settings": {"limits": {"max_redirect_bytes": 6}}}}}
+    ) as app:
         for cmd, error in [
             (
                 f"echo bad > {NOTE}; if false; then for n in a; do echo x; done > remefs://global/x; fi",
@@ -298,7 +300,9 @@ async def test_head_cannot_hide_a_failure_from_a_writer(make_app, storage):
 
 
 async def test_static_validation_precedes_writes_and_keeps_binary_input(make_app):
-    async with make_app(components={"file_system": {"default": {"python": {"max_code_bytes": 128}}}}) as app:
+    async with make_app(
+        components={"file_system": {"default": {"settings": {"python": {"max_code_bytes": 128}}}}}
+    ) as app:
         for command in (
             "python3 -c 'print(1)" + " " * 128 + "'",
             "echo \0",

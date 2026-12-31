@@ -8,16 +8,15 @@ from pathlib import Path
 
 import httpx
 
-from reme.app import FlowError, Response
-from reme.core.constants import FILE_TRANSFER_JOBS
-from reme.core.prompt import PromptHandler
-from reme.core.schema.file_path import RemePath
-from reme.core.schema.file_system_error import FileSystemError
-from reme.core.schema.file_transfer import TransferRequest
+from reme_app import FlowError, Response
+from reme_app.utils import PromptHandler
+from reme.core.schema import FileSystemError, RemePath, TransferRequest
+from reme.core.schema.file_transfer import FILE_TRANSFER_JOBS
 
 from .. import CallScope, FileSystem
 from ..components.storage import LocalStorage
 from ..runtime.records import writable
+from ..schema.storage_config import LocalStorageConfig
 from .files import export, receive
 from .stream import FILE, chunks, collect_stream, run_transfer, spool
 
@@ -30,17 +29,21 @@ class TransferError(ValueError):
         super().__init__(json.dumps({"error": message, "progress": self.progress}, ensure_ascii=False))
 
 
+class _ClientDiskConfig(LocalStorageConfig):
+    anchor: Path
+
+
 class _ClientDisk(LocalStorage):
     """Client-selected paths use the drive root and have no ReMe workspace directories."""
 
-    def __init__(self, path: Path):
-        super().__init__()
-        self._anchor = Path(path.anchor)
-        self._reserved = ()
+    settings_model = _ClientDiskConfig
+
+    def _private_roots(self):
+        return ()
 
     @property
     def paths(self):
-        return replace(super().paths, workspace=self._anchor)
+        return replace(super().paths, workspace=self.settings.anchor)
 
 
 @asynccontextmanager
@@ -51,33 +54,34 @@ async def local_files(local_path, *, write: bool):
     # Pinned directory traversal rejects symlinks in every path component.
     root = RemePath(tuple(path.parts[1:]))
     scope = writable(root) if write else CallScope(read_paths=[root])
-    async with _ClientDisk(path) as storage, FileSystem(storage=storage) as fs, fs.files(scope=scope) as files:
+    storage = _ClientDisk(settings={"anchor": Path(path.anchor)})
+    async with storage, FileSystem(refs={"storage": storage}) as fs, fs.files(scope=scope) as files:
         yield files, root
 
 
+def transfer_schema(prompt: PromptHandler) -> dict:
+    """Describe client-side transfer arguments without binding a local directory."""
+    model = TransferRequest.model_json_schema()
+    for field, schema in model["properties"].items():
+        schema["description"] = prompt.get_prompt(f"{field}_description")
+    return model
+
+
 class TransferTool:
-    """Bind a disk grant to a local Job or the HTTP client on the agent machine."""
+    """Apply the local disk grant when an agent calls a transfer Job."""
 
     def __init__(self, job, directory: Path):
-        self.name = job.name
-        self.full_name = job.full_name
         self.directory = directory
         self.job = job
-        self.config = job.config
         self.prompt = PromptHandler.for_class(TransferTool, job.app.config.language)
         grant = self.prompt.prompt_format("grant", directory=directory)
         self.description = f"{job.description}\n\n{grant}".strip()
 
     def schema(self):
-        model = TransferRequest.model_json_schema()
-        for field, schema in model["properties"].items():
-            schema["description"] = self.prompt.get_prompt(f"{field}_description")
-        return model
+        return transfer_schema(self.prompt)
 
-    async def __call__(self, **arguments):
+    async def __call__(self, call, arguments):
         try:
-            if not self.config.enabled:
-                raise ValueError(f"Job is unavailable as a transfer tool: {self.name}")
             request = TransferRequest.model_validate(arguments)
             path = Path(request.local_path)
             if not path.is_absolute() or ".." in path.parts or not path.is_relative_to(self.directory):
@@ -86,10 +90,7 @@ class TransferTool:
             if path.is_relative_to(workspace) or workspace.is_relative_to(path):
                 raise ValueError("Use remefs_path to access the workspace")
 
-            async def run(**params):
-                return await self.job.app.job_manager.call_visible(self.job, params, self.job.app._caller())
-
-            receipt = await transfer(FILE_TRANSFER_JOBS[self.full_name], job=run, **request.model_dump())
+            receipt = await transfer(FILE_TRANSFER_JOBS[self.job.full_name], job=call, **request.model_dump())
             return Response(answer=receipt)
         except (ValueError, OSError, FileSystemError, httpx.HTTPError) as exc:
             return Response().fail(FlowError("transfer_failed", str(exc)))
@@ -114,7 +115,7 @@ async def _upload(client, job, uri, media, data, overwrite, progress):
         # Only a complete server receipt can confirm which writes were committed.
         progress["outcome"] = "unknown"
         reply = await client.post(
-            "/jobs/file-system.upload",
+            "/jobs/upload",
             params={"remefs_path": uri, "overwrite": overwrite},
             headers={"Content-Type": media, "Content-Length": str(data.tell())},
             content=chunks(data),
@@ -137,7 +138,7 @@ async def _download(client, job, uri, data, limits):
         if not result.success:
             raise ValueError(result.metadata["error"]["message"])
         return channel["media"]
-    async with client.stream("POST", "/jobs/file-system.download", json={"remefs_path": uri}) as reply:
+    async with client.stream("POST", "/jobs/download", json={"remefs_path": uri}) as reply:
         reply.raise_for_status()
         media = reply.headers["content-type"].split(";")[0]
         limit = limits.max_file_bytes if media == FILE else limits.max_total_write_bytes

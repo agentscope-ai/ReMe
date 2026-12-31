@@ -3,13 +3,7 @@
 import asyncio
 import time
 from collections import defaultdict
-from collections.abc import Callable
-from contextlib import (
-    AbstractAsyncContextManager,
-    AsyncExitStack,
-    contextmanager,
-    suppress,
-)
+from contextlib import AsyncExitStack, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from encodings.utf_8 import IncrementalDecoder
@@ -43,20 +37,13 @@ class CallScope:
     capture_output: bool = field(default=False, kw_only=True)
 
     python_enabled: bool = True
-    summary: RemePath | None = None
     snapshot: ReadOnlyTree | None = None
-    image_digest: str | None = None
-    write_guard: Callable[["ExecutionContext"], AbstractAsyncContextManager] | None = None
 
     def __post_init__(self):
         if self.stop_event is not None and not isinstance(self.stop_event, asyncio.Event):
             raise FileSystemError("invalid_scope", "stop_event must be an asyncio.Event")
         object.__setattr__(self, "read_paths", grants(self.read_paths))
         object.__setattr__(self, "write_paths", grants(self.write_paths))
-        if self.snapshot:
-            pinned = PathGrant(RemePath(self.snapshot.root.parts))
-            if any(pinned.intersection(grant) for grant in self.write_paths):
-                raise FileSystemError("invalid_scope", "write paths overlap a read-only snapshot")
         if self.commands is not None:
             if not isinstance(self.commands, (list, tuple, set, frozenset)) or not all(
                 isinstance(name, str) for name in self.commands
@@ -104,10 +91,7 @@ class CallScope:
             capture_output=self.capture_output and other.capture_output,
             stop_event=self.stop_event,
             python_enabled=self.python_enabled and other.python_enabled,
-            summary=self.summary or other.summary,
             snapshot=self.snapshot or other.snapshot,
-            image_digest=self.image_digest or other.image_digest,
-            write_guard=self.write_guard or other.write_guard,
             nested_python=(
                 self.nested_python.intersect(other.nested_python)
                 if self.nested_python is not None and other.nested_python is not None
@@ -117,6 +101,8 @@ class CallScope:
 
     def allows(self, path, *, write=False, navigation=False):
         path = RemePath.parse(path)
+        if write and self.snapshot and self.snapshot.overlaps(path):
+            return False
         roots = self.write_paths if write else self.read_paths
         return any(grant.covers(path) or navigation and grant.path.is_within(path) for grant in roots)
 
@@ -319,7 +305,7 @@ class ExecutionContext:
             self._invocation.reset(token)
 
     async def mutate(self, operation, kind, *, subtree=False):
-        from reme.app.utils.concurrency import finish_cleanup
+        from reme_app.utils import finish_cleanup
 
         task = asyncio.create_task(operation)
         try:

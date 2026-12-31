@@ -16,9 +16,9 @@ from reme.core.schema.file_path import RemePath
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system import CallScope, ReadOnlyTree
 from reme.plugins.file_system.components.storage import LocalStorage, SQLiteStorage
-from reme.plugins.file_system.schema.file_system import FileBlob
+from reme.plugins.file_system.schema import FileBlob
 from reme.plugins.file_system.schema.shell import ShellRequest
-from reme.plugins.file_system.schema.storage import WriteCondition
+from reme.plugins.file_system.schema import WriteCondition
 
 
 async def put(storage, name, data):
@@ -41,8 +41,11 @@ async def test_snapshot_accepts_plain_storage_iterators(tmp_path, monkeypatch):
             monkeypatch.setattr(fs.storage, method, lambda path, read=read: PlainIterator(read(path)))
         root = RemePath.parse("remefs://project/pinned")
         note = root.child("note")
-        snapshot = ReadOnlyTree(fs.storage, root, {note: FileBlob.from_bytes(note, b"pinned", "v1")})
-        async with fs.files(scope=CallScope(read_paths=scope.read_paths, snapshot=snapshot)) as files:
+        snapshot = ReadOnlyTree(fs.storage, {root: {note: FileBlob.from_bytes(note, b"pinned", "v1")}})
+        mounted = CallScope(read_paths=scope.read_paths, write_paths=scope.read_paths, snapshot=snapshot)
+        assert mounted.allows(root.parent.child("note"), write=True)
+        assert not any(mounted.allows(p, write=True) for p in (root.parent, root, note))
+        async with fs.files(scope=mounted) as files:
             assert [item.path.name async for item in files.iterdir(root.parent)] == ["note", "pinned"]
             assert await files.collect(root.parent.child("note")) == b"live"
             assert await files.collect(note) == b"pinned"

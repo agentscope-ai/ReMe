@@ -14,6 +14,8 @@ curl -sS "$base/jobs/list_context" -H 'Content-Type: application/json' \
 
 Check `answer.ready`, then look for the [project summary](./quick_start.md#summary) in `answer.project.items`. A new workspace can return an empty list.
 
+For a single Job, `help` returns its callable `name` and its provider identity in `full_name`. For example, call `shell` at `/jobs/shell`. Its provider identity is `file-system.shell`.
+
 ## Authentication {#token}
 
 If the server uses `REME_TOKEN`, send the header on every request, including file transfers.
@@ -34,11 +36,17 @@ reme daemon restart
 reme health_check --json
 ```
 
-The daemon reuses the CLI arguments and environment from the last successful launch. The application rereads the selected YAML on every restart and recovery attempt. If preflight fails, the current worker keeps serving.
+A plain restart reuses the last successful launch inputs. Every restart and recovery attempt rereads the selected YAML. If preflight fails, the current worker keeps serving.
 
-If the new port is busy after the old worker stops, a failed CLI override is discarded. A port set in YAML still applies on each retry. If retries run out, the service stays offline. Free the port or correct the YAML, then run `reme daemon restart` in the same workspace.
+Only expose `jobs.manage_service.expose=true` to trusted administrators. Send `{"action":"get_launch"}` to `POST /jobs/manage_service` to read `env`, `cli_args` and `worker_id`. To change one setting, edit the returned group and send the **whole group** back with `"action":"restart"`. Pass the returned `worker_id` as `expected_worker_id` to avoid replacing a newer worker.
 
-Only expose `jobs.builtin.manage_service.expose=true` to trusted administrators. Use `POST /jobs/manage_service` with `{"action":"get_launch"}` to inspect the launch settings or `{"action":"restart"}` to request a replacement. Include `expected_worker_id` to guard against restarting a newer worker. HTTP 202 acknowledges the request. Wait for `"ready": true` with a new `worker_id` to confirm the change.
+- Omit either group to reuse it. Sending `{}` clears that group. The daemon never merges a supplied group with previous values.
+- `cli_args` includes the selected `config` and any workspace arguments. Keep them if needed. Changing the workspace requires stopping and starting the daemon.
+- `env` contains only editable variables. Other process variables such as `PATH` stay intact. Send back `{"keep":true}` unchanged to retain a masked value. A restart cannot disable authentication.
+
+HTTP 202 acknowledges the request. The new inputs take effect once the replacement worker is ready. Check for `"ready":true` and a new `worker_id`.
+
+If the new port is busy after the old worker stops, recovery discards the failed launch inputs. A port set in YAML still applies on each retry. If retries run out, the service stays offline. Free the port or correct the YAML, then run `reme daemon restart` in the same workspace.
 
 ## Inspect a result {#response}
 
@@ -52,6 +60,10 @@ curl -N "$base/jobs/version" -H 'Accept: text/event-stream' \
 ```
 
 Each SSE `data:` line carries an event object. The last event is `done` and its `data` holds the complete response. Ignore heartbeat comments. A connection closed before `done` leaves the result unknown. Ordinary JSON calls use the same Job.
+
+## Add HTTP and WebSocket routes {#routes}
+
+To expose `GET /api/ready` or a bidirectional connection in your own application, [register HTTP and WebSocket routes](./routes.md). These are application-defined endpoints. Use the Job API above with the standard ReMe service.
 
 ## Upload and verify a note {#transfer}
 

@@ -11,8 +11,6 @@ reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
 
 第一条查[后台维护的索引](#refresh)，刚写完时可能要稍等再试。第二条直接读文件。索引就绪后，第一条查到 `mon.md`，第二条找到 `tue.md`。换个说法就可能搜不到，所以遇到空结果时，先换一个有把握的词，比如 `accepted`。
 
-![全文、标签和链接图索引都来自笔记。上下文索引读取 SUMMARY.md](../figure/reme5/index.svg)
-
 ## 按线索选择工具 {#indexes}
 
 | 已知线索 | 工具 | 适合确认什么 |
@@ -23,7 +21,7 @@ reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
 | 文件路径 | `traverse` | [链接图索引](./indexes/links.md)记录的出链与反链 |
 | 会话、项目、全局或插件记忆 | `list_context` | [上下文索引](./indexes/context.md)收录的摘要正文 |
 
-`file_system` 和 `default` 都对项目、会话、全局及插件记忆维护全文、标签、链接图和上下文索引。`resource/` 下的会话原文不参与笔记全文排名。
+`file-system` 插件对项目、会话、全局及插件记忆维护全文、标签、链接图和上下文索引。`resource/` 下的会话原文不参与笔记全文排名。
 
 ## 怎么选搜索条件 {#search}
 
@@ -45,14 +43,7 @@ reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
 reme search query="mail accepted" path=remefs://project/mailer limit=1 context_lines=0
 ```
 
-使用快速开始中还没添加文件头的笔记，预期会看到下面这段原文。
-
-```text
-remefs://project/mailer/tue.md
-[1-1] The server accepted mail 42 before the client timed out.
-```
-
-周二的笔记写的是 `accepted mail`，词序和查询相反，仍然能命中。两词在同一行出现，周二的笔记排在只提到 `mail` 的周一笔记前面。需要核对连续原文时，用 [Shell](./shell.md) 的 `rg`。
+使用[原始笔记](./quick_start.md#notes)时，首条结果指向 `tue.md` 的 `[1-1]`。周二的笔记写的是 `accepted mail`，词序和查询相反，仍然能命中。两词在同一行出现，周二的笔记排在只提到 `mail` 的周一笔记前面。需要核对连续原文时，用 [Shell](./shell.md) 的 `rg`。
 
 `[1-1]` 表示片段从原文件第 1 行开始，到第 1 行结束。想知道后面还安排了什么，复制返回的路径，接着读到第 3 行。
 

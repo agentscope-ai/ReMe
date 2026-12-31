@@ -1,9 +1,9 @@
 extends: default
 components:
   codex_app_server:
-    context-agent.default: null
+    default: null
   agent_wrapper:
-    context-agent.default:
+    default:
       backend: claude_code
       settings:
         model: ${LLM_MODEL_NAME:-qwen4-35b-a3b}

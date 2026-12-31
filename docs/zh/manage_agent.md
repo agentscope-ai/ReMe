@@ -4,7 +4,7 @@
 
 ## 谁在整理，谁在等？ {#status}
 
-启动[上下文服务](./quick_start_context.md#start)后，在另一个终端查状态。第一条列出全部助手，第二条只看会话助手。
+启动[上下文服务](./quick_start_context.md#start)后，在另一个终端查状态。第一条列出全部后台助手，第二条只看会话助手。[Remy](./reminder.md) 接收提醒，由外部助手通过 `reminder_inbox` 处理，不在此列表中。
 
 ```bash
 reme manage_agent action=list
@@ -15,34 +15,33 @@ reme manage_agent action=list agent_name=auto_memory
 [{"agent_name":"auto_memory","enabled":true,"running":false,"has_pending":false}]
 ```
 
-这行表示会话助手已启用，现在空闲，没有待处理的输入。`enabled` 看开关，`running` 看此刻有没有在执行，`has_pending` 表示是否还有待处理的输入。查不到某个名字时，先看第一条命令列出了什么，注意下划线和连字符。
+上面的 `auto_memory` 已启用，当前空闲，没有积压。排查时，先从完整列表确认名称，再按状态继续。
 
-| 默认助手 | 负责什么 | 什么时候可以开始 |
-| --- | --- | --- |
-| `auto_memory` | 每次会话的进展、证据和待办 | 一轮完整对话 |
-| `auto-project` | 同一项目跨会话的决定 | [绑定目录](./project_memory.md)后，同一项目 5 条输入或最早一条等满 1 小时 |
-| `auto-dream` | 长期偏好和跨项目经验 | 5 条输入或最早一条等满 1 小时 |
-
-`has_pending=true` 且 `running=false` 时，先看是否启用、是否到了表里的条件。已经等了很久，再看服务终端里的模型调用错误和[重试安排](./inbox_scheduling.md)。要知道最终写了什么，请[查摘要](./context.md)。
+| 看到什么 | 下一步 |
+| --- | --- |
+| `enabled=false` | 需要继续整理时[重新启用](#pause)，再用新对话验证 |
+| `running=true` | 等当前批次结束，再[查摘要](./context.md) |
+| `has_pending=true`，但没在运行 | 先对照[同一目录的消息数量和等待时间](./inbox_scheduling.md#check)。已到条件时，查服务日志和[重试规则](./context_agent.md#retry) |
+| 没有积压，也没有新摘要 | 检查[采集进度](./connector.md)。`auto_project` 还需要[绑定项目目录](./project_memory.md#bind)。任务也可能判断无需更新笔记 |
 
 ## 暂停和恢复 {#pause}
 
 比如你想暂停全局偏好的整理，同时继续记会话。执行前先看 `running`，**停用会取消当前运行**。
 
 ```bash
-reme manage_agent action=disable agent_name=auto-dream
-reme manage_agent action=list agent_name=auto-dream
+reme manage_agent action=disable agent_name=auto_dream
+reme manage_agent action=list agent_name=auto_dream
 ```
 
 暂停期间，这个助手不再接收新输入。采集器和其他助手仍会工作，已有笔记也还在。要停止读取会话，应该停止服务或调整[采集范围](./connector.md)。恢复时用下面的命令，别指望它自动补齐停用期间的对话。
 
 ```bash
-reme manage_agent action=enable agent_name=auto-dream
+reme manage_agent action=enable agent_name=auto_dream
 ```
 
 通过 `reme health_check --json` 检查工作进程是否就绪。如果积压长期不变，查看服务日志。
 
-启停 `auto-project` 会影响所有项目。只想改一个项目的整理方式，保持助手开启，按下面的步骤操作。
+启停 `auto_project` 会影响所有项目。只想改一个项目的整理方式，保持助手开启，按下面的步骤操作。
 
 ## 只改 mailer 的整理规则 {#task}
 
@@ -84,7 +83,7 @@ reme manage_project action=update_task project_name=mailer < "$dir/task.md"
 reme manage_project action=get_task project_name=mailer
 ```
 
-下一批整理时，`mailer` 的所有绑定目录共用这份规则。它保存在 `remefs://agents/auto-project/mailer/TASK.md`。等有了新对话，再查 `reme list_context type=project project_name=mailer`，核对提议有没有单独列出。改规则不会立即重写旧笔记。
+下一批整理时，`mailer` 的所有绑定目录共用这份规则。它保存在 `remefs://agents/auto_project/mailer/TASK.md`。等有了新对话，再查 `reme list_context type=project project_name=mailer`，核对提议有没有单独列出。改规则不会立即重写旧笔记。
 
 ## 怎么撤回这次修改？
 
@@ -100,6 +99,6 @@ reme manage_project action=update_task project_name=mailer < "$dir/original.md"
 reme manage_project action=reset_task project_name=mailer
 ```
 
-会话或全局模板由 `reme manage_agent action=get_task agent_name=auto_memory` 管理，也可指定 `agent_name=auto-dream`。受限工作区只能通过 `manage_project action=list` 查看有权限的项目绑定。两个 Job 可以分别决定是否对外公开。
+会话或全局模板由 `reme manage_agent action=get_task agent_name=auto_memory` 管理，也可指定 `agent_name=auto_dream`。受限工作区只能通过 `manage_project action=list` 查看有权限的项目绑定。两个 Job 可以分别决定是否对外公开。
 
-整理任务决定要记什么。要调整助手能查阅的操作说明，见 [Skill 配置](./skill_config.md)。要核对工具权限，见 [Context Agent](./context_agent.md)。参数和行为分别见[命令定义](../../reme/plugins/context_agent/steps/manage.py)和[任务读写代码](../../reme/plugins/context_agent/components/agent/base.py)。
+整理任务决定要记什么。要调整助手能查阅的操作说明，见 [Skill 配置](./skill_config.md)。要核对工具权限，见 [Context Agent](./context_agent.md)。参数和行为分别见[命令定义](../../reme/plugins/context/steps/manage_agent.py)和[任务读写代码](../../reme/plugins/context/components/agent/context.py)。

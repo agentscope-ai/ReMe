@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from reme.app.plugin import manager
+from reme_app.plugin import manager
 
 
 @pytest.fixture

@@ -51,22 +51,41 @@ jobs:
           version=$(python scripts/bump_version.py --check --expected-version "$EXPECTED_VERSION")
           echo "value=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Build and check distributions
+      - name: Build ReMe and prepare the minimal environment
         run: |
-          mkdir -p dist/reme
           python -m build --outdir dist/reme
           python -m twine check dist/reme/*
+          python -m venv "$RUNNER_TEMP/minimal"
 
       - name: Verify the minimal installation outside the checkout
         env:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
-          python -m venv "$RUNNER_TEMP/minimal"
           py="$RUNNER_TEMP/minimal/bin/python"
           cd "$RUNNER_TEMP"
           "$py" -m pip install --only-binary=reme-engine "$GITHUB_WORKSPACE"/dist/reme/*.whl
           "$py" -m pip check
           "$py" -I "$GITHUB_WORKSPACE/tests/packaging/check_wheel.py" "$VERSION"
+
+      - name: Build Auto Finance and test both installed wheels
+        if: inputs.expected_version == ''
+        run: |
+          python -m build plugins/auto-finance --outdir dist/finance
+          python -m twine check dist/finance/*
+          python -m venv "$RUNNER_TEMP/finance"
+          source "$RUNNER_TEMP/finance/bin/activate"
+          reme=(dist/reme/*.whl)
+          python -m pip install --only-binary=reme-engine "${reme[0]}[dev]" dist/finance/*.whl
+          python -m pip check
+
+          # Run the shipped tests with the packaged deployment and no source imports.
+          mkdir "$RUNNER_TEMP/finance-src"
+          tar -xzf dist/finance/*.tar.gz -C "$RUNNER_TEMP/finance-src" --strip-components=1
+          cd "$RUNNER_TEMP/finance-src"
+          python -I -m pytest -o pythonpath= tests -q --tb=short --durations=20
+          reme plugin list name=auto-finance
+          reme config check config=finance.yaml
+          reme run config=finance.yaml workspace.root=./workspace manage_agent action=get_task agent_name=auto-finance
 
       - name: Verify released core dependencies
         if: inputs.expected_version != ''
@@ -81,10 +100,13 @@ jobs:
           import asyncssh
           import wasi_python
           from reme import ReMe
-          from reme.plugins.context_agent.components.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
+          from reme_app.components.agent_wrapper.agentscope import AsAgentWrapper
+          from reme_app.components.agent_wrapper.claude_code import CcAgentWrapper
+          from reme_app.components.agent_wrapper.codex import CodexAgentWrapper
           for name in ("default", "default_as", "default_cc"):
               plan = ReMe.plan({"config": name}, managed=True)
-              assert len(plan.plugins.loaded) == 7 and "auto-memory" in plan.plugins.loaded
+              assert set(plan.plugins.loaded) == {"file-system", "context"}
+              assert set(plan.config.components["context_agent"]) == {"auto_memory", "auto_dream", "auto_project", "remy"}
               assert "manage_service" in plan.config.jobs
           PY
 

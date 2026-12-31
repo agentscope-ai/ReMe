@@ -43,18 +43,18 @@ CC_LLM_API_KEY=your-api-key
 
 **选中的对话内容会发送给上一步配置的模型。** 默认同时读取 `~/.codex/sessions` 和 `~/.claude/projects` 里的新对话。第一次体验，建议只开启你要用的客户端。下面的单来源命令会关闭另一个客户端的采集任务。
 
-**OpenClaw 和 Hermes 默认关闭。** 在下面选定的启动命令后加 `jobs.connector-harness.watch_openclaw.enabled=true` 开启 OpenClaw，加 `jobs.connector-harness.watch_hermes.enabled=true` 开启 Hermes。两个参数可以一起用。只想采集这两个来源时，见[会话采集示例](./connector.md#sqlite)。
+**OpenClaw 和 Hermes 默认关闭。** 在下面选定的启动命令后加 `jobs.watch_openclaw.enabled=true` 开启 OpenClaw，加 `jobs.watch_hermes.enabled=true` 开启 Hermes。两个参数可以一起用。只想采集这两个来源时，见[会话采集示例](./connector.md#sqlite)。
 
 按日志来源选一条命令。示例使用默认模型后端。使用 AgentScope 时，把开头的 `reme start` 换成 `reme start config=default_as`。使用 Claude Code 模型后端时，换成 `reme start config=default_cc`。保留其余参数。
 
 ::: code-group
 
 ```bash [只读 Codex 日志]
-reme start jobs.connector-harness.watch_claude.enabled=false
+reme start jobs.watch_claude.enabled=false
 ```
 
 ```bash [只读 Claude Code 日志]
-reme start jobs.connector-harness.watch_codex.enabled=false
+reme start jobs.watch_codex.enabled=false
 ```
 
 ```bash [两个默认目录]
@@ -63,8 +63,8 @@ reme start
 
 ```bash [两个自定义目录]
 reme start \
-  components.connector.connector-harness.local_codex.settings.root=/data/codex/sessions \
-  components.connector.connector-harness.local_claude.settings.root=/data/claude/projects
+  components.connector.local_codex.settings.root=/data/codex/sessions \
+  components.connector.local_claude.settings.root=/data/claude/projects
 ```
 
 :::
@@ -119,26 +119,4 @@ reme list_context type=session harness=codex session_id=mail-42
 
 ## 会话更新了，项目摘要也会变吗？ {#scope}
 
-本次练习只需验证会话摘要。[默认配置](../../reme/builtin/config/default.yaml)下，各个助手会分开判断何时开始整理。
-
-| 范围 | 助手 | 何时可以开始 |
-| --- | --- | --- |
-| 会话 | `auto_memory` | 同一会话有 1 条完成的对话输入 |
-| 项目 | `auto-project` | 同一已绑定项目积累 5 条输入，或最早一条已等 1 小时 |
-| 全局 | `auto-dream` | 全局积累 5 条输入，或最早一条已等 1 小时 |
-
-满足[处理条件](./inbox_scheduling.md)后，助手仍会判断是否值得更新。一小时是等待条件，实际写入和索引刷新还需要时间。
-
-要查项目，先看看这次对话的工作目录绑定到了哪里。
-
-```bash
-reme manage_project action=list
-```
-
-如果没有匹配的目录（包括返回 `[]`），请先[绑定工作目录](./project_memory.md#bind)，后续讨论才能按项目整理。已有匹配目录时，把下面的 `mailer` 换成它对应的项目名。
-
-```bash
-reme list_context type=project project_name=mailer
-```
-
-之前[手写的项目摘要](./quick_start.md#summary)也会出现在这里。核对其中是否真的出现了新证据，再判断它有没有更新。更多检查方法见[整理进度](./project_memory.md#verify)。
+本次验证只看 `auto_memory` 写入的会话摘要。项目助手 `auto_project` 有独立的收件箱和[处理条件](./inbox_scheduling.md)。先[检查工作目录的绑定和整理进度](./project_memory.md#verify)，再查项目摘要。若之前[手写过摘要](./quick_start.md#summary)，请核对其中有没有这次的新证据。

@@ -89,7 +89,7 @@ reme list_frontmatter path=remefs://project/mail-practice
 
 [这个命令](../../reme/plugins/file_system/steps/list_frontmatter.py)直接读文件，只看当前目录这一层可读的 Markdown，按路径排列，不返回正文。给它完整的文件路径就只看那一篇。`frontmatter: {}` 可能是没有文件头，也可能是格式写错了。用 `cat` 可以一起看文件头和正文。
 
-刚写完就能在这里看到标签。[按标签搜索](./memory_search.md#tags)还要等索引刷新。项目的 `SUMMARY.md` 只写摘要正文，标签放在旁边的主题笔记里。
+刚写完就能在这里看到标签。[按标签搜索](./memory_search.md#tags)还要等索引刷新。
 
 ## 5. 改名和删除
 
@@ -164,4 +164,4 @@ PATCH
 
 [补丁按顺序执行](../../reme/plugins/file_system/components/file_system/operations.py)。若第二个文件修改失败，第一个可能已经保存。先检查 `changed_paths`，读回相关文件，合并后只重试未完成的改动。另见 [Python 编辑示例](./python.md#edits)。
 
-后台 [Context Agent](./context_agent.md) 使用补丁时只改 Markdown 正文。它可以更新已有的 `SUMMARY.md`，新增或移动主题笔记时目标必须不存在。
+笔记文件可以用 `update_frontmatter` 改字段。对[标准摘要路径](./indexes/context.md)，[这个命令](../../reme/plugins/file_system/steps/update_frontmatter.py)会拒绝写文件头。请用 `apply_patch` 原地修改摘要正文，把标签留在主题笔记上。

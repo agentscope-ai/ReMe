@@ -6,7 +6,7 @@
 
 每题用独立工作区，按时间顺序写入历史会话。助手检索记忆后作答，评分模型对照参考答案判定对错。准确率等于答对题数除以总题数。
 
-## 为什么会看到三个分数？
+## 为什么会看到三个分数？ {#metrics}
 
 [历史报告](#code)中，cleaned-s 全部 500 题的准确率为 **89.4%**。HoMe 实验用第 1–5 组的 250 题优化，其余 250 题留作评测。下面两行才能直接比较。
 
@@ -17,7 +17,7 @@
 
 优化后多答对 7 题，准确率提高 2.8 个百分点。每题查询平均少用约 26,000 个 token，未计入整理历史的开销。
 
-## 自己跑时先查哪一步？
+## 自己跑时先查哪一步？ {#run}
 
 在[历史版本 `02256ff1`](../research.md#reproduce) 根目录按[实验说明](#code)准备环境和模型。让 `dataset.path` 指向 [cleaned-s 数据](https://huggingface.co/datasets/agentscope-ai/ReMe_longmemeval_clean_s_v2)。`dataset.num_items` 默认为 `500`，试跑时先改为 `1`。
 
@@ -35,5 +35,3 @@ python benchmark/longmemeval/run.py --config benchmark/longmemeval/config.yaml
 - 检索证据 · [search_v2.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/lme/src/reme_lme/search_v2.py)
 - 给答案打分 · [llm_judge.py](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/plugins/lme-judge/src/judge_lme/llm_judge.py)
 - 核对测试集 · [config_home_eval.yaml](https://github.com/agentscope-ai/ReMe/blob/02256ff185ab60c0c04fa9a37a33b758ff2ce606/benchmark/longmemeval/config_home_eval.yaml)
-
-[HoMe](../papers/home.md) · [回到总览](../research.md)

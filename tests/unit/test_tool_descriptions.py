@@ -5,13 +5,13 @@ import re
 
 import pytest
 from jsonschema import Draft202012Validator
-from native_cases import invoke
+from native_cases import bound_tool, invoke
+from reme_app.core import Caller
+from reme_app.jobs.job import localized
+from reme_app.services.mcp import make_tool
+from reme_app.utils import PromptHandler
 
-from reme.app.core.access.policy import Caller
-from reme.app.jobs.base import localized
-from reme.app.services.mcp import make_tool
-from reme.core.prompt import PromptHandler
-from reme.plugins.context_agent.runtime.tools import agent_tool_definition
+from reme.core.workspace import load_skill
 from reme.plugins.file_system.components.file_system.shell.registry import (
     PYTHON_COMMANDS,
 )
@@ -45,7 +45,8 @@ async def test_public_tool_descriptions(make_app, language):
                 for example in argument_examples(tool.description):
                     Draft202012Validator(tool.parameters).validate(example)
             result = await app.call("help", name=name)
-            assert result.success and result.answer["name"] == app.job_manager.full_name(name)
+            assert result.success and result.answer["name"] == name
+            assert result.answer["full_name"] == job.full_name
 
 
 @pytest.mark.parametrize("language,read_only", [("zh", True), ("en", False)])
@@ -54,7 +55,9 @@ async def test_shell_prompt_example(make_app, tmp_path, language, read_only):
     directory.mkdir(parents=True)
     (directory / "tasks.md").write_text("Title\nTODO one\nTODO two\nTODO three\nTODO four\n")
     (directory / "done.md").write_text("DONE\n")
-    async with make_app(language=language, components={"file_system": {"default": {"read_only": read_only}}}) as app:
+    async with make_app(
+        language=language, components={"file_system": {"default": {"settings": {"read_only": read_only}}}}
+    ) as app:
         description = app.job_manager.jobs["shell"].description
         assert "COMMAND --help" not in description
         for hint in ("python -c", "python3 - <<'PY'", "stat -c", "od -c", "2>&1", "$?"):
@@ -85,7 +88,9 @@ async def test_python_prompt_example(make_app, tmp_path, language, read_only):
     (directory / "mon.md").write_text("Title\nTODO trace\n")
     (directory / "tue.md").write_text("TODO retry\nTODO trace\n")
     (directory / "other.txt").write_text("TODO ignored\n")
-    async with make_app(language=language, components={"file_system": {"default": {"read_only": read_only}}}) as app:
+    async with make_app(
+        language=language, components={"file_system": {"default": {"settings": {"read_only": read_only}}}}
+    ) as app:
         description = app.job_manager.jobs["python"].description
         methods = set(re.findall(r"reme\.(\w+)\(", description))
         assert {"grep", "rg", "cat", "stat"} <= methods <= PYTHON_COMMANDS
@@ -163,17 +168,25 @@ def test_agent_actions_reject_ambiguous_arguments(make_app):
     for invalid in (
         {"project_name": "mailer"},
         {"action": "disable"},
-        {"action": "enable", "agent_name": "auto-project", "project_name": "mailer"},
+        {"action": "enable", "agent_name": "auto_project", "project_name": "mailer"},
         {"action": "get_task"},
         {"action": "get_task", "agent_name": "auto_memory", "project_name": "mailer"},
         {"action": "update_task", "project_name": "mailer", "task": " "},
         {"action": "reset_task", "project_name": "mailer", "task": "ignored"},
-        {"action": "list_projects", "agent_name": "auto-project"},
+        {"action": "list_projects", "agent_name": "auto_project"},
         {"action": "bind", "project_name": "mailer", "path": "/work"},
         {"action": "replace", "project_name": "mailer", "paths": []},
         {"action": "unbind", "paths": ["/work"]},
     ):
         assert not validator.is_valid(invalid), invalid
+
+
+def test_shell_prompt_keeps_literal_parameter_expansion(make_app, monkeypatch):
+    monkeypatch.setenv("n", "private-shell-setting")
+    app = make_app("default")
+    description = app.job_manager.jobs["shell"].description
+    assert "${n:-0}" in description
+    assert "private-shell-setting" not in description
 
 
 def test_job_descriptions_can_be_overridden_but_the_input_model_owns_parameters(make_app):
@@ -184,7 +197,7 @@ def test_job_descriptions_can_be_overridden_but_the_input_model_owns_parameters(
 
 
 def test_read_only_and_description_fallback(make_app):
-    app = make_app(language="en", components={"file_system": {"default": {"read_only": True}}})
+    app = make_app(language="en", components={"file_system": {"default": {"settings": {"read_only": True}}}})
     for name in ("shell", "python"):
         assert "only read" in app.job_manager.jobs[name].description
     assert "set -C" not in app.job_manager.jobs["shell"].description
@@ -219,15 +232,15 @@ def test_language_suffixes_and_fallback(tmp_path, monkeypatch, newline):
     prompt = PromptHandler("xx-test", title="Title", title_xx="Custom title", body="Body", body_xx=" ")
     assert prompt.get_prompt("title") == "Custom title"
     assert prompt.get_prompt("body") == "Body"
-    monkeypatch.setattr("reme.core.prompt.files", lambda package: tmp_path)
+    monkeypatch.setattr("reme.core.workspace.skills.files", lambda package: tmp_path)
     header = newline.join([b"---", b"name: reme-cli", b"---", b""])
     for folder, text in [("reme-cli", b"Default"), ("reme-cli_xx", b"Custom skill")]:
         directory = tmp_path / "builtin" / "skills" / folder
         directory.mkdir(parents=True)
         (directory / "SKILL.md").write_bytes(header + text)
-    assert prompt.load_skill("reme-cli") == header + b"Custom skill"
-    assert PromptHandler("en-US").load_skill("reme-cli").endswith(b"Default")
-    assert PromptHandler("xx/../reme-cli_xx").load_skill("reme-cli").endswith(b"Default")
+    assert load_skill("reme-cli", prompt.language) == header + b"Custom skill"
+    assert load_skill("reme-cli", "en-US").endswith(b"Default")
+    assert load_skill("reme-cli", "xx/../reme-cli_xx").endswith(b"Default")
 
 
 @pytest.mark.parametrize("language, expected", [("xx-test", "Custom name"), ("zh", "Name"), ("", "Name")])
@@ -248,14 +261,11 @@ async def test_shell_help_tracks_nested_python_permission(make_app, language, en
         description = app.job_manager.jobs["shell"].description
         help_result = await invoke(app, "help", name="shell")
         assert help_result.success
-        for text in (
-            description,
-            help_result.answer["description"],
-            agent_tool_definition(app.job_manager.jobs["shell"], {})[0],
-        ):
-            assert ("python -c" in text) is enabled
-            assert ("python3" in text) is enabled
-            assert "stat -c" in text
+        with bound_tool(app, "shell") as tool:
+            for text in (description, help_result.answer["description"], tool.description):
+                assert ("python -c" in text) is enabled
+                assert ("python3" in text) is enabled
+                assert "stat -c" in text
         for name in ("python", "python3"):
             result = await invoke(app, "shell", cmd=f"{name} -c 'print(42)'")
             assert result.success is enabled, result.answer

@@ -18,11 +18,11 @@ http://127.0.0.1:2333/mcp
 {"cmd":"cat remefs://project/mailer/tue.md"}
 ```
 
-[MCP 适配器](../../reme/app/services/mcp.py)默认以 Job 原名发布对外工具。连接多个服务时可用 `service.mcp.prefix=reme_` 添加前缀。`service.mcp.enabled=false` 关闭端点。文件传输通过 [CLI](./integration.md#file-transfers) 或 [HTTP](./http_api.md#transfer) 完成。
+[MCP 适配器](../../app/src/services/mcp.py)只列出已启用、对外公开且进入 MCP 工具映射的 Job。默认工具名和 Job 名相同。若启用 `service.mcp.prefix=reme_`，刷新客户端后调用 `reme_shell`，CLI 名称仍是 `shell`。`service.mcp.enabled=false` 会关闭端点。
 
 ## 本地文件 {#stdio}
 
-远端工具不能选择你电脑上的文件路径。先在本地运行 `reme upload` 或 `reme download` 完成文件传输，再调用 MCP 工具。
+`upload` 和 `download` 需要客户端选择本机路径，ReMe [不会将它们发布为 MCP 工具](../../reme/core/application/host.py)。用 [CLI](./integration.md#file-transfers) 或 [HTTP](./http_api.md#transfer) 传输文件，再让助手读取工作区里的 `remefs://` 路径。
 
 ## 对照两个客户端 {#compare}
 

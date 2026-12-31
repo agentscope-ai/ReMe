@@ -10,6 +10,7 @@ on:
       - 'pyproject.toml'
       - 'README.md'
       - 'reme/**'
+      - 'plugins/auto-finance/**'
       - 'scripts/bump_version.py'
       - 'tests/packaging/**'
       - 'LICENSE'

@@ -41,18 +41,18 @@ Leave `/responses`, `/chat/completions` or `/v1/messages` off the base URL. Shel
 
 **Selected conversation content goes to the model you configured.** By default, ReMe reads new conversations in both `~/.codex/sessions` and `~/.claude/projects`. For a first run, consider enabling just the client you plan to use. Each single-source command disables collection from the other client.
 
-**OpenClaw and Hermes are off by default.** Append `jobs.connector-harness.watch_openclaw.enabled=true` for OpenClaw or `jobs.connector-harness.watch_hermes.enabled=true` for Hermes to the startup command you choose below. You can use both flags together. To collect only these two sources, see the [capture examples](./connector.md#sqlite).
+**OpenClaw and Hermes are off by default.** Append `jobs.watch_openclaw.enabled=true` for OpenClaw or `jobs.watch_hermes.enabled=true` for Hermes to the startup command you choose below. You can use both flags together. To collect only these two sources, see the [capture examples](./connector.md#sqlite).
 
 Pick one command by log source. These examples use the default model backend. For AgentScope, replace the initial `reme start` with `reme start config=default_as`. For the Claude Code backend, use `reme start config=default_cc`. Keep the remaining options.
 
 ::: code-group
 
 ```bash [Codex logs only]
-reme start jobs.connector-harness.watch_claude.enabled=false
+reme start jobs.watch_claude.enabled=false
 ```
 
 ```bash [Claude Code logs only]
-reme start jobs.connector-harness.watch_codex.enabled=false
+reme start jobs.watch_codex.enabled=false
 ```
 
 ```bash [Both default directories]
@@ -61,8 +61,8 @@ reme start
 
 ```bash [Two custom directories]
 reme start \
-  components.connector.connector-harness.local_codex.settings.root=/data/codex/sessions \
-  components.connector.connector-harness.local_claude.settings.root=/data/claude/projects
+  components.connector.local_codex.settings.root=/data/codex/sessions \
+  components.connector.local_claude.settings.root=/data/claude/projects
 ```
 
 :::
@@ -117,26 +117,4 @@ If you still see the previous text, retry once collection and processing finish.
 
 ## Does the project summary change too? {#scope}
 
-This exercise checks the session summary. Under the [default configuration](../../reme/builtin/config/default.yaml), the agents process input independently.
-
-| Scope | Agent | When processing can start |
-| --- | --- | --- |
-| Session | `auto_memory` | One completed turn from that session |
-| Project | `auto-project` | Five inputs for the same bound project, or its oldest input has waited one hour |
-| Global | `auto-dream` | Five inputs across sessions, or the oldest input has waited one hour |
-
-Once the [scheduling conditions](./inbox_scheduling.md) are met, the agent still decides whether an update is useful. The one-hour threshold applies to waiting input. Processing and indexing take additional time.
-
-To check a project, first find the binding for your conversation’s working directory.
-
-```bash
-reme manage_project action=list
-```
-
-If there is no matching directory, including an empty result of `[]`, [bind the working directory](./project_memory.md#bind) for future discussions. If you find a match, replace `mailer` below with its project name.
-
-```bash
-reme list_context type=project project_name=mailer
-```
-
-A [summary you wrote by hand](./quick_start.md#summary) can already appear here. Look for new evidence in the text to tell whether it changed. For more checks, see [Project progress](./project_memory.md#verify).
+This exercise checks the session summary written by `auto_memory`. The project agent `auto_project` has its own inbox and [scheduling conditions](./inbox_scheduling.md). [Check directory bindings and processing status](./project_memory.md#verify) before reading the project summary. If you [wrote one by hand](./quick_start.md#summary), look for the new evidence to confirm it changed.

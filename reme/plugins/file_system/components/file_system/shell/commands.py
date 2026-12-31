@@ -9,9 +9,9 @@ from datetime import datetime, timezone
 
 from reme.core.schema.file_path import RemePath
 from reme.core.schema.file_system_error import FileSystemError
-from reme.core.timezone import resolve_timezone
+from reme_app.utils import resolve_timezone
 from reme.plugins.file_system.runtime.files import ScopedFileOps
-from reme.plugins.file_system.schema.storage import WriteCondition
+from reme.plugins.file_system.schema import WriteCondition
 
 from ..engine import EarlyClose
 from ..operations import OperandErrors, copy, remove

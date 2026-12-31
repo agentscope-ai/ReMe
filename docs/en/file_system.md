@@ -2,15 +2,9 @@
 
 **The service selects its workspace and storage at startup.** The workspace holds notes, project bindings and processing progress. With the default Local storage, notes are Markdown files in that directory. Changing the client terminal’s directory leaves the service pointing at the same data.
 
-## Start with local files
+## Identify the active workspace
 
-After [installing ReMe](./installation.md), start the file service in the directory where you want your notes. If it’s already running, skip to terminal 2.
-
-```bash
-reme start config=file_system
-```
-
-The workspace defaults to `.reme` under the launch directory. Set `workspace.root` at startup to choose another directory.
+[Start the file service](./installation.md#file-system) from the directory for your notes. Local defaults to `.reme` under the launch directory. Set `workspace.root` at startup to select a different location.
 
 Only one running ReMe application can own a workspace. The service, embedded Python applications, `reme run` and independent Tasks opening Local storage all take the same lock. While the service is running, use `reme shell` or connect over HTTP or MCP. To run an independent instance, choose another `workspace.root`. Leave `.reme.lock` in place. The operating system releases the lock when the owner exits.
 
@@ -57,12 +51,12 @@ If the count is higher, look for `---` at the top. Adding tags puts extra lines 
 | Notes from a plugin | `plugin/auto-finance/` | Yes |
 | Captured messages and images | `resource/` | Excluded |
 
-Both [built-in presets](../../reme/builtin/config/file_system.yaml) allow external file tools to read and write in these five roots. Note search covers Markdown in the first four. Creating a folder alone does not [bind a repository](./project_memory.md).
+The [file system plugin](../../reme/plugins/file_system/plugin.yaml) allows external file tools to read and write in these five roots. Note search covers Markdown in the first four. Creating a folder alone does not [bind a repository](./project_memory.md).
 
 - Read access does not guarantee writes. A read-only service allows `cat` but refuses edits. Check [permissions](./runtime.md) and [client file transfers](./integration.md#file-transfers).
-- Leave session records and their companion files under `resource/` intact. Edits can shift cited line numbers. Shell reads current contents. Context Agents verify evidence for their active Inbox batch.
+- Leave session records and their companion files under `resource/` intact. Edits can shift cited line numbers. Shell reads current contents. The inbox rechecks the selected turns at batch acknowledgement.
 
-## Change storage
+## Change storage {#storage}
 
 | Goal | Backend | Check first |
 | --- | --- | --- |

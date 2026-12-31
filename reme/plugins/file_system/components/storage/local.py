@@ -13,10 +13,12 @@ from dataclasses import dataclass
 from hashlib import sha256
 from weakref import WeakValueDictionary
 
-from reme.app import TaskContext, register
+from reme_app import Ref, register
+
+from reme.core import BaseComponent
 from reme.core.schema.file_path import BackendPath, validate_portable_filename
 from reme.core.schema.file_system_error import FileSystemError, UnsupportedFileType
-from reme.core.workspace import lock_workspace, runtime_directories
+from reme.core.workspace import runtime_directories
 from reme.plugins.file_system.schema.storage import (
     BackendMutationReceipt,
     FileStat,
@@ -67,42 +69,29 @@ def _committed(*paths):
         raise error from exc
 
 
-class _LocalWorkspace:
-    """All Local mounts of one host share publication and recovery locks."""
+class LocalWorkspace(BaseComponent):
+    """Share locks and staging names across local mounts in one workspace."""
 
-    def __init__(self):
+    component_type = "local_workspace"
+
+    def _init(self):
         self.publish = asyncio.Lock()
         self.resources = asyncio.Lock()
         self.updates = WeakValueDictionary()
         self.staging = set()
-        self.owner = ExitStack()
-        self.mounts = 0
-
-    @contextmanager
-    def claim(self, root):
-        # Independent tasks have no running ReMe application to hold the lock.
-        if not self.mounts:
-            self.owner.enter_context(lock_workspace(root))
-        self.mounts += 1
-        try:
-            yield
-        finally:
-            self.mounts -= 1
-            if not self.mounts:
-                self.owner.close()
 
 
 @register("local")
 class LocalStorage(BaseStorage):
+    default_backend = "local"
     settings_model = LocalStorageConfig
+    workspace = Ref(LocalWorkspace, default_factory=LocalWorkspace)
     record_read_passes = (1, 1)
 
-    def __init__(self, *, backend="local", **kwargs):
-        super().__init__(backend=backend, **kwargs)
+    def _init(self):
+        super()._init()
         self.root = BackendPath(() if self.config.path == "." else tuple(self.config.path.split("/")))
         self._root_fd = None
-        self._workspace = ExitStack()
-        self._publish_lock = asyncio.Lock()
 
     def _private_roots(self):
         yield from super()._private_roots()
@@ -141,14 +130,9 @@ class LocalStorage(BaseStorage):
 
     async def _start(self):
         self._root_fd = None
-        if self.app is not None:
-            state = self.app.metadata.setdefault("local.workspace", _LocalWorkspace())
-            if isinstance(self.app, TaskContext):
-                self._workspace.enter_context(state.claim(self.paths.workspace))
-            self._publish_lock = state.publish
-            self._staging = state.staging
-            self.resource_lock = state.resources
-            self.update_locks = state.updates
+        self._staging = self.workspace.staging
+        self.resource_lock = self.workspace.resources
+        self.update_locks = self.workspace.updates
         self._locks = WeakValueDictionary()
         self._os = os
         if os.name == "nt":
@@ -173,10 +157,9 @@ class LocalStorage(BaseStorage):
             raise
 
     async def _close(self):
-        with self._workspace:
-            if self._root_fd is not None:
-                self._os.close(self._root_fd)
-                self._root_fd = None
+        if self._root_fd is not None:
+            self._os.close(self._root_fd)
+            self._root_fd = None
 
     @asynccontextmanager
     async def _locked(self, *paths):
@@ -425,7 +408,7 @@ class LocalStorage(BaseStorage):
                             return BackendMutationReceipt((path,), token, True)
 
                     # Only the final checks, replacement and receipt need to exclude renames.
-                    async with self._publish_lock:
+                    async with self.workspace.publish:
                         self._reserve_verification(condition.change_token)
                         return await self._io(publish)
                 finally:
@@ -447,7 +430,7 @@ class LocalStorage(BaseStorage):
 
     async def _mutate(self, operation, *paths, expected_token=None):
         # A path lock alone cannot exclude a rename of an ancestor directory.
-        async with self._locked(*paths), self._publish_lock:
+        async with self._locked(*paths), self.workspace.publish:
             self._reserve_verification(expected_token)
             return await self._io(operation)
 

@@ -9,7 +9,7 @@ from itertools import chain
 
 from reme.core.schema.file_path import validate_portable_filename
 from reme.core.schema.file_system_error import FileSystemError
-from reme.plugins.file_system.schema.storage import WriteCondition
+from reme.plugins.file_system.schema import WriteCondition
 
 from ...runtime.records import writable
 

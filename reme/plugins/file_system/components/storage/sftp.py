@@ -3,8 +3,8 @@
 import stat
 from contextlib import asynccontextmanager
 
-from reme.app import register
-from reme.app.utils.concurrency import finish_cleanup
+from reme_app import register
+from reme_app.utils import finish_cleanup
 from reme.core.schema.file_path import BackendPath
 from reme.core.schema.file_system_error import FileSystemError
 from reme.plugins.file_system.schema.storage import (
@@ -18,8 +18,7 @@ from ._remote import RemoteStorage
 
 @register("sftp")
 class SFTPStorage(RemoteStorage):
-    def __init__(self, *, backend="sftp", **kwargs):
-        super().__init__(backend=backend, **kwargs)
+    default_backend = "sftp"
 
     async def _prepare(self):
         self._client = await self._connection.start_sftp_client()
