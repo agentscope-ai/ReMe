@@ -1359,8 +1359,8 @@ async def test_mcp_list_frontmatter_returns_readable_scoped_paths(make_app, tmp_
 
     directory = tmp_path / "workspace/project/team"
     directory.mkdir(parents=True)
-    (directory / "a b.md").write_text("---\nname: Visible\n---\nReadable body\n")
-    (directory / "private.md").write_text("---\nname: Private\n---\nSecret body\n")
+    (directory / "a b.md").write_bytes(b"---\nname: Visible\n---\nReadable body\n")
+    (directory / "private.md").write_bytes(b"---\nname: Private\n---\nSecret body\n")
     async with make_app(allowed_paths=["remefs://project/team/a%20b.md"]) as app:
         reconcile = AsyncMock(side_effect=RuntimeError("index unavailable"))
         for kind in ("tag_index", "keyword_index"):
@@ -1383,8 +1383,8 @@ async def test_mcp_list_frontmatter_returns_readable_scoped_paths(make_app, tmp_
 async def test_mcp_search_result_can_be_read_without_metadata_lookup(make_app, tmp_path):
     directory = tmp_path / "workspace/project/team"
     directory.mkdir(parents=True)
-    (directory / "a b.md").write_text("A distinctive quokka rehearsal note.\n")
-    (directory / "private.md").write_text("A private quokka rehearsal note.\n")
+    (directory / "a b.md").write_bytes(b"A distinctive quokka rehearsal note.\n")
+    (directory / "private.md").write_bytes(b"A private quokka rehearsal note.\n")
     async with make_app("default", allowed_paths=["remefs://project/team/a%20b.md"]) as app:
         async with mcp_client(app) as mcp:
             result = await mcp.call_tool("search", {"query": "quokka", "path": "remefs://project/team"})
