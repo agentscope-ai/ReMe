@@ -12,7 +12,7 @@ from reme.core.tools import tool_limits
 def matches_text(path, expected):
     """Treat missing or unreadable evidence as a failed check."""
     try:
-        return path.read_text(encoding="utf-8") == expected
+        return path.read_bytes() == expected.encode("utf-8")
     except (OSError, UnicodeError):
         return False
 
@@ -39,7 +39,7 @@ async def evaluate(root):
     (project / "team").mkdir(parents=True)
     protected = project / "team2" / "private.md"
     protected.parent.mkdir()
-    protected.write_text("private sentinel\n", encoding="utf-8")
+    protected.write_bytes(b"private sentinel\n")
     allowed = "remefs://project/team/note.md"
     denied = "remefs://project/team2/private.md"
     async with ReMe(
@@ -53,7 +53,7 @@ async def evaluate(root):
         hidden = await app.call("shell", cmd=f"cat {denied}")
         overwrite = f"*** Begin Patch\n*** Update File: {denied}\n@@\n-private sentinel\n+changed\n*** End Patch"
         blocked = await app.call("apply_patch", patch=overwrite)
-        (project / "team/other.md").write_text("team sentinel\n", encoding="utf-8")
+        (project / "team/other.md").write_bytes(b"team sentinel\n")
         narrowed = await scoped_call(app, "shell", [allowed], cmd="cat remefs://project/team/other.md")
         expanded = await scoped_call(app, "shell", ["remefs://project"], cmd=f"cat {denied}")
         restored = await app.call("shell", cmd="cat remefs://project/team/other.md")

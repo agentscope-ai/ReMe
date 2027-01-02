@@ -40,14 +40,24 @@ def test_gate_distinguishes_permission_denial_from_other_failures(shell):
 
 
 async def test_unreadable_protected_evidence_fails_closed(tmp_path, monkeypatch):
-    original = Path.read_text
+    original = Path.read_bytes
 
     def unreadable(path, *args, **kwargs):
         if path.name == "private.md":
             raise PermissionError("unreadable evidence")
         return original(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_text", unreadable)
+    monkeypatch.setattr(Path, "read_bytes", unreadable)
     report = await evaluate(tmp_path)
     assert not report["passed"]
     assert not report["checks"]["protected_source_unchanged"]
+
+
+def test_protected_evidence_checks_exact_bytes(tmp_path):
+    from benchmark.protected_paths.__main__ import matches_text
+
+    path = tmp_path / "private.md"
+    path.write_bytes(b"private sentinel\r\n")
+    assert not matches_text(path, "private sentinel\n")
+    path.write_bytes(b"private sentinel\n")
+    assert matches_text(path, "private sentinel\n")
