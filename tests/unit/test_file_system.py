@@ -188,6 +188,28 @@ async def test_frontmatter_scalar_types_survive_list_edit_and_index(make_app, st
         assert (await invoke(app, "shell", cmd=f"cat {path}")).answer.endswith("---\nMeeting\n")
 
 
+async def test_update_frontmatter_keeps_unicode_encoding_and_body(make_app, tmp_path):
+    directory = tmp_path / "workspace/project"
+    directory.mkdir(parents=True)
+    body = "会议 notes 👋\r\n  next step  "
+    async with make_app() as app:
+        for encoding in ("utf-8-sig", "utf-16", "utf-32"):
+            note = directory / f"{encoding}.md"
+            note.write_bytes(f"---\r\nname: Mail\r\n---\r\n{body}".encode(encoding))
+            path = f"remefs://project/{note.name}"
+            edit = dict(path=path, key="description", value="重试")
+            first = await invoke(app, "update_frontmatter", **edit)
+            assert first.success and first.answer["changed"], first.answer
+            saved = note.read_bytes()
+            assert saved.startswith("---".encode(encoding))
+            assert saved.decode(encoding).endswith(f"---\r\n{body}")
+            result = await invoke(app, "list_frontmatter", path=path)
+            assert result.answer["items"][0]["frontmatter"] == {"name": "Mail", "description": "重试"}
+            retry = await invoke(app, "update_frontmatter", **edit)
+            assert retry.success and not retry.answer["changed"]
+            assert note.read_bytes() == saved
+
+
 async def test_frontmatter_preserves_next_line_in_keys_and_values(make_app, storage):
     components = storage_components(storage)
     path = "remefs://project/fields.md"
