@@ -10,6 +10,7 @@ from reme.core.schema.file_system_error import FileSystemError
 from ..components.index.tag import BaseTagIndex
 from ..documents.markdown import editable_frontmatter, render_markdown
 from ..documents.summary import SUMMARY, summary_identity
+from ..runtime.encoding import BOMS
 from ..runtime.records import save
 from .base import FileSystemStep
 
@@ -95,9 +96,12 @@ class UpdateFrontmatterStep(FileSystemStep):
             value = _tag_array(index, decode_agent_array(value))
         async with self.file_system.files(scope=scope) as files:
             blob = await files.read_blob(path)
-            fields, body = editable_frontmatter(blob.data.decode())
+            # Honor explicit Unicode markers without guessing an encoding for unmarked files.
+            bom, encoding = next(((b, enc) for b, enc in BOMS if blob.data.startswith(b)), (b"", "utf-8"))
+            fields, body = editable_frontmatter(blob.data[len(bom) :].decode(encoding))
             changed = key not in fields or not _same_value(fields[key], value)
             if changed:
                 fields[key] = value
-                await save(files, path, render_markdown(fields, body), blob)
+                data = bom + render_markdown(fields, body, encoding=encoding)
+                await save(files, path, data, blob)
         return {"path": str(path), "changed": changed}

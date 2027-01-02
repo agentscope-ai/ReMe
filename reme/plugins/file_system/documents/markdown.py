@@ -219,9 +219,9 @@ def editable_frontmatter(text):
     return fields, body
 
 
-def render_markdown(fields, body):
+def render_markdown(fields, body, *, encoding="utf-8"):
     header = yaml.dump(fields, Dumper=_MarkdownDumper, sort_keys=False, allow_unicode=True)
-    return f"---\n{header}---{body}".encode()
+    return f"---\n{header}---{body}".encode(encoding)
 
 
 def starts_frontmatter(text: str) -> bool:

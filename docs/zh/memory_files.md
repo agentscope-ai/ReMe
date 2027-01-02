@@ -62,6 +62,8 @@ reme update_frontmatter path=remefs://project/mail-practice/draft.md \
 
 [`update_frontmatter`](../../reme/plugins/file_system/steps/update_frontmatter.py) 每次更新已有文件的一个顶层字段，保留其他字段的名称、值和正文。缺少文件头时会自动添加。回执包含 `path` 和 `changed`。重复提交相同的值会返回 `changed=false`，不会重写文件。
 
+对于带字节顺序标记（BOM）的 UTF-8、UTF-16 和 UTF-32 笔记，更新时会保留原编码和标记。没有 BOM 的笔记按 UTF-8 处理。
+
 | 想做什么 | 注意什么 |
 | --- | --- |
 | 加一个标签 | 先读原来的列表，把要保留的标签一起传回去。传 `[]` 会清空 |

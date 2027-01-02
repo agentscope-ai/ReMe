@@ -62,6 +62,8 @@ reme update_frontmatter path=remefs://project/mail-practice/draft.md \
 
 [`update_frontmatter`](../../reme/plugins/file_system/steps/update_frontmatter.py) updates one top-level field in an existing file. It preserves the names and values of other fields and the Markdown body, adding a header if needed. The receipt contains `path` and `changed`. Submitting the same value returns `changed=false` without rewriting the file.
 
+For UTF-8, UTF-16 and UTF-32 notes with a byte order mark (BOM), the update preserves the mark and the original encoding. Notes without a BOM use UTF-8.
+
 | Goal | What to watch for |
 | --- | --- |
 | Add a tag | Send the complete list including existing tags. `[]` clears it |
